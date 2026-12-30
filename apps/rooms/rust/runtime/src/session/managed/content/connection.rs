@@ -78,6 +78,21 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 	}
 	Ok(Argument::Void)
 }
+/// Whether two references arrive over one live session. A local reference and a
+/// stale one both have none, so two of either pass, and the caller has to read
+/// one of them to learn that it is not stale.
+pub(in crate::session::managed) fn same_exporter(
+	host: &glowcap::Host,
+	call: &mut Call<'_>,
+	left: &Ref,
+	right: &Ref,
+) -> Result<bool> {
+	Ok(match (exporter(host, call, left)?, exporter(host, call, right)?) {
+		(Some(left), Some(right)) => left.same_session(&right),
+		(None, None) => true,
+		_ => false,
+	})
+}
 /// The live session a direct route's capability is exported on, in this Host
 /// or in a dependent session, or none for a local or stale reference.
 pub(in crate::session::managed) fn exporter(

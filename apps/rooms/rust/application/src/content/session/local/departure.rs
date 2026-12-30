@@ -82,15 +82,16 @@ pub fn retire_membership<R: References>(
 			}
 			room.seat = None;
 			room.seat_kind = None;
+			room.watching = false;
 			room.reconnect = Reconnect::Manual;
 			Some((
 				room.subject.take(),
 				room.files.take(),
-				room.inbox.take(),
+				[room.inbox.take(), room.entering.take()],
 				core::mem::take(&mut room.lines),
 			))
 		});
-		let Some((subject, files, inbox, lines)) = removed else {
+		let Some((subject, files, inboxes, lines)) = removed else {
 			break;
 		};
 		retired = true;
@@ -100,7 +101,12 @@ pub fn retire_membership<R: References>(
 			core::iter::once(Coordinate::new(Role::RoomSeat, seat))
 				.chain(subject.map(|key| Coordinate::new(Role::RoomSubject, key)))
 				.chain(files.map(|key| Coordinate::new(Role::RoomFiles, key)))
-				.chain(inbox.map(|key| Coordinate::new(Role::RoomInbox, key)))
+				.chain(
+					inboxes
+						.into_iter()
+						.flatten()
+						.map(|key| Coordinate::new(Role::RoomInbox, key)),
+				)
 				.chain(
 					lines
 						.as_slice()

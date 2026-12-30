@@ -225,6 +225,10 @@ export const LOCAL_REFUSALS = {
 		summary: "This room needs an invitation. Ask someone in it to send you one.",
 		retry: "after-request-change",
 	},
+	"directory-unreached": {
+		summary: "This directory isn’t answering. Rooms keeps trying, or you can try again.",
+		retry: "after-state-change",
+	},
 	"not-directory": {
 		summary: "This address isn’t a directory. Check it, or paste a room link instead.",
 		retry: "after-request-change",

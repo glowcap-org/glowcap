@@ -24,18 +24,25 @@ export function JoinField(
 export function JoinPrefix({
 	label,
 	size = "normal",
+	fixed = false,
 	className,
+	onClick,
 	children,
 	...button
 }: {
 	label: string;
 	size?: "small" | "normal";
+	/** The mark is not the reader's to change. It keeps the keyboard's stop, so
+	 * its label still says why. */
+	fixed?: boolean;
 	children: ReactNode;
 } & Omit<ComponentPropsWithRef<"button">, "aria-label" | "children" | "title" | "type">) {
 	const classes = classNames("icon-button", "join-prefix", className);
 	return (
 		<button
 			{...button}
+			onClick={fixed ? undefined : onClick}
+			aria-disabled={fixed || undefined}
 			type="button"
 			className={classes}
 			data-size={size}

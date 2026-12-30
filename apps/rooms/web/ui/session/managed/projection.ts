@@ -93,32 +93,25 @@ export class ManagedProjection {
 	 * `membershipStatus` says. Otherwise nothing is under way, and going back in
 	 * is the reader's to ask. */
 	#withoutSeat(conversation: RoomConv, row: RoomIntent, reason: string): void {
-		const stopped = joinStop(conversation) != null;
 		const asked = row.reconnect !== "manual";
-		if (stopped && asked) return;
-		const issue = reason || (stopped ? "" : roomIssue(conversation));
+		if (asked && joinStop(conversation) != null) return;
+		const issue = reason || roomIssue(conversation);
 		store.setRoomMembership(
 			this.#page.projection,
 			conversation.key,
 			asked ? { state: "joining" } : { state: "unavailable", issue },
 		);
 	}
-	/** Whether the seat this session takes in `conversation` is off its roster. */
-	#watches(conversation: SessionConv): boolean {
-		const intent = this.#session.current?.intent;
-		const row = conversationById(this.#session.current, conversation.persistId);
-		return row?.kind === "room" &&
-			(row.reconnect === "watching" ||
-				intent?.directories.find((held) => held.id === row.directory)?.nick === "");
-	}
 	#joinMembership(conversation: SessionConv): void {
 		const projection = this.#page.projection;
 		const current = store.getConv(projection, conversation.key);
 		if (current?.type !== "room" || current.membership.state === "joined") return;
+		const row = conversationById(this.#session.current, conversation.persistId);
+		const watching = row?.kind === "room" && row.watching === true;
 		const seat = this.#identities.get(conversation.persistId)?.seat;
 		store.setRoomMembership(projection, conversation.key, {
 			state: "joined",
-			seat: seat == null ? undefined : { key: seat, watching: this.#watches(conversation) },
+			seat: seat == null ? undefined : { key: seat, watching },
 		});
 		// It may have landed from another tab, where nothing here was asked.
 		joinLanded(projection, conversation.dir, current.id);

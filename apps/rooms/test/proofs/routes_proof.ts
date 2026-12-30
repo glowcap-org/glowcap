@@ -538,7 +538,7 @@ try {
 	await establishLocalSession(tab);
 	await tab.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await tab.fill("#room", NICK_CHOICE);
-	await tab.waitForSelector("#joinPrivate:disabled", { timeout: 30_000 })
+	await tab.waitForSelector("#joinPrivate[aria-disabled=true]", { timeout: 30_000 })
 		.catch(() => fail("the joining tab did not receive the holder's live room listing"));
 	await tab.fill("#nick", "bob");
 	await tab.locator('#joinNickSuggestion:has-text("bob-2")').waitFor({ timeout: 30_000 })
@@ -581,7 +581,7 @@ try {
 	await establishLocalSession(tab);
 	await tab.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await tab.fill("#room", NICK_CHOICE);
-	await tab.waitForSelector("#joinPrivate:disabled", { timeout: 30_000 })
+	await tab.waitForSelector("#joinPrivate[aria-disabled=true]", { timeout: 30_000 })
 		.catch(() => fail("the reloaded tab did not recognize its held room as live"));
 	await tab.locator("#joinBtn").getByText(joinOpenRoom, { exact: true }).waitFor({ timeout: 30_000 })
 		.catch(() => fail("the card did not offer to open the room this tab is in"));

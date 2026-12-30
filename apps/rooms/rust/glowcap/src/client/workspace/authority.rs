@@ -1,8 +1,7 @@
 //! Imported room roles are checked against the room the session stands in:
 //! the seat it holds there, or the entrance the same acquisition imports.
 use super::*;
-use rooms_application::room::authority;
-use std::{future::poll_fn, task::Poll};
+use rooms_application::room::{authority, membership::Identity, policy::MembershipKind};
 
 /// Where a room's identity is asked while its roles are imported.
 enum Standing<'a> {
@@ -14,34 +13,30 @@ enum Standing<'a> {
 	Seated(Ref),
 }
 
-/// Something one row answers which room it is by.
-enum Known {
-	/// The seat held in it, or the link or accepted invitation it is entered by.
-	Held(custody::Coordinate),
-	/// The listing it was entered by, on this directory.
-	Listed(workspace::Id, rooms_application::fields::Text<128, true>),
+/// The rooms `intent` holds, each with the place of its row.
+fn rooms(intent: &Intent) -> impl Iterator<Item = (usize, &workspace::Room)> {
+	let rows = intent.conversations.as_slice().iter().enumerate();
+	rows.filter_map(|(index, row)| match row {
+		workspace::Conversation::Room(room) => Some((index, &**room)),
+		workspace::Conversation::Direct(_) => None,
+	})
 }
-impl Known {
-	fn of(room: &workspace::Room) -> Option<Self> {
-		if let Some(seat) = room.seat {
-			return Some(Self::Held(custody::Coordinate::new(custody::Role::RoomSeat, seat)));
-		}
-		match room.entrance()? {
-			entrance if entrance.role == custody::Role::DirectoryAccess => {
-				Some(Self::Listed(room.directory.clone(), room.publication.clone()?))
-			}
-			entrance => Some(Self::Held(entrance)),
-		}
-	}
+fn directory_access(intent: &Intent, id: &workspace::Id) -> Option<custody::FieldKey<custody::DirectoryAccess>> {
+	intent
+		.directories
+		.as_slice()
+		.iter()
+		.find(|row| row.id == *id)
+		.map(|row| row.access)
 }
 
 impl<D: Deadline + Clone> Workspace<D> {
 	/// Each imported entrance names its room. An entrance to a room the
 	/// session already holds becomes that room's way in instead of a second
 	/// row: the held row takes the import as its access and the staged row
-	/// goes. Rooms match by the manager identity the entrance and the held row
-	/// both answer, never by name, because two rooms on one directory can
-	/// share a name.
+	/// goes. Rooms match by the identity the entrance answers and the held row
+	/// keeps, never by name, because two rooms on one directory can share a
+	/// name.
 	pub async fn resolve_imported_rooms(&self, imports: &mut Vec<Import>, intent: &mut Intent) -> Result<(), Error> {
 		let mut at = 0;
 		while at < intent.conversations.as_slice().len() {
@@ -65,26 +60,27 @@ impl<D: Deadline + Clone> Workspace<D> {
 				at += 1;
 				continue;
 			};
-			let mut held = if unseated {
-				Self::rooms_on(intent, &directory)
-			} else {
-				Vec::new()
+			// A link's directory is the server its own address names, so the row
+			// it can stand for is on that directory.
+			let known = |(index, room): &(usize, &workspace::Room)| {
+				*index != at && room.directory == directory && room.identity.is_some()
 			};
-			// A row that arrives with this one is not held yet, so nothing can
-			// answer for it.
-			held.retain(|(index, known)| {
-				*index != at
-					&& !matches!(known, Known::Held(coordinate)
-						if imports.iter().any(|import| import.coordinate == *coordinate))
-			});
-			let standing = if held.is_empty() {
+			let identity = if unseated && rooms(intent).any(|row| known(&row)) {
+				Some(self.identity_through(&imported).await?)
+			} else {
 				None
-			} else {
-				let identity = self.entrance_identity(&imported).await?;
-				self.standing_in(held, &identity).await
 			};
+			let standing = rooms(intent)
+				.find(|row| known(row) && row.1.identity == identity)
+				.map(|(index, room)| (index, room.clone()));
 			match standing {
-				Some(index) => {
+				Some((index, held)) => {
+					let way = workspace::WayIn {
+						access,
+						offers: self.offered_through(&imported).await?,
+						link: true,
+					};
+					let held = self.still_offered(&held).await;
 					// The staged row's other fields go with it, so nothing is
 					// imported that no row refers to.
 					let entrance = custody::Coordinate::new(custody::Role::RoomAccess, access);
@@ -94,7 +90,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 						.collect();
 					imports.retain(|import| !dropped.contains(&import.coordinate));
 					if let workspace::Conversation::Room(room) = &mut intent.conversations.as_mut_slice()[index] {
-						room.enter_through(access, true);
+						room.enter_through(way, held);
 					}
 					intent.conversations.remove(at);
 				}
@@ -117,6 +113,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 					.ok_or_else(|| loam::refusal("invalid imported room name"))?;
 					if let workspace::Conversation::Room(room) = &mut intent.conversations.as_mut_slice()[at] {
 						room.name = name;
+						room.identity = identity;
 					}
 					at += 1;
 				}
@@ -141,32 +138,53 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let workspace::InvitationAuthority::RoomAccess(access) = invitation.authority else {
 			return Err(loam::refusal("the invitation holds no way into a room").into());
 		};
-		let held = Self::rooms_on(&intent, &invitation.directory);
-		let standing = if held.is_empty() {
-			None
-		} else {
-			let entrance = custody::Coordinate::new(custody::Role::RoomAccess, access);
-			let identity = self
-				.management_identity_through(&self.held_reader(entrance).await?)
-				.await?;
-			self.standing_in(held, &identity).await
-		};
-		intent.invitations.remove(at);
-		let room = match standing.map(|index| &mut intent.conversations.as_mut_slice()[index]) {
-			Some(workspace::Conversation::Room(room)) => {
-				room.enter_through(access, false);
-				room.id.clone()
+		let entrance = custody::Coordinate::new(custody::Role::RoomAccess, access);
+		let reader = self.held_reader(entrance).await?;
+		let identity = self.identity_through(&reader).await?;
+		let mut standing = None;
+		for (index, room) in rooms(&intent).filter(|(_, room)| room.identity.as_ref() == Some(&identity)) {
+			// Any server can claim another's identity, so the invitation has to
+			// arrive from the server the held room is on.
+			let beside = match room.seat {
+				Some(seat) => custody::Coordinate::new(custody::Role::RoomSeat, seat),
+				None => match directory_access(&intent, &room.directory) {
+					Some(access) => custody::Coordinate::new(custody::Role::DirectoryAccess, access),
+					None => continue,
+				},
+			};
+			if self.room_identity_reader(entrance, Some(beside)).await?.is_some() {
+				let way = workspace::WayIn {
+					access,
+					offers: self.offered_through(&reader).await?,
+					link: false,
+				};
+				standing = Some((index, way, self.still_offered(room).await));
+				break;
 			}
-			_ => {
+		}
+		intent.invitations.remove(at);
+		let standing = standing.and_then(
+			|(index, way, held)| match &mut intent.conversations.as_mut_slice()[index] {
+				workspace::Conversation::Room(room) => {
+					room.enter_through(way, held);
+					Some(room.id.clone())
+				}
+				workspace::Conversation::Direct(_) => None,
+			},
+		);
+		let room = match standing {
+			Some(room) => room,
+			None => {
 				let name = rooms_application::fields::Text::new(invitation.label.text().clone())
 					.ok_or_else(|| loam::refusal("invalid invited room name"))?;
-				let room = workspace::Room::invited(
+				let mut room = workspace::Room::invited(
 					invitation.id.clone(),
 					invitation.directory,
 					name,
 					access,
 					invitation.source,
 				);
+				room.identity = Some(identity);
 				intent
 					.conversations
 					.try_push(workspace::Conversation::Room(Box::new(room)))
@@ -177,35 +195,14 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let change = self.prepare_acquisition(snapshot.revision, Vec::new(), &[], &intent)?;
 		Ok((change, room))
 	}
-	/// The rooms of `intent` on `directory`, by what each can be known by.
-	fn rooms_on(intent: &Intent, directory: &workspace::Id) -> Vec<(usize, Known)> {
-		let rows = intent.conversations.as_slice().iter().enumerate();
-		rows.filter_map(|(index, row)| match row {
-			workspace::Conversation::Room(room) if room.directory == *directory => Some((index, Known::of(room)?)),
-			_ => None,
-		})
-		.collect()
-	}
 	/// The conversation already standing in the room `publication` lists, or
 	/// none. A directory can list a room another one holds, and that room seats
 	/// one membership per connection, so a second one would end the first. The
-	/// entrance and the held seats answer the same manager identity.
+	/// listing answers the identity the held row keeps.
 	pub async fn standing_in_listed(&self, directory: &str, publication: &str) -> Result<Option<workspace::Id>, Error> {
 		let intent = self.snapshot().await?.intent;
-		let seated: Vec<_> = intent
-			.conversations
-			.as_slice()
-			.iter()
-			.enumerate()
-			.filter_map(|(index, row)| match row {
-				workspace::Conversation::Room(room) => room.seat.map(|seat| {
-					let seat = custody::Coordinate::new(custody::Role::RoomSeat, seat);
-					(index, Known::Held(seat))
-				}),
-				_ => None,
-			})
-			.collect();
-		if seated.is_empty() {
+		let seated = |room: &workspace::Room| room.seat.is_some() && room.identity.is_some();
+		if !rooms(&intent).any(|(_, room)| seated(room)) {
 			return Ok(None);
 		}
 		let identity = match self
@@ -221,77 +218,45 @@ impl<D: Deadline + Clone> Workspace<D> {
 			// its own conversation.
 			Err(_) => return Ok(None),
 		};
-		let standing = self.standing_in(seated, &identity).await;
-		Ok(standing.map(|index| intent.conversations.as_slice()[index].id().clone()))
+		Ok(rooms(&intent)
+			.find(|(_, room)| seated(room) && room.identity.as_ref() == Some(&identity))
+			.map(|(_, room)| room.id.clone()))
 	}
-	/// The held row that answers the manager identity `identity`, if the
-	/// session holds that room. Every row is asked at once.
-	async fn standing_in(&self, held: Vec<(usize, Known)>, identity: &str) -> Option<usize> {
-		let mut asked: Vec<_> = held
-			.into_iter()
-			.map(|(index, known)| {
-				Box::pin(async move {
-					// tolerant: a row that does not answer is not the room asked
-					// about, and the staged row keeps its own place.
-					let answered = self.identity_of(&known).await.ok();
-					(answered.as_deref() == Some(identity)).then_some(index)
-				})
-			})
-			.collect();
-		poll_fn(|cx| {
-			let mut standing = None;
-			asked.retain_mut(|asked| match asked.as_mut().poll(cx) {
-				Poll::Ready(found) => {
-					standing = standing.or(found);
-					false
-				}
-				Poll::Pending => true,
-			});
-			if standing.is_some() || asked.is_empty() {
-				Poll::Ready(standing)
-			} else {
-				Poll::Pending
-			}
-		})
-		.await
-	}
-	async fn identity_of(&self, known: &Known) -> Result<String, Error> {
-		match known {
-			Known::Held(coordinate) => {
-				self.management_identity_through(&self.held_reader(*coordinate).await?)
-					.await
-			}
-			Known::Listed(directory, publication) => {
-				let (directory, publication) = (directory.text().as_str(), publication.text().as_str());
-				let (Some(directory), Some(publication)) = (directory, publication) else {
-					return Err(loam::refusal("the listing is not text").into());
-				};
-				self.directory_reader(directory)
-					.await?
-					.publication_identity(publication)
-					.await
-			}
+	/// What the row's own way in still offers. The seat it gave says so while
+	/// one is held, and otherwise the way in is asked.
+	async fn still_offered(&self, room: &workspace::Room) -> Option<MembershipKind> {
+		if room.seat.is_some() {
+			return room.seat_kind;
 		}
+		let entrance = room.entrance()?;
+		// tolerant: a way in that does not answer no longer opens, so the other
+		// one takes its place.
+		if entrance.role == custody::Role::DirectoryAccess {
+			let directory = self.directory_reader(room.directory.text().as_str()?).await.ok()?;
+			let publication = room.publication.as_ref()?.text().as_str()?;
+			return directory.publication_offers(publication).await.ok();
+		}
+		self.offered_through(&self.held_reader(entrance).await.ok()?).await.ok()
 	}
-	async fn entrance_identity(&self, entrance: &Ref) -> Result<String, Error> {
-		let reply = self
-			.caller
-			.call(
-				entrance,
-				authority::MANAGED_IDENTITY,
-				&[],
-				"the imported room did not identify its manager",
-			)
-			.await?;
-		Ok(authority::management_identity(&crate::Value(&reply))?.to_owned())
+	/// The seat a way into a room offers whoever takes it.
+	async fn offered_through(&self, entrance: &Ref) -> Result<MembershipKind, Error> {
+		super::discovery::offered(&self.caller, entrance).await
 	}
 	/// The identity facade over the exact seat or way in `held` names, or none
-	/// when the session answers that no room or invitation of its selects it.
+	/// when the session answers that no room or invitation of its selects it, or
+	/// that it does not arrive from the server `beside` does.
 	/// A seat answers the manager's identity and the room's public digest, and
-	/// a way in the manager's alone.
-	async fn room_identity_reader(&self, held: custody::Coordinate) -> Result<Option<Ref>, Error> {
-		let selected = serde_json::to_string(&held).map_err(|_| loam::refusal("invalid room coordinate"))?;
-		let reply = self.call("room-identity-reader", &[selected.into()]).await?;
+	/// a way in the manager's and the seat it offers.
+	async fn room_identity_reader(
+		&self,
+		held: custody::Coordinate,
+		beside: Option<custody::Coordinate>,
+	) -> Result<Option<Ref>, Error> {
+		let args = core::iter::once(held)
+			.chain(beside)
+			.map(super::acquisition::coordinate)
+			.collect::<Result<Vec<_>, _>>()?;
+		let reply = self.call("room-identity-reader", &args).await?;
 		if matches!(reply, Argument::Void) {
 			return Ok(None);
 		}
@@ -300,7 +265,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// The facade over a seat or a way in, refusing when the session holds no
 	/// such one.
 	async fn held_reader(&self, held: custody::Coordinate) -> Result<Ref, Error> {
-		self.room_identity_reader(held)
+		self.room_identity_reader(held, None)
 			.await?
 			.ok_or_else(|| loam::refusal("the session does not hold that room").into())
 	}
@@ -316,23 +281,20 @@ impl<D: Deadline + Clone> Workspace<D> {
 			.await?;
 		Ok(authority::seat_room_identity(&crate::Value(&reply))?.into())
 	}
-	async fn management_identity_through(&self, reader: &Ref) -> Result<String, Error> {
-		let reply = self
-			.caller
-			.call(
-				reader,
-				authority::MANAGED_IDENTITY,
-				&[],
-				"the exact room did not identify its manager",
-			)
-			.await?;
-		Ok(authority::management_identity(&crate::Value(&reply))?.into())
+	/// Which room a seat or a way in belongs to.
+	async fn identity_through(&self, reader: &Ref) -> Result<Identity, Error> {
+		super::discovery::identified(&self.caller, reader).await
 	}
 	pub async fn room_identity(&self, seat: custody::Coordinate) -> Result<String, Error> {
 		self.room_identity_through(&self.held_reader(seat).await?).await
 	}
 	pub async fn room_management_identity(&self, seat: custody::Coordinate) -> Result<String, Error> {
-		self.management_identity_through(&self.held_reader(seat).await?).await
+		let identity = self.identity_through(&self.held_reader(seat).await?).await?;
+		identity
+			.text()
+			.as_str()
+			.map(str::to_owned)
+			.ok_or_else(|| authority::Refusal::Identity.into())
 	}
 	/// Whether `link` arrives over the session `entrance` arrives over, or both
 	/// are local to this Host.
@@ -378,7 +340,11 @@ impl<D: Deadline + Clone> Workspace<D> {
 				(Some(entry), _) => Standing::Imported(entry),
 				(None, Some(seat)) => {
 					let seat = custody::Coordinate::new(custody::Role::RoomSeat, seat);
-					Standing::Seated(self.room_identity_reader(seat).await?.ok_or(Error::WorkspaceConflict)?)
+					Standing::Seated(
+						self.room_identity_reader(seat, None)
+							.await?
+							.ok_or(Error::WorkspaceConflict)?,
+					)
 				}
 				(None, None) => {
 					return Err(loam::refusal("join the room before taking a link to manage or moderate it").into());
@@ -417,7 +383,16 @@ impl<D: Deadline + Clone> Workspace<D> {
 							)
 							.await?
 					}
-					Standing::Seated(reader) => self.management_identity_through(reader).await?.into(),
+					Standing::Seated(reader) => {
+						self.caller
+							.call(
+								reader,
+								authority::MANAGED_IDENTITY,
+								&[],
+								"the exact room did not identify its manager",
+							)
+							.await?
+					}
 				};
 				authority::verify_manager(&crate::Value(&governed), &crate::Value(&identity))?;
 			}

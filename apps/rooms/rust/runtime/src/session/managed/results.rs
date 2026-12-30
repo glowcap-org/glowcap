@@ -91,6 +91,13 @@ impl Settlement {
 	pub(super) fn unknown(error: &glowcap::Error) -> Self {
 		Self(Argument::List(vec!["unknown".into(), Self::reason(error)]))
 	}
+	/// The peer answered, and `error` says why its answer cannot be read.
+	/// Asking again would bring the same one, so the reason carries a code that
+	/// stands.
+	pub(super) fn unreadable(error: &glowcap::Error) -> Self {
+		let reason = rooms_application::failure::FailureCode::AnswerUnreadable.line(error.message().unwrap_or(""));
+		Self(Argument::List(vec!["unknown".into(), reason::format(&reason).into()]))
+	}
 	/// A confirmed direct post can outlive the connection exporting its line.
 	/// Keep the receipt data and release only that unavailable result edge.
 	pub(super) fn without_dead_line(&self, reply: Reply, host: &Host) -> Result<Option<Self>> {

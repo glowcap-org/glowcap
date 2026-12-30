@@ -1,6 +1,5 @@
 // Entering a room by its name on a directory: the saved entrance, the listed
 // room, or a new one, in that order.
-import { conversationById } from "./conversation_lookup.ts";
 import type { ConversationOpening } from "./openings.ts";
 import { mayHaveCommitted, ResultExpired } from "./operation.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -70,25 +69,6 @@ export function fileRefused(
 	(making ? keepRefusedJoin : refusedAgain)(projection, { directory, room, asked, text });
 }
 
-/** Go from watching the room `id` to being joined under the name its directory
- * has for its reader (`requested`), or back to watching it. The session keeps
- * the seat it has until the next one is taken. */
-export async function takePart(
-	session: ManagedRoomsSession,
-	id: string,
-	reconnect: "requested" | "watching",
-): Promise<void> {
-	// Opening a room it already takes part in changes nothing here.
-	const held = conversationById(session.current, id);
-	const watching = held?.kind === "room" && held.reconnect === "watching";
-	if (watching === (reconnect === "watching")) return;
-	const snapshot = await session.candidateBeforeSending();
-	const row = conversationById(snapshot, id);
-	if (row?.kind !== "room") throw new LocalRefusal("room-gone");
-	row.reconnect = reconnect;
-	await session.actions.replace(snapshot);
-}
-
 /** The conversation this session holds its own entrance to under `name`, or
  * null. A created or imported entrance names exact held authority, so opening
  * it asks its directory nothing, and public discovery cannot replace it.
@@ -130,26 +110,27 @@ export async function listedRoom(
  * caller never takes it for a join that landed.
  *
  * A directory can list a room another one holds. `peered` says whether a held
- * conversation may have come in that way, and `already` hears of the conversation that
- * is in the listed room under another name, which opens in place of a second. */
+ * conversation may have come in that way, and `standing` opens the conversation that is
+ * the listed room, whatever name it is held under, in place of a second. */
 export async function enterNamedRoom(
 	session: ManagedRoomsSession,
 	id: DirId,
 	name: string,
 	policy: RoomPolicy,
 	opening: ConversationOpening,
-	{ watch, named, peered, already }: {
+	{ watch, named, peered, standing }: {
 		/** Enter a listed room to watch it, which takes no name. */
 		watch: boolean;
 		/** Asks for the name that joining or making a room takes. Null makes no
 		 * room. */
 		named: (() => Promise<void>) | null;
 		peered: (row: ConversationIntent) => boolean;
-		already: (id: string) => void;
+		/** Open a room this session already holds. `elsewhere` when the listing
+		 * asked for is not the one it came in by. */
+		standing: (id: string, elsewhere: boolean) => Promise<void>;
 	},
 ): Promise<void> {
 	const signal = opening.signal;
-	const selected = (id: string) => opening.select(id);
 	const directory = () => session.current?.intent.directories.find((row) => row.id === id);
 	const refused = () => watch && session.actions.registrationFailure(id) != null;
 	// Naming a room is the first act on a directory this tab holds, so the
@@ -203,19 +184,13 @@ export async function enterNamedRoom(
 	const held = snapshot.intent.conversations.find((row) =>
 		row.kind === "room" && row.directory === id && row.publication === listed.id
 	);
-	if (held?.kind === "room") {
-		if (!watch) await takePart(session, held.id, "requested");
-		return await selected(held.id);
-	}
+	if (held != null) return await standing(held.id, false);
 	if (listed.offers == null) throw new LocalRefusal("needs-invitation");
 	if (listed.kind === "foreign" || snapshot.intent.conversations.some(peered)) {
-		const standing = await session.request((workspace) => workspace.standingInListed(id, listed.id));
-		if (standing != null) {
-			await selected(standing);
-			return already(standing);
-		}
+		const same = await session.request((workspace) => workspace.standingInListed(id, listed.id));
+		if (same != null) return await standing(same, true);
 	}
-	await selected(
+	await opening.select(
 		await session.actions.publicRoom(id, listed.name, listed.id, watch ? "watching" : "requested", opening),
 	);
 }

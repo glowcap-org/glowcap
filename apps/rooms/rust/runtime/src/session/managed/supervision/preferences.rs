@@ -153,7 +153,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					}
 				};
 				if !self.selected.matches(&snapshot.intent) {
-					return Ok(self.selected.awaits_successor(&snapshot.intent));
+					return Ok(false);
 				}
 				let Some(Lease::Room(seat)) = self.lease else {
 					return Ok(false);
@@ -318,7 +318,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						if !self.failed(failure).await? {
 							return Ok(false);
 						}
-						self.ready.send_replace(self.live.then_some(Ok(())));
+						self.ready.send_replace(self.live.get().then_some(Ok(())));
 						continue 'intent;
 					}
 					EffectStatus::Pending => {

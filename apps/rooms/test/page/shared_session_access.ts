@@ -89,7 +89,8 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.goto(`http://127.0.0.1:${httpPort}/`);
 		await observer.fill("#sessionSetupCapability", link);
 		await Promise.all([observer.waitForNavigation(), observer.click("#sessionAttach")]);
-		await observer.waitForSelector("#line[disabled]");
+		// The box with nothing typed in it folds away while it is closed.
+		await observer.waitForSelector("#line[disabled]", { state: "attached" });
 		await observer.locator("#roomList").getByText("mirror-one", { exact: true }).waitFor();
 		await access.locator("li.entry").filter({ hasText: "Page observer" }).getByRole("button", {
 			name: text.manage,
@@ -260,7 +261,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await editor.getByRole("radio", { name: /^Observer/ }).check();
 		await editor.getByRole("radio", { name: /^None/ }).check();
 		await editor.getByRole("button", { name: text.savePermissions, exact: true }).click();
-		await observer.waitForSelector("#line[disabled]");
+		await observer.waitForSelector("#line[disabled]", { state: "attached" });
 		await editor.getByRole("switch", { name: text.activeLabel, exact: true }).click();
 		await observer.locator(".session-paused-notice").waitFor().catch(async () =>
 			fail(

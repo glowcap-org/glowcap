@@ -1,5 +1,5 @@
 //! Identity inspection keeps the exact selected room behind source admission.
-use super::*;
+use super::{super::connection, *};
 use rooms_application::content::session::workspace;
 
 fn decoded(args: &[Argument]) -> Result<custody::Coordinate> {
@@ -18,31 +18,57 @@ pub(super) fn coordinate(args: &[Argument]) -> Result<custody::Coordinate> {
 	}
 	Ok(coordinate)
 }
-/// What a room identity read takes: a seat, or a way into a room. A way in says
-/// which room it opens before anyone goes in by it.
-pub(super) fn identified(args: &[Argument]) -> Result<custody::Coordinate> {
-	let coordinate = decoded(args)?;
-	match coordinate.role {
-		custody::Role::RoomSeat | custody::Role::RoomAccess | custody::Role::AcceptedAccess => Ok(coordinate),
-		_ => Err(refuse("room identity requires a room seat or a way into a room")),
-	}
+/// What a room identity read takes: a seat or a way into a room, which says
+/// which room it opens before anyone goes in by it, and optionally the seat or
+/// directory whose server it has to arrive from.
+pub(super) struct Identified {
+	room: custody::Coordinate,
+	beside: Option<custody::Coordinate>,
 }
-/// The seat or way in when a room or an invitation of the current intent
-/// selects it, or none when neither does.
-pub(super) fn identified_selection(
-	args: &[Argument],
-	intent: &workspace::Intent,
-) -> Result<Option<custody::Coordinate>> {
-	let selected = identified(args)?;
-	let held = intent.conversations.as_slice().iter().any(|row| {
-		matches!(row, workspace::Conversation::Room(room)
-			if room.seat.map(|key| custody::Coordinate::new(custody::Role::RoomSeat, key)) == Some(selected)
-				|| room.entrance() == Some(selected))
-	}) || intent.invitations.as_slice().iter().any(|invitation| {
-		matches!(invitation.authority, workspace::InvitationAuthority::RoomAccess(key)
-			if custody::Coordinate::new(custody::Role::RoomAccess, key) == selected)
-	});
-	Ok(held.then_some(selected))
+impl Identified {
+	pub(super) fn read(args: &[Argument]) -> Result<Self> {
+		use custody::Role;
+		let (room, beside) = match args {
+			[room] => (room, None),
+			[room, beside] => (room, Some(decoded(core::slice::from_ref(beside))?)),
+			_ => return Err(refuse("room identity takes one coordinate and at most one beside it")),
+		};
+		let room = decoded(core::slice::from_ref(room))?;
+		if !matches!(room.role, Role::RoomSeat | Role::RoomAccess | Role::AcceptedAccess) {
+			return Err(refuse("room identity requires a room seat or a way into a room"));
+		}
+		if beside.is_some_and(|beside| !matches!(beside.role, Role::RoomSeat | Role::DirectoryAccess)) {
+			return Err(refuse("room identity is read beside a room seat or a directory"));
+		}
+		Ok(Self { room, beside })
+	}
+	/// The references this read resolves, or none when the current intent
+	/// selects either of them nowhere.
+	pub(super) fn selected(&self, intent: &workspace::Intent) -> Option<impl Iterator<Item = custody::Coordinate>> {
+		let room = |coordinate| {
+			intent.conversations.as_slice().iter().any(|row| {
+				matches!(row, workspace::Conversation::Room(room)
+					if room.seat.map(|key| custody::Coordinate::new(custody::Role::RoomSeat, key)) == Some(coordinate)
+						|| room.entrance() == Some(coordinate))
+			})
+		};
+		let invitation = |coordinate| {
+			intent.invitations.as_slice().iter().any(|invitation| {
+				matches!(invitation.authority, workspace::InvitationAuthority::RoomAccess(key)
+					if custody::Coordinate::new(custody::Role::RoomAccess, key) == coordinate)
+			})
+		};
+		let directory = |coordinate| {
+			intent
+				.directories
+				.as_slice()
+				.iter()
+				.any(|row| custody::Coordinate::new(custody::Role::DirectoryAccess, row.access) == coordinate)
+		};
+		let held = (room(self.room) || invitation(self.room))
+			&& self.beside.is_none_or(|beside| room(beside) || directory(beside));
+		held.then(|| core::iter::once(self.room).chain(self.beside))
+	}
 }
 /// The seat when the current intent selects it in a room, or none when
 /// it does not. A request can name a seat the session's current intent does
@@ -81,33 +107,42 @@ pub(super) fn members_selection(args: &[Argument], intent: &workspace::Intent) -
 		.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat)))
 }
 /// One facade over the seat answers both identities: the manager's, and the
-/// room's public digest a steward governs. A way in answers the manager's
-/// alone. What the intent does not select is answered with `Void`.
-pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
+/// room's public digest a steward governs. A way in answers the manager's and
+/// the seat it offers. What the intent does not select is answered with
+/// `Void`, and so is a room that arrives from another server than the one it
+/// is read beside.
+pub(in crate::session::managed::content) fn invoke(
+	host: &glowcap::Host,
+	call: &mut Call<'_>,
+	input: Invocation<'_>,
+) -> Result<Argument> {
+	use rooms_application::room::{authority, queries};
 	let record = records::decode(input)?;
-	let Some(coordinate) = identified_selection(input.args, &record.intent)? else {
+	let asked = Identified::read(input.args)?;
+	if asked.selected(&record.intent).is_none() {
 		return Ok(Argument::Void);
+	}
+	let resolve = |call: &mut Call<'_>, coordinate| {
+		let field = record
+			.custody
+			.get(coordinate)
+			.ok_or_else(|| refuse("room identity custody is absent"))?;
+		records::reference(&field).resolve(call, input)
 	};
-	let field = record
-		.custody
-		.get(coordinate)
-		.ok_or_else(|| refuse("room identity custody is absent"))?;
-	let target = records::reference(&field).resolve(call, input)?;
-	let methods = [
-		ReadMethod {
-			verb: rooms_application::room::authority::MANAGED_IDENTITY,
-			results: &[],
-		},
-		ReadMethod {
-			verb: rooms_application::room::authority::ROOM_IDENTITY,
-			results: &[],
-		},
-	];
-	let answers = if coordinate.role == custody::Role::RoomSeat {
-		&methods[..]
+	let target = resolve(call, asked.room)?;
+	if let Some(beside) = asked.beside {
+		let beside = resolve(call, beside)?;
+		if !connection::same_exporter(host, call, &target, &beside)? {
+			return Ok(Argument::Void);
+		}
+	}
+	let read = |verb| ReadMethod { verb, results: &[] };
+	let second = if asked.room.role == custody::Role::RoomSeat {
+		authority::ROOM_IDENTITY
 	} else {
-		&methods[..1]
+		queries::OFFERS
 	};
-	call.disclose_reads_copying(&target, &[ReadInterface { methods: answers }], 0)
+	let methods = [read(authority::MANAGED_IDENTITY), read(second)];
+	call.disclose_reads_copying(&target, &[ReadInterface { methods: &methods }], 0)
 		.map(Argument::Reference)
 }

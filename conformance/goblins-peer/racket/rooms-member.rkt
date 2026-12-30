@@ -99,8 +99,8 @@
           (set-box! heard (list from text))
           (settle-when-both-done)))))
 
-   ;; The room answers subscribe with the membership seat, its kind, and the
-   ;; subject and files facets; the line is posted on the seat, never on the room.
+   ;; The room answers subscribe with the membership seat, its kind, the
+   ;; subject and files facets, and which room it is; the line is posted on the seat, never on the room.
    (define (join room)
      (on (<- room 'subscribe nick inbox)
          (lambda (answer)
@@ -110,7 +110,8 @@
                [(list (? live-refr? seat)
                       (or "observer" "participant")
                       (or (? void?) (? live-refr?))
-                      (or (? void?) (? live-refr?)))
+                      (or (? void?) (? live-refr?))
+                      (? string?))
                 seat]
                [_ #f]))
            (if seat

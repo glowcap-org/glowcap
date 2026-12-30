@@ -537,6 +537,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			if input.verb == "direct-route" {
 				return reads::direct_route(&owner.writer.host, call, input);
 			}
+			if input.verb == "room-identity-reader" {
+				return reads::room_identity(&owner.writer.host, call, input);
+			}
 			return reads::invoke(call, input);
 		}
 		if input.verb == "bridge-witnesses" {

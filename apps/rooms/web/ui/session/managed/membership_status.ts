@@ -13,7 +13,7 @@ import {
 	rememberJoinRefusal,
 } from "../../admission_feedback.ts";
 import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
-import { DIRECT_UNCERTAIN, REGISTRATION_UNCERTAIN } from "../../../../lib/failure_data.ts";
+import { DIRECT_UNCERTAIN } from "../../../../lib/failure_data.ts";
 import { refusedName } from "../../refused_name.ts";
 import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
 
@@ -107,6 +107,11 @@ export function membershipStatus(
 					// The room's own reason for ending a membership says more than its code.
 					const heard = code != null && joinStop(room) === code ? roomIssue(room) : "";
 					const said = heard || (code == null ? refusalText(error) : failureSaid(code));
+					if (room.membership.state === "joined") {
+						// The seat they watch from stands until the next one is granted.
+						store.setWatcherRefused(projection, room.key, { issue: said, code: code ?? "" });
+						continue;
+					}
 					store.setRoomMembership(projection, room.key, {
 						state: "unavailable",
 						issue: said,
@@ -133,8 +138,9 @@ export function membershipStatus(
 			// whether it answers.
 			const listing = failure.target.kind === "discovery" &&
 				projection.get().dirs.get(id)?.requestedNick === "";
-			// Any other failure is said as the directory being out of reach.
-			const known = code === REGISTRATION_UNCERTAIN ? code : refusedName(code);
+			// A failure that clears by itself is said as the directory being out
+			// of reach.
+			const known = failure.stands === true ? code : null;
 			if (listing || (registering && projection.get().dirs.has(id))) {
 				store.patchDir(projection, id, {
 					session: "disconnected",
@@ -152,8 +158,9 @@ export function membershipStatus(
 		previous = current;
 		for (const key of stopped) {
 			const room = store.getConv(projection, key);
-			const waits = room?.type === "room" && joinStop(room) != null;
-			if (waits && !nextStopped.has(key)) store.setRoomMembership(projection, key, { state: "joining" });
+			if (room?.type !== "room" || nextStopped.has(key)) continue;
+			if (joinStop(room) != null) store.setRoomMembership(projection, key, { state: "joining" });
+			else store.setWatcherRefused(projection, key, null);
 		}
 		stopped = nextStopped;
 		for (const key of unopened) {

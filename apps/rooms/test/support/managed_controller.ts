@@ -61,6 +61,7 @@ export function fixture(
 		current,
 		readBeforeSending: () => Promise.resolve(current),
 		readNow: () => Promise.resolve(current),
+		candidateBeforeSending: () => Promise.resolve(structuredClone(current)),
 		directoryRegistered: () => Promise.resolve(),
 		permits: () => true,
 		command: (name: string, args: string[] = []) => {
@@ -79,6 +80,8 @@ export function fixture(
 		onRelink: () => () => {},
 		actions: fakeHandle<ManagedActions>({
 			registrationFailure: () => undefined,
+			replace: () => Promise.resolve(),
+			retryMembership: () => Promise.resolve(),
 			publicRoom: (...args: unknown[]) => {
 				calls.push(["publicRoom", ...args.slice(0, 3)]);
 				return Promise.resolve("room");

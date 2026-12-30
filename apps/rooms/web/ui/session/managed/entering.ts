@@ -26,7 +26,8 @@ import { policyForRoomPreset, type RoomPolicy } from "../../room_policy.ts";
 import { convByPersistId, deliver, roomPublication, sysItem } from "../../store.ts";
 import { toast } from "../../store/chrome.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom, takePart } from "./named_room.ts";
+import { openJoined } from "./going_in.ts";
+import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
@@ -88,12 +89,17 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 		// nobody has.
 		const watchOnly = asked != null && "destination" in asked && asked.nick.kind === "none";
 		const watch = asked == null || watchOnly;
+		const standing = async (held: string, elsewhere: boolean) => {
+			let already = true;
+			if (watch) await opening.select(held);
+			else already = await openJoined(projection, session, held, opening);
+			if (elsewhere && already) sayAlreadyIn(projection, held);
+		};
 		// A room this session holds its own entrance to asks its directory
 		// nothing, so no wait holds it.
 		const saved = savedRoom(session, id, name);
 		if (saved != null) {
-			if (!watch) await takePart(session, saved, "requested");
-			await opening.select(saved);
+			await standing(saved, false);
 			return joinLanded(projection, id, name);
 		}
 		await admitted(
@@ -114,7 +120,7 @@ export function roomEntries(projection: PageProjection, session: ManagedRoomsSes
 						);
 						return listed == null || listed.kind === "foreign";
 					},
-					already: (held) => sayAlreadyIn(projection, held),
+					standing,
 				}).catch(givenUp(id, name, policy, opening));
 			},
 		);

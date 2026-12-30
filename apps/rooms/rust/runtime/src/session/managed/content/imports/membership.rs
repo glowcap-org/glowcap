@@ -1,5 +1,6 @@
 //! A participant may install only the seat and facets its original join
-//! returned, in the still-empty membership of that same room and callback.
+//! returned, in that same room and callback. They take the place of the
+//! room's present seat, if it has one.
 use super::*;
 use rooms_application::content::session::results::Membership;
 
@@ -41,7 +42,8 @@ impl Request<'_> {
 			.room(text(id)?)
 			.ok_or_else(|| refuse("original membership room was removed"))?;
 		let callback = serde_json::from_str(text(callback)?).map_err(|_| refuse("invalid original room callback"))?;
-		if room.inbox != Some(callback) {
+		// A write asked again after it landed finds its callback on the seat.
+		if room.entering != Some(callback) && room.inbox != Some(callback) {
 			return Err(refuse("original membership callback was replaced"));
 		}
 		let pair = |coordinate: Coordinate| {
@@ -87,13 +89,21 @@ impl Request<'_> {
 		else {
 			return Ok(false);
 		};
-		if current.seat.is_some()
-			|| current.subject.is_some()
-			|| current.files.is_some()
-			|| current.inbox.is_none()
+		let held = [
+			current.seat.map(|key| Coordinate::new(custody::Role::RoomSeat, key)),
+			current
+				.subject
+				.map(|key| Coordinate::new(custody::Role::RoomSubject, key)),
+			current.files.map(|key| Coordinate::new(custody::Role::RoomFiles, key)),
+			current.inbox.map(|key| Coordinate::new(custody::Role::RoomInbox, key)),
+		];
+		if current.entering.is_none()
 			|| next.seat.is_none()
 			|| replacement.source.is_some()
-			|| !replacement.releases.is_empty()
+			|| !replacement
+				.releases
+				.iter()
+				.all(|release| held.contains(&Some(*release)))
 		{
 			return Ok(false);
 		}
@@ -104,8 +114,11 @@ impl Request<'_> {
 				.any(|target| Some(target.borrowed().coordinate()) == coord)
 		};
 		if !contains(current.entrance())
-			|| !contains(current.inbox.map(|key| Coordinate::new(custody::Role::RoomInbox, key)))
-		{
+			|| !contains(
+				current
+					.entering
+					.map(|key| Coordinate::new(custody::Role::RoomInbox, key)),
+			) {
 			return Ok(false);
 		}
 		let destinations = [
@@ -122,7 +135,12 @@ impl Request<'_> {
 		let Outcome::Committed { result, retained } = &receipt.outcome else {
 			return Ok(false);
 		};
-		// The room decides what a seat may do, so the row may only repeat it.
+		let original = original_text(text(self.intent)?)?;
+		let [_, _, _, _, nick, _] = original.as_slice() else {
+			return Ok(false);
+		};
+		// The room decides what a seat may do and the join named it, so the
+		// row may only repeat both.
 		let answered: Membership = serde_json::from_str(
 			result
 				.text()
@@ -130,9 +148,22 @@ impl Request<'_> {
 				.ok_or_else(|| refuse("invalid membership result"))?,
 		)
 		.map_err(|_| refuse("invalid membership result"))?;
-		if next.seat_kind.take() != Some(answered.kind) {
+		if next.seat_kind != Some(answered.kind)
+			|| next.identity != Some(answered.identity)
+			|| next.watching != text(nick)?.is_empty()
+			|| next.inbox != current.entering
+			|| next.entering.is_some()
+		{
 			return Ok(false);
 		}
+		next.seat = current.seat;
+		next.seat_kind = current.seat_kind;
+		next.watching = current.watching;
+		next.identity.clone_from(&current.identity);
+		next.subject = current.subject;
+		next.files = current.files;
+		next.inbox = current.inbox;
+		next.entering = current.entering;
 		if destinations.iter().flatten().count() != self.selections.len()
 			|| self.selections.len() != retained.as_slice().len()
 		{
@@ -163,14 +194,14 @@ mod tests {
 	/// A participant submits the workspace row itself, so the row's claim about
 	/// its seat has to be the room's own answer.
 	#[test]
-	fn a_joined_row_repeats_the_kind_of_seat_the_room_gave() {
+	fn a_joined_row_repeats_the_seat_the_room_gave() {
 		let mut record = record();
 		let workspace::Conversation::Room(room) = &mut record.intent.conversations.as_mut_slice()[0] else {
 			panic!("the fixture holds a room");
 		};
 		room.seat = None;
-		room.inbox = Some(key(1));
-		let canonical = r#"["join",1,"joinRoom"]"#;
+		room.entering = Some(key(1));
+		let canonical = r#"["join",1,"joinRoom",["room","ada","{}"]]"#;
 		let mut receipt = receipt(
 			canonical,
 			vec![
@@ -185,7 +216,7 @@ mod tests {
 			],
 		);
 		let answer = serde_json::json!({
-			"kind": "observer", "seat": coordinate(Role::RoomSeat, 1).key, "subject": null, "files": null
+			"kind": "observer", "seat": coordinate(Role::RoomSeat, 1).key, "subject": null, "files": null, "identity": "garden"
 		});
 		receipt.outcome = Outcome::Committed {
 			result: Text::new(answer.to_string().into()).unwrap(),
@@ -195,13 +226,16 @@ mod tests {
 			})])
 			.unwrap(),
 		};
-		let admitted = |kind: Option<MembershipKind>| {
+		let admitted = |kind: Option<MembershipKind>, watching: bool, identity: &str| {
 			let mut candidate = record.intent.clone();
 			let workspace::Conversation::Room(room) = &mut candidate.conversations.as_mut_slice()[0] else {
 				panic!("the fixture holds a room");
 			};
 			room.seat = Some(key(9));
 			room.seat_kind = kind;
+			room.watching = watching;
+			room.identity = Some(Text::new(identity.into()).unwrap());
+			room.inbox = room.entering.take();
 			let request = Request {
 				operation: rooms_application::session::state::OperationId::new("join".into()).unwrap(),
 				intent: &canonical.into(),
@@ -222,8 +256,16 @@ mod tests {
 				.membership_delta(&record, &receipt, &replacement, "room", &mut candidate)
 				.unwrap()
 		};
-		assert!(admitted(Some(MembershipKind::Observer)));
-		assert!(!admitted(Some(MembershipKind::Participant)));
-		assert!(!admitted(None));
+		assert!(admitted(Some(MembershipKind::Observer), false, "garden"));
+		assert!(!admitted(Some(MembershipKind::Participant), false, "garden"));
+		assert!(!admitted(None, false, "garden"));
+		assert!(
+			!admitted(Some(MembershipKind::Observer), true, "garden"),
+			"the join named its seat"
+		);
+		assert!(
+			!admitted(Some(MembershipKind::Observer), false, "orchard"),
+			"another room answered"
+		);
 	}
 }

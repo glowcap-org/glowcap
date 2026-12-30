@@ -79,7 +79,8 @@ export interface AddField {
 		 * the room can be. */
 		watch: string;
 		value: string;
-		roomPreset: RoomPreset;
+		/** Null for a pasted room link, which carries its own way in. */
+		roomPreset: RoomPreset | null;
 		/** Whether that standing is the room's own rather than a choice: set for
 		 * a name a directory already answers to. The control still shows the
 		 * standing, so a reader can see what they would be walking into. */
@@ -185,7 +186,7 @@ export function NamePanel(
 	// keeps its own ephemeral state, which closing still empties.
 	const value = link?.value ?? localValue;
 	const standing = link == null ? standingOf?.(value) : undefined;
-	const roomPreset = link?.roomPreset ?? standing ?? localRoomPreset;
+	const roomPreset = link != null ? link.roomPreset : standing ?? localRoomPreset;
 	const accessFixed = link?.accessFixed ?? standing !== undefined;
 	const [refused, setRefused] = useState("");
 	// A refusal answers the name and access it was given, so changing either
@@ -293,7 +294,8 @@ export function NamePanel(
 		(opener?.isConnected ? opener : toggle())?.focus();
 	};
 
-	const mark = roomPreset === "open" ? sigil : roomMarkGlyph(roomPreset, 13);
+	const mark = roomPreset == null || roomPreset === "open" ? sigil : roomMarkGlyph(roomPreset, 13);
+	const choosesAccess = canChooseAccess === true && roomPreset != null;
 	return (
 		<div id={id} ref={panel} className={showing ? "newroom show" : "newroom"} data-dir={where?.mark}>
 			<Said id={id + "Why"} kind="failure">{refused}</Said>
@@ -306,7 +308,7 @@ export function NamePanel(
 				   blur the field and put the panel away on the way to its own
 				   control. */
 			}
-			{canChooseAccess === true
+			{choosesAccess
 				? (
 					<JoinPrefix
 						className="newroom-private"
@@ -314,7 +316,7 @@ export function NamePanel(
 						label={accessFixed
 							? joinAccessFixedLabel(roomPreset, value || JOIN_DEFAULT_ROOM)
 							: joinAccessLabel(roomPreset, nextRoomPreset(roomPreset))}
-						disabled={accessFixed}
+						fixed={accessFixed}
 						onMouseDown={(event) => event.preventDefault()}
 						onClick={() => {
 							setRoomPreset(nextRoomPreset(roomPreset));
@@ -328,7 +330,7 @@ export function NamePanel(
 			<input
 				id={id + "Input"}
 				ref={field}
-				placeholder={canChooseAccess === true ? roomNamePlaceholder(roomPreset) : placeholder}
+				placeholder={choosesAccess ? roomNamePlaceholder(roomPreset) : placeholder}
 				enterKeyHint="go"
 				aria-label={label}
 				maxLength={max}
@@ -411,7 +413,8 @@ export function NamePanel(
 						return;
 					}
 					const named = value;
-					if (!named) return;
+					// Only a pasted link has no kind, and its own form went above.
+					if (!named || roomPreset == null) return;
 					if (named.length > max) {
 						setRefused(tooLong(noun, max, "characters"));
 						return;

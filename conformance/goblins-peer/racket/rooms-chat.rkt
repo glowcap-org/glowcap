@@ -120,7 +120,8 @@
   (printf "~a~n" (apply format parts)))
 
 ;; Subscribe to `room` and make its membership the current seat. The room
-;; answers `subscribe` with the seat, its kind, and the subject and files facets;
+;; answers `subscribe` with the seat, its kind, the subject and files facets,
+;; and which room it is;
 ;; every later membership verb (post, leave) goes to the seat, and the welcome
 ;; and the roster arrive on the inbox.
 (define (enter-room room name #:then [then void])
@@ -131,7 +132,8 @@
              [(list (? live-refr? seat)
                     (or "observer" "participant")
                     (or (? void?) (? live-refr?))
-                    (or (? void?) (? live-refr?)))
+                    (or (? void?) (? live-refr?))
+                    (? string?))
               seat]
              [_ #f])
            => (lambda (seat)

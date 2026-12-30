@@ -89,17 +89,6 @@ pub(super) fn references(input: Invocation<'_>, record: &content::MetadataRecord
 		})
 		.collect()
 }
-/// The operator and seat must be exported by one actual session. `None` does
-/// not prove locality: `connection::exporter` reports it for a local reference
-/// and for a stale one alike. Two `None` values pass here, and a stale seat then
-/// fails its identity read before any operator call.
-fn same_exporter(left: Option<glowcap::Session>, right: Option<glowcap::Session>) -> bool {
-	match (left, right) {
-		(Some(left), Some(right)) => left.same_session(&right),
-		(None, None) => true,
-		_ => false,
-	}
-}
 pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	owner: &Rc<State<P>>,
 	call: &mut Call<'_>,
@@ -118,11 +107,9 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 	let operator = resolve(call, selected.operator)?;
 	let seat = resolve(call, selected.seat)?;
 	let host = &owner.writer.host;
-	let affine = same_exporter(
-		connection::exporter(host, call, &operator)?,
-		connection::exporter(host, call, &seat)?,
-	);
-	if !affine {
+	// Two stale references read as one session, and the seat then fails its
+	// identity read before any operator call.
+	if !connection::same_exporter(host, call, &operator, &seat)? {
 		return Err(loam::refusal("operator and room seat belong to different sessions"));
 	}
 	let entrance = selected

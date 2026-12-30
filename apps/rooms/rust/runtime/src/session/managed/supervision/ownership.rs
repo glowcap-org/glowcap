@@ -120,16 +120,15 @@ impl<P: Tasks> Budget<P> {
 			.ok_or_else(|| glowcap::loam::refusal("the direct thread inbox is unavailable"))
 	}
 
-	/// The room put this membership out. `why` stands until the person asks to
-	/// go back in.
-	pub(in crate::session::managed) fn room_ended(&self, inbox: custody::FieldKey<custody::RoomInbox>, why: Error) {
+	/// The room put this membership out. Its worker says so in the saved row,
+	/// so nothing goes back in until the person asks.
+	pub(in crate::session::managed) fn room_ended(&self, inbox: custody::FieldKey<custody::RoomInbox>) {
 		let tasks = self.tasks.borrow();
 		for worker in tasks.values() {
 			if let Some(owner) = &worker.retirement
 				&& owner.room.is_some_and(|(callback, _)| callback == inbox)
 			{
-				worker.ready.send_replace(Some(Err(why)));
-				owner.room_ended.notify_one();
+				owner.end();
 				return;
 			}
 		}
@@ -356,6 +355,8 @@ pub(in crate::session::managed) struct Signals {
 	pub stopping: watch::Receiver<bool>,
 	pub retrying: watch::Receiver<u64>,
 	pub finished: watch::Sender<Option<Result<()>>>,
+	/// Set by a membership worker while it holds what it was started for.
+	pub live: Rc<Cell<bool>>,
 }
 /// One task owner serves both membership and workspace observation. Views
 /// request retirement. The registry retains the actual task until its cleanup
@@ -380,6 +381,8 @@ where
 	let (finished, _) = watch::channel(None);
 	let ended = finished.clone();
 	let active = Rc::new(Cell::new(true));
+	let live = Rc::new(Cell::new(false));
+	let held = live.clone();
 	let charge = Charge::new(budget, id.clone(), active.clone());
 	let completion = finished.clone();
 	let task = platform.spawn(async move {
@@ -388,6 +391,7 @@ where
 			stopping,
 			retrying,
 			finished,
+			live: held,
 		})
 		.await;
 		drop(charge);
@@ -412,5 +416,6 @@ where
 		ready: readiness,
 		ended,
 		active,
+		live,
 	}
 }

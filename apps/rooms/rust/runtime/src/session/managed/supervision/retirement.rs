@@ -75,13 +75,30 @@ impl Owner {
 	}
 	pub(in crate::session::managed) fn ready(&self, target: Ref) -> Result<()> {
 		*self.lifetime.borrow_mut() = exporter(&self.host, &target)?;
-		*self.outcome.borrow_mut() = Outcome::Ready(target);
+		// The room can end a membership before its admission is recorded here.
+		if !matches!(*self.outcome.borrow(), Outcome::Closed) {
+			*self.outcome.borrow_mut() = Outcome::Ready(target);
+		}
 		self.changed.notify_waiters();
 		Ok(())
 	}
 	pub(in crate::session::managed) fn absent(&self) {
 		*self.outcome.borrow_mut() = Outcome::Absent;
 		self.changed.notify_waiters();
+	}
+	/// The peer granted this admission in an `answer` this side cannot read.
+	/// The seat or name is the first capability in it, and giving that back at
+	/// once keeps nobody on a roster they were told they are not on.
+	pub(in crate::session::managed) fn give_back(&self, answer: &Argument) {
+		let granted = answer.as_list().into_iter().flatten().find_map(|field| match field {
+			Argument::Reference(granted) => Some(granted),
+			_ => None,
+		});
+		if let Some(granted) = granted {
+			// best-effort: one that is not delivered lasts until its connection ends
+			let _ = self.host.tell(granted, rooms_application::protocol_data::LEAVE, &[]);
+		}
+		self.absent();
 	}
 	pub(in crate::session::managed) fn unknown(&self, error: glowcap::Error) {
 		*self.outcome.borrow_mut() = Outcome::Unknown(error);
@@ -113,6 +130,14 @@ impl Owner {
 	}
 	pub(super) fn begin_close(&self) {
 		self.closing.set(true);
+	}
+	/// The room ended this membership by its own word, so there is no seat left
+	/// to leave.
+	pub(super) fn end(&self) {
+		self.begin_close();
+		*self.outcome.borrow_mut() = Outcome::Closed;
+		self.changed.notify_waiters();
+		self.room_ended.notify_one();
 	}
 	pub(in crate::session::managed) fn observe(&self, session: Option<glowcap::Session>) -> Result<()> {
 		let Some(session) = session else { return Ok(()) };

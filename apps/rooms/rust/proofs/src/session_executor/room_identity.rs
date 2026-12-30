@@ -87,7 +87,7 @@ pub(super) async fn run() {
 			owner.import(access, source.clone(), None).await.unwrap();
 			owner.import(requests::coordinate(custody::Role::SessionAccess, 1), source.clone(), None).await.unwrap();
 			owner.import(requests::coordinate(custody::Role::DirectoryAccess, 1), source.clone(), None).await.unwrap();
-			let row = serde_json::json!({"kind":"room", "id":"conversation", "directory":"directory", "name":"room", "access":access.key, "seat":seat.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
+			let row = serde_json::json!({"kind":"room", "id":"conversation", "directory":"directory", "name":"room", "access":access.key, "seat":seat.key, "identity":"manager-identity", "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
 			let mut original = Intent::empty();
 			original.directories = serde_json::from_value(serde_json::json!([{"id":"directory", "access":key::<custody::DirectoryAccess>(), "home":true, "nick":"peer", "nickAllocation":"exact", "standing":null}])).unwrap();
 			original.conversations = serde_json::from_str(&serde_json::json!([row]).to_string()).unwrap();
@@ -113,6 +113,7 @@ pub(super) async fn run() {
 					match verb {
 						"called" => Ok(Argument::String(called.into())),
 						"managedRoomIdentity" => Ok(Argument::String(identity.into())),
+						"membershipKind" => Ok(Argument::String("participant".into())),
 						_ => Err(format!("the entrance fixture has no method {verb}")),
 					}
 				}).unwrap()

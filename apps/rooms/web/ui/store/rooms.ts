@@ -99,6 +99,17 @@ export function roomPolicyPending(state: Pick<State, "convs">, name: string): bo
 	return false;
 }
 
+/** Say, or with null take back, why the watcher of room `key` was not let join. */
+export function setWatcherRefused(
+	projection: PageProjection,
+	key: string,
+	refused: { readonly issue: string; readonly code: string } | null,
+): void {
+	const conv = getConv(projection, key);
+	if (conv?.type !== "room" || conv.membership.state !== "joined") return;
+	setRoomMembership(projection, key, { ...conv.membership, refused: refused ?? undefined });
+}
+
 /** Move room `key` to `next`, dropping what only its last membership held. A
  * room already there keeps the object, and so the seat, it has. */
 export function setRoomMembership(projection: PageProjection, key: string, next: RoomMembership): void {
@@ -108,7 +119,9 @@ export function setRoomMembership(projection: PageProjection, key: string, next:
 	if (
 		last.state === next.state &&
 		(last.state !== "unavailable" || next.state !== "unavailable" ||
-			(last.issue === next.issue && last.stopped === next.stopped))
+			(last.issue === next.issue && last.stopped === next.stopped)) &&
+		(last.state !== "joined" || next.state !== "joined" ||
+			(last.refused?.issue === next.refused?.issue && last.refused?.code === next.refused?.code))
 	) return;
 	if (next.state !== "joined") {
 		retireRoomLineIds(projection, key);

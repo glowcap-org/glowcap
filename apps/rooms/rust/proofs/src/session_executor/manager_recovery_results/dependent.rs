@@ -57,7 +57,7 @@ impl Rig {
 		}
 		let mut row = room_json(Some(entrance), None, None);
 		row["id"] = "joinroom".into();
-		row["inbox"] = serde_json::to_value(inbox.key).unwrap();
+		row["entering"] = serde_json::to_value(inbox.key).unwrap();
 		let mut intent = self.intent.clone();
 		let mut rows = intent.conversations.as_slice().to_vec();
 		rows.push(serde_json::from_str(&row.to_string()).unwrap());

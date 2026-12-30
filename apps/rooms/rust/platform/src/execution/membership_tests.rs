@@ -150,6 +150,7 @@ async fn membership_scenario() {
 						},
 						subject.clone().map(Argument::Reference).unwrap_or(Argument::Void),
 						Argument::Void,
+						"room".into(),
 					]))
 				})
 				.unwrap(),

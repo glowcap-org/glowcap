@@ -167,6 +167,7 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 					kind.as_str().into(),
 					Argument::Void,
 					Argument::Void,
+					state.room.publication_id().into(),
 				]))
 			}
 			_ => Err(format!("IRC bridge room has no method {verb}")),

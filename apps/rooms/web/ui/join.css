@@ -284,6 +284,10 @@
 .join-prefix {
 	color: var(--ink-soft);
 }
+/* A mark that only states the access, with nothing under way to wait for. */
+.join-prefix[aria-disabled="true"] {
+	cursor: default;
+}
 .join-prefix-dir {
 	color: var(--dir-mark, var(--ink-soft));
 }

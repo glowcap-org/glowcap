@@ -1,7 +1,7 @@
 //! Replies available from a room entrance before any membership is acquired.
 use super::{ArgumentView, authority::Reply, policy::RoomPolicy};
 
-pub use crate::protocol_data::{CALLED, PRIVATE, ROOM_POLICY as POLICY};
+pub use crate::protocol_data::{CALLED, MEMBERSHIP_KIND as OFFERS, PRIVATE, ROOM_POLICY as POLICY};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

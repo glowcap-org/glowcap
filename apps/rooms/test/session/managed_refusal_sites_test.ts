@@ -176,7 +176,6 @@ Deno.test("the join-link command returns the catalog refusal without a second se
 		session,
 		managedRoomActions(page, session),
 		() => Promise.resolve(),
-		() => Promise.resolve(),
 		() => Promise.resolve(""),
 		() => Promise.reject(new Error("no link is entered")),
 	);

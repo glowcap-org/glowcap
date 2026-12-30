@@ -29,7 +29,7 @@ Deno.test("the name a directory knows its reader by leaves the nickname choice a
 		store.openDir(f.page.projection, f.id, f.route);
 		f.current.intent.directories[0].nickAllocation = "automatic";
 		const held = { requestedNick: "ada", requestedAllocation: "automatic" } as const;
-		store.patchDir(f.page.projection, f.id, { ...held, nick: "ada-2" });
+		store.patchDir(f.page.projection, f.id, { ...held, nick: "ada-2", session: "connected" });
 		for (const nick of [{ kind: "none" }, { kind: "exact", name: "ada-2" }] as const) {
 			assertEquals(await f.controller.reachDirectory(f.route, nick), "");
 		}

@@ -916,7 +916,8 @@
         null,
         {
           "capability": true
-        }
+        },
+        "garden"
       ],
       "result": {
         "kind": "participant",
@@ -933,7 +934,8 @@
         {
           "capability": true
         },
-        null
+        null,
+        "garden"
       ],
       "result": {
         "kind": "observer",
@@ -948,7 +950,8 @@
         },
         "other",
         null,
-        null
+        null,
+        "garden"
       ],
       "result": null
     },
@@ -957,7 +960,8 @@
         null,
         "participant",
         null,
-        null
+        null,
+        "garden"
       ],
       "result": null
     },
@@ -968,7 +972,8 @@
         },
         "participant",
         4,
-        null
+        null,
+        "garden"
       ],
       "result": null
     },
@@ -979,7 +984,8 @@
         },
         "participant",
         null,
-        4
+        4,
+        "garden"
       ],
       "result": null
     },
@@ -1014,6 +1020,45 @@
         "bad",
         "observer",
         null,
+        null,
+        "garden"
+      ],
+      "result": null
+    },
+    {
+      "answer": [
+        {
+          "capability": true
+        },
+        "participant",
+        null,
+        {
+          "capability": true
+        }
+      ],
+      "result": null
+    },
+    {
+      "answer": [
+        {
+          "capability": true
+        },
+        "participant",
+        null,
+        null,
+        ""
+      ],
+      "result": null
+    },
+    {
+      "answer": [
+        {
+          "capability": true
+        },
+        "participant",
+        null,
+        null,
+        "garden",
         null
       ],
       "result": null

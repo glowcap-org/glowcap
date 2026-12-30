@@ -55,8 +55,13 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 				&mut row.lines
 			}
 			workspace::Conversation::Room(row) => {
-				changed |= row.seat.is_some() || row.subject.is_some() || row.files.is_some() || row.inbox.is_some();
+				changed |= row.seat.is_some()
+					|| row.subject.is_some()
+					|| row.files.is_some()
+					|| row.inbox.is_some()
+					|| row.entering.is_some();
 				row.seat_kind = None;
+				row.watching = false;
 				if let Some(key) = row.seat.take() {
 					record
 						.custody
@@ -72,7 +77,7 @@ pub(super) fn invoke(call: &mut loam::Call<'_>, input: loam::Invocation<'_>, roo
 						.custody
 						.remove(custody::Coordinate::new(custody::Role::RoomFiles, key));
 				}
-				if let Some(key) = row.inbox.take() {
+				for key in [row.inbox.take(), row.entering.take()].into_iter().flatten() {
 					record
 						.custody
 						.remove(custody::Coordinate::new(custody::Role::RoomInbox, key));

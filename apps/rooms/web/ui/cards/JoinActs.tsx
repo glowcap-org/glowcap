@@ -69,7 +69,7 @@ export function JoinActs({ act, ways, running, canInteract, nameTaken, held, wai
 					busy={running === "act"}
 					busyLabel={busy}
 					disabled={!canInteract || nameTaken || running === "watch"}
-					aria-disabled={waiting || undefined}
+					aria-disabled={(waiting && act !== "open") || undefined}
 					stopId="joinStop"
 					stopLabel={stop}
 					onStop={onStop}
@@ -90,7 +90,7 @@ export function JoinActs({ act, ways, running, canInteract, nameTaken, held, wai
 					busy={running === "watch"}
 					busyLabel={joinOpening}
 					disabled={!canInteract || running === "act"}
-					aria-disabled={waiting || undefined}
+					aria-disabled={(waiting && !held) || undefined}
 					stopId="watchStop"
 					stopLabel={joinStopOpening}
 					onStop={onStop}

@@ -38,6 +38,24 @@ impl Error {
 			_ => false,
 		}
 	}
+	/// This failure as the catalog entry it names, or none when it names none.
+	pub fn catalogued(&self) -> Option<Self> {
+		match self {
+			Self::Peer(error) => error
+				.failure()
+				.map(|failure| Self::coded(failure.code, failure.detail.to_owned())),
+			Self::Cleanup { primary, .. } => primary.catalogued(),
+			Self::Context { source, .. } => source.catalogued(),
+			_ => None,
+		}
+	}
+	/// [`Self::answered`] for the failure a request ended with, before a receipt
+	/// keeps its line. Only a line the peer itself wrote is its answer.
+	pub(crate) fn answered_by_peer(error: &glowcap::Error) -> bool {
+		error
+			.application_message()
+			.is_some_and(|line| Self::from(rooms_glowcap::client::Error::Observation(line.into())).answered())
+	}
 	/// The retry condition of a failure that stands until something changes,
 	/// or none when the recovery timer owns the next attempt. A catalog code
 	/// names the change it waits for, and one that asks for a retry soon

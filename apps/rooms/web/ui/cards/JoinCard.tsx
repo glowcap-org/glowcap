@@ -12,7 +12,7 @@ import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useContext, useEffect, useRef, useState } from "react";
 import { SurfaceShown } from "../async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
@@ -91,6 +91,8 @@ import { useUnsavedForm } from "../commitment.tsx";
 import { JOIN_FORM } from "../settings/change_groups.ts";
 import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
 import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";
+
+const needsInvitation = refusalText(new LocalRefusal("needs-invitation"));
 
 /** The card is titled by what its buttons do. */
 const ACT_TITLES = { connect: joinTitleConnect, create: joinTitleCreate, open: joinTitleOpen } as const;
@@ -218,6 +220,8 @@ export const JoinCard = memo(function JoinCard(
 				browser.editJoin(SPENT_JOIN);
 				return null;
 			}
+			// Nothing else on the card can let the reader in, so no name is asked.
+			if (submitted.invited) return { field: "room", text: needsInvitation };
 			const goesBy: JoinName = watching || typedNick === ""
 				? { kind: "none" }
 				: { kind: "exact", name: typedNick };
@@ -376,7 +380,7 @@ export const JoinCard = memo(function JoinCard(
 	const roomOffered = useRef<HTMLDivElement>(null);
 	const suggest = useSuggest({
 		id: "room",
-		label: asLink ? joinCallIt : roomFieldLabel(standing),
+		label: standing == null ? joinCallIt : roomFieldLabel(standing),
 		offers: roomOffers,
 		value: room,
 		sigil: "#",
@@ -402,11 +406,13 @@ export const JoinCard = memo(function JoinCard(
 				// this card shows needs no press. Under the phone's list nothing
 				// shows it, so the press is answered there without being sent.
 				onSubmit={(event) => {
-					if (asking.current || (cooldown > 0 && shown)) return event.preventDefault();
+					const watches = ways === "watch" ||
+						new FormData(event.currentTarget, pressedWith(event)).has(WATCH_FIELD);
+					// Opening a room this tab holds asks its directory nothing.
+					const asks = act !== "open" && !(held && watches);
+					if (asking.current || (asks && cooldown > 0 && shown)) return event.preventDefault();
 					asking.current = true;
-					setWatching(
-						ways === "watch" || new FormData(event.currentTarget, pressedWith(event)).has(WATCH_FIELD),
-					);
+					setWatching(watches);
 				}}
 			>
 				<div className="join-body">
@@ -455,16 +461,17 @@ export const JoinCard = memo(function JoinCard(
 						<div className="join-room-step" hidden={reaching}>
 							<Field
 								id="room"
-								label={asLink ? joinCallIt : roomFieldLabel(standing)}
+								label={standing == null ? joinCallIt : roomFieldLabel(standing)}
+								hint={resolved.invited ? needsInvitation : undefined}
 								said={standingError?.field === "room" ? standingError.text : undefined}
 							>
 								{(wiring) => (
 									<div className="join-field-wrap" ref={roomWrap}>
 										<JoinField invalid={wiring.invalid}>
-											{asLink ? undefined : (
+											{standing == null ? undefined : (
 												<JoinPrefix
 													id="joinPrivate"
-													disabled={resolved.fixed}
+													fixed={resolved.fixed}
 													// One answer drives both halves of this control. Keying the
 													// label and the disabled state to separate conditions is how
 													// they come to say different things about one question.

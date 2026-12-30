@@ -73,11 +73,10 @@ pub(super) async fn run(
 	assigned.directories.as_mut_slice()[0].assigned_nick =
 		Some(rooms_application::fields::Text::new("assigned".into()).unwrap());
 	owner.replace_workspace(&assigned).await.unwrap();
+	// A person given another name hears the room under the old one until the
+	// next seat is theirs.
 	for callback in &callbacks {
-		assert!(
-			host.send(callback, "notify", &[]).await.is_err(),
-			"assignment fences old room callbacks before reconciliation"
-		);
+		host.send(callback, "notify", &[]).await.unwrap();
 	}
 	let report = memberships
 		.reconcile(owner, &assigned, "ocapn://member.id", &mut entropy, |_| {
@@ -99,6 +98,12 @@ pub(super) async fn run(
 		prior + 4,
 		"each room subscribes once with the assigned identity"
 	);
+	for callback in &callbacks {
+		assert!(
+			host.send(callback, "notify", &[]).await.is_err(),
+			"the seat taken over from is heard no more"
+		);
+	}
 	let directory_access = owner
 		.restore_custody(&[requests::coordinate(custody::Role::DirectoryAccess, 1)])
 		.await
@@ -119,10 +124,7 @@ pub(super) async fn run(
 	reregistered.directories.as_mut_slice()[0].name = Some(registration.key.retag());
 	owner.replace_workspace(&reregistered).await.unwrap();
 	for callback in &callbacks {
-		assert!(
-			host.send(callback, "notify", &[]).await.is_err(),
-			"registration replacement fences the old seat even when its nickname is unchanged"
-		);
+		host.send(callback, "notify", &[]).await.unwrap();
 	}
 	let report = memberships
 		.reconcile(owner, &reregistered, "ocapn://member.id", &mut entropy, |_| {
@@ -140,6 +142,12 @@ pub(super) async fn run(
 	);
 	assert_eq!(report.ready, 2);
 	assert_eq!(joins.get(), prior + 6);
+	for callback in &callbacks {
+		assert!(
+			host.send(callback, "notify", &[]).await.is_err(),
+			"a new registration takes a new seat, even under the same nickname"
+		);
+	}
 	let installed = workspace.snapshot().await.unwrap().intent;
 	callbacks = room_callbacks(owner, &installed).await;
 	let mut departed = installed;
@@ -160,7 +168,7 @@ pub(super) async fn run(
 	host.send(&callbacks[1], "notify", &[]).await.unwrap();
 	assert_eq!(
 		received.get(),
-		5,
+		9,
 		"one cancellation cannot retire a sibling observation"
 	);
 	memberships.close().await.unwrap();

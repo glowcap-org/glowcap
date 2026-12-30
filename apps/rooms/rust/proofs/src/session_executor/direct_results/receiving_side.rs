@@ -76,7 +76,7 @@ pub(super) async fn run(host: &Host, owner: &managed::Session<Platform>, root: &
 			"{refusal}"
 		);
 	};
-	let shape = "a private continuation installs one inbox or retires a lost connection";
+	let shape = "a private continuation installs one inbox or retires a lost or ended connection";
 	let inbox_role = custody::Role::DirectInbox;
 	// A collaborator's own acquisition needs custody management, only the
 	// session root witnesses the private channel, and the session writes only

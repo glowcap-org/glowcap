@@ -44,9 +44,8 @@ enum Selection {
 		accepted: Option<custody::FieldKey<custody::AcceptedAccess>>,
 		public_entry: Option<workspace::PublicEntry>,
 		publication: Option<Text<128, true>>,
-		seat: Option<custody::FieldKey<custody::RoomSeat>>,
-		subject: Option<custody::FieldKey<custody::RoomSubject>>,
-		files: Option<custody::FieldKey<custody::RoomFiles>>,
+		/// The callback of the join this worker makes. A seat the row already
+		/// holds may change or end meanwhile without touching that join.
 		inbox: Option<custody::FieldKey<custody::RoomInbox>>,
 		source: custody::FieldKey<custody::SessionAccess>,
 	},
@@ -103,7 +102,15 @@ impl Selection {
 	}
 	fn matches(&self, intent: &workspace::Intent) -> bool {
 		match self {
-			Self::Direct { id, directory, peer, access, introduction, inbox, source } => intent.conversations.as_slice().iter().any(|row| {
+			Self::Direct {
+				id,
+				directory,
+				peer,
+				access,
+				introduction,
+				inbox,
+				source,
+			} => intent.conversations.as_slice().iter().any(|row| {
 				matches!(row, workspace::Conversation::Direct(row) if row.id == *id && !row.closed
 					&& row.directory == *directory && row.peer == *peer && (introduction.is_some() || row.access == *access)
 					&& row.introduction == *introduction
@@ -134,15 +141,13 @@ impl Selection {
 				accepted,
 				public_entry,
 				publication,
-				seat,
-				subject,
-				files,
 				inbox,
 				source,
 			} => intent.conversations.as_slice().iter().any(|row| {
 				matches!(row, workspace::Conversation::Room(row) if row.id == *id && row.directory == *directory
-					&& row.requests_membership() && row.stands_through(*access, *accepted, public_entry.as_ref()) && row.publication == *publication
-					&& row.seat == *seat && row.subject == *subject && row.files == *files && row.inbox == *inbox && row.source == Some(*source)
+					&& row.requests_membership() && row.access == *access && row.accepted == *accepted
+					&& row.public_entry == *public_entry && row.publication == *publication
+					&& row.entering == *inbox && row.source == Some(*source)
 					&& nickname.matches(intent, row))
 			}),
 		}
@@ -338,7 +343,7 @@ impl<P: Deadline + Clone> Source<P> {
 					})
 					.ok_or_else(|| Error::closed("room was retired"))?;
 				let retired = row
-					.inbox
+					.entering
 					.replace(*next)
 					.map(|key| custody::Coordinate::new(custody::Role::RoomInbox, key));
 				*prior = Some(*next);

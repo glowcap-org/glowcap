@@ -277,7 +277,12 @@ export type RoomSeat = {
 export type RoomMembership =
 	/** Rooms is going into it by itself, now or once its directory answers. */
 	| { readonly state: "joining" }
-	| { readonly state: "joined"; readonly seat?: RoomSeat }
+	| {
+		readonly state: "joined";
+		readonly seat?: RoomSeat;
+		/** Why the join this watcher asked for was refused. They still watch. */
+		readonly refused?: { readonly issue: string; readonly code: string };
+	}
 	| {
 		readonly state: "unavailable";
 		/** Why, in words for the reader, or "" when nothing said. */
@@ -371,6 +376,10 @@ export function roomSeat({ membership }: RoomConv): RoomSeat | undefined {
 /** Why this tab is out of `room`, or "" when nothing said. */
 export function roomIssue({ membership }: RoomConv): string {
 	return membership.state === "unavailable" ? membership.issue : "";
+}
+/** Why the last join of `room` was refused to someone who still watches it. */
+export function watcherRefused({ membership }: RoomConv): string {
+	return membership.state === "joined" ? membership.refused?.issue ?? "" : "";
 }
 /** The code that ended the join of `room` until its reader acts. */
 export function joinStop({ membership }: RoomConv): string | undefined {

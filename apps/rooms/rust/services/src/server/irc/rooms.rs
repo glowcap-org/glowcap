@@ -5,7 +5,7 @@ use rooms_application::room::{
 	authority::{LINK, MANAGED_IDENTITY},
 	membership::SUBSCRIBE,
 	policy::{MembershipKind, RoomPolicy},
-	queries::{CALLED, POLICY, PRIVATE},
+	queries::{CALLED, OFFERS, POLICY, PRIVATE},
 };
 
 pub(super) fn publish(shared: &Shared, publication: &Rc<Publication>) -> Result<(), String> {
@@ -95,6 +95,7 @@ pub(in crate::server) fn call(
 		PRIVATE => Ok("listed".into()),
 		POLICY => Ok(Argument::List(RoomPolicy::Open.modes().map(Argument::from).into())),
 		MANAGED_IDENTITY => Ok(state.authority.bridge_identity(&publication.id).into()),
+		OFFERS => Ok(kind.as_str().into()),
 		LINK => {
 			super::super::rooms::may_tell_link(kind)?;
 			state
@@ -167,5 +168,6 @@ fn subscribe(
 		kind.as_str().into(),
 		Argument::Void,
 		Argument::Void,
+		state.authority.bridge_identity(&publication.id).into(),
 	]))
 }

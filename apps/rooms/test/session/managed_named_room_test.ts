@@ -45,7 +45,10 @@ Deno.test("a peered room already open is opened again, and a room listed at home
 				watch: false,
 				named: () => Promise.resolve(),
 				peered: () => peered,
-				already: (id) => already.push(id),
+				standing: (id, elsewhere) => {
+					if (elsewhere) already.push(id);
+					return opening.select(id);
+				},
 			});
 		});
 		return { opened, already };
@@ -116,7 +119,7 @@ Deno.test("a name is asked for only to join a room or make one", async () => {
 				watch,
 				named: asks,
 				peered: () => false,
-				already() {},
+				standing: () => Promise.resolve(),
 			});
 		}).catch((error) => did.push(LocalRefusal.is(error, "room-not-made") ? "refused" : String(error)));
 		return [...did];

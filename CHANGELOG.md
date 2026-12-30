@@ -206,8 +206,11 @@ Releases before 0.1.10 are in the
 - In Rooms, a room you are out of offers **Join** when nothing failed, and **Retry** only after a join that did. A room Rooms is going back into by itself says it is joining. The sidebar, the message box and the room's card always say the same thing.
 - A direct message whose start Rooms could not confirm says so, and no longer looks open while its message box is closed.
 - In Rooms, a room link or an invitation to a room you are already in opens that room, and lets you post there if you could only read. Before, a link left you reading until you came back, and each invitation added the room to the sidebar again.
+- **Breaking:** a Rooms room's answer to `subscribe` has a fifth value, the room's identity, and a client refuses an answer without one. An entrance answers `membershipKind` with the access it gives. Update the Rooms server, the session service, the page and every bot together.
+- In Rooms, a join that is refused while you are watching leaves you watching, and the message box says why.
+- In Rooms, a room that refuses your join says its own reason, such as a used invitation. Before, Rooms said nobody could tell whether you had joined. When a server runs another version of Rooms and its answer can't be read, Rooms says so and waits for you, instead of joining again and again.
 - In Rooms, the message box gets shorter while there is nothing to write there, such as in a room you can only read or one you have yet to join. The reason stands inside it, beside **Join**, **Reconnect**, or the link to IRC. Words you had already typed stay in view.
-- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. Rooms no longer goes back in until you press it. Before, the room said **Joining…** and pressing **Join** did nothing.
+- In Rooms, being asked out of a room, or having its IRC bridge removed, says why and offers **Join**. You stay out until you press it, even after a reload, a restart or a new display name, and so does a bot. Before, the room said **Joining…** and pressing **Join** did nothing.
 - A bridged IRC room can be joined from another Rooms server again, by its link or through peering. Restart both servers to get this.
 - **Unfinished changes** in Rooms has a checkbox on each change and one that selects them all, so you can settle several at once.
 - In Rooms, changing the words of a message keeps its files in your message history. Before, the saved copy could lose them.

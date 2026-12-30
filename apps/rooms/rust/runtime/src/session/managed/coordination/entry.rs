@@ -10,7 +10,7 @@ use super::*;
 pub(super) struct Entry<P: Tasks> {
 	pub(super) origin: Origin,
 	pub(super) worker: Worker<P>,
-	/// The worker whose seat holds the room until `worker` is ready.
+	/// The worker whose seat holds the room until `worker` has its own.
 	pub(super) seated: Option<Membership<P>>,
 }
 pub(super) enum Worker<P: Tasks> {
@@ -23,8 +23,8 @@ impl<P: Tasks> Entry<P> {
 	pub(super) fn is_due(&self) -> bool {
 		matches!(self.worker, Worker::Due)
 	}
-	pub(super) fn is_ready(&self) -> bool {
-		matches!(&self.worker, Worker::Running(membership) if matches!(membership.status(), Some(Ok(()))))
+	pub(super) fn is_seated(&self) -> bool {
+		matches!(&self.worker, Worker::Running(membership) if membership.is_live())
 	}
 	pub(super) fn holds_seat(&self) -> bool {
 		self.seated.is_some() || matches!(self.worker, Worker::Running(_))
@@ -35,13 +35,13 @@ impl<P: Tasks> Entry<P> {
 		self.worker = Worker::Due;
 		self.seated.is_some()
 	}
-	/// Clear the worker for its successor. A ready one keeps its seat until
+	/// Clear the worker for its successor. A seated one keeps its seat until
 	/// then. One that never sat is closed, and an earlier seat stays.
 	pub(super) async fn make_way(&mut self) -> Result<()> {
-		if self.is_ready() {
+		if self.is_seated() {
 			self.close_seated().await?;
-			if let Worker::Running(ready) = std::mem::replace(&mut self.worker, Worker::Due) {
-				self.seated = Some(ready);
+			if let Worker::Running(seated) = std::mem::replace(&mut self.worker, Worker::Due) {
+				self.seated = Some(seated);
 			}
 			return Ok(());
 		}

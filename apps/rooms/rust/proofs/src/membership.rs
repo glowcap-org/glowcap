@@ -64,6 +64,7 @@ fn state_and_queue() {
 			kind: MembershipKind::Observer,
 			subject: None,
 			files: None,
+			identity: membership::Identity::new("room".into()).unwrap(),
 		})
 		.unwrap();
 	assert!(state.ready());
@@ -77,6 +78,7 @@ fn state_and_queue() {
 				kind: MembershipKind::Participant,
 				subject: None,
 				files: None,
+				identity: membership::Identity::new("room".into()).unwrap(),
 			})
 			.is_err()
 	);

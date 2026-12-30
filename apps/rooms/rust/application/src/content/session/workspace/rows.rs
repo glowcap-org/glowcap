@@ -38,8 +38,14 @@ pub struct Room {
 	pub name: Text<32, true>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub source: Option<FieldKey<custody::SessionAccess>>,
+	/// The callback the held seat hears the room through. It arrives and
+	/// leaves with `seat`.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub inbox: Option<FieldKey<custody::RoomInbox>>,
+	/// The callback of a join under way. It becomes `inbox` when the room
+	/// gives that join its seat, so a seat already held is heard until then.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub entering: Option<FieldKey<custody::RoomInbox>>,
 	pub access: Option<FieldKey<custody::RoomAccess>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub accepted: Option<FieldKey<custody::AcceptedAccess>>,
@@ -52,11 +58,20 @@ pub struct Room {
 	/// Dispatch still requires separately held directory or room authority.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub publication: Option<Text<128, true>>,
+	/// Which room this is, as the room itself answered. A way into a room is
+	/// matched to its row by this, never by a name two rooms can share, and it
+	/// still answers when the row's own way in has been spent or revoked.
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub identity: Option<crate::room::membership::Identity>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub seat: Option<FieldKey<custody::RoomSeat>>,
 	/// What the room lets the held seat do. It arrives and leaves with `seat`.
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub seat_kind: Option<MembershipKind>,
+	/// Whether the held seat was taken under no name. It arrives and leaves
+	/// with `seat`, while `reconnect` says how the next one is asked for.
+	#[serde(default, skip_serializing_if = "core::ops::Not::not")]
+	pub watching: bool,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub subject: Option<FieldKey<custody::RoomSubject>>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
@@ -130,12 +145,15 @@ impl Room {
 			name,
 			source,
 			inbox: None,
+			entering: None,
 			access: Some(access),
 			accepted: None,
 			public_entry: None,
 			publication: None,
+			identity: None,
 			seat: None,
 			seat_kind: None,
+			watching: false,
 			subject: None,
 			files: None,
 			lines: Default::default(),
@@ -150,9 +168,21 @@ impl Room {
 		}
 	}
 
+	/// The room ended the held seat, so nothing asks to be in it again until
+	/// the person does.
+	pub fn put_out(&mut self) {
+		self.retire_connection();
+		self.reconnect = Reconnect::Manual;
+	}
+	/// Whether the room's word that it ended the membership heard through
+	/// `inbox` still describes this row: it holds that membership, or it holds
+	/// none and asks for none.
+	pub fn put_out_of(&self, inbox: FieldKey<custody::RoomInbox>) -> bool {
+		self.inbox == Some(inbox) || (self.seat.is_none() && self.reconnect == Reconnect::Manual)
+	}
 	/// Clear what a lost connection held: the seat, the subject and files it
 	/// carried, the inbox, and the lines posted through it. The entrance,
-	/// control, and reconnect choice stay.
+	/// control, reconnect choice, and any join under way stay.
 	pub fn retire_connection(&mut self) {
 		self.retire_seat();
 		self.lines = Default::default();
@@ -163,6 +193,7 @@ impl Room {
 	pub fn retire_seat(&mut self) {
 		self.seat = None;
 		self.seat_kind = None;
+		self.watching = false;
 		self.subject = None;
 		self.files = None;
 		self.inbox = None;
@@ -220,21 +251,40 @@ impl Room {
 			&& self.posts();
 		self.seat.is_some() && (link_dropped || link_taken)
 	}
-	/// Whether the seat held here lets its holder post.
-	fn posts(&self) -> bool {
-		self.seat.is_some() && self.seat_kind == Some(MembershipKind::Participant)
+	/// Whether the seat held here lets its holder post: the room allows it,
+	/// and the seat has a name to post under.
+	pub fn posts(&self) -> bool {
+		self.seat.is_some() && self.seat_kind == Some(MembershipKind::Participant) && !self.watching
 	}
-	/// Take `access`, another way into the room this row already is, and ask to
-	/// be in it. One that is not known to be a `lasting` link does not replace
-	/// the way in of a member who can already post.
-	pub fn enter_through(&mut self, access: FieldKey<custody::RoomAccess>, lasting: bool) {
+	/// Take `way`, another way into the room this row already is, and ask to be
+	/// in it. `held` is what the row's own way in still offers, or none when it
+	/// no longer opens. The row keeps its own way in unless the other offers
+	/// more, or offers as much and is a link, which an invitation's single use
+	/// is not.
+	pub fn enter_through(&mut self, way: WayIn, held: Option<MembershipKind>) {
 		self.reconnect = Reconnect::Requested;
-		if lasting || !self.posts() {
+		let WayIn { access, offers, link } = way;
+		let takes = match held {
+			None => true,
+			Some(held) => (offers == held && link) || (offers == MembershipKind::Participant && offers != held),
+		};
+		if takes {
 			self.access = Some(access);
 			self.accepted = None;
 			self.public_entry = None;
 		}
 	}
+}
+
+/// A way into a room, beside whatever row already stands for that room.
+#[derive(Clone, Copy, Debug)]
+pub struct WayIn {
+	pub access: FieldKey<custody::RoomAccess>,
+	/// The seat it offers.
+	pub offers: MembershipKind,
+	/// Whether it is a link, which opens until it is revoked. An invitation
+	/// opens once.
+	pub link: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -296,17 +346,37 @@ mod tests {
 	}
 
 	#[test]
-	fn an_invitation_keeps_the_way_in_of_a_member_who_posts() {
+	fn a_row_keeps_the_better_way_in() {
 		let mut posting = room(Some(key(2)), Some(key(3)));
 		posting.seat_kind = Some(MembershipKind::Participant);
-		posting.enter_through(key(5), false);
+		let way = |offers, link| WayIn {
+			access: key(5),
+			offers,
+			link,
+		};
+		let (reads, posts) = (MembershipKind::Observer, MembershipKind::Participant);
+		posting.enter_through(way(posts, false), Some(posts));
+		posting.enter_through(way(reads, true), Some(posts));
 		assert_eq!(posting.access, Some(key(2)));
-		posting.enter_through(key(5), true);
-		assert_eq!(posting.access, Some(key(5)), "a link always becomes the way in");
+		posting.enter_through(way(posts, true), Some(posts));
+		assert_eq!(posting.access, Some(key(5)), "a link outlasts an equal way in");
 		let mut reading = room(Some(key(2)), Some(key(3)));
 		reading.seat_kind = Some(MembershipKind::Observer);
 		reading.reconnect = Reconnect::Watching;
-		reading.enter_through(key(5), false);
+		reading.enter_through(way(reads, false), Some(reads));
+		assert_eq!(
+			reading.access,
+			Some(key(2)),
+			"one more invitation to read gives nothing new"
+		);
+		reading.enter_through(way(reads, false), None);
+		assert_eq!(
+			reading.access,
+			Some(key(5)),
+			"a way in that no longer opens is replaced"
+		);
+		reading.access = Some(key(2));
+		reading.enter_through(way(posts, false), Some(reads));
 		assert_eq!(
 			(reading.access, reading.reconnect),
 			(Some(key(5)), Reconnect::Requested)

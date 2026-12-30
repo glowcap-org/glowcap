@@ -11,7 +11,7 @@ fn dispatch(name: &str, args: &[&str]) -> Result<Dispatch, rooms_application::co
 
 pub fn run() {
 	let mut raw = fixture();
-	raw["conversations"][0]["inbox"] = json!(key::<custody::RoomInbox>(12, 13));
+	raw["conversations"][0]["entering"] = json!(key::<custody::RoomInbox>(12, 13));
 	raw["conversations"][0]["control"] = json!(key::<custody::RoomControl>(2, 3));
 	raw["conversations"][0]["moderator"] = json!(key::<custody::RoomAccess>(4, 5));
 	raw["conversations"][0]["seat"] = json!(key::<custody::RoomSeat>(6, 7));
@@ -166,7 +166,7 @@ pub fn run() {
 	let workspace::Conversation::Room(room) = &mut missing.conversations.as_mut_slice()[0] else {
 		unreachable!()
 	};
-	room.inbox = None;
+	room.entering = None;
 	assert!(membership.targets(&missing).is_err());
 	let shared = serde_json::to_string(&key::<custody::RoomAccess>(16, 17)).unwrap();
 	let publisher = serde_json::to_string(&custody::Coordinate {

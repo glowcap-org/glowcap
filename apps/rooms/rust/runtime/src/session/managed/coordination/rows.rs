@@ -92,19 +92,10 @@ impl Desired<'_> {
 	/// Whether this row is the room `origin` was asked for. A row stays one
 	/// room for as long as it has its id, which selects the worker.
 	fn same_room(&self, origin: &Origin) -> bool {
-		let (
-			Self::Room(row, _),
-			Origin::Room {
-				directory,
-				publication,
-				source,
-				..
-			},
-		) = (self, origin)
-		else {
+		let (Self::Room(row, _), Origin::Room { directory, source, .. }) = (self, origin) else {
 			return false;
 		};
-		row.directory == *directory && row.publication == *publication && row.source == Some(*source)
+		row.directory == *directory && row.source == Some(*source)
 	}
 	pub(super) fn matches(&self, origin: &Origin) -> bool {
 		match (self, origin) {
@@ -169,9 +160,16 @@ impl Desired<'_> {
 					access,
 					accepted,
 					public_entry,
+					publication,
 					..
 				},
-			) => self.same_room(origin) && row.stands_through(*access, *accepted, public_entry.as_ref()),
+			) => {
+				// A listing is entered by its publication. Beside a link the
+				// publication only describes the room.
+				self.same_room(origin)
+					&& (row.public_entry.is_none() || row.publication == *publication)
+					&& row.stands_through(*access, *accepted, public_entry.as_ref())
+			}
 			_ => false,
 		}
 	}

@@ -407,7 +407,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Memberships<P> {
 			}
 			self.readiness(&target, &mut report).await;
 			if let Some(entry) = self.entries.get_mut(&target)
-				&& entry.is_ready()
+				&& entry.is_seated()
 				&& let Err(error) = entry.close_seated().await
 			{
 				report.failures.push((target, error));

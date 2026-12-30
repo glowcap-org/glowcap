@@ -20,7 +20,7 @@ impl Conversation {
 	/// Borrow this row's selections without restoring any capability or copying
 	/// its payload. The fixed optional slots stay on the stack.
 	pub fn coordinates(&self) -> impl Iterator<Item = Coordinate> + '_ {
-		let (fields, lines): ([Option<Coordinate>; 10], &[PostedLine]) = match self {
+		let (fields, lines): ([Option<Coordinate>; 11], &[PostedLine]) = match self {
 			Self::Room(room) => (
 				[
 					room.access.map(|key| Coordinate::new(Role::RoomAccess, key)),
@@ -32,6 +32,7 @@ impl Conversation {
 					room.control.map(|key| Coordinate::new(Role::RoomControl, key)),
 					room.source.map(|key| Coordinate::new(Role::SessionAccess, key)),
 					room.inbox.map(|key| Coordinate::new(Role::RoomInbox, key)),
+					room.entering.map(|key| Coordinate::new(Role::RoomInbox, key)),
 					room.public_entry
 						.as_ref()
 						.map(|entry| Coordinate::new(Role::DirectoryAccess, entry.access)),
@@ -43,6 +44,7 @@ impl Conversation {
 					direct.access.map(|key| Coordinate::new(Role::DirectAccess, key)),
 					direct.source.map(|key| Coordinate::new(Role::SessionAccess, key)),
 					direct.inbox.map(|key| Coordinate::new(Role::DirectInbox, key)),
+					None,
 					None,
 					None,
 					None,

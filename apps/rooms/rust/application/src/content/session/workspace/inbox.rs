@@ -64,6 +64,8 @@ impl InboxSelection {
 			allocation: row.nick_allocation,
 		})
 	}
+	/// The callback `row` hears its room through, or the one its first join
+	/// waits on.
 	pub fn room(row: &Room, intent: &Intent) -> Option<Self> {
 		if !row.requests_membership() || !row.has_entrance() {
 			return None;
@@ -77,7 +79,7 @@ impl InboxSelection {
 			public_entry: row.public_entry.clone(),
 			publication: row.publication.clone(),
 			source: row.source?,
-			inbox: row.inbox?,
+			inbox: row.inbox.or(row.entering)?,
 		})
 	}
 	pub fn source(&self) -> FieldKey<custody::SessionAccess> {
@@ -159,55 +161,32 @@ impl InboxSelection {
 					&& row.nick == *nick
 					&& row.nick_allocation == *allocation
 			}),
+			// A held seat is heard for as long as the row keeps its callback,
+			// whatever the row asks for next: replacing the seat replaces the
+			// callback with it. A join under way serves only what it asked for.
 			Self::Room {
+				id,
+				directory,
 				nickname,
-				inbox,
 				access,
 				accepted,
 				public_entry,
-				..
-			} => self.standing_room(intent).is_some_and(|row| {
-				row.inbox == Some(*inbox)
-					&& row.stands_through(*access, *accepted, public_entry.as_ref())
-					&& nickname.matches(intent, row)
+				publication,
+				source,
+				inbox,
+			} => intent.conversations.as_slice().iter().any(|row| {
+				matches!(row, Conversation::Room(row) if row.id == *id
+					&& row.directory == *directory
+					&& row.source == Some(*source)
+					&& row.requests_membership()
+					&& (row.inbox == Some(*inbox)
+						|| (row.entering == Some(*inbox)
+							&& row.access == *access
+							&& row.accepted == *accepted
+							&& row.public_entry == *public_entry
+							&& row.publication == *publication
+							&& nickname.matches(intent, row))))
 			}),
 		}
-	}
-	/// The row of this room while it still asks to be in, whatever name, way in
-	/// or inbox it now has.
-	fn standing_room<'a>(&self, intent: &'a Intent) -> Option<&'a Room> {
-		let Self::Room {
-			id,
-			directory,
-			publication,
-			source,
-			..
-		} = self
-		else {
-			return None;
-		};
-		intent.conversations.as_slice().iter().find_map(|row| match row {
-			Conversation::Room(row)
-				if row.id == *id
-					&& row.requests_membership()
-					&& row.directory == *directory
-					&& row.publication == *publication
-					&& row.source == Some(*source) =>
-			{
-				Some(&**row)
-			}
-			_ => None,
-		})
-	}
-	/// Whether another seat in the same room is to take over from this one, as
-	/// when the person starts or stops watching, or takes a link that lets them
-	/// post. The room keeps this seat until
-	/// then, so the last person in it cannot close it by changing how they are
-	/// there.
-	pub fn awaits_successor(&self, intent: &Intent) -> bool {
-		self.standing_room(intent).is_some_and(|row| {
-			RoomNickname::directory(intent, &row.directory)
-				.is_some_and(|directory| RoomNickname::settled(row, directory))
-		})
 	}
 }

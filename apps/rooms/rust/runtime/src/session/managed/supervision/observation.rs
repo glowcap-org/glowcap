@@ -11,7 +11,9 @@ const RELEASE_BOUND_MS: u64 = rooms_application::content::session::effects::RUNN
 
 impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 	pub(super) async fn cleanup(&mut self) -> Result<()> {
-		self.connection_expiry_pending |= self.retirement.as_ref().is_some_and(|owner| owner.connection_lost());
+		if self.expiry.is_none() && self.retirement.as_ref().is_some_and(|owner| owner.connection_lost()) {
+			self.expiry = Some(Expiry::ConnectionLost);
+		}
 		let closed = self
 			.inbox
 			.close()
@@ -56,15 +58,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		// Directory retirement can obsolete a room's nickname selection before
 		// its own end observer runs. Cleanup still owns the exact acquired lease.
 		// Refusal by its original source cannot skip private endpoint retirement.
-		let expired = if self.connection_expiry_pending {
-			let result = self.expire_connection_lease().await;
-			if result.is_ok() {
-				self.connection_expiry_pending = false;
-			}
-			result
-		} else {
-			Ok(())
-		};
+		let expired = self.expire().await;
 		crate::cleanup::combine(closed, crate::cleanup::combine(retired, expired))
 	}
 	pub(super) async fn changed(&mut self) -> Result<bool> {
@@ -150,19 +144,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 		}
 		Ok(self.changed().await?.then_some(false))
 	}
-	/// [`Self::release`], and whether the peer answered `sent` with a failure
-	/// of its own. The receipt holds that line, so it is read before the
-	/// release gives the receipt up. A line that cannot be read counts as an
-	/// answer that was lost.
+	/// [`Self::release`], and the failure the peer answered `sent` with. The
+	/// receipt holds that line, so it is read before the release gives the
+	/// receipt up. None there is an answer that was lost, or a line that cannot
+	/// be read.
 	pub(super) async fn release_answered<C: Borrow<Command<P>>>(
 		&mut self,
 		sent: &Sent<C>,
-	) -> Result<Option<(bool, bool)>> {
+	) -> Result<Option<(bool, Option<Error>)>> {
 		let answered = sent
 			.result()
 			.await
 			.err()
-			.is_some_and(|failure| Error::from(failure).answered());
+			.map(Error::from)
+			.filter(Error::answered)
+			.and_then(|failure| failure.catalogued());
 		Ok(self.release(sent).await?.map(|released| (released, answered)))
 	}
 	/// Give up the pending preference's receipt as this worker ends, so a

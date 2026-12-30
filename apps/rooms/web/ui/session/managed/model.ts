@@ -62,6 +62,12 @@ export interface RoomIntent {
 	seat?: FieldKey;
 	/** What the room lets the held seat do. Present only beside `seat`. */
 	seatKind?: RoomMembershipKind;
+	/** The held seat is off the room's roster. */
+	watching?: boolean;
+	/** Which room this is, as the room said when it last seated this session. */
+	identity?: string;
+	/** The callback of a join under way beside the held seat. */
+	entering?: FieldKey;
 	subject?: FieldKey;
 	files?: FieldKey;
 	moderator?: FieldKey;

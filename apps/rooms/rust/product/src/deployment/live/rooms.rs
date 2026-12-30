@@ -150,6 +150,11 @@ async fn seated(w: &Space, name: &str, mut snapshot: Snapshot) -> Result<Snapsho
 			if expected.as_ref().is_some_and(|id| id != &row.id) {
 				return Err("room changed while awaiting membership".into());
 			}
+			if !row.requests_membership() {
+				return Err(Fault::Said(format!(
+					"This member was asked to leave {name} and stays out until it joins again."
+				)));
+			}
 			if let (Some(inbox), Some(seat)) = (row.inbox, row.seat)
 				&& w.room_membership_ready(inbox, seat).await?
 			{

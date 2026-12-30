@@ -12,14 +12,14 @@ import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
 import { sayAlreadyIn } from "./entering.ts";
-import { takePart } from "./named_room.ts";
+import { openJoined } from "./going_in.ts";
 import { openingNamed } from "./naming.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
 import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import { commandGrants, type CommandPowers } from "../../commands.ts";
-import { type DirId, dirId, liveRoomCounts } from "../../directory.ts";
+import { type DirId, liveRoomCounts } from "../../directory.ts";
 import { convCalled, directoryName, roomCalled } from "../../text.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
@@ -73,7 +73,6 @@ export function managedCommandPowers(
 	session: ManagedRoomsSession,
 	rooms: RoomsRoomController,
 	pick: (id: DirId, name: string, asked: AskedJoin, keepsPage?: () => boolean) => Promise<void>,
-	select: (id: string) => Promise<void>,
 	openDm: (peer: string, directory: DirId, keepsPage?: () => boolean) => Promise<string>,
 	enterByLink: (asked: AskedJoin, home: boolean, opening: ConversationOpening) => Promise<DirId>,
 	/** Whether the page stays where it is once a conversation this opens is
@@ -151,26 +150,17 @@ export function managedCommandPowers(
 				if (destination == null) throw new LocalRefusal("not-room-entry");
 				const held = await enteredBy(link);
 				if (held != null) {
-					const row = conversationById(session.current, held);
-					if (row?.kind === "room" && row.reconnect === "watching") {
-						const id = dirId(row.directory);
-						await session.openings.run(
-							async (opening) => {
-								const asks = { lead: nameToJoin(roomCalled(row.name, false)), act: joinJoinRoom };
-								await openingNamed(projection, session, id, asks, opening);
-								await takePart(session, held, "requested");
-								await opening.select(held);
-							},
-							null,
-							undefined,
-							keepsPage,
-						);
-						joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
-						return null;
-					}
+					let already = false;
+					await session.openings.run(
+						async (opening) => {
+							already = await openJoined(projection, session, held, opening);
+						},
+						null,
+						undefined,
+						keepsPage,
+					);
 					joinLanded(projection, destination.directory, askedRoom({ address: link, room: name }));
-					if (keepsPage?.() !== true) await select(held);
-					sayAlreadyIn(projection, held);
+					if (already) sayAlreadyIn(projection, held);
 					return null;
 				}
 				const { directory: id, label } = destination;

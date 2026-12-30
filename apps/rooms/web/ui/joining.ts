@@ -393,7 +393,7 @@ export type JoinAct = "connect" | "create" | "join" | "open";
 export interface JoinResolution {
 	/** The standing to show: the room's own where one answers, the reader's own
 	 * where none does. */
-	readonly standing: RoomPreset;
+	readonly standing: RoomPreset | null;
 	/** The room this tab already holds under the name, which pressing opens. One
 	 * that is only watched can still be joined. */
 	readonly held: RoomConv | null;
@@ -409,6 +409,8 @@ export interface JoinResolution {
 	 * lists has to admit whoever asks. One asked for on the way to its directory
 	 * is taken at its word until the directory answers. */
 	readonly watches: boolean;
+	/** Whether the directory lists the room and lets nobody in by its name. */
+	readonly invited: boolean;
 }
 
 /** Only a reached directory has a listing that a name can be absent from. */
@@ -430,7 +432,7 @@ export function resolveJoin(
 	// A pasted room link carries its own way in. No directory listing decides
 	// anything about it, so neither phase nor standing is in question.
 	if (typedRoomLink(answers.address.value, answers.room.value) !== null) {
-		return { standing: intended, held: null, fixed: false, act: "join", watches: false };
+		return { standing: null, held: null, fixed: false, act: "join", watches: false, invited: false };
 	}
 	// A room can be named straight away on this server's own directory, which
 	// the join connects on its way, unless the server is away, and on a home
@@ -458,11 +460,21 @@ export function resolveJoin(
 			fixed: true,
 			act: watched ? "join" : "open",
 			watches: watched,
+			invited: false,
 		};
 	}
-	if (!enters) return { standing: intended, held, fixed: false, act: "connect", watches: false };
+	if (!enters) {
+		return { standing: intended, held, fixed: false, act: "connect", watches: false, invited: false };
+	}
 	if (!listed) {
-		return { standing: intended, held, fixed: false, act: "join", watches: intended !== "private" };
+		return {
+			standing: intended,
+			held,
+			fixed: false,
+			act: "join",
+			watches: intended !== "private",
+			invited: false,
+		};
 	}
 	const existing = liveRoomNamed(view, named);
 	return {
@@ -471,6 +483,7 @@ export function resolveJoin(
 		fixed: existing !== undefined,
 		act: existing !== undefined || wanted === "" ? "join" : "create",
 		watches: existing?.offers != null,
+		invited: existing !== undefined && existing.offers == null,
 	};
 }
 

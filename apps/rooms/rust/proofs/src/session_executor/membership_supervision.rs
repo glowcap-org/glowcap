@@ -614,7 +614,7 @@ impl Scenario {
 						joins.get(),
 						match scenario {
 							Scenario::Workspace => 12,
-							Scenario::JoinRetry => 11,
+							Scenario::JoinRetry => 12,
 							Scenario::Stalled => 9,
 							_ => 1,
 						}

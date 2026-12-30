@@ -298,7 +298,7 @@ async fn run_case(malformed: bool) {
 						panic!("room")
 					};
 					room.accepted = Some(key());
-					room.inbox = Some(key());
+					room.entering = Some(key());
 					owner.replace_workspace(&intent).await.unwrap();
 					let (joined, join_canonical) = membership::command(&host, &source, "joined", 1).await;
 					mutate(&host, &source, "command", &joined).await.unwrap();

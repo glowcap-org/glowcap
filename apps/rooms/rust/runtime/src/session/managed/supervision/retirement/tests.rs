@@ -51,6 +51,31 @@ async fn late_seat_and_interrupted_leave_keep_the_exact_receiver() {
 	.await;
 }
 
+/// The server refuses a leave from a seat the room already ended, and a close
+/// that failed for it would keep the next join from starting.
+#[tokio::test]
+async fn a_seat_the_room_ended_is_not_left_again() {
+	rooms_testing::local_set::run(async {
+		let host = Host::from_seed([127; 32]).unwrap();
+		let seat = host.spawn(|_, _| Err("this room membership has ended".into())).unwrap();
+		for ended_first in [false, true] {
+			let owner = Owner::new(host.clone());
+			owner.begin();
+			if ended_first {
+				owner.end();
+			}
+			owner.ready(seat.clone()).unwrap();
+			if !ended_first {
+				owner.end();
+			}
+			owner.close().await.unwrap();
+		}
+		drop(seat);
+		host.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
 #[tokio::test]
 async fn uncertain_admission_refuses_retirement_and_preserves_custody() {
 	rooms_testing::local_set::run(async {

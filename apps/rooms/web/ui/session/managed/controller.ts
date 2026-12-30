@@ -64,6 +64,7 @@ import { managedArchiveReading } from "./archive_shares.ts";
 import { notRegisteredForDirect } from "../../../../lib/text/commands.ts";
 import { nameAskAccept, nameAskMessage, nameToAccept, nameToMessage } from "../../../../lib/text/join.ts";
 import { openingNamed } from "./naming.ts";
+import { directoryAnswered, registeredAfter } from "./directory_waits.ts";
 import { directDirectoryUnavailable, directNoRegistration } from "../../../../lib/text/conversation.ts";
 import {
 	serverAskAfterDirect,
@@ -89,19 +90,6 @@ const exactNick = (nick: JoinName): string | undefined =>
  * the home directory's sentence as its detail, and any other address is one
  * this browser cannot open on its own. */
 const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHome ? serverNeedHome : serverNeedAddress;
-
-/** Wait for the registration of directory `id` once its row is committed. The
- * row is the one the commit left in the session, so no read waits for a link. */
-async function registeredAfter(
-	after: Pick<ManagedRoomsSession, "current" | "directoryRegistered">,
-	id: DirId,
-	signal: AbortSignal | undefined,
-): Promise<void> {
-	const selected = after.current?.intent.directories.find((row) => row.id === id);
-	if (signal?.aborted) return;
-	if (selected == null) throw new LocalRefusal("directory-gone");
-	await after.directoryRegistered(selected, signal);
-}
 
 export function createManagedController(
 	page: RoomsPageContext,
@@ -315,7 +303,6 @@ export function createManagedController(
 				session,
 				roomActions,
 				pick,
-				select,
 				openDm,
 				enterByLink,
 				keepsPage,
@@ -338,6 +325,9 @@ export function createManagedController(
 		asked: JoinName,
 		home: boolean,
 		signal?: AbortSignal,
+		/** Whether reaching it is the whole act. A room's own entering asks
+		 * the directory for the room, and says what that comes to. */
+		alone = false,
 	): Promise<DirId> {
 		const { id, route } = destinationOf(address);
 		if (id == null) {
@@ -366,6 +356,7 @@ export function createManagedController(
 		store.openDir(projection, id, route);
 		const nameless = asked.kind === "none" || (nick.kind === "exact" && nick.name === "");
 		if (!nameless && !signal?.aborted) await registeredAfter(session, id, signal);
+		else if (alone && !signal?.aborted) await directoryAnswered(projection, session, id, signal);
 		// A directory already held takes home once it answers. One acquired just
 		// now took it then.
 		const held = session.current?.intent.directories.find((row) => row.id === id);
@@ -543,7 +534,7 @@ export function createManagedController(
 			const resume = () => joinAddress({ address: address || undefined, nick: exactNick(nick) });
 			try {
 				const id = await session.openings.run(
-					(opening) => reach(address, nick, home, opening.signal),
+					(opening) => reach(address, nick, home, opening.signal, true),
 					null,
 					signal,
 				);

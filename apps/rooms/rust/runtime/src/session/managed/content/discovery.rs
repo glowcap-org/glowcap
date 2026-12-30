@@ -138,12 +138,13 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	// exact invoking grant and rechecks it on every forwarded call. Directory
 	// workers separately authenticate their initiating source in check-discovery.
 	// A listed room's entrance is read for the identity it answers and for
-	// nothing else, so this viewer can tell which room it is and not enter it.
-	let entrance = [ReadMethod {
-		verb: authority::MANAGED_IDENTITY,
-		results: &[],
-	}];
+	// the seat it offers, and for nothing else, so this viewer can tell which
+	// room it is and not enter it.
 	let read = |verb| ReadMethod { verb, results: &[] };
+	let entrance = [
+		read(authority::MANAGED_IDENTITY),
+		read(rooms_application::room::queries::OFFERS),
+	];
 	let methods = [
 		read(directory::LIST),
 		read(directory::NAMED),

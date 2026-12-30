@@ -15,7 +15,7 @@ use rooms_application::{
 		authority::{LINK, MANAGED_IDENTITY},
 		membership::SUBSCRIBE,
 		policy::MembershipKind,
-		queries::{CALLED, POLICY, PRIVATE},
+		queries::{CALLED, OFFERS, POLICY, PRIVATE},
 	},
 	server::{
 		directory::NAME_VOUCHER_BYTES,
@@ -142,6 +142,12 @@ fn call(
 			}
 			let durable = durable_name(state, entrance);
 			Ok(managed_identity(state, &durable))
+		}
+		OFFERS => {
+			if !args.is_empty() {
+				return Err("membershipKind takes no arguments".into());
+			}
+			Ok(entrance.kind.as_str().into())
 		}
 		LINK => {
 			if !args.is_empty() {
@@ -299,6 +305,7 @@ fn subscribe(
 		seated.kind.as_str().into(),
 		subject.map(Argument::Reference).unwrap_or(Argument::Void),
 		files.map(Argument::Reference).unwrap_or(Argument::Void),
+		managed_identity(state, &durable_name(state, entrance)),
 	]))
 }
 

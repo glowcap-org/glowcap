@@ -20,7 +20,7 @@ fn current() -> workspace::Intent {
 			"directories":[{"id":"d","access":key(1),"name":key(2),"source":key(3),"inbox":key(4),"home":true,
 				"nick":"bot","nickAllocation":"exact","standing":null}],
 			"conversations":[
-				{"kind":"room","id":"r","directory":"d","name":"n","seat":key(5),"inbox":key(6),"source":key(3),
+				{"kind":"room","id":"r","directory":"d","name":"n","seat":key(5),"inbox":key(6),"entering":key(10),"source":key(3),
 					"access":key(7),"control":null,"reconnect":"requested","standing":null,"draft":""},
 				{"kind":"direct","id":"m","directory":"d","peer":"Ann","access":key(9),"source":key(3),"inbox":key(8),
 					"closed":false,"draft":"kept"}],
@@ -61,13 +61,22 @@ fn one_inbox_install_is_admitted_for_each_supervised_row() {
 		&[coordinate(DirectoryInbox, 4)]
 	));
 	let mut next = current.clone();
-	room(&mut next).inbox = Some(typed(22));
+	room(&mut next).entering = Some(typed(22));
 	assert!(admits(
 		&current,
 		&next,
 		&[coordinate(RoomInbox, 22)],
-		&[coordinate(RoomInbox, 6)]
+		&[coordinate(RoomInbox, 10)]
 	));
+	assert!(
+		!admits(
+			&current,
+			&next,
+			&[coordinate(RoomInbox, 22)],
+			&[coordinate(RoomInbox, 6)]
+		),
+		"the held seat is heard until the join has its own"
+	);
 	assert!(
 		admits(&current, &current, &[import], &[]),
 		"an exact replay changes nothing"
@@ -88,6 +97,27 @@ fn a_lost_connection_retires_through_the_shared_clearing() {
 		&[],
 		&[coordinate(custody::Role::DirectInbox, 8)]
 	));
+}
+
+#[test]
+fn a_seat_the_room_ended_stops_asking() {
+	let current = current();
+	let mut out = current.clone();
+	room(&mut out).put_out();
+	assert_eq!(room(&mut out).reconnect, workspace::Reconnect::Manual);
+	assert!(admits(&current, &out, &[], &[]));
+	assert!(room(&mut current.clone()).put_out_of(typed(6)));
+	assert!(!room(&mut current.clone()).put_out_of(typed(7)), "a newer seat is held");
+	assert!(room(&mut out).put_out_of(typed(6)), "the reason outlives the callback");
+	room(&mut out).reconnect = workspace::Reconnect::Requested;
+	assert!(!room(&mut out).put_out_of(typed(6)), "they asked to go back in");
+	room(&mut out).reconnect = workspace::Reconnect::Manual;
+	let mut unseated = current;
+	room(&mut unseated).retire_connection();
+	assert!(
+		!admits(&unseated, &out, &[], &[]),
+		"a room nobody sits in was not ended"
+	);
 }
 
 #[test]

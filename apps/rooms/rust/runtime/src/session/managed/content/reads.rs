@@ -6,7 +6,7 @@ use glowcap::{
 	Argument, Ref, Result,
 	loam::{Call, Delivery, Invocation, ReadInterface, ReadMethod, ReferenceRequest, Requirement},
 };
-pub(super) use rooms::workspace_id;
+pub(super) use rooms::{invoke as room_identity, workspace_id};
 use rooms_application::{
 	archive::{blobs::admission, protocol},
 	content::{
@@ -75,7 +75,7 @@ pub(super) fn selected_history(call: &mut Call<'_>, input: Invocation<'_>, local
 }
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 	if input.verb == "room-identity-reader" {
-		rooms::identified(input.args)?;
+		rooms::Identified::read(input.args)?;
 		return Requirement::new(
 			&[Permission::ManageCustody.key(), Permission::ReplaceWorkspace.key()],
 			&[],
@@ -145,18 +145,23 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 	if input.verb == "export-configuration" {
 		return Ok(Vec::new());
 	}
+	if input.verb == "room-identity-reader" {
+		let asked = rooms::Identified::read(input.args)?;
+		let Some(selected) = asked.selected(&record.intent) else {
+			return Ok(Vec::new());
+		};
+		if input.delivery == Delivery::Forwarding {
+			return Ok(Vec::new());
+		}
+		return selected.map(|coordinate| restore_page(record, coordinate)).collect();
+	}
 	let coordinate = if input.verb == "room-members-reader" {
 		let Some(selected) = rooms::members_selection(input.args, &record.intent)? else {
 			return Ok(Vec::new());
 		};
 		selected
-	} else if matches!(input.verb, "room-identity-reader" | "room-author-reader") {
-		let selected = if input.verb == "room-identity-reader" {
-			rooms::identified_selection(input.args, &record.intent)?
-		} else {
-			rooms::selection(input.args, &record.intent)?
-		};
-		let Some(selected) = selected else {
+	} else if input.verb == "room-author-reader" {
+		let Some(selected) = rooms::selection(input.args, &record.intent)? else {
 			return Ok(Vec::new());
 		};
 		selected
@@ -195,12 +200,12 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 	if input.delivery == Delivery::Forwarding {
 		return Ok(Vec::new());
 	}
-	let target = record
-		.custody
-		.get(coordinate)
-		.ok_or_else(|| refuse("reader custody is absent"))?;
-	let location = records::location(&target);
 	if input.verb == "custody-recipe" {
+		let target = record
+			.custody
+			.get(coordinate)
+			.ok_or_else(|| refuse("reader custody is absent"))?;
+		let location = records::location(&target);
 		return Ok(vec![ReferenceRequest::RestorePageWithUri {
 			page: location
 				.page
@@ -209,18 +214,24 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			field: location.field,
 		}]);
 	}
-	Ok(vec![ReferenceRequest::RestorePage {
+	Ok(vec![restore_page(record, coordinate)?])
+}
+/// The one custody page field `coordinate` is held at.
+fn restore_page(record: &MetadataRecord, coordinate: custody::Coordinate) -> Result<ReferenceRequest> {
+	let target = record
+		.custody
+		.get(coordinate)
+		.ok_or_else(|| refuse("reader custody is absent"))?;
+	let location = records::location(&target);
+	Ok(ReferenceRequest::RestorePage {
 		page: location
 			.page
 			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid archive custody page"))?,
+			.ok_or_else(|| refuse("invalid reader custody page"))?,
 		field: location.field,
-	}])
+	})
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
-	if input.verb == "room-identity-reader" {
-		return rooms::invoke(call, input);
-	}
 	if input.verb == "archive-issuer-reader" {
 		let record = records::decode(input)?;
 		let Some(key) = record.intent.archive else {

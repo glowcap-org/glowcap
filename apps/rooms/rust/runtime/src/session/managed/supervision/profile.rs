@@ -4,21 +4,22 @@ use rooms_application::room::carries::{self, Carries};
 
 pub(super) struct Seat {
 	key: custody::FieldKey<custody::RoomSeat>,
-	pub(super) participant: Cell<bool>,
+	/// Whether the room gave this seat the right to post, under a name.
+	pub(super) posts: Cell<bool>,
 	pub(super) updates: watch::Sender<bool>,
 }
 impl Seat {
 	pub(super) fn new(key: custody::FieldKey<custody::RoomSeat>) -> Self {
 		Self {
 			key,
-			participant: Cell::new(false),
+			posts: Cell::new(false),
 			updates: watch::channel(false).0,
 		}
 	}
-	/// Whether `key` is this participant seat. An observer may not speak,
-	/// even to say it is away.
+	/// Whether `key` is this seat and it may post. One that only reads or
+	/// watches may not speak, even to say it is away.
 	pub(super) fn speaks(&self, key: custody::FieldKey<custody::RoomSeat>) -> bool {
-		self.key == key && self.participant.get()
+		self.key == key && self.posts.get()
 	}
 	pub(super) fn supports(&self, key: custody::FieldKey<custody::RoomSeat>) -> bool {
 		self.speaks(key) && *self.updates.borrow()
@@ -55,7 +56,7 @@ mod tests {
 		let announcement = ["room".into(), "".into(), carries::TAG.into(), "profiles".into()];
 		notice(&seat.updates, "notify", &announcement);
 		assert!(!seat.supports(key), "observers can receive introductions");
-		seat.participant.set(true);
+		seat.posts.set(true);
 		assert!(seat.supports(key));
 		assert!(!seat.supports(replacement));
 		notice(&seat.updates, "notify", &announcement[..3]);

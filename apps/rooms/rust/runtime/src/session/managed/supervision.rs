@@ -36,6 +36,7 @@ pub struct Membership<P: Tasks> {
 	ready: watch::Sender<Option<Result<()>>>,
 	ended: watch::Sender<Option<Result<()>>>,
 	active: Rc<Cell<bool>>,
+	live: Rc<Cell<bool>>,
 }
 impl<P: Tasks> Membership<P> {
 	pub(super) fn retry_retirement(&self) -> bool {
@@ -51,6 +52,12 @@ impl<P: Tasks> Membership<P> {
 	}
 	pub fn is_active(&self) -> bool {
 		self.active.get()
+	}
+	/// Whether this worker holds the membership it was started for. A failure
+	/// afterwards, such as an unanswered read, is reported by [`Self::status`]
+	/// and does not give the membership up.
+	pub(super) fn is_live(&self) -> bool {
+		self.active.get() && self.live.get()
 	}
 	pub fn status(&self) -> Option<Result<()>> {
 		match self.ended.borrow().as_ref() {
@@ -390,8 +397,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 					workspace,
 					changes,
 					installed: false,
-					live: false,
-					connection_expiry_pending: false,
+					live: signals.live,
+					expiry: None,
 					platform,
 					retirement,
 					recovery,
@@ -414,11 +421,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 							None => std::future::pending().await,
 						}
 					} => {
-						// Being put out is no failure to recover from, so not even a
-						// new connection goes back in. The person's retry gives up
-						// the dead seat, and the registry starts a fresh join.
-						worker.live = false;
-						worker.retry_wait().await.map(|retried| worker.connection_expiry_pending = retried)
+						// Being put out is no failure to recover from, so neither a
+						// new connection, another name nor a restart goes back in.
+						// The row says so before the upstream cleanup, so a press to
+						// go back in never meets a row that still asks.
+						worker.expiry = Some(Expiry::PutOut);
+						worker.expire().await
 					},
 					ended = async {
 						match retirement {
@@ -426,12 +434,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 							None => std::future::pending().await,
 						}
 					} => {
-						worker.live = false;
 						worker.recovery.recover();
 						ended
 					},
 					outcome = worker.run(installation, source, &target, &operation, permit, startup_budget) => outcome,
 				};
+				worker.live.set(false);
 				// Keep the directory carrier through retirement of any
 				// admission still owned by the worker after this select.
 				if worker.ready.borrow().is_none() {
@@ -451,7 +459,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 						|| (worker.inbox.drained()
 							&& worker.retirement.is_none()
 							&& worker.submission.is_none()
-							&& !worker.connection_expiry_pending)
+							&& worker.expiry.is_none())
 					{
 						// The close ends here for whoever asked for it. This task
 						// then gives up the pending preference's receipt, which can
@@ -477,6 +485,14 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		))
 	}
 }
+/// Why the row has to give up what this worker leased.
+#[derive(Clone, Copy)]
+enum Expiry {
+	/// Its connection was lost, and the row still asks to be in.
+	ConnectionLost,
+	/// The room put it out, so the row stops asking.
+	PutOut,
+}
 /// A callback and its exact initiating source outlive readiness waits. Shared
 /// change feeds wake this owner, which rechecks its own held authority.
 /// Only the four permitted startup workers retain bounded encoded candidates.
@@ -497,10 +513,10 @@ struct Worker<P: Tasks> {
 	workspace: Workspace<P>,
 	changes: super::changes::Wake,
 	installed: bool,
-	live: bool,
-	// Cleanup can retire the observer before a refused workspace expiry is
-	// retried. Retain affirmative loss until its exact lease is withdrawn.
-	connection_expiry_pending: bool,
+	live: Rc<Cell<bool>>,
+	// Why the row must give up this lease. Kept until that write lands, since
+	// cleanup can retire the observer before a refused write is retried.
+	expiry: Option<Expiry>,
 	platform: P,
 	retirement: Option<Rc<retirement::Owner>>,
 	recovery: Rc<super::watching::Refresh>,
@@ -555,8 +571,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			};
 			match read {
 				Ok(snapshot) => {
-					return Ok(self.selected.matches(&snapshot.intent)
-						|| (self.live && self.selected.awaits_successor(&snapshot.intent)));
+					return Ok(self.selected.matches(&snapshot.intent));
 				}
 				Err(failure) => {
 					if !self.read_failed(failure.into()).await? {
@@ -613,7 +628,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			if !self.selection_holds().await? {
 				return Ok(false);
 			}
-			self.ready.send_replace(self.live.then_some(Ok(())));
+			self.ready.send_replace(self.live.get().then_some(Ok(())));
 		}
 		Ok(changed)
 	}

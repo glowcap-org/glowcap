@@ -1,6 +1,9 @@
 //! A bounded directory reader over its original managed workspace source.
 use super::*;
-use rooms_application::{directory, room::authority};
+use rooms_application::{
+	directory,
+	room::{authority, membership::Identity, policy::MembershipKind},
+};
 
 pub struct DirectoryReader<D> {
 	caller: Caller<D>,
@@ -73,6 +76,34 @@ impl<D: Deadline + Clone> Workspace<D> {
 		})
 	}
 }
+/// Which room `room`, a seat or a way in, belongs to.
+pub(super) async fn identified<D: Deadline>(caller: &Caller<D>, room: &Ref) -> Result<Identity, Error> {
+	let reply = caller
+		.call(
+			room,
+			authority::MANAGED_IDENTITY,
+			&[],
+			"the room did not say which room it is",
+		)
+		.await?;
+	let reply = crate::Value(&reply);
+	Identity::new(authority::management_identity(&reply)?.into()).ok_or_else(|| authority::Refusal::Identity.into())
+}
+/// The seat `entrance` offers whoever takes it.
+pub(super) async fn offered<D: Deadline>(caller: &Caller<D>, entrance: &Ref) -> Result<MembershipKind, Error> {
+	let reply = caller
+		.call(
+			entrance,
+			rooms_application::room::queries::OFFERS,
+			&[],
+			"the room did not say what this way in offers",
+		)
+		.await?;
+	reply
+		.as_str()
+		.and_then(MembershipKind::parse)
+		.ok_or_else(|| loam::refusal("the room answered an unknown membership").into())
+}
 impl<D: Deadline> DirectoryReader<D> {
 	/// Resolve public names, including dormant managed rooms. The ordinary list
 	/// describes occupancy and cannot prove a durable name is unclaimed.
@@ -85,23 +116,21 @@ impl<D: Deadline> DirectoryReader<D> {
 	}
 	/// Which room `publication` lists, as its manager identity. The entrance
 	/// read here answers that one question and lets nobody in.
-	pub async fn publication_identity(&self, publication: &str) -> Result<String, Error> {
+	pub async fn publication_identity(&self, publication: &str) -> Result<Identity, Error> {
+		identified(&self.caller, &self.publication_entrance(publication).await?).await
+	}
+	/// The seat `publication` offers whoever enters by its name.
+	pub async fn publication_offers(&self, publication: &str) -> Result<MembershipKind, Error> {
+		offered(&self.caller, &self.publication_entrance(publication).await?).await
+	}
+	async fn publication_entrance(&self, publication: &str) -> Result<Ref, Error> {
 		let entrance = self
 			.call(directory::creation::ENTER_PUBLICATION, &[publication.into()])
 			.await?;
 		let Argument::Reference(entrance) = entrance else {
 			return Err(directory::Error::Capability.into());
 		};
-		let reply = self
-			.caller
-			.call(
-				&entrance,
-				authority::MANAGED_IDENTITY,
-				&[],
-				"the listed room did not identify its manager",
-			)
-			.await?;
-		Ok(authority::management_identity(&crate::Value(&reply))?.into())
+		Ok(entrance)
 	}
 	/// One page of the live rooms. Pass nothing for the first page and the
 	/// page's `next` for the one after it.
