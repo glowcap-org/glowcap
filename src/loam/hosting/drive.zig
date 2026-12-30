@@ -34,7 +34,7 @@ pub fn advanceProgress(owner: *h.Attachment) !bool {
     // Give collection one turn after a foreground write, once that write's
     // caller has its answer. Between batches refresh parked receives first,
     // even when that leaves them parked.
-    const after_write = owner.collection == .after_write;
+    const after_write = owner.collection == .after_write and owner.holdsSchedule();
     if (after_write) try settleWritten(owner);
     if (after_write and try storage.collectDue(owner)) return true;
     // Released endpoint rows still borrow their fixed entries until the next

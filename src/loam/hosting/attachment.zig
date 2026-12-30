@@ -169,7 +169,7 @@ pub const Attachment = struct {
         for (self.reads) |read| if (read != null) return error.Busy;
         for (self.retirements) |retirement| if (retirement != null) return error.Busy;
         if (self.options.live_scope) |scope| if (scope.hasPendingWork()) return error.Busy;
-        if (self.collection != null and self.store.phase != .idle) return error.Busy;
+        if (self.holdsSchedule() and self.store.phase != .idle) return error.Busy;
         // Cross a normal Vat boundary to retire released proxy boxes before
         // freeing the entry storage their destructors reference. The boundary
         // changes nothing this attachment owns, so its refusal leaves it whole.
@@ -179,7 +179,7 @@ pub const Attachment = struct {
         if (self.discovery) |discovery| try discovery.destroy();
         // No scheduler remains responsible for draining this journal.
         // A sibling can restart from the current holders on its next turn.
-        if (self.collection != null) {
+        if (self.holdsSchedule()) {
             self.store.pauseCollection() catch unreachable;
             self.store.schedule = null;
         }
@@ -269,6 +269,17 @@ pub const Attachment = struct {
     pub const awaitsRecovery = storage.awaitsRecovery;
     pub const recoveryBatch = storage.recoveryBatch;
     pub const resolve = storage.resolve;
+    /// What a schedule holds to name this attachment as the one running it.
+    pub fn scheduleToken(self: *const Attachment) usize {
+        return @intFromPtr(self);
+    }
+
+    /// Whether this attachment runs its store's collection schedule.
+    pub fn holdsSchedule(self: *const Attachment) bool {
+        const schedule = self.store.schedule orelse return false;
+        return self.collection != null and schedule.holder == self.scheduleToken();
+    }
+
     pub const collectAfter = storage.collectAfter;
     pub const collectStop = storage.collectStop;
     pub const own_collection_work = storage.own_collection_work;
@@ -278,7 +289,7 @@ pub const Attachment = struct {
     /// its last caller leaves. Shutdown must deliver every submitted completion.
     pub fn hasPendingWork(self: *const Attachment) bool {
         // A stop made while the Store was busy finishes on an advance.
-        if (self.collection) |turn| if (if (turn == .stopped) self.store.phase == .idle else self.store.schedule.?.due(self.store.facts())) return true;
+        if (self.holdsSchedule()) if (if (self.collection.? == .stopped) self.store.phase == .idle else self.store.schedule.?.due(self.store.facts())) return true;
         return self.pending_bytes != 0 or self.hasStorageWork();
     }
 

@@ -167,10 +167,65 @@ test "a store near full collects with no schedule from its embedder, and takes o
     // The embedder's schedule replaces the store's own, once.
     try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 2);
     try std.testing.expectError(error.Busy, owner.collectAfter(store.metadata.record_bytes, 1 << 40, 2));
-    // A refused write on a store with no schedule starts one too.
+    // A stopped attachment starts none for a refused write, and another does.
     try owner.collectStop();
+    try std.testing.expect(store.schedule == null);
     try refuseWrite(owner, store);
-    try std.testing.expect(owner.hasPendingWork());
+    try std.testing.expect(store.schedule == null and !owner.hasPendingWork());
+    const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    defer sibling.destroy() catch unreachable;
+    try refuseWrite(sibling, store);
+    try std.testing.expect(store.schedule.?.own and sibling.hasPendingWork() and !owner.hasPendingWork());
+}
+
+test "the attachment an embedder asks runs the schedule, and only it stops or ends it" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    // The store starts its own collection on the first attachment.
+    try refuseWrite(owner, store);
+    try std.testing.expect(store.schedule.?.own and owner.holdsSchedule());
+    // The embedder asks a second, which runs the schedule from here.
+    const asked = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    try asked.collectAfter(0, 1 << 40, 2);
+    try std.testing.expect(!store.schedule.?.own and asked.holdsSchedule() and !owner.holdsSchedule());
+    try std.testing.expect(!owner.hasPendingWork());
+    try std.testing.expect(!try owner.advanceProgress());
+    // A stop from the attachment that does not run it leaves it running.
+    try owner.collectStop();
+    try std.testing.expect(asked.holdsSchedule());
+    try std.testing.expectError(error.Busy, owner.collectAfter(0, 1 << 40, 2));
+    // So does that attachment's close.
+    const third = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
+    try third.destroy();
+    try std.testing.expect(asked.holdsSchedule());
+    // The attachment that was asked stops what it scheduled.
+    try asked.collectStop();
+    try std.testing.expect(store.schedule == null);
+    try asked.collectAfter(0, 1 << 40, 2);
+    try asked.destroy();
+    try std.testing.expect(store.schedule == null);
+}
+
+test "a closing attachment starts no collection for the write it still finishes" {
+    var fixture: f.Fixture = undefined;
+    try fixture.init(.{});
+    defer fixture.deinit();
+    const owner = fixture.attached;
+    const store = &fixture.data.store;
+    const records = @import("../core/fixture.zig");
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "last"), null);
+    _ = try owner.submit();
+    const batch = (try owner.nextWrite()).?;
+    // A close stops collection first, then waits for the write.
+    try owner.collectStop();
+    try owner.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
+    try std.testing.expect(store.near_full);
+    try std.testing.expect(store.schedule == null and !owner.hasPendingWork());
+    try std.testing.expect(!try owner.advanceProgress());
 }
 
 test "a write another attachment had refused for room starts the scheduled collection" {
@@ -326,7 +381,7 @@ test "loam attached collection stopped mid cycle sends no further batch" {
     try owner.advance();
     try std.testing.expect((try owner.nextWrite()) == null);
     try std.testing.expect(!owner.hasPendingWork());
-    try std.testing.expect(owner.collection == null and store.collector == null);
+    try std.testing.expect(!owner.holdsSchedule() and store.schedule == null and store.collector == null);
     // The next collector restarts the unfinished cycle.
     try owner.collectAfter(0, 1, 1);
     try owner.advance();
@@ -334,7 +389,7 @@ test "loam attached collection stopped mid cycle sends no further batch" {
     try std.testing.expect(again.collection != null);
     try owner.completeWrite(again.ticket, fixture.data.backend.commit(again));
     try owner.collectStop();
-    try std.testing.expect(owner.collection == null);
+    try std.testing.expect(!owner.holdsSchedule() and store.schedule == null);
     try fixture.drain();
 }
 

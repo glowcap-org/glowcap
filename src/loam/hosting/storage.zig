@@ -190,7 +190,7 @@ fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
             schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .room else .other);
             // A smaller step is tried at once, so this one's refusal is no
             // failure for the embedding to act on.
-            const tried_smaller = owner.collection.? != .stopped and schedule.waits == .nothing;
+            const tried_smaller = owner.collection != .stopped and schedule.waits == .nothing;
             if (tried_smaller) owner.collection = .after_write;
             try owner.store.pauseCollection();
             if (tried_smaller) return;
@@ -227,24 +227,29 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
     return ticket;
 }
 
-/// Whose turn it is on the attachment that scheduled its store's collection
+/// Whose turn it is on the attachment that runs its store's collection
 /// (`core.Schedule` says when a step is due). One bounded step runs
-/// after a foreground write, and idle turns finish the cycle.
+/// after a foreground write, and idle turns finish the cycle. A turn is
+/// live only while the store's schedule names its attachment as holder. A
+/// stopped attachment stays stopped, and starts no collection for its
+/// store, until it schedules one.
 pub const Turn = enum { idle, after_write, stopped };
+
+/// Make `owner` the one attachment that runs `schedule`.
+fn hold(owner: *h.Attachment, schedule: core.Schedule) void {
+    owner.store.schedule = schedule;
+    owner.store.schedule.?.holder = owner.scheduleToken();
+    owner.collection = .idle;
+}
 
 pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
     const schedule: core.Schedule = try .init(baseline_bytes, growth_bytes, work_limit, owner.store.facts());
-    if (owner.store.schedule) |held| {
-        if (!held.own) return error.Busy;
-        // The store's own schedule takes the embedder's growth and step,
-        // and the attachment that ran it keeps the turn.
-        owner.store.schedule = schedule;
-        return;
-    }
-    if (owner.collection != null) return error.Busy;
-    owner.store.schedule = schedule;
-    owner.collection = .idle;
+    // The store's own schedule gives way to the embedder's, and the
+    // attachment the embedder asked runs it from here, so that attachment
+    // can stop it. A step the earlier holder has with the worker finishes.
+    if (owner.store.schedule) |held| if (!held.own) return error.Busy;
+    hold(owner, schedule);
 }
 
 /// The step of the collection a store starts for itself.
@@ -255,19 +260,19 @@ pub const own_collection_work: usize = 64;
 /// write heard the engine say so takes the turn.
 fn collectForRoom(owner: *h.Attachment) void {
     const store = owner.store;
-    if (!store.near_full or store.schedule != null or owner.collection != null) return;
-    store.schedule = .forRoom(own_collection_work, store.facts());
-    owner.collection = .idle;
+    if (!store.near_full or store.schedule != null or owner.collection == .stopped) return;
+    hold(owner, .forRoom(own_collection_work, store.facts()));
 }
 
 /// Send no further collection batch. One already with the worker finishes,
 /// and the cycle it leaves restarts from the current holders under the next
-/// collector. A close calls this so it never runs a cycle to its end.
+/// collector. A close calls this so it never runs a cycle to its end, and
+/// so a write it still finishes starts no collection for a store near full.
+/// A schedule another attachment runs is left running.
 pub fn collectStop(owner: *h.Attachment) !void {
     try owner.topLevel();
-    if (owner.collection == null) return;
     owner.collection = .stopped;
-    retireStopped(owner);
+    if (owner.holdsSchedule()) retireStopped(owner);
 }
 
 /// A stopped schedule leaves once the Store is idle. No scheduler remains to
@@ -277,11 +282,11 @@ fn retireStopped(owner: *h.Attachment) void {
     // Idle is the only refusal a pause has.
     owner.store.pauseCollection() catch unreachable;
     owner.store.schedule = null;
-    owner.collection = null;
 }
 
 pub fn collectDue(owner: *h.Attachment) !bool {
-    const turn = owner.collection orelse return false;
+    if (!owner.holdsSchedule()) return false;
+    const turn = owner.collection.?;
     const store = owner.store;
     if (turn == .stopped) {
         retireStopped(owner);

@@ -36,6 +36,10 @@ pub const Schedule = struct {
     /// The store started this schedule for a store near full, and no
     /// embedder chose its growth or step.
     own: bool = false,
+    /// The attachment that runs the schedule, as a token only the hosting
+    /// layer gives and reads. One attachment runs a schedule, and a verb
+    /// from any other leaves it alone.
+    holder: usize = 0,
 
     /// The schedule a store starts for itself: it counts no growth, so only
     /// a near full store or a refused write makes a cycle due.

@@ -547,11 +547,14 @@ It takes one turn between writes and uses idle turns to finish.
 A batch refused for room is tried again at half the size and reports nothing,
 and the smallest reports its cause and waits for a commit. Any other reports its cause and waits for a
 commit or a write refused for room. One attachment of a store schedules collection
-at a time, and a second is refused as busy.
+at a time, and a second is refused as busy. The attachment that scheduled it
+runs it, and a stop or a close on another attachment leaves it running.
 
 `Attachment::stop_collecting()` and `glowcap_loam_collect_stop` send no
-further batch. `Attachment::close` stops collection itself, so closing never
-runs a cycle to its end. The next collector restarts an unfinished cycle.
+further batch. A stopped attachment also starts no collection for a store
+near full until it schedules one again. `Attachment::close` stops collection
+itself, so closing never runs a cycle to its end. The next collector restarts
+an unfinished cycle.
 
 Each completed cycle sets a new baseline. `Store::record_bytes()` and
 `glowcap_loam_store_record_bytes` report the size of the committed records.

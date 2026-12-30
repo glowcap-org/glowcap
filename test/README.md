@@ -226,7 +226,10 @@ failed for another cause waits for the store to move, that a commit ends
 every wait, that a full store with every record in use does not trace again,
 and that a refused step is halved to a smaller step that is never zero. Zig
 walks one schedule through every short history of commits, refusals and
-step outcomes.
+step outcomes. A second file is for which attachment runs the schedule. Bend
+proves that the attachment an embedder asked stops what it asked for, that
+no other attachment's stop or close ends it, and that a stopped attachment
+starts no collection for a store near full.
 [Schedule laws](loam/core/schedule_laws/LAWS.bend)
 
 ### Loam pages held back

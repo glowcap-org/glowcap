@@ -1,5 +1,6 @@
 import Base
 import ./LAWS.bend as L
+import ./HOLDER_PROOF.bend as Holder
 
 def L.a_refused_smallest_step_waits_for_a_commit(refused, running, pressed, orphan, grown): {==}
 
