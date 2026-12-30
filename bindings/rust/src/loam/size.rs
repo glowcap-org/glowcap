@@ -43,6 +43,7 @@ impl Store {
 	}
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Store {
 	/// Set the engine's capacity while the store runs, larger or smaller. A
 	/// capacity below what the store holds or below 1 MiB is refused with
@@ -53,7 +54,8 @@ impl Store {
 	/// disk engine refuses `WouldBlock` while one of its transactions is
 	/// open, so try again. [`Store::size`] reports the new limit from the
 	/// next commit, and a disk store reopens with the capacity its engine
-	/// value names.
+	/// value names. A browser store has no capacity of its own to set, so
+	/// this is absent there.
 	pub fn resize(&self, capacity_bytes: usize) -> Result<()> {
 		self.inner.live()?;
 		let executor = &self.inner.executor;
