@@ -34,9 +34,8 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// Each imported entrance names its room. An entrance to a room the
 	/// session already holds becomes that room's way in instead of a second
 	/// row: the held row takes the import as its access and the staged row
-	/// goes. Rooms match by the identity the entrance answers and the held row
-	/// keeps, never by name, because two rooms on one directory can share a
-	/// name.
+	/// goes. Rooms match by the identity each answers, never by name, because
+	/// two rooms on one directory can share a name.
 	pub async fn resolve_imported_rooms(&self, imports: &mut Vec<Import>, intent: &mut Intent) -> Result<(), Error> {
 		let mut at = 0;
 		while at < intent.conversations.as_slice().len() {
@@ -62,9 +61,11 @@ impl<D: Deadline + Clone> Workspace<D> {
 			};
 			// A link's directory is the server its own address names, so the row
 			// it can stand for is on that directory.
-			let known = |(index, room): &(usize, &workspace::Room)| {
-				*index != at && room.directory == directory && room.identity.is_some()
-			};
+			let beside = |index: usize, room: &workspace::Room| index != at && room.directory == directory;
+			if unseated {
+				self.identify(intent, beside).await;
+			}
+			let known = |(index, room): &(usize, &workspace::Room)| beside(*index, room) && room.identity.is_some();
 			let identity = if unseated && rooms(intent).any(|row| known(&row)) {
 				Some(self.identity_through(&imported).await?)
 			} else {
@@ -141,6 +142,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 		let entrance = custody::Coordinate::new(custody::Role::RoomAccess, access);
 		let reader = self.held_reader(entrance).await?;
 		let identity = self.identity_through(&reader).await?;
+		self.identify(&mut intent, |_, _| true).await;
 		let mut standing = None;
 		for (index, room) in rooms(&intent).filter(|(_, room)| room.identity.as_ref() == Some(&identity)) {
 			// Any server can claim another's identity, so the invitation has to
@@ -198,11 +200,11 @@ impl<D: Deadline + Clone> Workspace<D> {
 	/// The conversation this session already holds for the room `publication`
 	/// lists, or none. A directory can list a room another one holds, and that
 	/// room seats one membership per connection, so a second one would end the
-	/// first. The listing answers the identity the held row keeps. A listing
-	/// that claims another room's identity only opens that room's own row, which
-	/// is entered through its own way in.
+	/// first. A listing that claims another room's identity only opens that
+	/// room's own row, which is entered through its own way in.
 	pub async fn standing_in_listed(&self, directory: &str, publication: &str) -> Result<Option<workspace::Id>, Error> {
-		let intent = self.snapshot().await?.intent;
+		let mut intent = self.snapshot().await?.intent;
+		self.identify(&mut intent, |_, _| true).await;
 		if !rooms(&intent).any(|(_, room)| room.identity.is_some()) {
 			return Ok(None);
 		}
@@ -223,21 +225,43 @@ impl<D: Deadline + Clone> Workspace<D> {
 			.find(|(_, room)| room.identity.as_ref() == Some(&identity))
 			.map(|(_, room)| room.id.clone()))
 	}
+	/// Record which room each row `among` picks is, where the row does not say
+	/// yet. A row learns it with its first seat, so one whose join has not
+	/// landed asks its own way in.
+	async fn identify(&self, intent: &mut Intent, among: impl Fn(usize, &workspace::Room) -> bool) {
+		for (index, row) in intent.conversations.as_mut_slice().iter_mut().enumerate() {
+			if let workspace::Conversation::Room(room) = row
+				&& room.identity.is_none()
+				&& among(index, room)
+				&& let Some(way) = self.own_way_in(room).await
+			{
+				// tolerant: a way in that does not say which room it opens
+				// cannot match another one, so its row stays its own.
+				room.identity = self.identity_through(&way).await.ok();
+			}
+		}
+	}
 	/// What the row's own way in still offers. The seat it gave says so while
 	/// one is held, and otherwise the way in is asked.
 	async fn still_offered(&self, room: &workspace::Room) -> Option<MembershipKind> {
 		if room.seat.is_some() {
 			return room.seat_kind;
 		}
-		let entrance = room.entrance()?;
 		// tolerant: a way in that does not answer no longer opens, so the other
 		// one takes its place.
+		self.offered_through(&self.own_way_in(room).await?).await.ok()
+	}
+	/// A reader over the way in the row holds, or none when it no longer opens.
+	async fn own_way_in(&self, room: &workspace::Room) -> Option<Ref> {
+		let entrance = room.entrance()?;
+		// tolerant: a way in the session cannot reach reads as one that does
+		// not open, which is all either caller asks.
 		if entrance.role == custody::Role::DirectoryAccess {
 			let directory = self.directory_reader(room.directory.text().as_str()?).await.ok()?;
 			let publication = room.publication.as_ref()?.text().as_str()?;
-			return directory.publication_offers(publication).await.ok();
+			return directory.publication_entrance(publication).await.ok();
 		}
-		self.offered_through(&self.held_reader(entrance).await.ok()?).await.ok()
+		self.held_reader(entrance).await.ok()
 	}
 	/// The seat a way into a room offers whoever takes it.
 	async fn offered_through(&self, entrance: &Ref) -> Result<MembershipKind, Error> {

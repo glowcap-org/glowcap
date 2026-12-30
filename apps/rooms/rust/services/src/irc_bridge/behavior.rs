@@ -115,6 +115,8 @@ fn room(shared: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Reply {
 		match verb {
 			protocol_data::CALLED => Ok(state.room.name().into()),
 			protocol_data::PRIVATE => Ok("listed".into()),
+			protocol_data::MANAGED_ROOM_IDENTITY => Ok(state.room.publication_id().into()),
+			protocol_data::MEMBERSHIP_KIND => Ok(state.seat_kind().as_str().into()),
 			protocol_data::ROOM_POLICY => Ok(Argument::List(
 				rooms_application::room::policy::RoomPolicy::Open
 					.modes()

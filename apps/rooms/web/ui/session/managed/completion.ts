@@ -330,8 +330,8 @@ async function completeOnce(
 			delete row.accepted;
 			delete row.publicEntry;
 			// A joined row asks to reconnect through its new link, and a watched
-			// one goes on watching through it. A row with no
-			// seat keeps the choice it has, because leaving a room sets it to manual.
+			// one goes on watching through it. A row with no seat keeps the choice
+			// it has, because leaving a room sets it to manual.
 			if (row.seat != null && row.reconnect === "manual") row.reconnect = "requested";
 			break;
 		}

@@ -119,11 +119,8 @@ impl<D: Deadline> DirectoryReader<D> {
 	pub async fn publication_identity(&self, publication: &str) -> Result<Identity, Error> {
 		identified(&self.caller, &self.publication_entrance(publication).await?).await
 	}
-	/// The seat `publication` offers whoever enters by its name.
-	pub async fn publication_offers(&self, publication: &str) -> Result<MembershipKind, Error> {
-		offered(&self.caller, &self.publication_entrance(publication).await?).await
-	}
-	async fn publication_entrance(&self, publication: &str) -> Result<Ref, Error> {
+	/// The way in `publication` lists.
+	pub(super) async fn publication_entrance(&self, publication: &str) -> Result<Ref, Error> {
 		let entrance = self
 			.call(directory::creation::ENTER_PUBLICATION, &[publication.into()])
 			.await?;

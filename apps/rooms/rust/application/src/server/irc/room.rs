@@ -241,17 +241,21 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	pub fn admit_reader<'a>(&self, connection: C, nick: &'a str) -> Result<Option<&'a str>, Refusal> {
 		let nick = requested_nick(nick)?;
 		if let Some(reserved) = nick.and_then(prefix_refusal) {
-			return Err(Refusal::plain(reserved));
+			return Err(Refusal::coded(FailureCode::NickNotAllowed, reserved));
 		}
 		if !self.members.contains_key(&connection) && self.members.len() >= VIEWER_LIMIT {
-			return Err(Refusal::plain(format!(
-				"this IRC bridge already has {VIEWER_LIMIT} Rooms readers"
-			)));
+			return Err(Refusal::coded(
+				FailureCode::RoomFull,
+				format!("this IRC bridge already has {VIEWER_LIMIT} Rooms readers"),
+			));
 		}
 		if let Some(nick) = nick
 			&& self.member_by_nick(nick).is_some_and(|held| held != connection)
 		{
-			return Err(Refusal::plain(format!("the name \"{nick}\" is already here")));
+			return Err(Refusal::coded(
+				FailureCode::NickTaken,
+				format!("the name \"{nick}\" is already here"),
+			));
 		}
 		Ok(nick)
 	}

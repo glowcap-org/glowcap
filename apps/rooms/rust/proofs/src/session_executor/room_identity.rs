@@ -155,6 +155,7 @@ pub(super) async fn run() {
 			let other_room = entrance("garden", "other-identity");
 			client.session().send(&remote_sink, "seat", &[Argument::Reference(other_room.clone())]).await.unwrap();
 			let other_room_here = handed.borrow().clone().expect("the server handed the entrance");
+			let garden = other_room_here.clone();
 			let mut apart = two_rows();
 			let mut imports = vec![rooms_glowcap::client::workspace::Import { coordinate: staged_access, reference: other_room_here, uri: None }];
 			workspace.resolve_imported_rooms(&mut imports, &mut apart).await.unwrap();
@@ -162,6 +163,24 @@ pub(super) async fn run() {
 			let kept = rooms(&apart);
 			assert_eq!(kept.len(), 2, "a link to another room was folded away");
 			assert_eq!(kept[1].name.text().as_str(), Some("garden"), "the imported room did not take its name");
+			// A row whose first join has not landed does not say which room it is,
+			// so its own way in answers.
+			let joining_access = requests::coordinate(custody::Role::AcceptedAccess, 1);
+			owner.import(joining_access, garden, None).await.unwrap();
+			let joining = serde_json::json!({"kind":"room", "id":"joining", "directory":"directory", "name":"garden", "access":null, "accepted":joining_access.key, "source":key::<custody::SessionAccess>(), "reconnect":"requested", "standing":null, "draft":""});
+			let with = |rows: serde_json::Value| -> Intent {
+				let mut intent = original.clone();
+				intent.conversations = serde_json::from_str(&rows.to_string()).unwrap();
+				intent
+			};
+			owner.replace_workspace(&with(serde_json::json!([row, joining]))).await.unwrap();
+			let mut again = with(serde_json::json!([row, joining, staged]));
+			let mut imports = vec![rooms_glowcap::client::workspace::Import { coordinate: staged_access, reference: handed.borrow().clone().unwrap(), uri: None }];
+			workspace.resolve_imported_rooms(&mut imports, &mut again).await.unwrap();
+			let kept = rooms(&again);
+			assert_eq!(kept.len(), 2, "a link to a room still being joined made a second row");
+			assert_eq!(kept[1].id.text().as_str(), Some("joining"), "the staged row survived instead of the one being joined");
+			owner.replace_workspace(&original).await.unwrap();
 			drop((same_room, other_room));
 			let listing = requests::coordinate(custody::Role::DirectoryAccess, 1);
 			let wrong_role = workspace.room_author(listing).await.is_err();

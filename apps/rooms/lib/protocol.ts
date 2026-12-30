@@ -316,9 +316,9 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 
 // What rides after a room line's display text, at the third argument. This is
 // the full set the `LINE` tag above points at. It documents no single
-// declaration, so it is a standing note. A subscriber that does not know a tag skips it. The room can say more over
-// time without every client being rebuilt, and a client meeting a tag it
-// cannot interpret still draws the line.
+// declaration, so it is a standing note. A subscriber that does not know a tag
+// skips it. The room can say more over time without every client being rebuilt,
+// and a client meeting a tag it cannot interpret still draws the line.
 //
 //   `"line"`, id            an ordinary line, and the id this room knows it by
 //   `"line"`, id, …files    a line carrying that id and a run of file records

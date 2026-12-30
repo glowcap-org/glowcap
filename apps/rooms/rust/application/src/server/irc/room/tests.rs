@@ -373,11 +373,19 @@ fn a_reader_with_no_name_hears_the_channel_and_is_only_counted() {
 
 #[test]
 fn a_bridge_room_codes_a_refused_name_as_the_directory_does() {
-	let room = room();
+	let mut room = room();
 	for (nick, code) in [
 		("room", FailureCode::NickNotAllowed),
 		("Eve\u{202e}", FailureCode::NickNotAllowed),
 		(&*"n".repeat(crate::room::inbox::MAX_NICK + 1), FailureCode::NickTooLong),
+	] {
+		assert_eq!(room.admit_reader(1, nick).unwrap_err().code, Some(code), "{nick:?}");
+	}
+	room.subscribe(2, "ada", "inbox", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	for (nick, code) in [
+		("ada", FailureCode::NickTaken),
+		("irc/ada", FailureCode::NickNotAllowed),
 	] {
 		assert_eq!(room.admit_reader(1, nick).unwrap_err().code, Some(code), "{nick:?}");
 	}

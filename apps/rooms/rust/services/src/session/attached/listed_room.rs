@@ -60,17 +60,18 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 					.as_ref()
 					.is_some_and(|entry| entry.access == directory.access)
 		};
-		if snapshot.intent.conversations.as_slice().iter().any(|row|matches!(row,workspace::Conversation::Room(room) if room.directory==directory.id && room.name==listing.name && !same_listing(room))) {
-			return Err(Error::Input("a same-name room is already held through another entrance; the selected publication cannot be confirmed".into()));
-		}
-		// A room listed from another directory, on either side, may be one this
-		// session already holds.
-		let elsewhere = |row: &workspace::Conversation| {
-			matches!(row, workspace::Conversation::Room(room)
-				if room.publication.is_some() && room.directory != directory.id)
+		// The room may be one this session already holds through a link or an
+		// invitation, which has its name, or through another directory's listing.
+		let same_name =
+			|room: &workspace::Room| room.directory == directory.id && room.name == listing.name && !same_listing(room);
+		let elsewhere = |room: &workspace::Room| room.publication.is_some() && room.directory != directory.id;
+		let holds = |held: &dyn Fn(&workspace::Room) -> bool| {
+			let mut rows = snapshot.intent.conversations.as_slice().iter();
+			rows.any(|row| matches!(row, workspace::Conversation::Room(room) if held(room)))
 		};
 		let standing = if (listing.kind == rooms_application::directory::PublicationKind::Foreign
-			|| snapshot.intent.conversations.as_slice().iter().any(elsewhere))
+			|| holds(&same_name)
+			|| holds(&elsewhere))
 			&& let Some(publication) = listing.id.text().as_str()
 		{
 			self.settled(
@@ -82,6 +83,9 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 		} else {
 			None
 		};
+		if standing.is_none() && holds(&same_name) {
+			return Err(Error::Input("a same-name room is already held through another entrance; the selected publication cannot be confirmed".into()));
+		}
 		let held_elsewhere = standing.is_some();
 		let id = self.enter_listing(directory, listing, standing).await?;
 		let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(25);
