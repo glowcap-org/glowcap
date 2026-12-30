@@ -145,13 +145,18 @@ test "blocks never overlap and every pool returns through a random run" {
             for (held.memory) |byte| try expectEqual(held.mark, byte);
             if (random.boolean()) {
                 const len = 1 + random.uintLessThan(usize, 2 * held.memory.len + 1);
-                if (allocator.rawResize(held.memory, held.alignment, len, @returnAddress())) {
-                    const resized = held.memory.ptr[0..len];
+                const moved = if (random.boolean())
+                    allocator.rawRemap(held.memory, held.alignment, len, @returnAddress())
+                else if (allocator.rawResize(held.memory, held.alignment, len, @returnAddress())) held.memory.ptr else null;
+                if (moved) |pointer| {
+                    for (pointer[0..@min(len, held.memory.len)]) |byte| try expectEqual(held.mark, byte);
+                    const resized = pointer[0..len];
                     @memset(resized, held.mark);
                     slot.* = .{ .memory = resized, .alignment = held.alignment, .mark = held.mark };
                     continue;
                 }
             }
+            try expect(heap.owns(held.memory));
             allocator.rawFree(held.memory, held.alignment, @returnAddress());
             slot.* = null;
             continue;
@@ -184,8 +189,8 @@ test "a lent block is freed on another thread and the owner takes it back" {
     const allocator = heap.allocator();
     var lent: [64][]u8 = undefined;
     for (&lent) |*block| block.* = try allocator.alloc(u8, 900);
-    const holder = Heap.lend(allocator);
-    for (lent[1..]) |_| _ = Heap.lend(allocator);
+    var holder: std.mem.Allocator = undefined;
+    for (lent) |block| holder = Heap.lend(allocator, block);
     const thread = try std.Thread.spawn(.{}, struct {
         fn run(frees: std.mem.Allocator, blocks: []const []u8) void {
             for (blocks) |block| frees.free(block);
@@ -206,7 +211,7 @@ test "four threads free lent blocks while the owner allocates, and none is lost"
     var holders: [4]std.mem.Allocator = undefined;
     for (&lent, 0..) |*quarter, thread| for (quarter, 0..) |*block, index| {
         block.* = try allocator.alloc(u8, 24 + (index * 37 + thread) % 700);
-        holders[thread] = Heap.lend(allocator);
+        holders[thread] = Heap.lend(allocator, block.*);
     };
     var threads: [4]std.Thread = undefined;
     for (&threads, 0..) |*thread, index| thread.* = try std.Thread.spawn(.{}, struct {
@@ -227,13 +232,103 @@ test "a lent block outlasts its owner, and freeing the last one returns the heap
     const allocator = heap.allocator();
     const block = try allocator.alloc(u8, 5000);
     @memset(block, 0x33);
-    const holder = Heap.lend(allocator);
+    const holder = Heap.lend(allocator, block);
     heap.destroy();
     for (block) |byte| try expectEqual(0x33, byte);
     holder.free(block);
 }
 
 test "lending from an allocator that is no heap changes nothing" {
-    const same = Heap.lend(std.testing.allocator);
+    var block: [16]u8 = undefined;
+    const same = Heap.lend(std.testing.allocator, &block);
     try expectEqual(std.testing.allocator.vtable, same.vtable);
+}
+
+test "a block freed twice is refused, whether its pool is in use or spare" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const kept = try allocator.alloc(u8, 100);
+    const twice = try allocator.alloc(u8, 100);
+    try expect(heap.owns(twice));
+    allocator.free(twice);
+    try expect(!heap.owns(twice));
+    // The last block of a pool leaves the pool spare, with no free block.
+    try expect(heap.owns(kept));
+    allocator.free(kept);
+    try expect(!heap.owns(kept));
+    // Its header now holds the whole pool, and that length is refused too.
+    const whole: *const usize = @ptrFromInt(@intFromPtr(kept.ptr) - @sizeOf(usize));
+    try expect(whole.* > 100);
+    try expect(!heap.owns(kept.ptr[0..whole.*]));
+}
+
+test "a block whose header was written over is refused" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const first = try allocator.alloc(u8, 64);
+    const second = try allocator.alloc(u8, 64);
+    const third = try allocator.alloc(u8, 64);
+    for ([_][]u8{ first, second, third }) |block| @memset(block, 0);
+    const header: *[2]usize = @ptrFromInt(@intFromPtr(second.ptr) - 16);
+    const whole = header.*;
+    // Each word an overflow from `first` could reach, with each wrong value.
+    for ([_][2]usize{
+        .{ whole[0], whole[1] + 16 },
+        .{ whole[0], whole[1] + 1024 },
+        .{ whole[0], whole[1] | 1 },
+        .{ whole[0], whole[1] | 2 },
+        .{ whole[0], whole[1] | 4 },
+        .{ whole[0], std.math.maxInt(usize) & ~@as(usize, 15) },
+        .{ whole[0] + 16, whole[1] },
+        .{ 0, whole[1] },
+        .{ @intFromPtr(third.ptr), whole[1] },
+    }) |forged| {
+        header.* = forged;
+        try expect(!heap.owns(second));
+        // The forged size is refused when its holder says that length too.
+        try expect(!heap.owns(second.ptr[0..@min(forged[1] & ~@as(usize, 15), 4096)]));
+    }
+    header.* = whole;
+    try expect(heap.owns(second));
+    // The length its holder says is part of the check.
+    try expect(!heap.owns(second.ptr[0..200]));
+    try expect(!heap.owns(second.ptr[0..8]));
+    for ([_][]u8{ first, second, third }) |block| allocator.free(block);
+}
+
+test "memory that is no block of this heap is refused" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const other: *Heap = try .create(std.testing.allocator);
+    defer other.destroy();
+    const theirs = try other.allocator().alloc(u8, 64);
+    defer other.allocator().free(theirs);
+    try expect(other.owns(theirs));
+    try expect(!heap.owns(theirs));
+    // A place inside a block is not a block.
+    const mine = try heap.allocator().alloc(u8, 256);
+    defer heap.allocator().free(mine);
+    @memset(mine, 0);
+    try expect(!heap.owns(mine[64..128]));
+    // A large block of another heap, and one whose length is wrong.
+    const large = try other.allocator().alloc(u8, 3 * pool_unit);
+    defer other.allocator().free(large);
+    try expect(other.owns(large));
+    try expect(!heap.owns(large));
+    try expect(!other.owns(large[0..pool_unit]));
+}
+
+test "a lent block is not the owner's to free, and trim takes back one its holder freed" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const block = try allocator.alloc(u8, 3 * pool_unit);
+    const holder = Heap.lend(allocator, block);
+    try expect(!heap.owns(block));
+    try expect(heap.held > 3 * pool_unit);
+    holder.free(block);
+    heap.trim();
+    try expectEqual(0, heap.held);
 }

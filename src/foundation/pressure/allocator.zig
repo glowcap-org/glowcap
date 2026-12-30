@@ -85,15 +85,15 @@ pub const Allocator = struct {
         return .{ .ptr = self, .vtable = &vtable };
     }
 
-    /// Stop counting a block of `bytes` that `held` frees, when `held` is
+    /// Stop counting the block `memory` that `held` frees, when `held` is
     /// this limit's allocator, and return the allocator that frees it from
     /// here on. The block is never freed through this limit again, so its
-    /// holder may free it on any thread and after the limit is gone. Null,
-    /// with nothing changed, for a block some other allocator holds.
-    pub fn disown(self: *Allocator, held: std.mem.Allocator, bytes: usize) ?std.mem.Allocator {
+    /// holder may free it once on any thread and after the limit is gone.
+    /// Null, with nothing changed, for a block some other allocator holds.
+    pub fn disown(self: *Allocator, held: std.mem.Allocator, memory: []u8) ?std.mem.Allocator {
         if (held.vtable != &vtable or @intFromPtr(held.ptr) != @intFromPtr(self)) return null;
-        self.limiter.release(bytes);
-        return heap.Heap.lend(self.child);
+        self.limiter.release(memory.len);
+        return heap.Heap.lend(self.child, memory);
     }
 
     /// Bytes allocated now.

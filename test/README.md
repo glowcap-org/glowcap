@@ -283,6 +283,15 @@ and the Host test opens a session under every hard limit from too small to
 roomy and finds no limit passed and no byte leaked. It also holds the least
 room a Host accepts between its limits to a frame of the cap read in pieces.
 
+### Pressure heap
+
+Bend proves that no history of cuts, joins and frees loses a byte of a pool
+or leaves two free neighbors, and that freeing every block in use, in any
+order, gives back the pool it began as. Within one class width, a search
+finds only blocks large enough. The Zig test exercises the free lists, the
+class ranges, large blocks and lent blocks.
+[Heap laws](foundation/pressure/heap_laws/LAWS.bend)
+
 ### CapTP session abort
 
 A partner abort breaks a pending promise with its cause and preserves an
