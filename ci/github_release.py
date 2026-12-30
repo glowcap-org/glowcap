@@ -53,7 +53,7 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
                           holds every asset. Writes version to GITHUB_OUTPUT.
 
 Every refusal exits 1 with a `github-release:` message and leaves prepared
-files for inspection. ci/github_release_test.py drives each mode against
+files for inspection. ci/github_release*_test.py drive the modes against
 a stub gh.
 """
 

@@ -22,7 +22,9 @@ class Registration(unittest.TestCase):
         registrars = "".join(path.read_text() for path in (ROOT / "tools/build").rglob("*.zig"))
         sources = subprocess.check_output(["git", "ls-files", "-z", "--", "*.rkt"], cwd=ROOT, text=True, timeout=30)
         tested = [
-            path for path in sources.split("\0") if path and re.search(r"^\(module\+ test\b", read(path), re.MULTILINE)
+            path
+            for path in sources.split("\0")
+            if path and re.search(r"^\(module\+ test(?=[\s)]|$)", read(path), re.MULTILINE)
         ]
         self.assertGreater(len(tested), 20)
         self.assertEqual([path for path in tested if f'"{path}"' not in registrars], [])
@@ -43,7 +45,11 @@ class Registration(unittest.TestCase):
         uncalled = {
             str(test.relative_to(ROOT))
             for test in tests
-            if not any(test.name in text for path, text in callers.items() if path not in (test, Path(__file__)))
+            if not any(
+                f"{test.parent.name}/{test.name}" in text
+                for path, text in callers.items()
+                if path not in (test, Path(__file__))
+            )
         }
         self.assertEqual(uncalled, by_hand)
 
