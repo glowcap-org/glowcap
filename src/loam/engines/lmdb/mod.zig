@@ -76,9 +76,12 @@ pub const Lmdb = struct {
         try kv.put(core.metadata_key, &claimed.encode());
         const active = txn.?;
         txn = null;
-        // Commit consumes its transaction even on failure. An uncertain open
-        // returns no store; retry must verify the metadata instead of resetting.
-        if (c.mdb_txn_commit(active) != 0) return error.OpenOutcomeUnknown;
+        // Commit consumes its transaction even on failure. A refusal before
+        // the commit point changed nothing and is reported as itself. An
+        // uncertain open returns no store, and a retry must verify the
+        // metadata instead of resetting.
+        const rc = c.mdb_txn_commit(active);
+        if (rc != 0) return commitRefusal(rc) orelse error.OpenOutcomeUnknown;
         var stat: c.Stat = undefined;
         try check(c.mdb_env_stat(env, &stat));
         return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .disk = disk, .size = core.size.Account.init(sizeLimits(options.map_bytes, stat.page_size)) catch return error.InvalidLimits, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
