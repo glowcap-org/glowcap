@@ -1,13 +1,17 @@
 //! How much memory this process may use: the machine's memory, or its
-//! container's limit when that is smaller. A Host's memory limit is a byte
-//! count, so an embedder turns a share of this into bytes once, when its Host
-//! starts.
+//! container's limit when that is smaller. A WebAssembly module's container
+//! is its linear memory, which grows no further than its address space. A
+//! Host's memory limit is a byte count, so an embedder turns a share of this
+//! into bytes once, when its Host starts.
 const std = @import("std");
 const builtin = @import("builtin");
 
 /// The bytes the machine or its container allows this process, or null where
-/// the operating system does not say.
+/// the operating system does not say. A WebAssembly module reads its address
+/// space, the most its memory grows to. Its embedder may allow less, and one
+/// that knows passes its own number to the Host.
 pub fn allowed() ?u64 {
+    if (builtin.target.cpu.arch.isWasm()) return @as(u64, std.math.maxInt(usize)) + 1;
     switch (builtin.target.os.tag) {
         .freestanding, .wasi, .emscripten => return null,
         else => {},

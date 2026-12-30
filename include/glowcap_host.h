@@ -542,7 +542,8 @@ int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
    glowcap_host_set_memory_limit once, when the Host starts: the limit stays a
    byte count and does not follow a later change. A store's record cache and
    what the embedder allocates are outside a Host's count, so choose a share
-   that leaves them room. A percent outside 1 to 100 returns
+   that leaves them room. A WebAssembly module reads its address space, the most
+   its memory grows to. A percent outside 1 to 100 returns
    GLOWCAP_ERR_INVALID_ARGUMENT, and GLOWCAP_ERR_NOT_FOUND means this system
    does not say how much memory it allows. It needs no Host. */
 int32_t glowcap_host_machine_memory_share(uint32_t percent, uint64_t *out_bytes);

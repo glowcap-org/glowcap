@@ -26,26 +26,31 @@ pub fn host_options() -> glowcap::HostOptions {
 	}
 }
 
-/// A Rooms service that owns a process and its Host. Each runs alone in its
-/// process, so each takes its own share of the machine or container.
+/// A Rooms program that owns a Host. Each service runs alone in its process,
+/// so each takes its own share of the machine or container. A browser tab
+/// takes a share of the memory its WebAssembly module can grow to.
 #[derive(Clone, Copy, Debug)]
 pub enum Service {
 	Server,
 	Session,
 	Archive,
 	Irc,
+	Browser,
 }
 
 impl Service {
 	/// The hundredths of the machine's memory this service's Host may hold.
-	/// The shares sum to sixty, so every service on one machine leaves room
-	/// for the stores' caches and what the services allocate themselves.
+	/// The services' shares sum to sixty, so every service on one machine
+	/// leaves room for the stores' caches and what the services allocate
+	/// themselves. A tab is alone in its module and leaves the rest to the
+	/// application.
 	const fn memory_percent(self) -> u32 {
 		match self {
 			Self::Server => 25,
 			Self::Session => 15,
 			Self::Archive => 10,
 			Self::Irc => 10,
+			Self::Browser => 25,
 		}
 	}
 }
