@@ -163,15 +163,16 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 		await tab.press("#line", "Enter");
 	};
 	await say("see[^1]\n\n[^1]: the note");
+	// A line still landing can move its link from under a press. And the composer
+	// holds one command behind a line still sending, and refuses a second. Two
+	// follow here.
+	await waitForPostedLine(tab, "the note");
 	await tab.locator(".markdown-footnote-ref a").last().click();
 	if (!await tab.evaluate(() => document.activeElement?.matches(".markdown-footnote"))) {
 		fail("a footnote's number did not go to its note");
 	}
 	await inRoom("departures").catch(() => fail("a footnote's number left the room"));
 
-	// The composer holds one command behind a line still sending, and refuses
-	// a second. Two follow here, so the line lands first.
-	await waitForPostedLine(tab, "the note");
 	await say("/join departures");
 	await tab.waitForFunction(() => (document.querySelector("#line") as HTMLInputElement).value === "");
 	if (await asked.count() > 0) fail("/join asked about words over the room already open");

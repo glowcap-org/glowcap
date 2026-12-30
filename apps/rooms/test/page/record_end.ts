@@ -4,6 +4,7 @@
 import type { Browser, Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { fail } from "../support/fail.ts";
+import { GLIDING } from "../../web/ui/end_scroll.ts";
 import { OPEN } from "../../web/ui/motion.ts";
 import { cardRise } from "./card_growth.ts";
 
@@ -70,15 +71,21 @@ async function recordEnd(
 	if (Math.abs(first - stood) > 1) fail(`a row landing moved the one above it ${first - stood}px at once`);
 	if (stood - last < 39) fail(`a row landing at a record's end moved the one above it only ${stood - last}px`);
 	const region = page.locator(".live-scroll");
+	// While a scroll may still glide the page leaves its position alone, so the
+	// change waits for the reader to have stopped.
+	const stopped = region.evaluate((region, gliding) =>
+		new Promise<void>((done) => {
+			let still: ReturnType<typeof setTimeout> | undefined;
+			region.addEventListener("scroll", () => {
+				clearTimeout(still);
+				if (region.scrollHeight - region.clientHeight - region.scrollTop > 400) {
+					still = setTimeout(done, gliding);
+				}
+			});
+		}), GLIDING);
 	await region.hover();
 	await page.mouse.wheel(0, -500);
-	await page.waitForFunction(() => {
-		const region = document.querySelector(".live-scroll")!;
-		const at = region.scrollTop;
-		return new Promise((done) =>
-			setTimeout(() => done(at === region.scrollTop && region.scrollHeight - region.clientHeight - at > 400), 150)
-		);
-	});
+	await stopped;
 	const before = await page.locator('[data-row="60"]').evaluate((row) => row.getBoundingClientRect().top);
 	const moved = await drawn(page, { rows: 90, late: 260 }, 60);
 	const by = Math.max(...moved.map(({ top }) => Math.abs(top - before)));

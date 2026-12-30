@@ -22,7 +22,7 @@ import { move, pace, still } from "./motion.ts";
 const NEAR_END = 80;
 /** How long after a scroll the region may still be gliding. Writing its
  * position would stop a glide the reader started with a finger. */
-const GLIDING = 120;
+export const GLIDING = 120;
 
 /** Whether the browser itself holds what a reader sees as content changes. */
 const anchors = () => CSS.supports("overflow-anchor", "auto");
