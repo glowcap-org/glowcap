@@ -44,12 +44,13 @@ pub fn alloc(heap: *Heap, size: usize, aligned_to: usize) ?[*]u8 {
     const alignment = @max(unit, aligned_to);
     const offset = largeOffset(alignment);
     const len = largeLen(offset, size) orelse return null;
+    const asked: Alignment = .fromByteUnits(layout.child.alignmentFor(alignment) orelse return null);
     if (!heap.makeRoom(len)) return null;
-    const memory = heap.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse again: {
+    const memory = heap.child.rawAlloc(len, asked, @returnAddress()) orelse again: {
         // The child may have only what the heap's empty pools hold.
         if (heap.empty_bytes == 0) return null;
         heap.trim();
-        break :again heap.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse return null;
+        break :again heap.child.rawAlloc(len, asked, @returnAddress()) orelse return null;
     };
     heap.held += len;
     heap.rose();
@@ -77,7 +78,7 @@ pub fn resize(heap: *Heap, block: *Block, held: usize, size: usize, may_move: bo
     if (len == pool.len) return block.bytes();
     if (len > pool.len and !heap.makeRoom(len - pool.len)) return null;
     const old = pool.memory();
-    const alignment: Alignment = .fromByteUnits(pool.alignment);
+    const alignment: Alignment = .fromByteUnits(layout.child.alignmentFor(pool.alignment).?);
     const moved: *Pool = if (may_move)
         @ptrCast(@alignCast(heap.child.rawRemap(old, alignment, len, @returnAddress()) orelse return null))
     else if (heap.child.rawResize(old, alignment, len, @returnAddress())) pool else return null;

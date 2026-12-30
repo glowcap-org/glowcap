@@ -20,11 +20,25 @@ pub const Child = enum {
     pub fn slack(self: Child) usize {
         return if (self == .doubled_pages) unit else 0;
     }
+
+    /// The alignment to ask this child for so that a pool starts at a
+    /// multiple of `alignment`, or null when the child places none there.
+    /// The wasm allocator starts every pool on a 64 KiB page, and takes an
+    /// allocation's alignment for its size when that is the larger, so it
+    /// is asked for a unit.
+    pub fn alignmentFor(self: Child, alignment: usize) ?usize {
+        return switch (self) {
+            .pages => alignment,
+            .doubled_pages => if (alignment > pool_unit) null else unit,
+        };
+    }
 };
 pub const child: Child = if (builtin.target.cpu.arch.isWasm()) .doubled_pages else .pages;
 pub const child_slack: usize = child.slack();
 /// The size of a pool of small blocks, and the least pool.
 pub const pool_len: usize = pool_unit - child_slack;
+/// What the child is asked to align a pool of small blocks to.
+pub const pool_alignment: std.mem.Alignment = .fromByteUnits(child.alignmentFor(pool_unit).?);
 /// Freed blocks below this size are kept unjoined, listed by size.
 pub const kept_limit: usize = 4096;
 /// Sizes below this have one class for each `unit`.
@@ -207,7 +221,16 @@ pub fn largeLenUnder(under: Child, page: usize, offset: usize, size: usize) ?usi
 /// blocks. An aligned block is cut out of one large enough to hold it at
 /// any offset, with room before it for the free block that is cut off.
 pub fn smallReach(size: usize, aligned_to: usize) ?usize {
-    const reach = if (aligned_to <= unit) size else std.math.add(usize, size, aligned_to + Block.least) catch return null;
+    return smallReachPast(Block.least, size, aligned_to);
+}
+
+/// `smallReach` where the least block that stands alone is `least` bytes,
+/// which is not a whole number of units on a 32-bit target. The reach is
+/// one, as every block is, so the search for it passes over no block of
+/// fewer bytes.
+pub fn smallReachPast(least: usize, size: usize, aligned_to: usize) ?usize {
+    const lead = aligned_to + std.mem.alignForward(usize, least, unit);
+    const reach = if (aligned_to <= unit) size else std.math.add(usize, size, lead) catch return null;
     return if (searchSize(reach) > largest_small) null else reach;
 }
 

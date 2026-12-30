@@ -86,10 +86,15 @@ test "a large block the heap refuses costs it no empty pool" {
 // does it, and the heap's size is held to it.
 test "a large block's pool is the size its child takes from the system" {
     const under = foundation.pressure.heap_large_len_under;
+    const Child = foundation.pressure.HeapChild;
+    // It places nothing above its own page's alignment.
+    try expect(Child.doubled_pages.alignmentFor(2 * pool_unit) == null);
+    try std.testing.expectEqual(@as(?usize, 2 * pool_unit), Child.pages.alignmentFor(2 * pool_unit));
     var prng: std.Random.DefaultPrng = .init(0x1a46e);
     const random = prng.random();
     for (0..20_000) |_| {
-        const offset = 16 * (1 + random.uintLessThan(usize, 8));
+        const alignment = @as(usize, 16) << random.uintLessThan(u5, 13);
+        const offset = std.mem.alignForward(usize, 16 * (1 + random.uintLessThan(usize, 8)), alignment);
         const size = 16 * (1 + (random.uintLessThan(usize, 1 << 22) >> random.uintLessThan(u5, 12)));
         // A larger block never takes less, under either child.
         const more = 16 * random.uintLessThan(usize, 1 << 14);
@@ -101,9 +106,11 @@ test "a large block's pool is the size its child takes from the system" {
             try expect(len == pool_unit or len - page < offset + size);
         }
         // The wasm allocator adds a word and takes a power of two of 64 KiB.
+        // It sizes an allocation by its alignment when that is the larger.
         const len = under(.doubled_pages, 64 << 10, offset, size).?;
         const word = 4;
-        const pages = (len + (64 << 10) + (word - 1)) / (64 << 10);
+        const asked = Child.doubled_pages.alignmentFor(alignment).?;
+        const pages = (@max(len + word, asked) + (64 << 10) + (word - 1)) / (64 << 10);
         try expect(len >= offset + size and std.math.isPowerOfTwo(pages));
         try expect(pages * (64 << 10) - len == 16);
         try expect(pages == 1 or (pages / 2) * (64 << 10) < offset + size + 16);
@@ -121,4 +128,39 @@ test "a heap counts what a large block takes from its child in whole pages" {
     defer allocator.free(large);
     try std.testing.expectEqual(0, heap.held % std.heap.pageSize());
     try std.testing.expectEqual(foundation.pressure.heap_cost(pool_unit + 100, .of(u8)), heap.held);
+}
+
+// The search for a block starts at the class of the size asked, and below
+// 512 bytes a class is one unit wide. A reach that is not a whole number of
+// units would start at a class whose blocks are smaller than it.
+test "an aligned block reaches a whole number of units on a target of either word size" {
+    const reach = foundation.pressure.heap_small_reach_past;
+    for ([_]usize{ 24, 32 }) |least| {
+        var size: usize = 16;
+        while (size <= 1024) : (size += 16) {
+            var aligned_to: usize = 16;
+            while (aligned_to <= 4096) : (aligned_to *= 2) {
+                const reached = reach(least, size, aligned_to).?;
+                try expect(reached % 16 == 0);
+                try expect(reached >= size and (aligned_to == 16 or reached >= size + aligned_to + least));
+            }
+        }
+    }
+}
+
+// What a block costs depends on its length and alignment alone, so a block
+// that would have a pool to itself at its new length does not grow in place.
+test "a block changed in place costs what one allocated at its new length costs" {
+    const heap: *Heap = try .create(std.testing.allocator, .one_thread);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    const wide: std.mem.Alignment = .fromByteUnits(pool_unit / 2);
+    const block = allocator.rawAlloc(16, wide, @returnAddress()).?;
+    const holding = Heap.holding(allocator).?;
+    const grown = pool_unit / 2 - 16;
+    try expect(foundation.pressure.heap_cost(grown, wide) > pool_unit / 2);
+    try expect(!allocator.rawResize(block[0..16], wide, grown, @returnAddress()));
+    try std.testing.expectEqual(holding, Heap.holding(allocator).?);
+    try expect(allocator.rawResize(block[0..16], wide, 64, @returnAddress()));
+    allocator.rawFree(block[0..64], wide, @returnAddress());
 }

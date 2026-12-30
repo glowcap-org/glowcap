@@ -518,7 +518,7 @@ pub const Heap = struct {
             break :had emptied;
         } else taken: {
             if (pool_len > self.ceiling -| self.held) return false;
-            const memory = self.child.rawAlloc(pool_len, .fromByteUnits(pool_unit), @returnAddress()) orelse return false;
+            const memory = self.child.rawAlloc(pool_len, layout.pool_alignment, @returnAddress()) orelse return false;
             self.held += pool_len;
             self.empty_bytes += pool_len;
             const fresh: *Pool = @ptrCast(@alignCast(memory));
@@ -541,12 +541,12 @@ pub const Heap = struct {
         pool.tag = 0;
         self.held -= pool_len;
         const memory: [*]u8 = @ptrCast(pool);
-        self.child.rawFree(memory[0..pool_len], .fromByteUnits(pool_unit), @returnAddress());
+        self.child.rawFree(memory[0..pool_len], layout.pool_alignment, @returnAddress());
     }
 
     fn returnPool(self: *Heap, pool: *Pool) void {
         const memory = pool.memory();
-        const alignment: Alignment = .fromByteUnits(pool.alignment);
+        const alignment: Alignment = .fromByteUnits(layout.child.alignmentFor(pool.alignment).?);
         pool.tag = 0;
         self.held -= memory.len;
         self.child.rawFree(memory, alignment, @returnAddress());
@@ -595,13 +595,15 @@ pub const Heap = struct {
         return block.bytes();
     }
 
-    fn resize(context: *anyopaque, memory: []u8, _: Alignment, new_len: usize, _: usize) bool {
+    fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, _: usize) bool {
         const self: *Heap = @ptrCast(@alignCast(context));
         const size = sizeFor(new_len) orelse return false;
         const block = Block.from(memory.ptr);
         if (block.isLarge()) return large.resize(self, block, memory.len, size, false) != null;
         _ = self.smallPool(block, memory.len) orelse corrupt();
-        if (searchSize(size) > largest_small) return false;
+        // A block that would have a pool to itself is allocated again as
+        // one, so every block costs what `cost` says of its length.
+        if (layout.smallReach(size, alignment.toByteUnits()) == null) return false;
         if (size > block.size()) {
             // The blocks after it that are free or kept are its room to
             // grow. None is taken unless together they are enough.
