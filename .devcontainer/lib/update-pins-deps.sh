@@ -152,7 +152,7 @@ glowcap_pins_dep_gate() {
         bend) echo ".agents/skills/work/bin/glowcap-dev python3 ci/gates.py run bend-proofs" ;;
         rust) echo "zig build check (rust-test rides it)" ;;
         rustup-init | deno | node | bun) echo "zig build check" ;;
-        playwright) echo "rebuild (new baked Chromium), then zig build rooms-web-page and siblings" ;;
+        playwright) echo "rebuild (the browser's system libraries), then zig build rooms-web-page and siblings" ;;
         python) echo "rebuild (Serena installs against it, so its requires-python bounds the pin), then zig build ocapn-conformance" ;;
         ruff | mypy) echo "rebuild, then zig build python-check bindings-fmt-check site-python-examples-check" ;;
         racket | goblins) echo "zig build check-external" ;;

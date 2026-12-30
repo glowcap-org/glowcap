@@ -115,8 +115,8 @@ zig build film-rooms-traced                 # Film two Rooms members talking whi
 zig build site-video-fetch                  # Fetch the published home page video and poster in both faces, and its captions, into site/assets by the pin in site/video/published.json, verifying each file's size and SHA-256 and keeping a complete local render already there (needs deno + network); part of site, site-render-check, site-tabs-check
 zig build site-video-publish                # Publish the approved render in site/assets as a release of glowcap-org/glowcap-site-media and pin it in site/video/published.json, which the change then commits (needs deno + gh signed in with write access)
 zig build site-video-test                   # Test the published video's pin, fetch, and publish against a fake download and a fake gh; part of check
-zig build site-render-check                 # Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + the image-baked browser)
-zig build site-tabs-check                   # Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + the image-baked browser)
+zig build site-render-check                 # Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + a Playwright Chromium)
+zig build site-tabs-check                   # Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + a Playwright Chromium)
 zig build mycelium-test                     # Prove touch devices skip the background and desktop animation respects visibility, motion preferences, scroll drift and teardown (needs deno + Playwright); part of site-render-check
 zig build site-serve                        # Serve the documentation site with Zine's development server, the Rooms page at /rooms/app/ and ocapnviz at /ocapnviz/ included, and print its address (binds 0.0.0.0 in the devcontainer; regenerates site example tabs on start and while site/examples changes; prepares the Rooms pictures, the Rooms page, and ocapnviz first only when site/assets lacks them, so run site-captures, site-rooms-page, or site-ocapnviz-page to refresh one, and fetches the published explainer video when it is missing, which a local site-video render replaces)
 zig build c-sdk-pack                        # Package and verify the C SDK (explicit Release mode and baseline CPU required)
@@ -142,7 +142,7 @@ These steps need a non-Zig runtime on PATH, so they sit beside `check`.
 
 ```sh
 zig build bindings-fmt          # Format the Rust crates and TypeScript bindings in place (needs cargo + deno)
-zig build bindings-fmt-check    # Check Rust and TypeScript formatting, Clippy for every Rust crate, the lint, type-check, and deterministic tests of the TypeScript binding, and mypy over the Python binding (needs cargo + deno + mypy)
+zig build bindings-fmt-check    # Check Rust and TypeScript formatting, Clippy for every Rust crate, the lint and type-check for every TypeScript scope, the TypeScript binding's deterministic tests, and mypy over the Python binding (needs cargo + deno + mypy)
 zig build rust-lint             # Lint every first-party Rust crate and target with Clippy (needs cargo); part of bindings-fmt-check
 zig build ocapnviz-test         # Run the ocapnviz visualizer's own test suite (needs deno); part of runtime-check
 zig build ocapnviz-check        # Check ocapnviz: types, formatting, lint, and its test suite (needs deno); part of runtime-check
@@ -292,7 +292,7 @@ source-check` covers the half that needs no browser: it holds the committed
 files to one geometry, so a hand edit to any of them fails in-tree.
 
 ```sh
-zig build gen-mark       # Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + the image-baked browser)
+zig build gen-mark       # Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + a Playwright Chromium)
 zig build gen-mark-check # Verify the committed still mark still matches a fresh trace of the shader (fails if stale, and refuses off the architecture that drew it)
 ```
 

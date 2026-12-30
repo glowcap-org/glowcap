@@ -1,9 +1,10 @@
 # zizmor's static audit of every workflow and action runs in check.yml (the
 # workflows job) and locally with `uvx zizmor .`. It is the one authority for
-# action pinning, credential persistence, template injection, release cache
-# poisoning, and that Dependabot waits before an update. ci/dependabot_test.py
-# holds how long. A finding is fixed in the workflow. The exceptions below are
-# the designs the audit cannot read, each with the reason it is safe.
+# action pinning, template injection, release cache poisoning, and that
+# Dependabot waits before an update. ci/dependabot_test.py holds how long, and
+# ci/check_test.py that no checkout keeps credentials. A finding is fixed in
+# the workflow. The exceptions below are the designs the audit cannot read,
+# each with the reason it is safe.
 rules:
   unpinned-uses:
     config:
@@ -17,12 +18,6 @@ rules:
       # calls naming the commit the run validated, and the main ruleset refuses
       # any move that is not a signed, checked fast-forward (ADR-0073).
       - promote.yml
-  adhoc-packages:
-    ignore:
-      # The composite actions under .github/actions install the devcontainer
-      # CLI at the version .devcontainer/pins.sh states, so the install is
-      # pinned without an npm lockfile.
-      - action.yml
   self-repository:
     # Local actions and reusable workflows are referenced by path, which runs
     # the checked-out commit's copy. The repository-qualified form would pin

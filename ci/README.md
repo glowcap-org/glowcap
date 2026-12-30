@@ -53,8 +53,9 @@ The workflow audits workflows and reviews dependencies on drafts and ready
 pull requests.
 
 Changing the base starts a new validation run. Re-running a previous check
-uses its original revision and base and runs independently of current pull
-request validation. Phase evidence is named by attempt.
+uses its original revision and runs independently of current pull request
+validation. A pull request keeps its original base, and a push is compared
+with `main` as it then stands. Phase evidence is named by attempt.
 
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
@@ -116,6 +117,8 @@ more than half their deadline warn, locally too.
 
 While the image is prepared, one Linux job checks out the pinned submodules,
 hands them to the run's other jobs, and fills the Zig package cache on a miss.
+The two `build.zig.zon` files name that cache, and a miss starts from the last
+one saved, so only a new package reaches its host.
 The groups then start from the same sources even when their Cargo or Deno
 dependencies differ. Each runner still checks the submodule pins and asks Zig
 to fetch any missing packages.

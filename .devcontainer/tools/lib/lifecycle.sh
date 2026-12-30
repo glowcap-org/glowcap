@@ -324,7 +324,6 @@ glowcap_tools_install() {
 schema=1
 tool=${tool}
 version=${version}
-requirement=${version}
 platform=$(glowcap_devcontainer_tools_platform)
 policy=${policy}
 source=${GLOWCAP_TOOLS_SOURCE_URL:--}
@@ -364,7 +363,7 @@ glowcap_tools_install_seed() {
 
 # Publish one install as the policy's selection atomically: a temporary
 # relative link renamed over the old one, so a concurrent reader sees one
-# answer or the other. The requirement recorded with the install names a
+# answer or the other. The version recorded with the install names a
 # pinned link, so a repair keeps the requirement it was installed for even
 # after the checkout's pin moves.
 glowcap_tools_link_selection() {

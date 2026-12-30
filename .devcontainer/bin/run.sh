@@ -150,7 +150,7 @@ if [[ ${1:-} == zig && ${2:-} == build ]]; then
                 inspect_only=true ;;
             -*) ;;
             glowcap-release) release_preset=true ;;
-            glowcap | site-serve | ocapnviz-dev | rooms-chat | rooms-irc-server | rooms-irc-bridge | rooms-archive | rooms-bot | rooms-session | rooms-server | rooms-trace-tail | rooms-web | rooms-dev)
+            glowcap | site-serve | ocapnviz-dev | rooms-chat | rooms-irc-server | rooms-irc-bridge | rooms-archive | rooms-bot | rooms-session | rooms-server | rooms-trace-tail | rooms-web | rooms-dev | tasks-server)
                 service_step=${service_step:-${arg}}
                 if [[ ${arg} == rooms-dev ]]; then ordered_stop=true; fi
                 other_step=${arg} ;;

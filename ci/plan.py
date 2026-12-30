@@ -103,7 +103,7 @@ def plan(event_name, ref, event, paths):
     return groups, scope
 
 
-def changed_paths(event, cwd, *, head="HEAD"):
+def changed_paths(event, cwd):
     # A follow-up cancels the prior PR run, so it must cover the whole PR.
     if "pull_request" in event:
         pull = event["pull_request"]
@@ -118,6 +118,11 @@ def changed_paths(event, cwd, *, head="HEAD"):
         base = "refs/remotes/origin/main"
     else:
         return None
+    return paths_between(base, "HEAD", cwd)
+
+
+def paths_between(base, head, cwd):
+    """Every path that differs between two commits, or None when Git cannot compare them."""
     try:
         result = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],

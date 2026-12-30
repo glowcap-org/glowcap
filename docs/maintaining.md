@@ -351,10 +351,12 @@ To rehearse the archive builds and Linux image proofs before choosing a version,
 run `gh workflow run release.yml --ref dev`. Changes can stay under
 `Unreleased`. Use the current `dev` branch for this command. GitHub runs the
 workflow stored at the selected ref, and an older tag can still contain a
-workflow that publishes on manual dispatch. The
-[validation workflow](../.github/workflows/validate-release.yml) runs weekly
-and on demand: it installs the newest release through the site's installer on
-each host and installs every published package from its registry.
+workflow that publishes on manual dispatch.
+
+The [validation workflow](../.github/workflows/validate-release.yml) runs
+weekly and on demand. It installs the newest release through the site's installer on
+each Linux host, and on macOS too when run by hand. It also installs every
+published package from its registry.
 
 Every archive, the checksum file, and the image carry a build provenance
 attestation signed by the release workflow. The release page shows the

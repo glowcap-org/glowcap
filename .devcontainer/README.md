@@ -305,7 +305,7 @@ installer migration and shared-cache removal are not managed operations.
 
 Each install carries a receipt recording what was installed, from where, and
 how it was verified. Upstream tarballs that publish no digest (Cursor) are
-recorded as unverified.
+recorded as `tls-recorded`, because only the connection vouches for them.
 
 The container has no browser, so sign in with `NO_OPEN_BROWSER=1 agent login`
 and open the printed URL on the host. `agent status` says who you are.

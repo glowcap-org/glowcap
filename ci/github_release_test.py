@@ -165,7 +165,8 @@ class Assemble(unittest.TestCase):
             (binding / "info.rkt").write_text("uncommitted change")
             (root / "artifacts").mkdir()
             (root / "ci").mkdir()
-            for program in (SCRIPT, SCRIPT.with_name("release_version.py"), SCRIPT.with_name("release_signature.py")):
+            imported = ("registry", "release_notes", "release_signature", "release_version")
+            for program in (SCRIPT, *(SCRIPT.with_name(f"{name}.py") for name in imported)):
                 shutil.copyfile(program, root / "ci" / program.name)
             script = run(jobs(".github/workflows/release.yml")["release"], "Package the Racket binding")
             subprocess.run(

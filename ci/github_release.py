@@ -43,8 +43,8 @@ gh, GH_TOKEN, GITHUB_REPOSITORY, and GITHUB_RUN_ID in the environment:
                           and requires it to be 0.x.y and, given TAG, requires
                           TAG to name it. release.yml and publish.yml call it.
   version --newest        reads the version of the repository's newest published release
-                          instead, for validate-release.yml. Both forms write
-                          version to GITHUB_OUTPUT.
+                          instead, for publish.yml and validate-release.yml. Both
+                          forms write version to GITHUB_OUTPUT.
   verify-tag TAG          requires the signed tag to name the pushed version and
                           target the exact checkout and workflow commit.
   published TAG           is publish.yml's contract: the signed annotated tag
@@ -71,10 +71,11 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
+import release_notes
 import release_signature
 import release_version
 
-TARGETS = ("aarch64-macos", "x86_64-macos", "aarch64-linux", "x86_64-linux")
+TARGETS = tuple(release_notes.PLATFORMS)
 ROLES = {"product": "glowcap", "sdk": "glowcap-c"}
 ENTRY_POINTS = {
     "sdk": ("include/glowcap_ocapn.h", "lib/libglowcap_ocapn.a"),

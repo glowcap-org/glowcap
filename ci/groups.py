@@ -374,7 +374,7 @@ LOCAL = {
     "rooms-archive": SERVES,
     "rooms-bot": SERVES,
     "rooms-chat": SERVES,
-    "rooms-client": SERVES,
+    "rooms-client": "Sends one line to a room a person names, and exits.",
     "rooms-dev": SERVES,
     "rooms-irc-bridge": SERVES,
     "rooms-irc-server": SERVES,

@@ -3,9 +3,9 @@
 //!
 //! Two inventories answer the same question from opposite sides.
 //! `in_tree_runtimes` is what an in-tree gate may invoke, which the build graph
-//! can be read against. `in_tree_capabilities` is what those programs must
-//! already be able to do, which the graph cannot see at all. Both raise the
-//! floor for every contributor, so both are reviewed edits.
+//! can be read against. `runtime_capabilities` is what the runtime gate's
+//! programs must already be able to do, which the graph cannot see at all. Both
+//! raise the floor for whoever runs those gates, so both are reviewed edits.
 //!
 //! The analysis sits in `tools/check/toolchain_check.zig` (declaration, read
 //! from the graph) and `tools/check/toolchain_present.zig` (presence, read from

@@ -276,6 +276,19 @@ class PolicyTest(unittest.TestCase):
             with self.subTest(permissions=permissions):
                 self.assertEqual(read_only(permissions), allowed)
 
+    def test_every_checkout_leaves_no_credentials(self):
+        # zizmor refuses a checkout that leaves the setting out, and accepts an explicit true.
+        checkouts = [found for _, _, found in every_step() if found.get("uses", "").startswith("actions/checkout@")]
+        self.assertTrue(checkouts)
+        for checkout in checkouts:
+            self.assertIs(checkout["with"]["persist-credentials"], False)
+
+    def test_every_job_restores_the_same_zig_packages(self):
+        restores = [found["with"] for _, _, found in every_step() if found.get("name") == "Restore Linux Zig packages"]
+        self.assertGreater(len(restores), 2)
+        for restore in restores:
+            self.assertEqual(restore, restores[0])
+
     def test_every_matrix_reports_every_leg(self):
         strategies = [job["strategy"] for _, _, job in every_job() if "strategy" in job]
         self.assertTrue(strategies)
