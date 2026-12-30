@@ -17,19 +17,14 @@ import {
 	type Standing,
 	watchingHere,
 } from "../conversation.ts";
-import {
-	useConversationDirectory,
-	useConversationMembers,
-	useRoomsState,
-	useSessionPaused,
-	useSessionPermission,
-} from "../hooks.ts";
+import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { memberDetail, memberIdentity } from "../member_identity.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../modal.ts";
+import type { State } from "../store/projection.ts";
 import { IconButton } from "../IconButton.tsx";
 import { PresenceAvatar } from "../Avatar.tsx";
 import {
@@ -216,8 +211,12 @@ function MembersPane(
 		shown: boolean;
 	},
 ) {
-	const dir = useConversationDirectory(conv);
-	const nick = dir?.nick ?? "";
+	// Each fact of the directory by itself, so a room listed there or a line
+	// counted elsewhere does not redraw the roster.
+	const directory = (state: Readonly<State>) => conv == null ? undefined : state.dirs.get(conv.dir);
+	const nick = useRoomsState((state) => directory(state)?.nick ?? "");
+	const away = useRoomsState((state) => directory(state)?.session === "disconnected");
+	const dmable = useRoomsState((state) => directory(state)?.dmablePeers);
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);
 	const list = useRef<HTMLUListElement>(null);
@@ -249,7 +248,7 @@ function MembersPane(
 		// that is closed to them, and the invitation reads as an explanation.
 		? paused ? nothingWhilePaused : rosterJoinARoom
 		: roster.rows.length + watching === 0
-		? dir?.session === "disconnected" ? rosterDirectoryAway : rosterWaiting
+		? away ? rosterDirectoryAway : rosterWaiting
 		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
@@ -267,7 +266,7 @@ function MembersPane(
 								name={name}
 								standing={standing}
 								you={name === nick}
-								reachable={dir?.dmablePeers.has(name.toLowerCase()) === true}
+								reachable={dmable?.has(name.toLowerCase()) === true}
 							/>
 						))}
 				</ul>

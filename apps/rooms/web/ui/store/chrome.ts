@@ -20,7 +20,7 @@ import { presentedKind } from "../media.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 import type { OpenOrigin } from "../session/managed/open.ts";
 import { type HelpTab, type NameAsk, type PageProjection, type RoomsServerView, type State } from "./projection.ts";
-import { activeConv, forgetConv, getConv, nextStandingKey } from "./convs.ts";
+import { activeConv, forgetConv, getConv, nextStandingKey, offScreen } from "./convs.ts";
 import { markRead } from "./items.ts";
 import { closeLayer, type ConversationPane, openLayer } from "./layers.ts";
 
@@ -376,8 +376,7 @@ export function switchTo(projection: PageProjection, key: string): void {
  * conversation column standing empty, so this is the selection half of
  * `showJoinCard` for a caller that must not move the chrome. */
 export function clearConv(projection: PageProjection): void {
-	projection.set({ activeKey: null });
-	closeLayer(projection, "conversation");
+	projection.set(offScreen(projection.get()));
 }
 
 /** Back to the state the page opens in: the join card up, with nothing selected

@@ -265,11 +265,10 @@ export function forgetConv(projection: PageProjection, key: string): void {
 	const unreads = new Map(state.unreads);
 	unreads.delete(key);
 	const gone = { convs, drafts, lastSent, typers, members, histories, unreads };
-	if (state.activeKey === key) {
-		projection.set({
-			...gone,
-			activeKey: null,
-			layers: layersAfter(state.layers, { act: "close", kind: "conversation" }),
-		});
-	} else projection.set(gone);
+	projection.set(state.activeKey === key ? { ...gone, ...offScreen(state) } : gone);
+}
+
+/** No conversation on screen, and no card left up about the one that was. */
+export function offScreen(state: Readonly<State>): Pick<State, "activeKey" | "layers"> {
+	return { activeKey: null, layers: layersAfter(state.layers, { act: "close", kind: "conversation" }) };
 }
