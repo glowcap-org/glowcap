@@ -209,18 +209,21 @@ pub const Sqlite = struct {
         return self.statistics();
     }
 
-    /// Raise the capacity between engine operations, to a larger whole
-    /// number of pages. The new capacity lasts until close, and the next
-    /// open names its own.
-    pub fn grow(self: *Sqlite, capacity_bytes: usize) !void {
+    /// Set the capacity between engine operations, larger or smaller, to
+    /// a whole number of pages. A capacity below the file's size or below
+    /// the smallest a store opens with refuses `error.InvalidLimits` and
+    /// changes nothing, and an open transaction refuses `error.Busy`. The
+    /// new capacity lasts until close, and the next open names its own.
+    pub fn resize(self: *Sqlite, capacity_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();
         const current = try self.statistics();
-        if (capacity_bytes <= current.capacity_bytes or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes < @max(current.file_bytes, core.backend.min_capacity_bytes) or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes == current.capacity_bytes) return;
         try setCapacity(self.writer.db, capacity_bytes);
         self.capacity_limit_bytes = capacity_bytes;
-        // The limits of a larger file are in order, as the opened file's were.
-        self.size.raise(sizeLimits(capacity_bytes)) catch unreachable;
+        // The limits of a file no smaller than a store opens with are in order.
+        self.size.resize(sizeLimits(capacity_bytes)) catch unreachable;
     }
 
     /// Rewrite the file without its free pages, in place, while no engine

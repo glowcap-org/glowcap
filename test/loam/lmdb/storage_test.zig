@@ -47,7 +47,7 @@ test "loam LMDB map exhaustion aborts the entire write and remains readable" {
     defer store.release(lease) catch unreachable;
     try std.testing.expectEqualStrings("after full", (try store.view(lease)).payload);
     const before = try db.inspect();
-    try db.grow(4 * 1024 * 1024);
+    try db.resize(4 * 1024 * 1024);
     try std.testing.expectEqualStrings("after full", (try store.currentView(lease)).payload);
     try std.testing.expectEqual(@as(usize, 4 * 1024 * 1024), (try db.inspect()).map_bytes);
     try std.testing.expectEqual(before.high_water_bytes, (try db.inspect()).high_water_bytes);
@@ -254,7 +254,7 @@ test "loam LMDB close retains an active transaction and stops new work" {
     var pending = try db.beginWrite();
     _ = try batch.apply(&pending);
     try std.testing.expectError(error.Busy, db.inspect());
-    try std.testing.expectError(error.Busy, db.grow(512 * 1024 * 1024));
+    try std.testing.expectError(error.Busy, db.resize(512 * 1024 * 1024));
     try std.testing.expectError(error.Busy, db.beginCompaction());
     try std.testing.expectError(error.Busy, db.close());
     try std.testing.expectError(error.Closed, db.beginWrite());
@@ -269,19 +269,28 @@ test "loam LMDB growth refuses invalid sizes and maps nothing for a large limit"
     defer tmp.deinit();
     var db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .create }, .map_bytes = 1024 * 1024 });
     const before = try db.inspect();
-    try std.testing.expectError(error.InvalidLimits, db.grow(before.map_bytes));
-    try std.testing.expectError(error.InvalidLimits, db.grow(before.map_bytes / 2));
-    try std.testing.expectError(error.InvalidLimits, db.grow(before.map_bytes + 1));
+    // The same size changes nothing. A size below the smallest a store
+    // opens with, below the pages in use, or not in whole pages is refused.
+    try db.resize(before.map_bytes);
+    try std.testing.expectError(error.InvalidLimits, db.resize(before.map_bytes / 2));
+    try std.testing.expectError(error.InvalidLimits, db.resize(before.map_bytes + 1));
     // The limit must fit a signed file offset, even though nothing is mapped
     // at that size.
     if (@bitSizeOf(usize) >= @bitSizeOf(std.c.off_t)) {
         const impossible = std.math.maxInt(usize) - std.math.maxInt(usize) % before.page_bytes;
-        try std.testing.expectError(error.InvalidLimits, db.grow(impossible));
+        try std.testing.expectError(error.InvalidLimits, db.resize(impossible));
     }
     try std.testing.expectEqual(before.map_bytes, (try db.inspect()).map_bytes);
     const large: usize = if (@bitSizeOf(usize) >= 64) 64 * 1024 * 1024 * 1024 else 1024 * 1024 * 1024;
-    try db.grow(large);
+    try db.resize(large);
     try std.testing.expectEqual(large, (try db.inspect()).map_bytes);
+    // A store shrinks to any size that still holds its pages, and its
+    // limits follow.
+    const smaller = 2 * before.map_bytes;
+    try db.resize(smaller);
+    try std.testing.expectEqual(smaller, (try db.inspect()).map_bytes);
+    try std.testing.expect(db.sizeAccount().standing().limits.limit <= smaller);
+    try std.testing.expectError(error.InvalidLimits, db.resize(before.high_water_bytes - before.page_bytes));
     try db.close();
     db = try Lmdb.open(tmp.path, .{ .opening = .{ .id = f.id, .mode = .open }, .map_bytes = before.map_bytes });
     defer db.close() catch unreachable;

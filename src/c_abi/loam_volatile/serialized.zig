@@ -54,6 +54,12 @@ pub const Serialized = struct {
         return self.engine.lookup(request);
     }
 
+    pub fn resize(self: *Serialized, capacity_bytes: usize) !void {
+        self.lock.lock();
+        defer self.lock.unlock();
+        return self.engine.resize(capacity_bytes);
+    }
+
     pub fn recover(self: *Serialized, batch: loam.Batch) !loam.Resolution {
         self.lock.lock();
         defer self.lock.unlock();

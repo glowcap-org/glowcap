@@ -123,12 +123,14 @@ SQLite's free list, which later writes reuse first. A commit that adds data
 is refused from about three quarters of the capacity, which keeps room to delete
 and collect, as [When a store fills](store.md#when-a-store-fills) describes.
 
-## Growing the capacity
+## Changing the capacity
 
-`Sqlite.grow(new_capacity_bytes)` raises the capacity to a larger whole number
-of pages between engine operations, and refuses while a transaction is open.
-The new capacity lasts until close. The next open names its own, so record
-the size your storage budget allows and open with it.
+`Sqlite.resize(new_capacity_bytes)` sets the capacity to a whole number of
+pages between engine operations, larger or smaller, and refuses while a
+transaction is open. It refuses a capacity below the file's size, so compact
+first to shrink further. The new capacity lasts until close. The next open
+names its own, so record the size your storage budget allows and open with
+it.
 
 ## Shrinking the file
 

@@ -151,6 +151,10 @@ is the page for someone using them.
 - Sessions that wait for room take turns.
 - The blocking in-process pipe makes its writer wait when its reader
   stops, as a socket does.
+- A store's size can be set while it runs, in Zig, C and Rust. A size
+  below what the store holds is refused.
+- A content graph that drops pages commits in a full store, so a log
+  kept in pages can keep a window.
 - The rules that are deterministic are proved for every input: what a
   release seat charges, the turns waiting sessions take, when a store's
   own collection is due, and what a windowed append leaves.
@@ -203,10 +207,7 @@ pages, which are a Rooms feature of their own.
    graph with, and a full store accepts that. What is left is a program
    in `examples/` that fills a small store and keeps appending, and a
    Rust test of the same.
-4. **A store can grow while it runs.** A store's size is set when its
-   engine opens. An engine verb raises it live, and shrinking below what
-   is used is refused.
-5. **Rooms uses it.** Each Rooms service limits its Host to a share of
+4. **Rooms uses it.** Each Rooms service limits its Host to a share of
    its container at start. What is left is a start setting for each
    service's ceiling, settings pages that move the limits under it while
    the service runs and show where it stands, moving the oldest-first

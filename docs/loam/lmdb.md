@@ -108,16 +108,19 @@ long read can make a full store refuse deletes until it ends. A refusal
 covers the whole transaction and leaves the store unchanged. A full disk is different: it leaves the outcome unknown, as
 [Commits](#commits) describes.
 
-## Growing the limit
+## Changing the limit
 
-Recover any write whose outcome is unknown before you grow or compact a store.
+Recover any write whose outcome is unknown before you resize or compact a
+store.
 
-`Lmdb.grow(new_map_bytes)` raises the limit between engine operations. It
-refuses while another engine operation is active and holds new ones back until
-it finishes. A lease you hold on a record stays usable because it owns copied
-bytes. Choose a larger page-aligned size from your storage budget, then commit
-as usual: the next successful write saves the new limit. `grow` refuses a size
-larger than the OS allows for a file. Loam never grows the limit on its own.
+`Lmdb.resize(new_map_bytes)` sets the limit between engine operations, larger
+or smaller. It refuses while another engine operation is active and holds new
+ones back until it finishes. A lease you hold on a record stays usable because
+it owns copied bytes. Choose a page-aligned size from your storage budget,
+then commit as usual: the next successful write saves the new limit. `resize`
+refuses a size below the pages the file has used, so compact first to shrink
+further, and a size larger than the OS allows for a file. Loam never changes
+the limit on its own.
 
 ## Shrinking the file
 

@@ -26,6 +26,9 @@ pub fn glowcap_loam_sqlite_commit(raw: ?*GlowcapLoamSqlite) callconv(.c) i32 {
 pub fn glowcap_loam_sqlite_collect(raw: ?*GlowcapLoamSqlite, work_limit: usize) callconv(.c) i32 {
     return (Executor.from(raw) catch |err| return bridge.code(err)).collect(work_limit);
 }
+pub fn glowcap_loam_sqlite_resize(raw: ?*GlowcapLoamSqlite, capacity_bytes: usize) callconv(.c) i32 {
+    return (Executor.from(raw) catch |err| return bridge.code(err)).resize(capacity_bytes);
+}
 pub fn glowcap_loam_sqlite_last_error(buf: ?[*]u8, len: usize) callconv(.c) usize {
     return shared.lastErrorRead(buf, len);
 }

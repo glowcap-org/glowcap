@@ -196,19 +196,23 @@ pub const Lmdb = struct {
         return self.statistics();
     }
 
-    /// Raise the file's size limit between engine operations. Copied record
-    /// leases stay valid, and an active worker refuses growth. Nothing reserves
+    /// Set the file's size limit between engine operations, larger or
+    /// smaller. A size below the pages the file has used, below the smallest
+    /// a store opens with, or not in whole pages refuses
+    /// `error.InvalidLimits` and changes nothing. Copied record leases stay
+    /// valid, and an active worker refuses `error.Busy`. Nothing reserves
     /// memory for the new size. The next successful write saves it in LMDB's
     /// metadata.
-    pub fn grow(self: *Lmdb, map_bytes: usize) !void {
+    pub fn resize(self: *Lmdb, map_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();
         const stat = try self.statistics();
-        if (map_bytes <= stat.map_bytes or map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
+        if (map_bytes < @max(stat.high_water_bytes, core.backend.min_capacity_bytes) or map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
+        if (map_bytes == stat.map_bytes) return;
         try check(c.mdb_env_set_mapsize(self.env, map_bytes));
         self.capacity_limit_bytes = map_bytes;
-        // The limits of a larger map are in order, as the opened map's were.
-        self.size.raise(sizeLimits(map_bytes, stat.page_bytes)) catch unreachable;
+        // The limits of a map no smaller than a store opens with are in order.
+        self.size.resize(sizeLimits(map_bytes, stat.page_bytes)) catch unreachable;
     }
 
     fn statistics(self: *Lmdb) !Statistics {

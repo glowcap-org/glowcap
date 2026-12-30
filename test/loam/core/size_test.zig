@@ -150,7 +150,7 @@ test "a store that grows while over its limits takes the larger limits as it emp
     // Still over the larger removal limit, so the room to free stays above
     // what the store holds.
     const larger: size.Limits = .{ .soft = 110, .hard = 130, .removal = 150, .limit = 170 };
-    try account.raise(larger);
+    try account.resize(larger);
     try std.testing.expectEqual(larger, account.limits);
     try std.testing.expect(account.limiter.marks.remove_limit > larger.removal);
     try account.admit(.shrinks, 200 + larger.removal - larger.hard);
@@ -159,7 +159,7 @@ test "a store that grows while over its limits takes the larger limits as it emp
     account.observe(larger.soft - 1);
     try std.testing.expectEqual(larger.limit, account.limiter.marks.capacity);
     try account.admit(.adds, limits.hard + 1);
-    try std.testing.expectError(error.InvalidLimits, account.raise(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
+    try std.testing.expectError(error.InvalidLimits, account.resize(.{ .soft = 10, .hard = 10, .removal = 12, .limit = 13 }));
     try std.testing.expectEqual(larger, account.limits);
 }
 

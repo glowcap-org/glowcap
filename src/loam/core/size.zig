@@ -134,12 +134,12 @@ pub const Account = struct {
         if (self.collected) self.giveBack(freed) else self.giveBackKept(freed);
     }
 
-    /// Take larger `limits`, as an engine does when its store grows. A store
-    /// that holds more than the new hard limit keeps room above what it
-    /// holds, as `observe` gives it, and comes under the new limits as it
-    /// frees. Limits out of order refuse `error.InvalidLimits` and change
-    /// nothing.
-    pub fn raise(self: *Account, limits: Limits) error{InvalidLimits}!void {
+    /// Take new `limits`, as an engine does when its store is resized. A
+    /// store that holds more than the new hard limit keeps room above what
+    /// it holds, as `observe` gives it, and comes under the new limits as
+    /// it frees. Limits out of order refuse `error.InvalidLimits` and
+    /// change nothing.
+    pub fn resize(self: *Account, limits: Limits) error{InvalidLimits}!void {
         _ = try limits.marks();
         self.limits = limits;
         self.hold(self.limiter.kept);

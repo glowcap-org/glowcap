@@ -17,6 +17,13 @@ async fn volatile_store_restores_a_created_resource_and_serves_its_content() {
 				)
 				.unwrap();
 				let resource = store.create_resource(&policy, SCHEMA, 1, b"in memory", 0).unwrap();
+				// A resize moves the limit from the next commit, and one
+				// below what the store holds changes nothing.
+				assert_eq!(store.size().unwrap().unwrap().limit, 8 * 1024 * 1024);
+				assert!(store.resize(1).is_err());
+				store.resize(16 * 1024 * 1024).unwrap();
+				store.collect(4).unwrap();
+				assert_eq!(store.size().unwrap().unwrap().limit, 16 * 1024 * 1024);
 				let host = Host::from_seed([8; 32]).unwrap();
 				let mut attachment = store.attach(&host, vec![registration()]).unwrap();
 				let (use_ref, control) = attachment.restore(resource).await.unwrap();

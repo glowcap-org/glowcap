@@ -192,6 +192,15 @@ pub fn Executor(comptime Engine: type) type {
             return shared.GLOWCAP_OK;
         }
 
+        /// Set the engine's capacity while the Store runs. The engine
+        /// refuses while one of its transactions is open, and the Store
+        /// reads the new limits at its next commit.
+        pub fn resize(self: *Self, capacity_bytes: usize) i32 {
+            shared.lastErrorClear();
+            self.engine.resize(capacity_bytes) catch |err| return bridge.code(err);
+            return shared.GLOWCAP_OK;
+        }
+
         /// Resolve unattached creation or collection after the commit worker exits.
         pub fn recover(self: *Self) i32 {
             shared.lastErrorClear();

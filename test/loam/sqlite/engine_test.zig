@@ -219,5 +219,5 @@ test "loam SQLite engine refuses a capacity past SQLite's page limit" {
     try std.testing.expectError(error.InvalidLimits, Sqlite.open(tmp.path, .{ .capacity_bytes = std.math.maxInt(usize), .opening = .{ .id = f.id, .mode = .create } }));
     var db = try create(tmp.path);
     defer db.close() catch unreachable;
-    try std.testing.expectError(error.InvalidLimits, db.grow(std.math.maxInt(usize) / sqlite.page_bytes * sqlite.page_bytes));
+    try std.testing.expectError(error.InvalidLimits, db.resize(std.math.maxInt(usize) / sqlite.page_bytes * sqlite.page_bytes));
 }

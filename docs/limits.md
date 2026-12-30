@@ -100,3 +100,8 @@ when a write is refused. The storage worker the program already drives runs
 the steps. `Store.size` in Zig, `glowcap_loam_store_size` in C and
 `Store::size` in Rust report the bytes used, the size from which adds are
 refused, and the number of writes refused.
+
+The size can change while the store runs. `resize` on a Zig engine,
+`glowcap_loam_sqlite_resize` and its siblings in C, and `Store::resize` in
+Rust set it larger or smaller. A size below what the store holds is refused
+and changes nothing, so the number in use is the least you can set.

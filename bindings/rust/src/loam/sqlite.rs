@@ -43,6 +43,7 @@ static ARCHIVE: Archive<ffi::GlowcapLoamSqlite> = Archive {
 	restore: ffi::glowcap_loam_sqlite_restore,
 	commit: ffi::glowcap_loam_sqlite_commit,
 	collect: ffi::glowcap_loam_sqlite_collect,
+	resize: ffi::glowcap_loam_sqlite_resize,
 	recover: ffi::glowcap_loam_sqlite_recover,
 	release: ffi::glowcap_loam_sqlite_release,
 	last_error: ffi::glowcap_loam_sqlite_last_error,

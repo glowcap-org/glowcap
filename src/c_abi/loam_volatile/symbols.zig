@@ -8,6 +8,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_volatile_restore", .out_params = &.{3} },
     .{ .name = "glowcap_loam_volatile_commit" },
     .{ .name = "glowcap_loam_volatile_collect" },
+    .{ .name = "glowcap_loam_volatile_resize" },
     .{ .name = "glowcap_loam_volatile_last_error" },
     .{ .name = "glowcap_loam_volatile_clear_last_error" },
     .{ .name = "glowcap_loam_volatile_archive_fingerprint" },

@@ -79,6 +79,10 @@ test "Loam C SQLite atomic resource creation and reopen" {
     try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_commit(backend));
     try std.testing.expectEqual(.idle, (try c.embedding.store(store)).value.phase);
     try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_collect(backend, 4));
+    // A capacity that is not whole pages changes nothing, and a larger one
+    // in whole pages is taken.
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, n.glowcap_loam_sqlite_resize(backend, 64 * 1024 * 1024 + 1));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_resize(backend, 64 * 1024 * 1024));
     try std.testing.expectEqual(shared.GLOWCAP_OK, n.glowcap_loam_sqlite_release(backend));
 
     try std.testing.expectEqual(shared.GLOWCAP_OK, open(path, &id, 0, &backend, &store));

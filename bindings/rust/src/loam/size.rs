@@ -43,6 +43,21 @@ impl Store {
 	}
 }
 
+impl Store {
+	/// Set the engine's capacity while the store runs, larger or smaller. A
+	/// capacity below what the store holds, below 1 MiB, or one a disk
+	/// engine cannot hold as whole pages is refused and changes nothing. A
+	/// disk engine refuses `WouldBlock` while one of its transactions is
+	/// open, so try again. [`Store::size`] reports the new limit from the
+	/// next commit, and a disk store reopens with the capacity its engine
+	/// value names.
+	pub fn resize(&self, capacity_bytes: usize) -> Result<()> {
+		self.inner.live()?;
+		let executor = &self.inner.executor;
+		executor.check(executor.resize(capacity_bytes))
+	}
+}
+
 impl Attachment {
 	/// Wait until this attachment owes its store no work: nothing is with the
 	/// engine and no collection step is due. A store refused for room collects

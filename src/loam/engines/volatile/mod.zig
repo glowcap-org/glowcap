@@ -57,6 +57,12 @@ pub const Volatile = struct {
         try self.size.setLimits(limits);
     }
 
+    /// Set the most the store holds, larger or smaller: `setLimits` with
+    /// `Limits.under(max_bytes)`, as `init` divides a size.
+    pub fn resize(self: *Volatile, max_bytes: usize) error{InvalidLimits}!void {
+        return self.setLimits(.under(max_bytes));
+    }
+
     pub fn open(self: *Volatile) !core.Metadata {
         if (self.opened) return error.Busy;
         const next = try self.metadata.claim();
