@@ -8,7 +8,7 @@ set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cache_script="${repo_root}/.devcontainer/bin/cache.sh"
-unset GLOWCAP_CACHE_DIR ZIG_LOCAL_CACHE_DIR GLOWCAP_BUILD_LEASE_FILE GLOWCAP_BUILD_LEASE_TIMEOUT
+unset ZIG_LOCAL_CACHE_DIR GLOWCAP_BUILD_LEASE_FILE GLOWCAP_BUILD_LEASE_TIMEOUT
 
 scratch="$(mktemp -d)"
 scratch="$(cd "${scratch}" && pwd -P)"
@@ -49,7 +49,7 @@ for root in "${cache}" "${other}"; do
 done
 
 run() {
-    GLOWCAP_CACHE_DIR="${cache}" bash "${cache_script}" "$@"
+    ZIG_LOCAL_CACHE_DIR="${cache}/zig-local" bash "${cache_script}" "$@"
 }
 
 # size: the total and the three largest parts, largest first.
@@ -71,7 +71,7 @@ status=0
 bash "${cache_script}" burn >/dev/null 2>&1 || status=$?
 [[ ${status} -eq 2 ]] || fail "unknown verb exited ${status}, want 2"
 status=0
-GLOWCAP_CACHE_DIR="${scratch}/missing" bash "${cache_script}" size >/dev/null 2>&1 || status=$?
+ZIG_LOCAL_CACHE_DIR="${scratch}/missing/zig-local" bash "${cache_script}" size >/dev/null 2>&1 || status=$?
 [[ ${status} -eq 1 ]] || fail "size of a missing volume exited ${status}, want 1"
 
 # prune refuses while a build holds the lease, and removes nothing.
@@ -149,19 +149,19 @@ output="$(run prune)"
 # A relative cache root is refused by both verbs.
 for verb in size prune; do
     status=0
-    GLOWCAP_CACHE_DIR="relative/cache" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    ZIG_LOCAL_CACHE_DIR="relative/cache/zig-local" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 2 ]] || fail "${verb} of a relative root exited ${status}, want 2"
 done
 
 # With no cache root named, nothing is assumed.
 status=0
-env -u GLOWCAP_CACHE_DIR -u ZIG_LOCAL_CACHE_DIR bash "${cache_script}" size >/dev/null 2>&1 || status=$?
+env -u ZIG_LOCAL_CACHE_DIR bash "${cache_script}" size >/dev/null 2>&1 || status=$?
 [[ ${status} -eq 1 ]] || fail "size with no cache root named exited ${status}, want 1"
 
 # The steps prune runs under its locks refuse a direct call and remove nothing.
 for step in --under-lease --remove-all; do
     status=0
-    GLOWCAP_CACHE_DIR="${other}" bash "${cache_script}" "${step}" >/dev/null 2>&1 || status=$?
+    ZIG_LOCAL_CACHE_DIR="${other}/zig-local" bash "${cache_script}" "${step}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 2 ]] || fail "a direct ${step} exited ${status}, want 2"
 done
 [[ -e ${other}/zig-local/o/object && -e ${other}/cargo/aaaa/release/incremental/crate/state ]] ||
@@ -170,14 +170,14 @@ done
 # size of a volume that holds only some parts still succeeds.
 mkdir -p "${scratch}/partial/zig-local"
 kib_file "${scratch}/partial/zig-local/object" 10
-output="$(GLOWCAP_CACHE_DIR="${scratch}/partial" bash "${cache_script}" size)" ||
+output="$(ZIG_LOCAL_CACHE_DIR="${scratch}/partial/zig-local" bash "${cache_script}" size)" ||
     fail "size of a partial volume failed"
 [[ $(printf '%s\n' "${output}" | grep -c "^part ") -eq 1 ]] || fail "size of a partial volume listed the wrong parts: ${output}"
 
 # A missing cache root is refused by both verbs, with no removal.
 for verb in size prune; do
     status=0
-    GLOWCAP_CACHE_DIR="${scratch}/missing" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
+    ZIG_LOCAL_CACHE_DIR="${scratch}/missing/zig-local" bash "${cache_script}" "${verb}" >/dev/null 2>&1 || status=$?
     [[ ${status} -eq 1 ]] || fail "${verb} of a missing volume exited ${status}, want 1"
 done
 
@@ -191,7 +191,7 @@ printf '%s\n' '#!/usr/bin/env bash' \
     "while [[ ! -e \"${scratch}/release\" ]]; do sleep 0.01; done" \
     "exec \"${real_rm}\" \"\$@\"" >"${scratch}/shim/rm"
 chmod +x "${scratch}/shim/rm"
-PATH="${scratch}/shim:${PATH}" GLOWCAP_CACHE_DIR="${slow}" \
+PATH="${scratch}/shim:${PATH}" ZIG_LOCAL_CACHE_DIR="${slow}/zig-local" \
     bash "${cache_script}" prune >"${scratch}/prune-output" 2>&1 &
 holder_pid=$!
 for _ in {1..300}; do

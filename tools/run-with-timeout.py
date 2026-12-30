@@ -32,11 +32,9 @@ less than twice its time in hand is a failure waiting for a slower runner.
 `--quiet-success` spools the child's combined output to a temporary file. A
 failure replays it exactly. A successful check emits nothing.
 
-Requires `python3` on PATH. CI already needs it for `zig build bindings` and
-`bindings-fmt-check`. The conformance runner is the only caller that adds this
-dependency. A shell-only shim would have to reimplement 128+N signal fidelity,
-`--kill-after` escalation, and process-group teardown, so Python keeps the
-contract smaller. `zig build timeout-runner-test` checks the wrapper by reading
+Requires `python3` on PATH. A shell-only shim would have to reimplement 128+N
+signal fidelity, `--kill-after` escalation, and process-group teardown, so
+Python keeps the contract smaller. `zig build timeout-runner-test` checks the wrapper by reading
 the codes a shell actually sees. A bare macOS resolves `/usr/bin/python3` to the
 Command Line Tools stub, so install CLT before running the gates by hand there.
 """

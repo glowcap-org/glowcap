@@ -148,10 +148,9 @@ Use the [execution rule](../../rules/cli.md#gates) to map changed boundaries
 to CI coverage and identify any missing evidence. A check selected by CI
 can still be pending, skipped, or blocked by a failed prerequisite.
 
-`glowcap-dev` and `glowcap-build-lease` link to `.devcontainer/bin/`. During a
-long check, continue independent work that leaves its inputs unchanged. A
-fix found in those inputs meanwhile waits as a scripted edit, applied when
-the check reports, so the run still proves the tree it started on. A
+`glowcap-dev` links to `.devcontainer/bin/run.sh`. During a long check,
+continue independent work that leaves its inputs unchanged. A fix found in
+those inputs meanwhile waits as a scripted edit, applied when the check reports, so the run still proves the tree it started on. A
 background check that records its status in a file removes that file first,
 because one an earlier run left reads as this run's result.
 Browser proofs need stable generated assets for the whole run. A host-side

@@ -112,21 +112,19 @@ fn addBindingFamily(
             run.step.dependOn(webrtc.answerer_step);
             run.step.dependOn(webrtc.offerer_step);
         }
-        if (pin_port) |p| {
+        // `cargo test` rows start no listener, and neither Cargo nor the test
+        // harness knows `--port`.
+        const cargo_test = std.mem.eql(u8, client.argv[0], "cargo") and std.mem.eql(u8, client.argv[1], "test");
+        if (pin_port) |p| if (!cargo_test) {
             if (client.dashdash_before_args) run.addArg("--");
             run.addArg(b.fmt("--port={d}", .{p}));
-        }
+        };
         b.step(client.step_name, client.description).dependOn(&run.step);
         aggregate.dependOn(&run.step);
     }
 }
 
 // ── Per-binding client families ──────────────────────────────────────────
-// One emitter over every `bindings-*` aggregate: Goblins interop/handoff/gift,
-// iroh loop/handoff/redeem/reachability, and keyed-tcp restart. Row order is
-// deno → python → rust → racket wherever a language is present. Zig
-// one-offs (`goblins-interop`, `goblins-handoff`, `tcp-loop`) stay above,
-// they are Zig drivers, not binding clients.
 
 // Each binding drives the same keyed conversation against a real Goblins
 // vat through the installed C ABI archives. Every entry needs `racket` + the

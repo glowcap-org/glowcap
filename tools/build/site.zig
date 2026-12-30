@@ -7,7 +7,7 @@
 //! way the cargo, deno, and racket sibling steps reach for their tool at run
 //! time. The hermetic `check` graph never imports it. What does ride `check`
 //! is the snippet-staleness check, the Zig and TypeScript snippet checks,
-//! and the site output checker's own tests. `addSiteZigExampleCompile` is the
+//! and the tests of the site output checker and the published videos. `addSiteZigExampleCompile` is the
 //! one compile recipe every transport's Zig snippet uses.
 
 const std = @import("std");
@@ -329,7 +329,7 @@ pub fn register(ctx: Context) Registered {
     site_render_check.has_side_effects = true;
     site_render_check.step.dependOn(&autodoc_access.step);
     site_render_check.step.dependOn(ctx.browser_preflight);
-    const site_render_check_step = b.step("site-render-check", "Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + the image-baked browser)");
+    const site_render_check_step = b.step("site-render-check", "Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + a Playwright Chromium)");
     site_render_check_step.dependOn(&site_render_check.step);
 
     const mycelium_bundle = commands.addRootedSystemCommand(b, .build_tool, &.{
@@ -358,7 +358,7 @@ pub fn register(ctx: Context) Registered {
     site_tabs_check.has_side_effects = true;
     site_tabs_check.step.dependOn(&autodoc_access.step);
     site_tabs_check.step.dependOn(ctx.browser_preflight);
-    const site_tabs_check_step = b.step("site-tabs-check", "Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + the image-baked browser)");
+    const site_tabs_check_step = b.step("site-tabs-check", "Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + a Playwright Chromium)");
     site_tabs_check_step.dependOn(&site_tabs_check.step);
 
     // `site-serve` is the normal local preview: Zine's development server

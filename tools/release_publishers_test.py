@@ -61,7 +61,7 @@ class World:
         }
         self.jsr_total: int | None = None
         self.pypi, self.crate, self.racket = 200, 200, (200, SOURCE)
-        self.secrets = {"crates-io": set(), "racket": set(RACKET_SECRETS)}
+        self.secrets = {"racket": set(RACKET_SECRETS)}
         self.tag = TAG
         self.fetched, self.calls, self.fetch_errors = [], [], {}
         self.racket_checksum, self.racket_error = "a" * 40, None
@@ -140,9 +140,6 @@ class World:
                 )
             case ("secret", "set", name, "--env", environment, *_):
                 self.secrets[environment].add(name)
-                return ""
-            case ("secret", "delete", name, "--env", environment, *_):
-                self.secrets[environment].discard(name)
                 return ""
             case ("workflow", "run", *_):
                 return ""
@@ -448,57 +445,21 @@ class PypiTest(unittest.TestCase):
 
 
 class CratesTest(unittest.TestCase):
-    def test_crate_and_secret_decide_the_verdict(self):
-        for exists, secret, expected in (
-            (False, False, "incomplete"),
-            (False, True, "waiting"),
-            (True, True, "incomplete"),
-            (True, False, "complete"),
-        ):
-            with self.subTest(exists=exists, secret=secret):
-                world = World()
-                world.crate = 200 if exists else 404
-                world.secrets["crates-io"] = {MODULE.FIRST_PUBLISH_VARIABLE} if secret else set()
-                result = run(world, "--check", "crates-io")
-                self.assertRegex(result.lines("crates-io")[0], f"crates-io: {expected}")
-                self.assertEqual(result.code, 1 if expected == "incomplete" else 0)
-
-    def test_first_publish_token_goes_to_gh_on_stdin_only(self):
+    def test_a_missing_crate_is_incomplete_and_names_the_publisher_form(self):
         world = World()
         world.crate = 404
-        result = run(world, "crates-io", answers=["y"], tty=True)
-        self.assertEqual(result.opened, ["https://crates.io/settings/tokens/new"])
-        result.ask_secret.assert_called_once()
-        sets = [(args, stdin) for args, stdin in world.calls if args[:2] == ("secret", "set")]
-        self.assertEqual(sets, [(("secret", "set", "CARGO_REGISTRY_TOKEN", "--env", "crates-io", "-R", SLUG), TOKEN)])
-        self.assertTrue(all(TOKEN not in str(args) for args, _ in world.calls))
-        self.assertNotIn(TOKEN, result.out)
-        self.assertEqual((result.code, result.lines("crates-io")[-1].split(": ")[2]), (0, "waiting"))
-
-    def test_first_publish_with_no_confirmation_writes_nothing(self):
-        world = World()
-        world.crate = 404
-        result = run(world, "crates-io", answers=["n"], tty=True)
+        self.assertEqual(run(world, "crates-io", answers=["n"], tty=True).opened, [], "the form needs the crate")
+        result = run(world, "crates-io", answers=["y", "n"], tty=True)
         self.assertEqual((result.code, world.writes()), (1, []))
-
-    def test_after_publish_the_secret_goes_only_after_the_second_yes(self):
-        for answers, deleted, code in ((["y", "y"], True, 0), (["y", "n"], False, 1), (["n"], False, 1)):
-            with self.subTest(answers=answers):
-                world = World()
-                world.secrets["crates-io"] = {MODULE.FIRST_PUBLISH_VARIABLE}
-                result = run(world, "crates-io", answers=answers, tty=True)
-                self.assertEqual(MODULE.FIRST_PUBLISH_VARIABLE in world.secrets["crates-io"], not deleted)
-                self.assertEqual(result.code, code)
-                self.assertEqual(result.opened, ["https://crates.io/crates/glowcap/settings/new-trusted-publisher"])
-                for line in (
-                    "Repository owner: owner",
-                    "Repository name: project",
-                    "Workflow filename: publish.yml",
-                    "Environment: crates-io",
-                ):
-                    self.assertIn(line, result.out)
-                self.assertEqual("https://crates.io/settings/tokens" in result.out, deleted)
-                result.ask_secret.assert_not_called()
+        self.assertRegex(result.lines("crates-io")[0], "incomplete: glowcap is not on crates.io")
+        self.assertEqual(result.opened, ["https://crates.io/crates/glowcap/settings/new-trusted-publisher"])
+        for line in (
+            "Repository owner: owner",
+            "Repository name: project",
+            "Workflow filename: publish.yml",
+            "Environment: crates-io",
+        ):
+            self.assertIn(line, result.out)
 
 
 class RacketTest(unittest.TestCase):
@@ -589,9 +550,7 @@ class RacketTest(unittest.TestCase):
                 world.racket = (200, "https://github.com/old/repo#v0.0.1")
                 result = run(world, "racket", answers=answers, tty=True)
                 runs = [args for args, _ in world.calls if args[:2] == ("workflow", "run")]
-                expected = [
-                    ("workflow", "run", "publish.yml", "--ref", f"refs/tags/{TAG}", "-f", f"tag={TAG}", "-R", SLUG)
-                ]
+                expected = [("workflow", "run", "publish.yml", "--ref", f"refs/tags/{TAG}", "-R", SLUG)]
                 self.assertEqual(runs, expected if dispatched else [])
                 self.assertEqual(result.code, 1)
                 self.assertIn("approve the racket environment" if dispatched else "nothing was dispatched", result.out)

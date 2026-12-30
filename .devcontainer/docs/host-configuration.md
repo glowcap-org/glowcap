@@ -28,7 +28,7 @@ directories into every worktree:
 Download caches use the same bind pattern so they are findable on either side of
 the container: host `~/.cache/glowcap` is container
 `/home/vscode/.cache/glowcap`. `tool/` is shared downloads, `cargo/` is
-`CARGO_HOME`, and `installed/` holds the managed tools (the AI harnesses) the
+`CARGO_HOME`, and `installed/` holds the managed tools the
 checkout's dispatcher maintains. A `LAYOUT` file sits at the root of that
 directory. Zig's local objects and extracted packages use a per-worktree Docker
 volume, so their atomic-file behavior comes from the Docker daemon. The
@@ -82,8 +82,8 @@ Claude Code credentials live in `~/.claude/.credentials.json`, opencode uses
 `~/.local/share/opencode/auth.json`, Codex uses `~/.codex/auth.json`, Pi uses
 `~/.pi/agent/auth.json`, and the Cursor agent CLI on Linux keeps tokens in
 `~/.config/cursor/auth.json` (or takes `CURSOR_API_KEY` from the environment). Their host binds include each file. The
-`gh` binary and agent CLIs come from the image, and the [README](../README.md)
-covers signing in to Cursor from a container with no browser.
+`gh` binary comes from the image, each agent CLI installs on first use, and the
+[README](../README.md) covers signing in to Cursor from a container with no browser.
 
 GPG signing is not forwarded. Install `gnupg2` and forward the GPG agent socket
 if you need signed commits. Personal shell dotfiles belong in the editor's

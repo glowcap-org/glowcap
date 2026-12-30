@@ -11,7 +11,7 @@ the repository. This does not reach a registry or GitHub runners.
 import json
 import unittest
 
-from workflows import jobs, run, step, text, workflow
+from workflows import jobs, load, run, step, text, workflow
 
 PUBLISH = ".github/workflows/publish.yml"
 RELEASE = ".github/workflows/release.yml"
@@ -57,6 +57,8 @@ class PublishWorkflow(unittest.TestCase):
         publish = workflow(PUBLISH)
         found = publish["jobs"]
         self.assertEqual(set(found), {"contract", *REGISTRY_JOBS, *UNPRIVILEGED})
+        environments = load("tools/release-publishers.py").ENVIRONMENTS
+        self.assertEqual(set(environments), set(REGISTRY_JOBS.values()), "the setup guide makes every environment")
         self.assertEqual(publish["permissions"], {"contents": "read"})
         self.assertIn("workflow_dispatch", publish["on"])
         for name, environment in REGISTRY_JOBS.items():
@@ -67,14 +69,18 @@ class PublishWorkflow(unittest.TestCase):
                 self.assertEqual(job["environment"], environment)
                 self.assertEqual(job["permissions"], {"contents": "read"} if name == "racket" else OIDC)
                 checkouts = [item for item in job["steps"] if item.get("uses", "").startswith("actions/checkout@")]
-                refs = [item["with"]["ref"] for item in checkouts]
-                self.assertEqual(refs, ["${{ needs.contract.outputs.commit }}"])
+                self.assertEqual(len(checkouts), 1)
+        # Every job runs the commit the run was dispatched at, which the contract proves is the tag's.
+        for name, job in found.items():
+            for item in job["steps"]:
+                if item.get("uses", "").startswith("actions/checkout@"):
+                    with self.subTest(job=name):
+                        self.assertEqual(item["with"], {"persist-credentials": False})
         contract = found["contract"]
         self.assertNotIn("id-token", json.dumps(contract))
         verify = run(contract, "Verify the public release behind the tag")
         self.assertEqual(verify, 'python3 ci/github_release.py published "$RELEASE_TAG"')
         # The tag is the ref the run was dispatched at, so no input can name another tree to judge the release.
-        self.assertEqual(contract["steps"][0]["with"]["ref"], "${{ github.ref }}")
         self.assertEqual(contract["if"], "github.ref_type == 'tag'")
         self.assertIsNone(publish["on"]["workflow_dispatch"])
         self.assertNotIn("inputs.", text(PUBLISH))

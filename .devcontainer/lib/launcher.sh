@@ -136,10 +136,8 @@ glowcap_devcontainer_require_launcher_tools() {
 }
 
 # Resolve a worktree name to a checkout this launcher can enter: registered
-# with Git, present on disk, and carrying a lifecycle entry point. Worktrees
-# sit on different branches, so that entry point may still be `up.sh` beside
-# compose rather than `bin/up.sh`. The pane runtime comes from this launcher,
-# not from the column.
+# with Git, present on disk, and carrying a lifecycle entry point. The pane
+# runtime comes from this launcher, not from the column.
 glowcap_devcontainer_resolve_checkout() {
     local name="$1" primary="$2" worktree="$3" checkout
     checkout="$(glowcap_devcontainer_checkout_for_worktree "${primary}" "${worktree}")" || return
@@ -177,9 +175,8 @@ glowcap_devcontainer_registered_worktrees() {
 }
 
 # Bring up a column's container and report its id, by running this
-# launcher's container-id.sh against that checkout. The column may still keep
-# `up.sh` beside compose; this tree's lookup is what finds it. The lifecycle
-# mode passes straight through as that script's option.
+# launcher's container-id.sh against that checkout. The lifecycle mode passes
+# straight through as that script's option.
 glowcap_devcontainer_column_container() {
     local checkout="$1" mode="$2" launcher_root
     launcher_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

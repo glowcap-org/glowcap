@@ -5,8 +5,6 @@ outputs:
     value: ${{ steps.read.outputs.python }}
   deno:
     value: ${{ steps.read.outputs.deno }}
-  rust:
-    value: ${{ steps.read.outputs.rust }}
   uv:
     value: ${{ steps.read.outputs.uv }}
   uv_checksum:
@@ -23,4 +21,4 @@ runs:
         source .devcontainer/checksums.sh
         checksum="$(uv_sha256)"
         echo "uv_checksum=${checksum}" >> "$GITHUB_OUTPUT"
-        printf 'python=%s\ndeno=%s\nrust=%s\nuv=%s\nracket=%s\n' "$PYTHON_VERSION" "$DENO_VERSION" "$RUST_VERSION" "$UV_VERSION" "$RACKET_VERSION" >> "$GITHUB_OUTPUT"
+        printf 'python=%s\ndeno=%s\nuv=%s\nracket=%s\n' "$PYTHON_VERSION" "$DENO_VERSION" "$UV_VERSION" "$RACKET_VERSION" >> "$GITHUB_OUTPUT"

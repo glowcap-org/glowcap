@@ -74,29 +74,6 @@ def run(job, name):
     return step(job, name)["run"]
 
 
-def duplicate_mapping_keys(source):
-    """Each repeated key in a YAML document, as (line, key), in document order."""
-    duplicates, seen = [], set()
-
-    def walk(node):
-        if id(node) in seen:
-            return
-        seen.add(id(node))
-        if isinstance(node, yaml.MappingNode):
-            keys = set()
-            for key, value in node.value:
-                if key.value in keys:
-                    duplicates.append((key.start_mark.line + 1, key.value))
-                keys.add(key.value)
-                walk(value)
-        elif isinstance(node, yaml.SequenceNode):
-            for item in node.value:
-                walk(item)
-
-    walk(yaml.compose(source, yaml.SafeLoader))
-    return duplicates
-
-
 def stub(directory, name, source):
     """An executable stand-in for a tool, first on PATH when `directory` is."""
     path = Path(directory) / name
@@ -130,16 +107,6 @@ def value(expression, github=None, *, context=None, success=True, cancelled=Fals
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args and not node.keywords:
             if node.func.id in status:
                 return status[node.func.id]
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == "startsWith"
-            and len(node.args) == 2
-            and not node.keywords
-        ):
-            value, prefix = (evaluate(argument) for argument in node.args)
-            if isinstance(value, str) and isinstance(prefix, str):
-                return value.casefold().startswith(prefix.casefold())
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)

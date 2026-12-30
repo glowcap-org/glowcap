@@ -75,12 +75,6 @@ def coverage(event_name, ref, event, paths):
     return tuple(name for name in GROUP_NAMES if name in selected and name != "fuzz"), (), DEVELOPMENT
 
 
-def select(event_name, ref, event, paths):
-    """Return the group names and validation scope from the plan."""
-    broad, focused, scope = coverage(event_name, ref, event, paths)
-    return list(broad) + list(dict.fromkeys(PHASE_GROUP[name] for name in focused)), scope
-
-
 def phases(group, event_name, paths):
     """The group's phases this run needs.
 
@@ -109,17 +103,34 @@ def plan(event_name, ref, event, paths):
     return groups, scope
 
 
-def changed_paths(event, cwd, *, head="HEAD"):
+def changed_paths(event, cwd):
     # A follow-up cancels the prior PR run, so it must cover the whole PR.
     if "pull_request" in event:
         pull = event["pull_request"]
         # Include nightly witnesses owned by changes in earlier stack layers.
         target = pull if pull.get("stack") is None else pull["stack"]
         base = target.get("base", {}).get("sha", "")
+        if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
+            return None
+    elif "before" in event:
+        # A push to dev validates everything main lacks. A run that failed or
+        # was replaced by a newer push leaves its commits to the next run. Once
+        # main has the commit, a rerun can no longer tell what it held.
+        main = "refs/remotes/origin/main"
+        return None if holds(main, "HEAD", cwd) else paths_between(main, "HEAD", cwd)
     else:
-        base = event.get("before", "")
-    if not re.fullmatch(r"[0-9a-f]{40}", base) or base == "0" * 40:
         return None
+    return paths_between(base, "HEAD", cwd)
+
+
+def holds(branch, commit, cwd):
+    """Whether the branch already has the commit. A branch Git cannot read holds nothing."""
+    command = ["git", "merge-base", "--is-ancestor", commit, branch]
+    return subprocess.run(command, cwd=cwd, capture_output=True, timeout=60).returncode == 0
+
+
+def paths_between(base, head, cwd):
+    """Every path that differs between two commits, or None when Git cannot compare them."""
     try:
         result = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", base, head, "--"],

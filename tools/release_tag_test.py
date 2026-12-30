@@ -302,12 +302,19 @@ class ReleaseTagTest(unittest.TestCase):
         self.assertEqual(self.front("0.9.0")[0], 0)
         self.refuse("0.9.0", message="already on origin", origin_tags="v0.9.0")
 
-    def test_a_promoted_bump_without_its_changelog_section_is_refused_before_signing(self):
+    def test_a_changelog_the_release_would_refuse_is_refused_before_signing(self):
         (self.repo / "bindings/c-abi-resolve.json").write_text('{"abi_version": "0.9.1"}\n')
         self.git("commit", "-qam", "bump without notes")
         self.git("push", "-q", "origin", "dev:main")
         self.write_runs(self.git("rev-parse", "dev"), "success")
-        self.refuse("0.9.1", message="no [0.9.1] section")
+        self.refuse("0.9.1", message="CHANGELOG.md has no entry for 0.9.1")
+        (self.repo / "CHANGELOG.md").write_text(
+            "# Changelog\n\n## [Unreleased]\n\n- Pending.\n\n## [0.9.1] - 2026-01-02\n\n- Second.\n"
+        )
+        self.git("commit", "-qam", "notes that leave a change unreleased")
+        self.git("push", "-q", "origin", "dev:main")
+        self.write_runs(self.git("rev-parse", "dev"), "success")
+        self.refuse("0.9.1", message="still lists Unreleased changes")
         self.assertEqual(self.git("tag", "-l", "v0.9.1"), "")
 
     def test_a_failed_push_keeps_the_signed_tag_for_the_retry(self):

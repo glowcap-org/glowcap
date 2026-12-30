@@ -106,7 +106,7 @@ glowcap_pins_companion_stage_for() {
 # Stage every companion of one dep. Replacement is literal text, never a
 # pattern, because a version string carries dots that a regex would widen.
 glowcap_pins_stage_companions() {
-    local dep="$1" old="$2" new="$3" old_digest="${4:-}" new_digest="${5:-}"
+    local dep="$1" old="$2" new="$3"
     local relative from to staged edited
     while IFS=$'\t' read -r relative from to; do
         [[ -n "${relative}" ]] || continue
@@ -133,5 +133,5 @@ glowcap_pins_stage_companions() {
             return 1
         }
         mv "${edited}" "${staged}"
-    done < <(glowcap_pins_companions "${dep}" "${old}" "${new}" "${old_digest}" "${new_digest}")
+    done < <(glowcap_pins_companions "${dep}" "${old}" "${new}")
 }

@@ -15,7 +15,6 @@ glowcap_require_devcontainer "image/tool-links"
 
 # shellcheck source=../tools/lib/registry.sh
 source "${dir}/tools/lib/registry.sh"
-bash -n "${dir}/tools/lib/lifecycle.sh" "${dir}/tools/wrapper.sh" "${dir}/bin/tools.sh"
 
 for name in $(glowcap_tools_path_names); do
     ln -s /workspaces/glowcap/.devcontainer/tools/wrapper.sh "/usr/local/bin/${name}"

@@ -18,7 +18,7 @@ on:
         type: string
         required: true
       shards:
-        description: JSON array of the build shards, 1 to n; empty when the phases compile at run time and hand nothing over.
+        description: JSON array of the build shards, 1 to n. Empty means no build jobs, and each phase compiles on its test runner.
         type: string
         required: true
       image:
@@ -116,7 +116,8 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/glowcap/ci/zig-pkg
-          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon') }}
+          restore-keys: linux-zig-${{ runner.arch }}-
 
       # Download stores are shared between runs. Installed tools and
       # credentials are never restored. The first shard, which runs every

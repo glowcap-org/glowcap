@@ -351,10 +351,12 @@ To rehearse the archive builds and Linux image proofs before choosing a version,
 run `gh workflow run release.yml --ref dev`. Changes can stay under
 `Unreleased`. Use the current `dev` branch for this command. GitHub runs the
 workflow stored at the selected ref, and an older tag can still contain a
-workflow that publishes on manual dispatch. The
-[validation workflow](../.github/workflows/validate-release.yml) runs weekly
-and on demand: it installs the newest release through the site's installer on
-each host and installs every published package from its registry.
+workflow that publishes on manual dispatch.
+
+The [validation workflow](../.github/workflows/validate-release.yml) runs
+weekly and on demand. It installs the newest release through the site's installer on
+each Linux host, and on macOS too when run by hand. It also installs every
+published package from its registry.
 
 Every archive, the checksum file, and the image carry a build provenance
 attestation signed by the release workflow. The release page shows the
@@ -387,7 +389,7 @@ effects, so a script can run it. The names it enters come from the tree.
 | Registry | What a person does once |
 | --- | --- |
 | PyPI | Registers a pending trusted publisher for the project. It becomes the project's publisher at the first upload, and the command reports it as waiting until then. |
-| crates.io | Verifies the account's email address, which crates.io requires before any upload. Stores a publish token as the `CARGO_REGISTRY_TOKEN` secret of the `crates-io` environment for the first upload, because a trusted publisher binds to an existing crate. After that upload, adds the trusted publisher, and the command deletes the secret. |
+| crates.io | Verifies the account's email address, which crates.io requires before any upload. Publishes the crate's first version, because a trusted publisher binds to an existing crate, and then adds the trusted publisher. |
 | JSR | Creates each workspace package in the `@glowcap` scope and links it to this repository. In the scope's settings, turns off the option that requires the user who triggered the workflow to be a scope member, because the release workflow dispatches the publication as `github-actions[bot]`. |
 | Racket catalog | Creates the account that owns the `glowcap` entry and enters its email and password. The command stores them as the `RACKET_CATALOG_EMAIL` and `RACKET_CATALOG_PASSWORD` secrets of the `racket` environment. When the entry lags the newest release, the command offers to dispatch `publish.yml` at that release. |
 
@@ -482,7 +484,7 @@ pull-request bypass does not apply to pushes or to `main`.
 
 Four checks watch the posture without being asked. The `workflows` job of
 the check workflow audits every workflow and action file with
-[zizmor](https://docs.zizmor.sh) on each push and pull request, and
+[zizmor](https://docs.zizmor.sh) on each push to `dev` and pull request, and
 `.github/zizmor.yml` records a finding a design answers with its reason. The
 `dependencies` job reviews every pull request's dependency changes against the
 advisory database and fails on a known vulnerability at any severity. The

@@ -60,9 +60,9 @@ pub const Context = struct {
 };
 
 /// One `rooms-web-*` proof: a Deno harness driving the served page or its
-/// peers, needing the wasm module and the installed archives, plus a
-/// Playwright Chromium for every row that opens a real browser and the iroh
-/// C ABI companion for the rows that run the room over iroh.
+/// peers, needing the wasm module, the installed archives, and a Playwright
+/// Chromium, plus the iroh C ABI companion for the rows that run the room over
+/// iroh.
 const WebProof = struct {
     step_name: []const u8,
     description: []const u8,
@@ -71,7 +71,6 @@ const WebProof = struct {
     /// proof reads this through GLOWCAP_PROOF_WRAPPER_SECONDS and keeps thirty
     /// seconds below it to report its own failure and clean up.
     wrapper_deadline_seconds: u16,
-    needs_browser: bool = true,
     needs_iroh: bool = false,
     needs_archive: bool = false,
     /// The proof attaches browsers to the installed session process.
@@ -581,7 +580,7 @@ fn webProofRun(ctx: Context, proof: WebProof, archive_install: *std.Build.Step, 
     const cache = execution.addSystemCommand(b, .build_tool, &.{ "deno", "cache", "--config=apps/rooms/deno.json", proof.source });
     run.step.dependOn(&cache.step);
     run.has_side_effects = true;
-    if (proof.needs_browser) run.step.dependOn(ctx.browser_preflight);
+    run.step.dependOn(ctx.browser_preflight);
     // Prepare once before launching the concurrent family. Each proof
     // pins a concrete generation through its prepared web front.
     run.step.dependOn(browser_assets);

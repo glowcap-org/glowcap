@@ -123,7 +123,7 @@ expect_pin_contains "node" NODE_VERSION node --version
 expect_pin_equals "npm" NPM_VERSION npm --version
 expect_pin_contains "bun" BUN_VERSION bun --version
 
-# The managed tools (AI harnesses) are not image content, so their absence is
+# The managed tools are not image content, so their absence is
 # correct; what the image owes is the wiring. Every managed command name is
 # linked to the checkout's dispatcher, a link that dangles during the image
 # build and resolves when the workspace bind lands, like the glowcap shim.

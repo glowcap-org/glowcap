@@ -1,15 +1,11 @@
-"""The GitHub release script holds a release to its exact archives, draft, and public state.
+"""ci/github_release.py assembles a release only from archives that match it.
 
-These tests drive every mode of ci/github_release.py against built
-archives and a stub gh, then run the release.yml steps that call it. They prove
-that assemble refuses any archive whose digest, metadata, or entry points
-disagree with the release, that a re-run of the release job resumes only a
-draft of its own run holding matching uploads, that the release is made public
-only after the complete draft verifies, and that publish.yml accepts only a
-signed tag whose public release holds exactly the inventory. A failure here
-means a release could ship bytes nobody verified, or a failed run could not
-resume. The tests do not reach GitHub, so they say nothing about the Actions
-runner itself.
+These tests run it against built archives and a stub gh. They prove that
+assemble refuses any archive whose digest, metadata, or entry points disagree
+with the release, and that a re-run resumes only a draft of its own run
+holding matching uploads. ci/github_release_prepared_test.py holds the sealed
+generation, and ci/github_release_workflow_test.py the publication calls. No
+test reaches GitHub.
 """
 
 import contextlib
@@ -169,7 +165,8 @@ class Assemble(unittest.TestCase):
             (binding / "info.rkt").write_text("uncommitted change")
             (root / "artifacts").mkdir()
             (root / "ci").mkdir()
-            for program in (SCRIPT, SCRIPT.with_name("release_version.py"), SCRIPT.with_name("release_signature.py")):
+            imported = ("registry", "release_notes", "release_signature", "release_version")
+            for program in (SCRIPT, *(SCRIPT.with_name(f"{name}.py") for name in imported)):
                 shutil.copyfile(program, root / "ci" / program.name)
             script = run(jobs(".github/workflows/release.yml")["release"], "Package the Racket binding")
             subprocess.run(
@@ -390,9 +387,7 @@ class Draft(unittest.TestCase):
             return answer
 
         with mock.patch.object(RELEASE, "api", side_effect=lookup):
-            if complete:
-                return RELEASE.draft_state(REPOSITORY, TAG, "123", complete=True)
-            return RELEASE.draft_state(REPOSITORY, TAG, "123", allow_published=True)
+            return RELEASE.draft_state(REPOSITORY, TAG, "123", complete=complete)
 
     def test_draft_state_resumes_only_matching_uploads_of_this_run(self):
         count = len(self.NAMES)
@@ -458,124 +453,6 @@ class Draft(unittest.TestCase):
             write_assets(self.NAMES[1:])
             with self.assertRaisesRegex(ValueError, "not the complete asset set"):
                 self.state([[]])
-
-
-class Published(unittest.TestCase):
-    def answers(self, **changes):
-        assets = [{"name": name, "state": "uploaded"} for name in RELEASE.inventory(TAG)]
-        return {
-            f"git/ref/tags/{TAG}": {"object": {"type": "tag", "sha": "c" * 40}},
-            "git/tags/" + "c" * 40: {
-                "tag": TAG,
-                "verification": {"verified": True, "payload": "tag payload", "signature": "ssh signature"},
-                "object": {"type": "commit", "sha": COMMIT},
-            },
-            f"releases/tags/{TAG}": {"draft": False, "tag_name": TAG, "assets": assets},
-            **changes,
-        }
-
-    def check(self, answers, main_check=None):
-        def lookup(repository, endpoint, *, pages=False):
-            if isinstance(answers[endpoint], Exception):
-                raise answers[endpoint]
-            return answers[endpoint]
-
-        with (
-            mock.patch.object(RELEASE, "api", side_effect=lookup),
-            mock.patch.object(RELEASE.release_signature, "tagger_login", return_value="release-admin"),
-            mock.patch.object(RELEASE.release_signature, "verify") as verify,
-            mock.patch.object(RELEASE.subprocess, "run", side_effect=main_check) as run,
-        ):
-            commit = RELEASE.published(REPOSITORY, TAG)
-            verify.assert_called_once_with(REPOSITORY, "release-admin", TAG, COMMIT, b"tag payload", b"ssh signature")
-            return commit, run
-
-    def test_a_signed_tag_on_checked_main_with_the_exact_public_assets_is_accepted(self):
-        commit, run = self.check(self.answers())
-        self.assertEqual(commit, COMMIT)
-        self.assertEqual(run.call_args[0][0][1:], ["ci/require_main_check.py", COMMIT])
-
-    def test_tag_preflight_binds_the_signature_to_this_tag_checkout_and_push(self):
-        answers = self.answers()
-        ref = answers[f"git/ref/tags/{TAG}"]["object"]
-        signed = answers[f"git/tags/{ref['sha']}"]
-        for label, ref_object, tag_object, checkout, push in [
-            ("valid", ref, signed, COMMIT, COMMIT),
-            ("lightweight", {"type": "commit", "sha": COMMIT}, {}, COMMIT, COMMIT),
-            ("unsigned", ref, {**signed, "verification": {"verified": False}}, COMMIT, COMMIT),
-            ("different signed name", ref, {**signed, "tag": "v0.1.1"}, COMMIT, COMMIT),
-            ("indirect target", ref, {**signed, "object": {"type": "tag", "sha": COMMIT}}, COMMIT, COMMIT),
-            ("wrong checkout", ref, signed, "b" * 40, COMMIT),
-            ("wrong push", ref, signed, COMMIT, "b" * 40),
-        ]:
-            with (
-                self.subTest(label),
-                mock.patch.object(RELEASE.release_signature, "tagger_login", return_value="release-admin"),
-                mock.patch.object(RELEASE.release_signature, "verify"),
-                mock.patch.object(RELEASE, "api", side_effect=[{"object": ref_object}, tag_object]),
-                mock.patch.object(RELEASE.subprocess, "check_output", return_value=checkout + "\n") as git,
-                mock.patch.object(RELEASE.subprocess, "run", side_effect=AssertionError("unexpected publication")),
-            ):
-                if label == "valid":
-                    self.assertIn(COMMIT, run_main("verify-tag", TAG, GITHUB_SHA=push))
-                    self.assertEqual(git.call_args.args[0], ["git", "rev-parse", "HEAD"])
-                else:
-                    with self.assertRaises(ValueError):
-                        run_main("verify-tag", TAG, GITHUB_SHA=push)
-
-    def test_each_departure_from_a_signed_checked_public_release_is_refused(self):
-        release = self.answers()[f"releases/tags/{TAG}"]
-        names = release["assets"]
-        failed_check = subprocess.CalledProcessError(1, ["require-main-check.py"])
-        cases: dict[str, tuple[dict[str, object], subprocess.CalledProcessError | None]] = {
-            "lightweight tag": ({f"git/ref/tags/{TAG}": {"object": {"type": "commit", "sha": COMMIT}}}, None),
-            "unverified signature": (
-                {
-                    "git/tags/" + "c" * 40: {
-                        "verification": {"verified": False},
-                        "object": {"type": "commit", "sha": COMMIT},
-                    }
-                },
-                None,
-            ),
-            "tag of a tree": (
-                {
-                    "git/tags/" + "c" * 40: {
-                        "verification": {"verified": True},
-                        "object": {"type": "tree", "sha": COMMIT},
-                    }
-                },
-                None,
-            ),
-            "failed main check": ({}, failed_check),
-            "missing asset": ({f"releases/tags/{TAG}": {**release, "assets": names[1:]}}, None),
-            "extra asset": (
-                {f"releases/tags/{TAG}": {**release, "assets": names + [{"name": "extra", "state": "uploaded"}]}},
-                None,
-            ),
-            "unfinished upload": (
-                {f"releases/tags/{TAG}": {**release, "assets": [dict(names[0], state="starter"), *names[1:]]}},
-                None,
-            ),
-            "draft release": ({f"releases/tags/{TAG}": {**release, "draft": True}}, None),
-            "draft hidden from the tag lookup": (
-                {f"releases/tags/{TAG}": subprocess.CalledProcessError(1, ["gh", "api"])},
-                None,
-            ),
-            "release of another tag": ({f"releases/tags/{TAG}": {**release, "tag_name": "v0.2.0"}}, None),
-        }
-        for label, (changes, main_check) in cases.items():
-            with self.subTest(label), self.assertRaises((ValueError, subprocess.SubprocessError)):
-                self.check(self.answers(**changes), main_check)
-
-    def test_publication_writes_version_tag_and_commit_to_the_step_output(self):
-        with workdir() as root:
-            output = root / "output"
-            output.write_text("")
-            with mock.patch.object(RELEASE, "published", return_value=COMMIT):
-                printed = run_main("published", TAG, GITHUB_OUTPUT=str(output))
-            self.assertEqual(output.read_text(), f"version=0.1.0\ntag={TAG}\ncommit={COMMIT}\n")
-            self.assertIn(COMMIT, printed)
 
 
 class Arguments(unittest.TestCase):

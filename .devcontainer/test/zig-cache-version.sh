@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A compiler pin move must also move both consumers of its shared cache path.
+# A compiler pin move must also move both consumers of its shared cache path,
+# and a tool whose download fails must pin nothing.
 set -euo pipefail
 
 dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -7,6 +8,8 @@ dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${dir}/pins.sh"
 # shellcheck source=../lib/update-pins-companions.sh
 source "${dir}/lib/update-pins-companions.sh"
+# shellcheck source=../lib/update-pins-deps.sh
+source "${dir}/lib/update-pins-deps.sh"
 
 scratch="$(mktemp -d)"
 trap 'rm -rf -- "${scratch}"' EXIT
@@ -23,3 +26,12 @@ for relative in .devcontainer/Dockerfile .devcontainer/devcontainer.json; do
     fi
 done
 printf '%s\n' 'zig-cache-version: pin update moves both cache paths'
+
+curl() {
+    return 22
+}
+if hash="$(glowcap_pins_url_sha256 https://example.invalid/tool)"; then
+    echo "zig-cache-version: a failed download gave the hash '${hash}'" >&2
+    exit 1
+fi
+printf '%s\n' 'zig-cache-version: a failed download pins nothing'

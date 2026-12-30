@@ -89,6 +89,7 @@ zig build cli-test                          # Run the in-tree glowcap CLI regist
 zig build glowcap                           # Run the glowcap CapTP CLI; pass `-- <command> ...` (ocapn, repl, mcp, apps rooms session, and so on)
 zig build examples                          # Build and run examples; part of check
 zig build quick-start                       # Run the first Zig example: publish a greeter and call it over encrypted TCP
+zig build tcp-loop                          # Live TCP scale: many concurrent connections served from one Server thread
 zig build consumer-check                    # Build a downstream package against the glowcap module (the README's fetch/import path); part of check-build
 zig build cross-check                       # Type-check non-host targets, macOS/kqueue (full) and wasm32 (sans-io core), compile-only, and analyze the Zig tree in ReleaseFast; part of check
 zig build perf-check                        # Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, plus the gc-storm linearity ratio; part of check
@@ -114,8 +115,8 @@ zig build film-rooms-traced                 # Film two Rooms members talking whi
 zig build site-video-fetch                  # Fetch the published home page video and poster in both faces, and its captions, into site/assets by the pin in site/video/published.json, verifying each file's size and SHA-256 and keeping a complete local render already there (needs deno + network); part of site, site-render-check, site-tabs-check
 zig build site-video-publish                # Publish the approved render in site/assets as a release of glowcap-org/glowcap-site-media and pin it in site/video/published.json, which the change then commits (needs deno + gh signed in with write access)
 zig build site-video-test                   # Test the published video's pin, fetch, and publish against a fake download and a fake gh; part of check
-zig build site-render-check                 # Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + the image-baked browser)
-zig build site-tabs-check                   # Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + the image-baked browser)
+zig build site-render-check                 # Render every built site page at four widths in the pinned Chromium (fails on console errors, horizontal overflow, or widows) (needs deno + a Playwright Chromium)
+zig build site-tabs-check                   # Press the code-tabs on every built site page in the pinned Chromium and prove each tab opens its own panel (needs deno + a Playwright Chromium)
 zig build mycelium-test                     # Prove touch devices skip the background and desktop animation respects visibility, motion preferences, scroll drift and teardown (needs deno + Playwright); part of site-render-check
 zig build site-serve                        # Serve the documentation site with Zine's development server, the Rooms page at /rooms/app/ and ocapnviz at /ocapnviz/ included, and print its address (binds 0.0.0.0 in the devcontainer; regenerates site example tabs on start and while site/examples changes; prepares the Rooms pictures, the Rooms page, and ocapnviz first only when site/assets lacks them, so run site-captures, site-rooms-page, or site-ocapnviz-page to refresh one, and fetches the published explainer video when it is missing, which a local site-video render replaces)
 zig build c-sdk-pack                        # Package and verify the C SDK (explicit Release mode and baseline CPU required)
@@ -141,7 +142,7 @@ These steps need a non-Zig runtime on PATH, so they sit beside `check`.
 
 ```sh
 zig build bindings-fmt          # Format the Rust crates and TypeScript bindings in place (needs cargo + deno)
-zig build bindings-fmt-check    # Check Rust and TypeScript formatting, the lint and type-check for every TypeScript scope, and mypy over the Python binding (needs cargo + deno + mypy)
+zig build bindings-fmt-check    # Check Rust and TypeScript formatting, Clippy for every Rust crate, the lint and type-check for every TypeScript scope, the TypeScript binding's deterministic tests, and mypy over the Python binding (needs cargo + deno + mypy)
 zig build rust-lint             # Lint every first-party Rust crate and target with Clippy (needs cargo); part of bindings-fmt-check
 zig build ocapnviz-test         # Run the ocapnviz visualizer's own test suite (needs deno); part of runtime-check
 zig build ocapnviz-check        # Check ocapnviz: types, formatting, lint, and its test suite (needs deno); part of runtime-check
@@ -202,8 +203,6 @@ zig build gen-header-transport-provider       # Regenerate include/glowcap_trans
 zig build gen-header-transport-provider-check # Verify include/glowcap_transport_provider.h matches the shared provider ABI (fails if stale); part of check
 zig build gen-header-driver                   # Regenerate include/glowcap_driver.h from src/c_abi/driver; part of gen-binding-racket-ffi, gen-binding-rust-ffi
 zig build gen-header-driver-check             # Verify include/glowcap_driver.h matches src/c_abi/driver (fails if stale); part of check
-zig build iroh-driver-provider                # Live proof (ADR-0024) that the driver archive dials a real iroh endpoint through the C multiplexed-transport table (needs cargo)
-zig build iroh-managed                        # Zig Session and Server over real iroh: identity, fetch, call and accepted-session lifetime (needs cargo); part of iroh-driver-provider
 ```
 
 The transport archives each carry their own header.
@@ -293,7 +292,7 @@ source-check` covers the half that needs no browser: it holds the committed
 files to one geometry, so a hand edit to any of them fails in-tree.
 
 ```sh
-zig build gen-mark       # Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + the image-baked browser)
+zig build gen-mark       # Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + a Playwright Chromium)
 zig build gen-mark-check # Verify the committed still mark still matches a fresh trace of the shader (fails if stale, and refuses off the architecture that drew it)
 ```
 
@@ -401,36 +400,32 @@ zig build sidecar-runtime-test # Run the Rust unit tests of the runtime plumbing
 ## The iroh transport
 
 ```sh
-zig build iroh-sidecar-build              # Build the iroh netlayer sidecar staticlib (needs cargo)
-zig build iroh-sidecar-test               # Run the iroh sidecar Rust unit tests, including the connect-timeout positive-fire proof (needs cargo)
-zig build iroh-session                    # Live encrypted OCapN conversation: two glowcap peers over real iroh endpoints (needs cargo)
-zig build iroh-loop                       # Live iroh scale: many concurrent connections served from one Server thread (ADR-0019, needs cargo)
-zig build iroh-redeem                     # Live three-party redeem over iroh: a recipient Session dials the exporter by node id inside the introducing call (needs cargo)
-zig build tcp-loop                        # Live TCP scale: many concurrent connections served from one Server thread
-zig build iroh-reachability               # Live real-internet dial-by-id over n0 relays + DNS/pkarr discovery (opt-in; needs cargo + internet)
-zig build bindings-iroh-loop              # Per-binding iroh scale proof: many connections served from one loop, every binding (needs cargo + the runtimes)
-zig build deno-iroh-loop                  # Live iroh scale: the Deno binding serves many connections from one readiness loop (ADR-0019, needs cargo + deno); part of bindings-iroh-loop
-zig build python-iroh-loop                # Live iroh scale: the Python binding serves many connections from one readiness loop (ADR-0019, needs cargo + python3); part of bindings-iroh-loop
-zig build python-iroh-driver-provider     # Live ADR-0024 Python parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo + python3); part of bindings-iroh-loop
-zig build rust-iroh-driver-provider       # Live ADR-0024 Rust parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo); part of bindings-iroh-loop
-zig build rust-iroh-unit                  # The Rust binding's library tests with the iroh feature, whose iroh modules link the iroh archive and so run in no other step (needs cargo); part of bindings-iroh-loop
-zig build bindings-webrtc-driver-provider # Live WebRTC through the C provider: every binding dials the Zig answerer and accepts the Zig offerer with its own signaling (ADR-0035) (needs cargo + deno + python3 + racket)
-zig build deno-webrtc-driver-provider     # Live Deno WebRTC: the Deno binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + deno); part of bindings-webrtc-driver-provider
-zig build python-webrtc-driver-provider   # Live Python WebRTC: the Python binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + python3); part of bindings-webrtc-driver-provider
-zig build rust-webrtc-driver-provider     # Live Rust WebRTC: the Rust binding dials the Zig answerer, accepts the Zig offerer, and dials from a listening Host, all through the C provider with its own signaling, after its in-tree adapter tests (ADR-0035, needs cargo); part of bindings-webrtc-driver-provider
-zig build racket-webrtc-driver-provider   # Live Racket WebRTC: the Racket binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + racket); part of bindings-webrtc-driver-provider
-zig build rust-iroh-loop                  # Live iroh scale: the Rust binding serves many connections from one readiness loop (ADR-0019, needs cargo); part of bindings-iroh-loop
-zig build racket-iroh-loop                # Live iroh scale: the Racket binding serves many connections from one readiness loop (ADR-0019, needs cargo + racket); part of bindings-iroh-loop
-zig build bindings-iroh-handoff           # Per-binding three-party handoff over iroh: every binding mints and redeems an iroh handoff give in one process (needs cargo + the runtimes)
-zig build deno-iroh-handoff               # Three-party handoff over iroh: the Deno binding mints and redeems an iroh handoff give in one process (needs cargo + deno); part of bindings-iroh-handoff
-zig build python-iroh-handoff             # Three-party handoff over iroh: the Python binding mints and redeems an iroh handoff give in one process (needs cargo + python3); part of bindings-iroh-handoff
-zig build rust-iroh-handoff               # Three-party handoff over iroh: the Rust binding mints and redeems an iroh handoff give in one process (needs cargo); part of bindings-iroh-handoff
-zig build racket-iroh-handoff             # Three-party handoff over iroh: the Racket binding mints and redeems an iroh handoff give in one process (needs cargo + racket); part of bindings-iroh-handoff
-zig build bindings-iroh-reachability      # Per-binding live dial-by-id over n0 relays + DNS/pkarr discovery, every binding (opt-in; needs cargo + the runtimes + internet)
-zig build deno-iroh-reachability          # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Deno binding (opt-in; needs cargo + deno + internet); part of bindings-iroh-reachability
-zig build python-iroh-reachability        # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Python binding (opt-in; needs cargo + python3 + internet); part of bindings-iroh-reachability
-zig build rust-iroh-reachability          # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Rust binding (opt-in; needs cargo + internet); part of bindings-iroh-reachability
-zig build racket-iroh-reachability        # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Racket binding (opt-in; needs cargo + racket + internet); part of bindings-iroh-reachability
+zig build iroh-sidecar-build          # Build the iroh netlayer sidecar staticlib (needs cargo)
+zig build iroh-sidecar-test           # Run the iroh sidecar Rust unit tests, including the connect-timeout positive-fire proof (needs cargo)
+zig build iroh-session                # Live encrypted OCapN conversation: two glowcap peers over real iroh endpoints (needs cargo)
+zig build iroh-managed                # Zig Session and Server over real iroh: identity, fetch, call and accepted-session lifetime (needs cargo); part of iroh-driver-provider
+zig build iroh-driver-provider        # Live proof (ADR-0024) that the driver archive dials a real iroh endpoint through the C multiplexed-transport table (needs cargo)
+zig build iroh-loop                   # Live iroh scale: many concurrent connections served from one Server thread (ADR-0019, needs cargo)
+zig build iroh-redeem                 # Live three-party redeem over iroh: a recipient Session dials the exporter by node id inside the introducing call (needs cargo)
+zig build iroh-reachability           # Live real-internet dial-by-id over n0 relays + DNS/pkarr discovery (opt-in; needs cargo + internet)
+zig build bindings-iroh-loop          # Per-binding iroh scale proof: many connections served from one loop, every binding (needs cargo + the runtimes)
+zig build deno-iroh-loop              # Live iroh scale: the Deno binding serves many connections from one readiness loop (ADR-0019, needs cargo + deno); part of bindings-iroh-loop
+zig build python-iroh-loop            # Live iroh scale: the Python binding serves many connections from one readiness loop (ADR-0019, needs cargo + python3); part of bindings-iroh-loop
+zig build python-iroh-driver-provider # Live ADR-0024 Python parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo + python3); part of bindings-iroh-loop
+zig build rust-iroh-driver-provider   # Live ADR-0024 Rust parity: the byte-fed iroh surface serves while the driver archive dials the same endpoint through the C multiplexed-transport table (needs cargo); part of bindings-iroh-loop
+zig build rust-iroh-unit              # The Rust binding's library tests with the iroh feature, whose iroh modules link the iroh archive and so run in no other step (needs cargo); part of bindings-iroh-loop
+zig build rust-iroh-loop              # Live iroh scale: the Rust binding serves many connections from one readiness loop (ADR-0019, needs cargo); part of bindings-iroh-loop
+zig build racket-iroh-loop            # Live iroh scale: the Racket binding serves many connections from one readiness loop (ADR-0019, needs cargo + racket); part of bindings-iroh-loop
+zig build bindings-iroh-handoff       # Per-binding three-party handoff over iroh: every binding mints and redeems an iroh handoff give in one process (needs cargo + the runtimes)
+zig build deno-iroh-handoff           # Three-party handoff over iroh: the Deno binding mints and redeems an iroh handoff give in one process (needs cargo + deno); part of bindings-iroh-handoff
+zig build python-iroh-handoff         # Three-party handoff over iroh: the Python binding mints and redeems an iroh handoff give in one process (needs cargo + python3); part of bindings-iroh-handoff
+zig build rust-iroh-handoff           # Three-party handoff over iroh: the Rust binding mints and redeems an iroh handoff give in one process (needs cargo); part of bindings-iroh-handoff
+zig build racket-iroh-handoff         # Three-party handoff over iroh: the Racket binding mints and redeems an iroh handoff give in one process (needs cargo + racket); part of bindings-iroh-handoff
+zig build bindings-iroh-reachability  # Per-binding live dial-by-id over n0 relays + DNS/pkarr discovery, every binding (opt-in; needs cargo + the runtimes + internet)
+zig build deno-iroh-reachability      # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Deno binding (opt-in; needs cargo + deno + internet); part of bindings-iroh-reachability
+zig build python-iroh-reachability    # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Python binding (opt-in; needs cargo + python3 + internet); part of bindings-iroh-reachability
+zig build rust-iroh-reachability      # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Rust binding (opt-in; needs cargo + internet); part of bindings-iroh-reachability
+zig build racket-iroh-reachability    # Live dial-by-id over n0 relays + DNS/pkarr discovery: the Racket binding (opt-in; needs cargo + racket + internet); part of bindings-iroh-reachability
 ```
 
 ## The WebRTC transport
@@ -438,21 +433,26 @@ zig build racket-iroh-reachability        # Live dial-by-id over n0 relays + DNS
 The WebRTC transport ([ADR-0035](decisions/adr/ADR-0035-webrtc-exchanges.md)).
 
 ```sh
-zig build webrtc-sidecar-build      # Build the WebRTC DataChannel netlayer sidecar staticlib and probe binary (ADR-0035, needs cargo); part of webrtc-datachannel-test
-zig build webrtc-sidecar-test       # Run the WebRTC sidecar Rust unit tests, including the inbound backpressure proof (needs cargo)
-zig build webrtc-datachannel-test   # Prove a headless Chromium RTCDataChannel carries bytes both directions to a Rust webrtc-crate peer on loopback (ADR-0035, needs cargo + deno + a Playwright Chromium)
-zig build webrtc-resident-check     # Type-check the WebRTC DataChannel netlayer resident (ADR-0035), compile-only, no cargo; part of check-build
-zig build webrtc-internal-test      # Run WebRTC resident ownership, bounded-signaling, managed-dial, and managed-accept tests against a scripted sidecar; part of check
-zig build webrtc-session            # Live WebRTC: two Zig glowcap peers hold a keyed OCapN session over a real DataChannel (ADR-0035, needs cargo)
-zig build webrtc-loop               # Live WebRTC scale: many concurrent DataChannels, each answered by the completion backend and served from one HostRuntime thread with the client's identity proved (ADR-0035, ADR-0018, needs cargo)
-zig build webrtc-redeem             # Live three-party handoff over WebRTC: a recipient Session redeems a bare webrtc give through its signaling authority, and every exporter's backend answers the offer itself (ADR-0035, needs cargo)
-zig build webrtc-driver-provider    # Live WebRTC C-provider proof: the generic C driver dials and listens through the WebRTC provider's signaling callbacks, the offer is handed in with provide_offer, and releasing the loop cancels a dial still in flight (needs cargo)
-zig build webrtc-mesh               # Live WebRTC signaling mesh: two Zig peers bring up a DataChannel through an OCapN signaling hub, then hold a keyed session (ADR-0035, needs cargo)
-zig build webrtc-signaling-captp    # Live WebRTC signaling capability over CapTP: signaling opens the DataChannel, then the keyed session runs over it (ADR-0035, needs cargo)
-zig build webrtc-answerer           # Build the Zig answerer the webrtc-browser-peer proof and the binding dial proofs reach (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider, webrtc-browser-peer
-zig build webrtc-offerer            # Build the Zig offerer the binding listen proofs accept (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider
-zig build webrtc-browser-peer       # Prove a real headless Chromium runs @glowcap/web + @glowcap/webrtc: a DataChannel to the Zig answerer carries a keyed OCapN session (ADR-0035, needs cargo + deno + a Playwright Chromium)
-zig build webrtc-browser-to-browser # Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path, and that killing one browser ends the other's session with a lost connection (ADR-0035, needs deno + a Playwright Chromium)
+zig build webrtc-sidecar-build            # Build the WebRTC DataChannel netlayer sidecar staticlib and probe binary (ADR-0035, needs cargo); part of webrtc-datachannel-test
+zig build webrtc-sidecar-test             # Run the WebRTC sidecar Rust unit tests, including the inbound backpressure proof (needs cargo)
+zig build webrtc-datachannel-test         # Prove a headless Chromium RTCDataChannel carries bytes both directions to a Rust webrtc-crate peer on loopback (ADR-0035, needs cargo + deno + a Playwright Chromium)
+zig build webrtc-resident-check           # Type-check the WebRTC DataChannel netlayer resident (ADR-0035), compile-only, no cargo; part of check-build
+zig build webrtc-internal-test            # Run WebRTC resident ownership, bounded-signaling, managed-dial, and managed-accept tests against a scripted sidecar; part of check
+zig build webrtc-session                  # Live WebRTC: two Zig glowcap peers hold a keyed OCapN session over a real DataChannel (ADR-0035, needs cargo)
+zig build webrtc-loop                     # Live WebRTC scale: many concurrent DataChannels, each answered by the completion backend and served from one HostRuntime thread with the client's identity proved (ADR-0035, ADR-0018, needs cargo)
+zig build webrtc-redeem                   # Live three-party handoff over WebRTC: a recipient Session redeems a bare webrtc give through its signaling authority, and every exporter's backend answers the offer itself (ADR-0035, needs cargo)
+zig build webrtc-driver-provider          # Live WebRTC C-provider proof: the generic C driver dials and listens through the WebRTC provider's signaling callbacks, the offer is handed in with provide_offer, and releasing the loop cancels a dial still in flight (needs cargo)
+zig build bindings-webrtc-driver-provider # Live WebRTC through the C provider: every binding dials the Zig answerer and accepts the Zig offerer with its own signaling (ADR-0035) (needs cargo + deno + python3 + racket)
+zig build deno-webrtc-driver-provider     # Live Deno WebRTC: the Deno binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + deno); part of bindings-webrtc-driver-provider
+zig build python-webrtc-driver-provider   # Live Python WebRTC: the Python binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + python3); part of bindings-webrtc-driver-provider
+zig build rust-webrtc-driver-provider     # Live Rust WebRTC: the Rust binding dials the Zig answerer, accepts the Zig offerer, and dials from a listening Host, all through the C provider with its own signaling, after its in-tree adapter tests (ADR-0035, needs cargo); part of bindings-webrtc-driver-provider
+zig build racket-webrtc-driver-provider   # Live Racket WebRTC: the Racket binding dials the Zig answerer and accepts the Zig offerer, both through the C provider with its own signaling (ADR-0035, needs cargo + racket); part of bindings-webrtc-driver-provider
+zig build webrtc-mesh                     # Live WebRTC signaling mesh: two Zig peers bring up a DataChannel through an OCapN signaling hub, then hold a keyed session (ADR-0035, needs cargo)
+zig build webrtc-signaling-captp          # Live WebRTC signaling capability over CapTP: signaling opens the DataChannel, then the keyed session runs over it (ADR-0035, needs cargo)
+zig build webrtc-answerer                 # Build the Zig answerer the webrtc-browser-peer proof and the binding dial proofs reach (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider, webrtc-browser-peer
+zig build webrtc-offerer                  # Build the Zig offerer the binding listen proofs accept (ADR-0035, needs cargo); part of deno-webrtc-driver-provider, python-webrtc-driver-provider, racket-webrtc-driver-provider, rust-webrtc-driver-provider
+zig build webrtc-browser-peer             # Prove a real headless Chromium runs @glowcap/web + @glowcap/webrtc: a DataChannel to the Zig answerer carries a keyed OCapN session (ADR-0035, needs cargo + deno + a Playwright Chromium)
+zig build webrtc-browser-to-browser       # Prove two real headless Chromium peers hold a keyed OCapN session over a direct WebRTC DataChannel, one dialing through the WebRTC connector and the other accepting through the WebRTC listener, the signaling host out of the byte path, and that killing one browser ends the other's session with a lost connection (ADR-0035, needs deno + a Playwright Chromium)
 ```
 
 ## The onion transport

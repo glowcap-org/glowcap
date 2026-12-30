@@ -38,6 +38,10 @@ class CratePublish(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertEqual(made, [])
 
+    def test_a_misspelled_verify_publishes_nothing(self):
+        result, made = self.publish("404", arguments=("verfy",))
+        self.assertEqual((result.returncode, made), (2, []), result.stderr)
+
     def publish(self, status, manifest='[package]\nversion = "0.1.1"\n', arguments=(), **env):
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)

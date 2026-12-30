@@ -30,8 +30,8 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     CURSOR_DATA_DIR=/home/vscode/.cursor \
     PATH=/home/vscode/.cache/glowcap/cargo/bin:/usr/local/cargo/bin:/usr/local/bin:${PATH}
 
-# `ripgrep` is a floor for the agent CLIs this image installs. Every one of them
-# reaches for `rg` by default, and only Claude Code carries its own copy behind a
+# `ripgrep` is a floor for the agent CLIs this container installs. Every one of
+# them reaches for `rg` by default, and only Claude Code carries its own copy behind a
 # shell function, so without the real binary the others fail their first search
 # and fall back to something slower that does not read `.gitignore`.
 #
@@ -105,9 +105,9 @@ RUN bash "${GLOWCAP_DEVCONTAINER_DIR}/image/zig.sh" \
  && bash "${GLOWCAP_DEVCONTAINER_DIR}/image/racket-goblins.sh" \
  && bash "${GLOWCAP_DEVCONTAINER_DIR}/image/tool-links.sh"
 
-# Managed tools (the AI harnesses) are not image content: the image links
+# Managed tools (.devcontainer/tools) are not image content: the image links
 # the checkout's dispatcher onto PATH and downloads nothing. First use fills
-# the shared host cache through .devcontainer/tools, and a harness update
+# the shared host cache through that dispatcher, and a tool update
 # never rebuilds this image.
 # Browser application builds use the compiler matching the locked library.
 # Keep this layer separate so application lock changes do not reinstall the

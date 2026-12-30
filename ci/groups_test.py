@@ -281,6 +281,12 @@ class LocalSteps(unittest.TestCase):
     def test_every_step_ci_leaves_unrun_has_its_reason(self):
         self.assertEqual(audit(self.steps, ci_roots(self.steps), GROUPS.LOCAL), [])
 
+    def test_the_front_runs_every_service_without_the_build_lease(self):
+        front = (ROOT / ".devcontainer/bin/run.sh").read_text()
+        services = re.search(r"^ +(glowcap [a-z| -]+)\)$", front, re.MULTILINE) or self.fail("the service steps")
+        serving = {step for step, reason in GROUPS.LOCAL.items() if reason == GROUPS.SERVES}
+        self.assertEqual(set(services[1].split(" | ")), serving)
+
     def test_a_word_that_is_no_step_is_refused(self):
         steps: dict[str, set[str]] = {"check": set(), "unit-test": set()}
         self.assertEqual(

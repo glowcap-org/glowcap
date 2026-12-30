@@ -2,7 +2,7 @@
 
 zizmor (check.yml, the `workflows` job, configured in .github/zizmor.yml)
 holds action pinning, credential persistence, template injection, release
-cache poisoning, and the Dependabot cooldown. These tests hold what remains
+cache poisoning, and that Dependabot waits before an update. These tests hold what remains
 this repository's own: no mapping repeats a key (GitHub refuses the file),
 the audit's exception list names real files and is a required result, CI
 logic is Python called by short steps, and the post-release validation keeps
@@ -13,7 +13,7 @@ import re
 import unittest
 
 import yaml
-from workflows import ROOT, WORKFLOWS, Loader, duplicate_mapping_keys, jobs, text, value, workflow
+from workflows import ROOT, WORKFLOWS, Loader, jobs, text, value, workflow
 
 AUDITED = sorted(WORKFLOWS.glob("*.yml")) + sorted(ROOT.glob(".github/actions/*/action.yml"))
 # An inline script is one command's flags or a few lines of glue. A longer
@@ -54,24 +54,10 @@ class WorkflowAudit(unittest.TestCase):
         self.assertIn("workflows", found["gates"]["needs"])
 
     def test_workflows_repeat_no_mapping_key(self):
-        self.assertEqual(
-            duplicate_mapping_keys("a:\n  b: 1\n  b: 2\nc:\n  - d: 1\n    d: 2\n  - d: 3\n"), [(3, "b"), (6, "d")]
-        )
-        self.assertEqual(
-            duplicate_mapping_keys("a:\n  b: 1\nc:\n  b: 2\n  run: |\n    x: 1\n    x: 2\n  run: 3\n"),
-            [(8, "run")],
-            "a block scalar holds text, and the key after it is still in its mapping",
-        )
-        self.assertEqual(
-            duplicate_mapping_keys("a:\n  path: &p |\n    x: 1\n    x: 2\n  key: 1\n"),
-            [],
-            "an anchored block scalar holds text too",
-        )
         with self.assertRaisesRegex(yaml.YAMLError, "repeated key 'b'"):
             yaml.load("a:\n  b: 1\n  b: 2\n", Loader)
         for path in AUDITED:
             with self.subTest(path=path.name):
-                self.assertEqual(duplicate_mapping_keys(path.read_text()), [])
                 workflow(path.relative_to(ROOT))
 
     def test_ci_logic_is_python_called_by_short_steps(self):
@@ -115,19 +101,19 @@ class WorkflowAudit(unittest.TestCase):
         self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
         self.assertEqual(checkout["with"]["ref"], "refs/tags/v${{ needs.newest.outputs.version }}")
         # The job runs the four package proofs, so it installs every tool they
-        # run. Its checkout is the released tag, so it uses no local action
-        # that tag may lack: the pins action is the only one.
+        # run. Its checkout is the released tag, so it uses only the local
+        # actions every release since 0.1.7 carries.
         installs = "\n".join(f"{item.get('uses', '')}\n{item.get('run', '')}" for item in found["registries"]["steps"])
         for tool in (
             "actions/setup-python@",
             "astral-sh/setup-uv@",
             "denoland/setup-deno@",
-            'rustup default "$RUST_VERSION"',
+            "./.github/actions/rust",
             "Bogdanp/setup-racket@",
         ):
             self.assertIn(tool, installs)
         local = {item["uses"] for item in found["registries"]["steps"] if item.get("uses", "").startswith("./")}
-        self.assertEqual(local, {"./.github/actions/pins"})
+        self.assertEqual(local, {"./.github/actions/pins", "./.github/actions/rust"})
 
 
 if __name__ == "__main__":

@@ -38,7 +38,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
   plan:
@@ -123,7 +122,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/glowcap/ci/zig-pkg
-          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+          key: linux-zig-${{ runner.arch }}-${{ hashFiles('build.zig.zon', 'site/build.zig.zon') }}
+          restore-keys: linux-zig-${{ runner.arch }}-
 
       - uses: ./.github/actions/zig
         if: steps.packages.outputs.cache-hit != 'true'
@@ -146,6 +146,9 @@ jobs:
       fail-fast: false
       matrix:
         group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    permissions:
+      contents: read
+      packages: read
     uses: ./.github/workflows/check-group.yml
     with:
       group: ${{ matrix.group.name }}
@@ -171,7 +174,6 @@ jobs:
       - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         id: zizmor
         with:
-          version: 1.33.1
           persona: regular
           min-severity: low
           advanced-security: true
@@ -258,7 +260,8 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: zig-pkg
-          key: zig-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon', '.devcontainer/pins.sh', '.devcontainer/checksums.sh') }}
+          key: zig-packages-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('build.zig.zon') }}
+          restore-keys: zig-packages-${{ runner.os }}-${{ runner.arch }}-
 
       - &zig-fetch
         name: Fetch pinned Zig dependencies

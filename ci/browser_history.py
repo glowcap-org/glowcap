@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from inputs import changed_domains
-from plan import changed_paths
+from plan import paths_between
 from replay import PHASES, timestamp
 
 REPOSITORY = "glowcap-org/glowcap"
@@ -51,12 +51,7 @@ def phase_observations(jobs):
 def domains_at_head(head):
     if not re.fullmatch(r"[0-9a-f]{40}", head):
         return []
-    base = subprocess.run(
-        ["git", "rev-parse", "--verify", f"{head}^1"], cwd=ROOT, capture_output=True, text=True, timeout=20
-    )
-    if base.returncode:
-        return []
-    paths = changed_paths({"before": base.stdout.strip()}, ROOT, head=head)
+    paths = paths_between(f"{head}^1", head, ROOT)
     return sorted(changed_domains(paths)) if paths is not None else []
 
 

@@ -16,7 +16,7 @@ stays in its workflow, where its step deadline lives.
 | Push to `main`, manual | [pages.yml](../.github/workflows/pages.yml) | Requires the commit's `check` run and that it is still `main`'s tip, builds and deploys the site |
 | Tag `v*`, manual rehearsal | [release.yml](../.github/workflows/release.yml) | Requires the commit's `check` run, calls [release-host.yml](../.github/workflows/release-host.yml) once per host to build its archives and Rooms image, and publishes the release and the image; a manual run builds and exercises without publishing |
 | Dispatched by release.yml once the release is public, or by hand with a tag | [publish.yml](../.github/workflows/publish.yml) | Publishes the language packages to their registries, one run per tag at a time |
-| Weekly, policy file change | [repository-policy.yml](../.github/workflows/repository-policy.yml) | Compares GitHub's settings and rulesets with the committed policy and reports the differences |
+| Weekly, policy file change, manual | [repository-policy.yml](../.github/workflows/repository-policy.yml) | Compares GitHub's settings and rulesets with the committed policy and reports the differences |
 | Weekly, manual | [validate-release.yml](../.github/workflows/validate-release.yml) | Installs the newest release from the site on Linux (macOS too on a manual run) and from each registry |
 | Weekly, push to `dev` changing `.github/` or `SECURITY.md`, manual | [scorecard.yml](../.github/workflows/scorecard.yml) | Scores the supply chain posture with OpenSSF Scorecard and files findings in code scanning |
 | Devcontainer change on `dev` or a pull request, manual | [agent-tools.yml](../.github/workflows/agent-tools.yml) | Cold-installs the pinned coding agents |
@@ -53,12 +53,13 @@ The workflow audits workflows and reviews dependencies on drafts and ready
 pull requests.
 
 Changing the base starts a new validation run. Re-running a previous check
-uses its original revision and base and runs independently of current pull
-request validation. Phase evidence is named by attempt.
+uses its original revision and runs independently of current pull request
+validation. A pull request keeps its original base, and a push is compared
+with `main` as it then stands. Phase evidence is named by attempt.
 
 | Changed files in a ready pull request | Linux checks |
 | --- | --- |
-| Prose under `.agents/`, `docs/`, or `bench/`, and the root guides | Source |
+| Prose under `.agents/`, `docs/`, or `bench/`, `AGENTS.md`, and `CONTRIBUTING.md` | Source |
 | The changelog, the maintainer guide, or the build step pages | Source and infrastructure |
 | Rooms bot guide, bot process tests, or session process tests | Source and `rooms-peers-test` with the Rooms Rust lint |
 | Site content under `site/content/` | Source, site rendering, and site tabs |
@@ -81,8 +82,9 @@ process, and site content routes run on Linux. The Rooms bot tests read the
 guide to verify rights and stored failure names.
 
 Missing comparison history selects full validation, and a rename counts both
-paths. Pushes to `dev`, pull requests into `main`, nightly runs, and manual
-`suite=check` runs always run full validation, which includes bounded mutation
+paths. A push to `dev` is compared with `main`, so it covers earlier pushes
+that never reached `main`. Pushes to `dev`, pull requests into `main`, nightly
+runs, and manual `suite=check` runs always run full validation, which includes bounded mutation
 fuzzing. The main ruleset reads `gates` from the run the push to `dev`
 started, and that run's success moves `main` to the commit
 ([Maintaining glowcap](../docs/maintaining.md#promoting-to-main)).
@@ -115,6 +117,9 @@ more than half their deadline warn, locally too.
 
 While the image is prepared, one Linux job checks out the pinned submodules,
 hands them to the run's other jobs, and fills the Zig package cache on a miss.
+The two `build.zig.zon` files name that cache, and a miss starts from the last
+one saved, so only a new package reaches its host. Old packages stay in the
+cache until someone deletes it with `gh cache delete`.
 The groups then start from the same sources even when their Cargo or Deno
 dependencies differ. Each runner still checks the submodule pins and asks Zig
 to fetch any missing packages.
@@ -154,7 +159,7 @@ this checkout, then replay the local JSON:
 ```sh
 mkdir -p zig-out/scratch
 python3 ci/browser_history.py --limit 30 > zig-out/scratch/browser-history.json
-glowcap-dev python3 ci/replay.py zig-out/scratch/browser-history.json --slots 2
+.agents/skills/work/bin/glowcap-dev python3 ci/replay.py zig-out/scratch/browser-history.json --slots 2
 ```
 
 The export uses completed first attempts with a passing shared build and every
@@ -188,6 +193,8 @@ history and slot count so the three orders have identical proof coverage.
 | --- | --- | --- |
 | [`groups.py`](groups.py) | Every gate, in its phase and group, with its deadline class, and why CI runs no other step | Imported |
 | [`plan.py`](plan.py) | Which groups a run needs, from its event and changed paths | Host, `plan` job |
+| [`inputs.py`](inputs.py) | Which phases and groups consume each changed path | Imported by `plan.py` |
+| [`bend_books.py`](bend_books.py) | Every Bend proof's entry point, and the sources whose changes require it | Imported by `groups.py` |
 | [`gates.py`](gates.py) | `fetch` the pinned dependencies, with `--site` for the website's, `compile` a shard, `run` a phase under its deadlines and record the evidence, `summary` the records | Inside the devcontainer, build and test jobs |
 | [`state.py`](state.py) | The compiled state a build job packs and a test job restores, bounded by size and free disk | Host, build and test jobs |
 | [`report.py`](report.py) | The one required result, from every job's outcome | Host, `gates` job |
@@ -205,6 +212,9 @@ history and slot count so the three orders have identical proof coverage.
 | [`crate_publish.py`](crate_publish.py) | The crate publication: publish the release's version unless crates.io holds it | Host, publish job |
 | [`racket_catalog.py`](racket_catalog.py) | The Racket catalog entry: point it at the release's binding archive and wait until the catalog has read it | Host, publish job |
 | [`sarif.py`](sarif.py) | The workflow audit's verdict, read from zizmor's SARIF report | Host, `workflows` job |
+| [`browser_history.py`](browser_history.py) | An export of recent `dev` browser runs for the replay below | By hand |
+| [`replay.py`](replay.py) | A simulation of browser job order over that export | By hand |
+| [`jev.py`](jev.py) | Optional relevance scores for the replay, cached on disk | Imported by `replay.py` |
 | [`tools/run-with-timeout.py`](../tools/run-with-timeout.py) | The deadline every gate runs under | Both |
 | [`workflows.py`](workflows.py) | The workflow files as mappings, the Actions predicates they select by, and a loader for the programs `import` cannot reach, for the tests | Imported |
 | [`pyproject.toml`](pyproject.toml) | The tests' one dependency, PyYAML, which [`uv.lock`](uv.lock) pins | `uv run --project ci --locked` |

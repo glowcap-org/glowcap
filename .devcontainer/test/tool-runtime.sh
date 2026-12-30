@@ -612,7 +612,7 @@ sed -i 's/STUB_PINNED_VERSION="7.0.0"/STUB_PINNED_VERSION="8.0.0"/' "${sandbox}/
 tools ensure stub-pinned 2>"${scratch}/pinned-up-err"
 expect_contains "a new requirement installs beside the old one" "8.0.0" "$(ls "${scratch}/installed/${platform}/stub-pinned/required")"
 expect_file "the old requirement's install survives a new requirement" "${scratch}/installed/${platform}/stub-pinned/required/7.0.0/receipt"
-expect_contains "the receipt records the requirement" "requirement=8.0.0" "$(cat "${scratch}/installed/${platform}/stub-pinned/required/8.0.0/receipt")"
+expect_contains "the receipt records the requirement" "version=8.0.0" "$(cat "${scratch}/installed/${platform}/stub-pinned/required/8.0.0/receipt")"
 expect_contains "the receipt records the pinned policy" "policy=pinned" "$(cat "${scratch}/installed/${platform}/stub-pinned/required/8.0.0/receipt")"
 sed -i 's/STUB_PINNED_VERSION="8.0.0"/STUB_PINNED_VERSION="7.0.0"/' "${sandbox}/pins.sh"
 tools ensure stub-pinned 2>/dev/null

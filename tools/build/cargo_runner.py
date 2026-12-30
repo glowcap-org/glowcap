@@ -1,7 +1,6 @@
 """Cargo target runner that holds each executable Cargo runs to its own deadline.
 
-Callers: the Rooms test steps in tools/build/rooms/, through
-`cargo.addTargetRunner` in tools/build/cargo.zig. Cargo invokes this file as
+Steps reach it through tools/build/cargo.zig. Cargo invokes this file as
 `target.'cfg(all())'.runner`, appending the executable and its
 arguments after the options the step chose:
 

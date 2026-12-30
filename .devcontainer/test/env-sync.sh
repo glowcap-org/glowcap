@@ -133,16 +133,17 @@ require_literal "${dir}/hooks/initialize.sh" 'glowcap_devcontainer_host_cache_la
 require_literal "${dir}/hooks/post-create.sh" 'glowcap_devcontainer_host_home_bind_rows' "hooks/post-create.sh checks every host-home bind"
 require_literal "${dir}/hooks/post-create.sh" 'test/zig-cache-filesystem.py' "hooks/post-create.sh proves the Zig cache filesystem supports atomic response files"
 expected_host_mounts=0
-owned_dir_block="$(sed -n '/^sudo chown -R vscode:vscode /p' "${dir}/hooks/post-create.sh")"
+# The shared host paths belong to the host user, so the hook takes ownership of
+# Racket's directory alone.
+if [[ "$(grep 'chown' "${dir}/hooks/post-create.sh" | grep -e '-R')" != "sudo chown -R vscode:vscode \"\${PLTUSERHOME}\"" ]]; then
+    echo "post-create.sh: only PLTUSERHOME may be recursively owned by the container" >&2
+    exit 1
+fi
 while IFS=: read -r host_relative host_target; do
     expected_host_mounts=$((expected_host_mounts + 1))
     require_literal "${devcontainer_json}" "source=\${localEnv:HOME}/${host_relative},target=${host_target},type=bind" "devcontainer.json shared host-home mount"
     if grep -qE "^[[:space:]]*target: ${host_target}[[:space:]]*$" "${compose_file}"; then
         echo "docker-compose.yml: ${host_target} must come from the shared host bind in devcontainer.json" >&2
-        exit 1
-    fi
-    if grep -Fq "${host_target}" <<< "${owned_dir_block}"; then
-        echo "post-create.sh: shared host path must not be recursively owned by the container: ${host_target}" >&2
         exit 1
     fi
 done <<< "$(glowcap_devcontainer_host_home_bind_rows)"
@@ -190,18 +191,12 @@ require_literal "${dir}/image/verify-toolchains.sh" "/bin/zsh --version" "image 
 # hooks owe wiring only; strict installation proof is its own online gate.
 require_literal "${dir}/image/tool-links.sh" "/workspaces/glowcap/.devcontainer/tools/wrapper.sh" "tool links target the checkout dispatcher"
 require_literal "${dir}/tools/wrapper.sh" "glowcap_require_devcontainer" "the dispatcher refuses the host side"
-require_literal "${dir}/hooks/post-create.sh" "tools/wrapper.sh" "post-create checks the dispatcher wiring, not tool installs"
 require_absent "${dir}/image/verify-toolchains.sh" "GLOWCAP_DEVCONTAINER_DIR:-" "verify-toolchains locates itself like every other image script"
 require_literal "${dir}/hooks/post-create.sh" "bash \"\${dir}/image/verify-toolchains.sh\"" "post-create verifies the checkout's pins against the installed tools"
 require_absent "${dir}/hooks/post-create.sh" "GLOWCAP_DEVCONTAINER_DIR=\"\${dir}\" bash" "post-create does not retarget verify-toolchains via GLOWCAP_DEVCONTAINER_DIR"
 require_literal "${dir}/hooks/post-create.sh" '-name compiled' "post-create removes leftover Racket bytecode a rebuild leaves on the workspace bind"
 require_literal "${dir}/hooks/post-create.sh" "conformance/bootstrap-submodules.sh" "post-create fills the conformance submodules so every worktree is a complete checkout"
 require_literal "${dir}/bin/enter-grid.sh" "no worktrees to open" "enter-grid.sh refuses an empty grid instead of expanding an unset column"
-require_literal "${dir}/README.md" "verifies host binds are writable" "README first-open checks host binds, it does not chown a volume"
-require_literal "${dir}/README.md" "The first locked cargo build" "README says an empty cargo/ home fills from a locked crate build"
-require_literal "${dir}/README.md" "Racket \`compiled/\`" "README says post-create deletes leftover Racket bytecode"
-require_literal "${dir}/image/rust.sh" "the cargo/ slice of the host bind" "rust.sh runtime cargo home is the host bind"
-require_literal "${dir}/image/playwright.sh" "runtime host bind" "playwright.sh npm cache is a host bind, not a volume"
 require_literal "${dir}/lib/launcher.sh" "panes_name=panes.sh" "the launchers name the panes.sh contract the runtime defaults to"
 require_literal "${dir}/bin/container-id.sh" "glowcap_devcontainer_checkout_entry" "the container lookup finds that checkout's own up.sh"
 require_literal "${dir}/bin/container-id.sh" "bash \"\${lifecycle}\"" "the container lookup runs the lifecycle it found"

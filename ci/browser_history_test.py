@@ -7,6 +7,7 @@ from unittest import mock
 
 import browser_history
 from browser_history import PHASES, phase_observations
+from inputs import changed_domains
 
 
 def matrix():
@@ -51,6 +52,12 @@ class BrowserHistoryTest(unittest.TestCase):
             ".jobs[]",
             "repos/glowcap-org/glowcap/actions/runs/21/attempts/1/jobs?per_page=100",
         )
+
+    def test_a_run_is_labelled_by_what_its_own_commit_changed(self):
+        head = "a" * 40
+        with mock.patch.object(browser_history, "paths_between", return_value=["src/loam/core/mod.zig"]) as between:
+            self.assertEqual(browser_history.domains_at_head(head), sorted(changed_domains(["src/loam/core/mod.zig"])))
+        between.assert_called_once_with(f"{head}^1", head, browser_history.ROOT)
 
     def test_rejects_incomplete_or_duplicate_matrices_and_failed_shared_build(self):
         jobs = matrix()

@@ -19,8 +19,8 @@ runner that compiles cold:
   deadline, so its healthy duration is itself tens of minutes.
 
 A `zig build` row gets `--test-timeout 30s` and `--summary new` unless it sets
-them. `shards` is the number of build jobs. Zero means the phases compile in
-a nested build at run time and hand nothing over. Only compiles no Cargo or
+them. `shards` is the number of build jobs. Zero means no build jobs: each
+phase compiles what it needs on its own test runner. Only compiles no Cargo or
 Deno build reaches can leave the first shard, so a count above one pays only
 where those compiles are many. What each step proves is its description in
 docs/build-steps.md or docs/build-steps-apps.md.
@@ -374,7 +374,7 @@ LOCAL = {
     "rooms-archive": SERVES,
     "rooms-bot": SERVES,
     "rooms-chat": SERVES,
-    "rooms-client": SERVES,
+    "rooms-client": "Sends one line to a room a person names, and exits.",
     "rooms-dev": SERVES,
     "rooms-irc-bridge": SERVES,
     "rooms-irc-server": SERVES,

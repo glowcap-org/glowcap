@@ -149,7 +149,7 @@ run_bump() {
             return 1
         fi
         pinned="${!var}"
-        latest="$(glowcap_pins_latest_version "${dep}")"
+        latest="$(glowcap_pins_latest_version "${dep}")" || latest=""
         if [[ -z "${latest}" ]]; then
             echo "update-pins: ${dep}: upstream query failed" >&2
             return 2
@@ -167,6 +167,8 @@ run_bump() {
             fi
         fi
         if [[ "${dep}" == zig ]]; then
+            # Each ZLS query asks for the build that targets ZIG_VERSION.
+            ZIG_VERSION="${latest}"
             glowcap_pins_stage_zls_source "${staged_pins}" "$(glowcap_pins_latest_version zls)"
         fi
         if [[ "${dep}" == zls ]]; then

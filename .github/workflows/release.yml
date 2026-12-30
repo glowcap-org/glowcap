@@ -24,8 +24,8 @@
 # attesting or publishing anything.
 #
 # The version is `abi_version` in build.zig, mirrored by `zig build set-version`.
-# The devcontainer pins the toolchain; macOS hosts build on the runner directly
-# because they cannot host the devcontainer. Decision: ADR-0075.
+# Every host builds on its runner with the devcontainer's pinned tool versions,
+# because macOS cannot host the devcontainer. Decision: ADR-0075.
 name: release
 
 on:
@@ -181,7 +181,7 @@ jobs:
   # The browser proof installs a browser and its system packages. It holds no
   # signing permission and proves the archives the Linux host reported.
   browser-proof:
-    needs: [contract, ubuntu_24_04]
+    needs: ubuntu_24_04
     timeout-minutes: 45
     permissions:
       contents: read

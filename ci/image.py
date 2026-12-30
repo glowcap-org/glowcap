@@ -9,7 +9,7 @@ it stops the job.
 
     image.py login                   sign in to the image registry as GITHUB_ACTOR with
                                      GH_TOKEN on stdin; refused when either is unset
-    image.py reclaim [--need-gb N]   free hosted-runner disk before the image lands
+    image.py reclaim                 free hosted-runner disk before the image lands
     image.py prepare --publish true|false --start true|false   prepare for this job or for other jobs
     image.py start IMAGE             start the prepared devcontainer
 """
@@ -24,6 +24,7 @@ import subprocess
 from pathlib import Path
 
 import registry
+import state
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -66,16 +67,19 @@ def run(*args, timeout, capture=False, stdin=None):
     ).stdout
 
 
-def reclaim(need_gb):
+# Several times what a compile or test job adds, restored state and the
+# container image included, because removing the SDKs takes minutes.
+JOB_DISK_GB = 60
+
+
+def reclaim():
     """Remove the runner's SDKs and images when the root filesystem has less
-    free space than a job needs. Removal takes minutes, so the default is
-    several times what a compile or test job adds, restored state and the
-    container image included."""
+    free space than a job needs."""
     free_gb = shutil.disk_usage("/").free // 1_000_000_000
-    if free_gb >= need_gb:
-        print(f"{free_gb} GB free of the {need_gb} GB a job needs; keeping the runner's SDKs.")
+    if free_gb >= JOB_DISK_GB:
+        print(f"{free_gb} GB free of the {JOB_DISK_GB} GB a job needs; keeping the runner's SDKs.")
         return
-    print(f"{free_gb} GB free of the {need_gb} GB a job needs; removing the runner's SDKs.")
+    print(f"{free_gb} GB free of the {JOB_DISK_GB} GB a job needs; removing the runner's SDKs.")
     run("sudo", "rm", "-rf", *RUNNER_SDKS, *map(str, Path("/usr/local").glob("julia*")), timeout=TRANSFER)
     run("docker", "image", "prune", "--all", "--force", timeout=TRANSFER)
     print(f"{shutil.disk_usage('/').free // 1_000_000_000} GB free now.")
@@ -239,21 +243,17 @@ def consumer_config(config, compose, image, compose_path):
     # per-command overrides, so mount each runner-cached store at its declared
     # path: the package downloads, Zig's compile objects, and Cargo's
     # intermediate build state.
-    work = service["environment"]["ZIG_LOCAL_CACHE_DIR"].rsplit("/", 1)[0]
-    for name, target in ci_stores(work, service["environment"]).items():
-        service.setdefault("volumes", []).append({"type": "bind", "source": str(CI_CACHE / name), "target": target})
+    for source, target in runner_stores(service["environment"]).items():
+        service.setdefault("volumes", []).append({"type": "bind", "source": str(source), "target": target})
     return config, compose
 
 
-# Runner-side stores the checks workflow restores between runs.
-CI_CACHE = Path.home() / ".cache/glowcap/ci"
-
-
-def ci_stores(work, environment):
+def runner_stores(environment):
+    """The runner directories CI restores between runs, each with its declared container path."""
     return {
-        "zig-pkg": environment["ZIG_LOCAL_PKG_DIR"],
-        "zig-local": environment["ZIG_LOCAL_CACHE_DIR"],
-        "cargo-build": work + "/cargo",
+        state.ZIG_PACKAGES: environment["ZIG_LOCAL_PKG_DIR"],
+        state.ZIG_LOCAL: environment["ZIG_LOCAL_CACHE_DIR"],
+        state.CARGO_BUILD: environment["ZIG_LOCAL_CACHE_DIR"].rsplit("/", 1)[0] + "/cargo",
     }
 
 
@@ -294,8 +294,8 @@ def start(image, *, load_archive=True):
             timeout=QUICK,
         )
     )
-    for name in ("zig-pkg", "zig-local", "cargo-build"):
-        (CI_CACHE / name).mkdir(parents=True, exist_ok=True)
+    for source in runner_stores(compose["services"][config["service"]]["environment"]):
+        source.mkdir(parents=True, exist_ok=True)
     directory = ROOT / ".devcontainer/.ci"
     directory.mkdir(exist_ok=True)
     config, compose = consumer_config(config, compose, image, directory / "compose.json")
@@ -329,7 +329,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("login")
-    commands.add_parser("reclaim").add_argument("--need-gb", type=int, default=60)
+    commands.add_parser("reclaim")
     preparation = commands.add_parser("prepare")
     preparation.add_argument("--publish", choices=("true", "false"), required=True)
     preparation.add_argument("--start", choices=("true", "false"), required=True)
@@ -338,7 +338,7 @@ def main():
     if args.command == "login":
         login()
     elif args.command == "reclaim":
-        reclaim(args.need_gb)
+        reclaim()
     elif args.command == "prepare":
         prepare(args.publish == "true", start_here=args.start == "true")
     else:

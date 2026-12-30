@@ -13,8 +13,9 @@ A program's test sits beside it as `<name>_test.py`.
 | [`profile/`](profile/) | The callgrind part reader and report behind the `profile-*` steps: self cost per file and function for each phase a bench marks, and the callers of the leaf functions at the top |
 | [`ab/`](ab/) | The runner behind `bench-ab`: one bench alternated between an archived base revision and this tree, its `key=number` rows read into medians and ratios |
 | [`c-abi/`](c-abi/) | Operator scripts and JSON fixtures for C-ABI resolve |
-| [`fuzz/`](fuzz/) | Fuzz driver and the patched Zig test runner described in [`PROVENANCE.md`](../PROVENANCE.md) |
-| [`wasm/`](wasm/) | Deno checks for the browser binding's wasm32 Host (layout descriptor, import set) |
+| [`fuzz/`](fuzz/) | Fuzz driver |
+| [`interface/`](interface/) | The interface compiler: reads a typed service description and writes its Zig, Rust, and TypeScript code |
+| [`wasm/`](wasm/) | Checks for the browser binding's wasm32 Host (layout descriptor, import set, Rust layouts) and the program that packages its module |
 | [`consumer/`](consumer/) | A throwaway downstream package that depends on glowcap the way the README says to, so `zig build consumer-check` tests that first instruction |
 | [`deps/`](deps/) | Fetch scripts for pinned third-party sources the build vendors (Mbed TLS) |
 | [`run-with-timeout.py`](run-with-timeout.py) | Portable wall-clock deadline for check commands (GNU `timeout` is not on macOS) |

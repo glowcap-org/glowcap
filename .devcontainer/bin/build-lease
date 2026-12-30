@@ -6,7 +6,7 @@ lock file and GLOWCAP_BUILD_LEASE_TIMEOUT selects how many seconds contention
 may wait. The default is to report the owner immediately and exit 75.
 
 Before taking the lease it reads the free space of the worktree's cache volume
-(GLOWCAP_CACHE_DIR, else the parent of ZIG_LOCAL_CACHE_DIR; no check outside a
+(the parent of ZIG_LOCAL_CACHE_DIR; no check outside a
 devcontainer). Under FREE_FLOOR_BYTES it exits 74 and names the prune command,
 so a full disk never reads as a busy lease. GLOWCAP_CACHE_FREE_BYTES replaces
 the reading, for tests.
@@ -76,9 +76,6 @@ def parse_timeout(raw: str) -> float:
 
 
 def cache_dir() -> str | None:
-    explicit = os.environ.get("GLOWCAP_CACHE_DIR")
-    if explicit:
-        return explicit
     local = os.environ.get("ZIG_LOCAL_CACHE_DIR")
     return os.path.dirname(local.rstrip("/")) if local else None
 

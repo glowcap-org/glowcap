@@ -19,10 +19,6 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def text(path):
-    return (ROOT / path).read_text()
-
-
 SCRIPT = ROOT / "tools/repository-policy.py"
 SPEC = importlib.util.spec_from_file_location("repository_policy", SCRIPT)
 assert SPEC is not None and SPEC.loader is not None, "the script loads as a module"

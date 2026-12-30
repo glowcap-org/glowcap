@@ -1,12 +1,8 @@
 #!/usr/bin/env bash
 # The bounded ocapnviz suite, as a member of `runtime-check`.
 #
-# The app carries hundreds of tests and, until this script, no `zig build` step
-# ran a single one of them: `apps/ocapnviz/` is outside the root Deno scope and
-# was absent from `build.zig`, so the only way to run them was to know the
-# incantation and remember to type it. A suite nothing invokes is a suite that
-# rots, and it rots invisibly, because every run a human does by hand is green
-# right up until the one nobody did.
+# `apps/ocapnviz/` is outside the root Deno scope, so no other step runs its
+# tests.
 #
 # Build, type, lint, and format checks live in ocapnviz-build-check.sh because
 # they are cache-populating tool work, not a deterministic test deadline.

@@ -2,7 +2,7 @@
 # Per-arch SHA-256 for pinned toolchain downloads. Versions live in pins.sh.
 # Call only after pins.sh is sourced (racket_tarball_and_sha256 uses RACKET_VERSION).
 #
-# Single-value functions select through lib.sh's glowcap_pick_by_arch: x86_64 first,
+# Single-value functions select through lib/fetch.sh's glowcap_pick_by_arch: x86_64 first,
 # then aarch64. Zig and uv key on OS-arch instead, and Racket returns a
 # tarball-and-hash pair, so each keeps its own case.
 

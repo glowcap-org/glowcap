@@ -5,7 +5,8 @@ runs:
   steps:
     - name: Install the pinned Dev Containers CLI
       shell: bash
-      run: . .devcontainer/pins.sh && npm install -g "@devcontainers/cli@$DEVCONTAINER_CLI_VERSION"
+      # pins.sh states the version, so the install is pinned without a lockfile.
+      run: . .devcontainer/pins.sh && npm install -g "@devcontainers/cli@$DEVCONTAINER_CLI_VERSION" # zizmor: ignore[adhoc-packages]
     - name: Authenticate to the image registry
       env:
         GH_TOKEN: ${{ github.token }}

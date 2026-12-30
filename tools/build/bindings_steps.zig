@@ -214,11 +214,15 @@ pub fn register(
         "conformance/goblins-peer/racket/rooms-dm.rkt",
         "bindings/racket/private/callback.rkt",
         "bindings/racket/private/claim.rkt",
+        "bindings/racket/private/constants.rkt",
         "bindings/racket/private/constructor-lease.rkt",
+        "bindings/racket/private/dial.rkt",
         "bindings/racket/private/gc.rkt",
         "bindings/racket/private/webrtc/runtime-test.rkt",
         "bindings/racket/private/webrtc/surface.rkt",
+        "bindings/racket/private/iroh/readiness.rkt",
         "bindings/racket/private/iroh/runtime.rkt",
+        "bindings/racket/private/kept-thread.rkt",
         "bindings/racket/private/iroh/surface.rkt",
         "bindings/racket/private/driver-failure.rkt",
         "bindings/racket/private/errors.rkt",
@@ -290,9 +294,8 @@ pub fn registerChecks(
     rooms_browser: *std.Build.Step,
     reg: Registered,
 ) void {
-    const bindings_fmt_deps = reg;
-    const suite_runs = bindings_fmt_deps.suite_runs;
-    const bindings_onion_step = bindings_fmt_deps.bindings_onion_step;
+    const suite_runs = reg.suite_runs;
+    const bindings_onion_step = reg.bindings_onion_step;
     const downloads = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "python3", "tools/c-abi/download_test.py" });
     downloads.has_side_effects = true;
     reg.bindings_step.dependOn(&downloads.step);
@@ -319,7 +322,7 @@ pub fn registerChecks(
         "tools/interface/authoring/capnp/e2e/Cargo.toml",
     };
     const bindings_fmt_step = b.step("bindings-fmt", "Format the Rust crates and TypeScript bindings in place (needs cargo + deno)");
-    const bindings_fmt_check_step = b.step("bindings-fmt-check", "Check Rust and TypeScript formatting, the lint and type-check for every TypeScript scope, and mypy over the Python binding (needs cargo + deno + mypy)");
+    const bindings_fmt_check_step = b.step("bindings-fmt-check", "Check Rust and TypeScript formatting, Clippy for every Rust crate, the lint and type-check for every TypeScript scope, the TypeScript binding's deterministic tests, and mypy over the Python binding (needs cargo + deno + mypy)");
     const rust_lint_step = b.step("rust-lint", "Lint every first-party Rust crate and target with Clippy (needs cargo)");
     rust_lint_step.dependOn(reg.rust_binding_lint_step);
     bindings_fmt_check_step.dependOn(rust_lint_step);
@@ -405,7 +408,7 @@ pub fn registerChecks(
     // The Python binding's type check. `python-check` under `source-check`
     // formats and lints it with the rest of the tree; the image pins mypy
     // beside ruff, so neither drifts with whatever the host has installed.
-    const mypy_check = execution.addSystemCommand(b, .build_tool, &(commands.mypy ++ .{ "bindings/python/glowcap", "tools/run-with-timeout.py" }));
+    const mypy_check = execution.addSystemCommand(b, .build_tool, &(commands.mypy ++ .{"bindings/python/glowcap"}));
     bindings_fmt_check_step.dependOn(&mypy_check.step);
 
     // Type-check the TypeScript binding: its `check` task takes every module

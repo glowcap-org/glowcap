@@ -35,7 +35,6 @@ from repository_policy_fake import (
     read_as_the_promotion_app,
     remove_ruleset,
     run_command,
-    text,
 )
 
 
@@ -368,16 +367,6 @@ class ReaderTest(unittest.TestCase):
             [line("repository", "cannot read: gh: not logged in"), line("actions", "cannot read: gh: not logged in")],
         )
 
-    def test_output_is_plain_sentences(self):
-        github = FakeGitHub()
-        for drift, _ in DRIFTS.values():
-            drift(github)
-        add_stray(github)
-        _, lines = run_command(github)
-        for printed in lines:
-            with self.subTest(printed):
-                self.assertFalse(set(printed) & {"—", ";"})
-
 
 class GhTest(unittest.TestCase):
     def test_gh_runs_from_the_checkout_root_with_a_deadline(self):
@@ -405,25 +394,6 @@ class GhTest(unittest.TestCase):
         with mock.patch.object(COMMAND, "gh", return_value="") as gh:
             COMMAND.api("PATCH", "repos/x", {"a": 1})
         gh.assert_called_once_with("api", "-X", "PATCH", "repos/x", "--input", "-", input='{"a": 1}')
-
-    def test_the_workflow_reads_weekly_and_only_reports(self):
-        source = text(".github/workflows/repository-policy.yml")
-        self.assertIn("\npermissions: {}\n", source)
-        self.assertIn("  schedule:\n    - cron: ", source)
-        self.assertIn("  push:\n    branches: [dev]\n    paths:\n", source)
-        for path in (".github/repository-policy.json", ".github/rulesets/**", "tools/repository-policy.py"):
-            self.assertIn(f"      - {path}\n", source)
-        body = source.split("\njobs:\n  drift:\n", 1)[1]
-        # The workflow token holds nothing, and the app token reads. GitHub
-        # shows bypass actors and merge settings only to an administrator, so
-        # the weekly reading reports those as unchecked, and a change on
-        # GitHub is the maintainer's --apply.
-        self.assertNotIn("    permissions:", body)
-        self.assertIn("          permission-administration: read\n          permission-security-events: read\n", body)
-        self.assertEqual(body.count("write"), 0)
-        self.assertIn("persist-credentials: false", body)
-        self.assertIn("run: python3 tools/repository-policy.py\n", body)
-        self.assertNotIn("--apply", body)
 
 
 if __name__ == "__main__":

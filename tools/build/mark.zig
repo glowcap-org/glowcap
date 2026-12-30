@@ -24,7 +24,7 @@ pub fn register(b: *std.Build, browser_preflight: *std.Build.Step) void {
     });
     write.has_side_effects = true;
     write.step.dependOn(browser_preflight);
-    const write_step = b.step("gen-mark", "Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + the image-baked browser)");
+    const write_step = b.step("gen-mark", "Re-trace the still mark from the shader and rewrite the unlit and lit artwork under site/assets/ with their rasters, plus the mark's generated blocks in ui/ (needs deno + a Playwright Chromium)");
     write_step.dependOn(&write.step);
 
     const check = commands.addRootedSystemCommand(b, .{ .browser_proof = 300 }, &.{
