@@ -241,20 +241,30 @@ test "a store at the bytes its engine holds back always has room for the next de
     }
 }
 
-test "a disk that shrinks under a running collection holds the store at once" {
-    var account = try holding(limits.soft - 1);
-    try account.admit(.collects, limits.soft - 1 + collection_room);
-    try std.testing.expectEqual(collection_room, account.limiter.collecting);
-    const used = account.used();
-    // The disk now holds the store and one byte more.
-    const disk: size.Limits = .under(used + 1);
-    try account.follow(disk, used + 1);
-    try std.testing.expectEqual(disk, account.limits);
-    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, used + 1));
-    try std.testing.expectError(error.StorageCapacity, account.admit(.collects, used + 2));
-    try std.testing.expect(account.limiter.marks.capacity <= used + 1);
-    account.endCollection();
-    try std.testing.expectEqual(used, account.used());
+test "a disk that shrinks under a running collection never lends the same pages twice" {
+    for (0..collection_room + 1) |borrowed| {
+        const used = limits.soft - 1 + borrowed;
+        for (0..collection_room + 1) |extra| {
+            const wall = used + extra;
+            for ([_]u64{ 0, 4, 16, 32 }) |reserve| {
+                var account = try holding(limits.soft - 1);
+                try account.admit(.collects, used);
+                const disk = size.Limits.underReserving(wall, reserve);
+                try account.follow(disk, wall);
+                try std.testing.expectEqual(disk, account.limits);
+                try std.testing.expectEqual(borrowed, account.limiter.collecting);
+                for (std.enums.values(size.Kind)) |kind| {
+                    try std.testing.expectError(error.StorageCapacity, account.admit(kind, wall + 1));
+                    try std.testing.expectEqual(used, account.used());
+                }
+                // The delete can still use a full share or whatever is left.
+                const share = @min(extra, disk.held_back / size.Account.held_back_share);
+                try account.admit(.shrinks, used + share);
+                account.endCollection();
+                try std.testing.expectEqual(used + share, account.used());
+            }
+        }
+    }
 }
 
 test "a resize waits for a collection that has borrowed more than the new limits give one" {

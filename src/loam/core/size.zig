@@ -226,7 +226,9 @@ pub const Account = struct {
     fn walledMarks(marks: pressure.Marks, kept: u64, collecting: u64, wall: u64) pressure.Marks {
         var held = marks;
         const lifted = held.remove_limit +| (kept -| held.hard);
-        const kept_back = @min(wall, kept +| (wall - marks.capacity) / held_back_share);
+        // Both the ordinary room and the reserve share a disk with the
+        // pages a running collection has already borrowed.
+        const kept_back = @min(wall -| collecting, kept +| (wall - marks.capacity) / held_back_share);
         held.remove_limit = @max(@max(kept, 2), @min(lifted, held.capacity -| collecting), kept_back);
         // A medium that shrank under a running collection holds what the
         // store already keeps, and gives no room past it.

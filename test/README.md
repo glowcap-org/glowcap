@@ -239,7 +239,11 @@ batch writes no more than a share of them, the next batch always finds a
 share free, and that the pages free or about to be never fall. Zig runs the
 size account against an engine that returns pages that late, and holds one
 LMDB delete under a share.
-[Held-back laws](loam/core/held_back_laws/LAWS.bend)
+
+The [held-back laws](loam/core/held_back_laws/LAWS.bend) also cover a
+disk that fills while a collection is running. A delete can still use its
+share when it fits. Pages the collector has borrowed count against the
+space left on disk.
 
 ### Loam reference window
 
