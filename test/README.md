@@ -220,19 +220,16 @@ a detached settlement after position reuse.
 
 ### Loam collection schedule
 
-A store's scheduled collection is due from a few facts about the store.
-Bend proves that a refused smallest step waits for a commit, that a step
-failed for another cause waits for the store to move, that a commit ends
-every wait, that a full store with every record in use does not trace again,
-and that a refused step is halved to a smaller step that is never zero. Zig
-walks one schedule through every short history of commits, refusals and
-step outcomes. A second file is for which attachment runs the schedule. Bend
-proves that the attachment an embedder asked stops what it asked for, that
-no other attachment's stop or close ends it, and that a stopped attachment
-starts no collection for a store near full. A busy stop keeps the holder
-until the store is idle. A retry after a handoff must fit the new budget,
-even when the previous collector tried a larger step.
-[Schedule laws](loam/core/schedule_laws/LAWS.bend)
+A full store with only live records should not trace them on every commit.
+The [schedule laws](loam/core/schedule_laws/LAWS.bend) cover when to try
+again and how much work to do. A refused step gets smaller until it reaches
+one. A refusal there waits for a commit. Zig exercises the scheduler over
+short histories of commits, refusals and completed steps.
+
+Only the attachment that asked for collection can stop it. If a step is
+still running, its attachment holds the schedule until the store is idle.
+A retry after a handoff must fit the new budget, even when the previous
+collector tried a larger step.
 
 ### Loam pages held back
 
