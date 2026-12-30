@@ -65,7 +65,7 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 		if ((await open.textContent("#serverConnection")) !== serverNotConnected) {
 			fail(`the card's chip said ${JSON.stringify(await open.textContent("#serverConnection"))}`);
 		}
-		await open.click("#serverChange");
+		await open.click("#serverManage");
 		if (await open.inputValue("#serverAddress") !== away) {
 			fail("the reloaded page did not keep the server it was sent to");
 		}
@@ -127,12 +127,11 @@ export async function proveServerOffers(browser: Browser, httpPort: number): Pro
 		await open.waitForSelector("#settingsBtn", { timeout: 60_000 });
 		await open.click("#settingsBtn");
 		await open.click("#connectionTab");
-		await open.click("#serverChange");
+		await open.click("#serverManage");
 		const kept = await open.inputValue("#serverAddress");
 		if (kept !== (use ? offered : "")) {
 			fail(`answering ${use ? "use" : "not now"} left the relay at ${JSON.stringify(kept)}`);
 		}
-		await open.keyboard.press("Escape");
 		// Only a server this browser chose can be removed, and removing it
 		// returns the page to the server it came from.
 		if (!use) {
@@ -146,6 +145,8 @@ export async function proveServerOffers(browser: Browser, httpPort: number): Pro
 			await open.click("#connectionTab");
 			const name = await open.textContent("#serverName");
 			if (name !== `127.0.0.1:${httpPort}`) fail(`removing the chosen server left ${JSON.stringify(name)}`);
+			await open.click("#serverManage");
+			await open.waitForSelector("#serverAddress");
 			if (await open.isVisible("#serverRemove")) fail("the page's own server offered to be removed");
 		}
 		await linked.close();

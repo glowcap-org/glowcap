@@ -70,10 +70,15 @@ export const serverNoDirectory = "None";
 export const serverDirectoryUnread = "The server hasn’t said which directory it serves.";
 export const serverChange = "Change server";
 export const serverChangeLead = `${serverModel} Saving reloads this window, so test the address first.`;
+/** The card's one row, and the dialog it opens: change the address, or
+ * remove the one this browser saved. */
 export const serverAddressRow = "Server address";
+export const serverManageAct = "Manage…";
+export const serverManage = "Manage server";
+export const serverSavedName = "Saved address";
 export const serverChangeAct = "Change…";
 export const serverRemoveAct = "Remove…";
-export const serverRemoveConfirm = "Remove this server address?";
+export const serverRemoveConfirm = "Remove the saved address?";
 /** What removing the chosen server leaves: the page's own server, or none. */
 export const serverRemoveSaid = (served: boolean) =>
 	served

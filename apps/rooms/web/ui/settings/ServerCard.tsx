@@ -10,7 +10,7 @@
 // is the next thing it needs.
 
 import { useEffect, useState } from "react";
-import { EntryActs, EntryRow } from "../EntryAct.tsx";
+import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import { Icon } from "../icons.tsx";
@@ -20,8 +20,6 @@ import {
 	reachServerTitle,
 	serverAddressRow,
 	serverBlockedByBrowser,
-	serverChange,
-	serverChangeAct,
 	serverChangeLead,
 	serverChosenHere,
 	serverConnected,
@@ -29,26 +27,20 @@ import {
 	serverDirectoryUnread,
 	serverFactDirectory,
 	serverFromPage,
+	serverManage,
+	serverManageAct,
 	serverNoDirectory,
 	serverNone,
 	serverNoneTitle,
 	serverNotConnected,
-	serverRemoveAct,
-	serverRemoveCommit,
-	serverRemoveConfirm,
-	serverRemoveKeep,
-	serverRemoveSaid,
 	settingsCopyDirectory,
 	settingsCopyServer,
 	settingsRelayAway,
 	settingsShareDirectory,
 } from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
-import { reloadNow } from "../boot.ts";
 import { CopyField } from "../Copy.tsx";
 import { Said } from "../Said.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
-import { chooseServer } from "../server_choice.ts";
 import { serverName } from "../server_name.ts";
 import { type ProbeOutcome, probeOutcome, type ServerProbe } from "../server_probe.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
@@ -56,13 +48,12 @@ import { Button } from "../Button.tsx";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { readServedDirectory } from "../served_directory.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
-import { servedByRooms } from "../page_base.ts";
-import { Confirm } from "../Confirm.tsx";
 import { relayAway, type RelayReach } from "../store/projection.ts";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
+import { ServerRemoval } from "./ServerRemoval.tsx";
 import { ServerTrouble } from "./ServerTrouble.tsx";
 
 // A page with no server draws the form as part of the tab, which waits for it.
@@ -102,9 +93,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const directory = server?.directory ?? null;
 	const requestReload = useRequestReload();
 	const requestSave = (save: () => void) => requestReload(save, { except: [SERVER_ADDRESS_GROUP] });
-	const [changing, setChanging] = useState(false);
-	// Null until removal is asked. Then what the browser refused, empty until it does.
-	const [removeRefused, setRemoveRefused] = useState<string | null>(null);
+	const [managing, setManaging] = useState(false);
 	const openModalFrom = useOpenModal();
 	const away = relayAway(relay);
 	const base = server?.base;
@@ -203,60 +192,28 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 					)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (
 					<EntryActs>
-						<EntryRow name={serverAddressRow}>
-							<Button
-								id="serverChange"
-								variant="quiet"
-								onClick={(event) => openModalFrom(event.currentTarget, () => setChanging(true))}
-							>
-								{serverChangeAct}
-							</Button>
-							{/* Only a server this browser chose can be removed. The one a page came from is the page's own. */}
-							{server.chosen && removeRefused == null && (
-								<Button
-									id="serverRemove"
-									variant="quiet"
-									onClick={() => setRemoveRefused("")}
-								>
-									{serverRemoveAct}
-								</Button>
-							)}
-						</EntryRow>
-						{server.chosen && removeRefused != null && (
-							<li className="entry">
-								<Confirm
-									label={serverRemoveConfirm}
-									say={serverRemoveSaid(servedByRooms())}
-									keep={serverRemoveKeep}
-									commit={serverRemoveCommit}
-									keepId="serverRemoveKeep"
-									commitId="serverRemoveCommit"
-									onKeep={() => setRemoveRefused(null)}
-									onCommit={() =>
-										requestReload(() => {
-											const refused = chooseServer(null);
-											if (refused == null) reloadNow();
-											else setRemoveRefused(refusalText(refused));
-										})}
-								/>
-								{removeRefused !== "" && (
-									<Said id="serverRemoveRefused" kind="failure">{removeRefused}</Said>
-								)}
-							</li>
-						)}
+						<EntryAct
+							name={serverAddressRow}
+							id="serverManage"
+							act={serverManageAct}
+							onClick={(event) => openModalFrom(event.currentTarget, () => setManaging(true))}
+						/>
 					</EntryActs>
 				)}
 			</div>
 			{server != null && (
 				<ServerDialog
-					title={serverChange}
-					titleId="serverChangeTitle"
+					title={serverManage}
+					titleId="serverManageTitle"
 					lead={serverChangeLead}
 					saveLabel={saveAndReload}
-					open={changing}
-					onClose={() => setChanging(false)}
+					open={managing}
+					onClose={() => setManaging(false)}
 					requestSave={requestSave}
-				/>
+				>
+					{/* Only a server this browser chose can be removed. The one a page came from is the page's own. */}
+					{server.chosen && <ServerRemoval />}
+				</ServerDialog>
 			)}
 		</>
 	);
