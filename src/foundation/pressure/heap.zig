@@ -35,121 +35,35 @@
 //! every lent block is freed. The child allocator is called on whichever
 //! thread frees last, so it must allow any thread.
 
-const builtin = @import("builtin");
 const std = @import("std");
 
 const Alignment = std.mem.Alignment;
 
-/// The alignment every block has, and the unit of every block size.
-const unit: usize = 16;
-/// The alignment of a pool of small blocks, and with `child_slack` its size.
-pub const pool_unit: usize = 64 * 1024;
-/// The wasm allocator keeps a word of its own in each allocation and rounds
-/// the sum up to whole 64 KiB pages, so a pool asks for one unit less there
-/// and fills its pages.
-const child_slack: usize = if (builtin.target.cpu.arch.isWasm()) unit else 0;
-/// The size of a pool of small blocks, and the least pool.
-const pool_len: usize = pool_unit - child_slack;
-/// The multiple a large block's pool is a size of.
-const large_unit: usize = 4096;
-/// Sizes below this have one class for each `unit`.
-const linear_limit: usize = 512;
-const second_level_bits = 5;
-const second_level_count = 1 << second_level_bits;
-const first_level_shift: comptime_int = std.math.log2(linear_limit) - 1;
-/// The largest small block: a pool less its own header, its first block's
-/// header and the header of the block that ends it.
-const largest_small: usize = pool_len - Pool.header - 2 * Block.header;
-const first_level_count: comptime_int = std.math.log2(largest_small) - first_level_shift + 1;
+const layout = @import("heap_layout.zig");
 
-fn corrupt() noreturn {
-    @branchHint(.cold);
-    @panic("glowcap heap: a block or free list is corrupted");
-}
-
-const Block = extern struct {
-    /// The block before this one in its pool, or null for the pool's first.
-    /// A large block holds its pool here. Its alignment makes the header
-    /// one `unit` on every target.
-    before: ?*Block align(unit),
-    /// The bytes after this header, with `free_bit` set while they are free,
-    /// `large_bit` set for a block with a pool to itself and `lent_bit` set
-    /// while the block is lent. The block that ends a pool has none and is
-    /// never free.
-    tagged_size: usize,
-
-    const free_bit: usize = 1;
-    const large_bit: usize = 2;
-    const lent_bit: usize = 4;
-    const flags: usize = free_bit | large_bit | lent_bit;
-    const header: usize = @sizeOf(Block);
-    /// The least block that can stand alone: a header and its free links.
-    const least: usize = header + @sizeOf(Links);
-
-    const Links = extern struct { next: ?*Block, prev: ?*Block };
-
-    fn size(self: *const Block) usize {
-        return self.tagged_size & ~flags;
-    }
-
-    fn isFree(self: *const Block) bool {
-        return self.tagged_size & free_bit != 0;
-    }
-
-    fn isLarge(self: *const Block) bool {
-        return self.tagged_size & large_bit != 0;
-    }
-
-    fn bytes(self: *Block) [*]align(unit) u8 {
-        return @ptrFromInt(@intFromPtr(self) + header);
-    }
-
-    fn from(memory: [*]u8) *Block {
-        return @ptrFromInt(@intFromPtr(memory) - header);
-    }
-
-    fn after(self: *Block) *Block {
-        return @ptrFromInt(@intFromPtr(self) + header + self.size());
-    }
-
-    fn links(self: *Block) *Links {
-        return @ptrCast(self.bytes());
-    }
-};
-
-const Pool = extern struct {
-    next: ?*Pool align(unit),
-    prev: ?*Pool,
-    len: usize,
-    /// Says which heap owns this pool (`Heap.tagOf`).
-    tag: usize,
-    /// The alignment the child allocated this pool at.
-    alignment: usize,
-    reserved: usize = 0,
-
-    const header: usize = @sizeOf(Pool);
-
-    fn first(self: *Pool) *Block {
-        return @ptrFromInt(@intFromPtr(self) + header);
-    }
-
-    fn memory(self: *Pool) []u8 {
-        return @as([*]u8, @ptrCast(self))[0..self.len];
-    }
-};
-
-comptime {
-    std.debug.assert(Block.header == unit);
-    std.debug.assert(Pool.header % unit == 0);
-    std.debug.assert(first_level_count <= 32);
-}
-
-const Class = struct { first: u6, second: u5 };
+pub const pool_unit = layout.pool_unit;
+const Block = layout.Block;
+const Pool = layout.Pool;
+const classOf = layout.classOf;
+const corrupt = layout.corrupt;
+const first_level_count = layout.first_level_count;
+const holds = layout.holds;
+const largeLen = layout.largeLen;
+const largeOffset = layout.largeOffset;
+const largest_small = layout.largest_small;
+const pool_len = layout.pool_len;
+const searchSize = layout.searchSize;
+const second_level_count = layout.second_level_count;
+const sizeFor = layout.sizeFor;
+const unit = layout.unit;
 
 pub const Heap = struct {
     child: std.mem.Allocator,
     /// Bytes taken from `child` and not returned.
     held: usize = 0,
+    /// The most the heap may hold. An allocation that needs a pool past it
+    /// fails, and one that fits in a pool the heap holds does not.
+    ceiling: usize = std.math.maxInt(usize),
     /// Mixed into each pool's tag, so a pool of another heap, or memory that
     /// is no pool, is not taken for one of this heap's.
     key: usize,
@@ -214,6 +128,28 @@ pub const Heap = struct {
     /// The allocator that serves from this heap, for its owner's thread.
     pub fn allocator(self: *Heap) std.mem.Allocator {
         return .{ .ptr = self, .vtable = &vtable };
+    }
+
+    /// The bytes a block of `len` bytes counts as in what `held` holds: its
+    /// place in a pool when `held` is a heap's allocator, and `len` for any
+    /// other allocator.
+    pub fn costOf(held: std.mem.Allocator, len: usize, alignment: Alignment) usize {
+        return if (held.vtable == &vtable) layout.cost(len, alignment) else len;
+    }
+
+    /// Set the most the heap may hold, when `held` is a heap's allocator.
+    pub fn setCeiling(held: std.mem.Allocator, ceiling: usize) void {
+        if (held.vtable != &vtable) return;
+        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        self.ceiling = ceiling;
+    }
+
+    /// Whether `held` is the allocator of a heap that can take no pool more
+    /// under its ceiling, so only the pools it holds serve it.
+    pub fn full(held: std.mem.Allocator) bool {
+        if (held.vtable != &vtable) return false;
+        const self: *const Heap = @ptrCast(@alignCast(held.ptr));
+        return self.spare == null and pool_len > self.ceiling -| self.held;
     }
 
     /// Lend the block `memory` that `held` allocated, when `held` is a
@@ -314,22 +250,6 @@ pub const Heap = struct {
         return self.key ^ @intFromPtr(pool);
     }
 
-    fn classOf(size: usize) Class {
-        if (size < linear_limit) return .{ .first = 0, .second = @intCast(size / unit) };
-        const top = std.math.log2_int(usize, size);
-        return .{
-            .first = @as(u6, top) - first_level_shift,
-            .second = @intCast((size >> (top - second_level_bits)) ^ second_level_count),
-        };
-    }
-
-    /// The least size whose class holds only blocks of `size` or more.
-    fn searchSize(size: usize) usize {
-        if (size < linear_limit) return size;
-        const top = std.math.log2_int(usize, size);
-        return size + (@as(usize, 1) << (top - second_level_bits)) - 1;
-    }
-
     fn insert(self: *Heap, block: *Block) void {
         const class = classOf(block.size());
         const head = &self.lists[class.first][class.second];
@@ -392,13 +312,6 @@ pub const Heap = struct {
         rest.* = .{ .before = block, .tagged_size = left - Block.header };
         rest.after().before = rest;
         return rest;
-    }
-
-    /// Whether a block of `size` bytes is what an allocation of `len` bytes
-    /// was given: the bytes asked for, and less than a block more.
-    fn holds(size: usize, len: usize) bool {
-        const asked = sizeFor(len) orelse return false;
-        return size >= asked and size - asked < Block.least;
     }
 
     /// Free a small block, joined to its free neighbors. A pool left with
@@ -487,6 +400,7 @@ pub const Heap = struct {
     /// Take a pool of small blocks and list its one free block.
     fn grow(self: *Heap) bool {
         const pool: *Pool = self.spare orelse taken: {
+            if (pool_len > self.ceiling -| self.held) return false;
             const memory = self.child.rawAlloc(pool_len, .fromByteUnits(pool_unit), @returnAddress()) orelse return false;
             self.held += pool_len;
             const pool: *Pool = @ptrCast(@alignCast(memory));
@@ -522,21 +436,12 @@ pub const Heap = struct {
         self.child.rawFree(memory, alignment, @returnAddress());
     }
 
-    /// Where a large block's bytes start in its pool.
-    fn largeOffset(alignment: usize) usize {
-        return std.mem.alignForward(usize, Pool.header + Block.header, alignment);
-    }
-
-    /// The pool size that holds a large block of `size` bytes at `offset`.
-    fn largeLen(offset: usize, size: usize) ?usize {
-        const need = std.math.add(usize, offset, size + child_slack + (large_unit - 1)) catch return null;
-        return @max(pool_unit, std.mem.alignBackward(usize, need, large_unit)) - child_slack;
-    }
-
     fn allocLarge(self: *Heap, size: usize, aligned_to: usize) ?[*]u8 {
         const alignment = @max(unit, aligned_to);
         const offset = largeOffset(alignment);
         const len = largeLen(offset, size) orelse return null;
+        if (len > self.ceiling -| self.held) self.trim();
+        if (len > self.ceiling -| self.held) return null;
         const memory = self.child.rawAlloc(len, .fromByteUnits(alignment), @returnAddress()) orelse return null;
         self.held += len;
         const pool: *Pool = @ptrCast(@alignCast(memory));
@@ -561,6 +466,7 @@ pub const Heap = struct {
         const offset = @intFromPtr(block) + Block.header - @intFromPtr(pool);
         const len = largeLen(offset, size) orelse return null;
         if (len == pool.len) return block.bytes();
+        if (len > pool.len and len - pool.len > self.ceiling -| self.held) return null;
         const old = pool.memory();
         const alignment: Alignment = .fromByteUnits(pool.alignment);
         const moved: *Pool = if (may_move)
@@ -574,20 +480,12 @@ pub const Heap = struct {
         return placeLarge(moved, offset);
     }
 
-    fn sizeFor(len: usize) ?usize {
-        if (len > std.math.maxInt(usize) / 4) return null;
-        return @max(unit, std.mem.alignForward(usize, len, unit));
-    }
-
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
         const self: *Heap = @ptrCast(@alignCast(context));
         if (self.shared.returned.load(.monotonic) != null) self.takeBack();
         const size = sizeFor(len) orelse return null;
         const aligned_to = alignment.toByteUnits();
-        // An aligned block is cut out of one large enough to hold it at any
-        // offset, with room before it for the free block that is cut off.
-        const reach = if (aligned_to <= unit) size else std.math.add(usize, size, aligned_to + Block.least) catch return null;
-        if (searchSize(reach) > largest_small) return self.allocLarge(size, aligned_to);
+        const reach = layout.smallReach(size, aligned_to) orelse return self.allocLarge(size, aligned_to);
         var block = self.take(reach) orelse found: {
             if (!self.grow()) return null;
             break :found self.take(reach) orelse corrupt();

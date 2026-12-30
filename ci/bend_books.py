@@ -168,6 +168,7 @@ INPUTS = (
     "src/driver/core/vows/session_rows.zig",
     "src/foundation/handle_table.zig",
     "src/foundation/pressure/heap.zig",
+    "src/foundation/pressure/heap_layout.zig",
     "src/foundation/pressure/limiter.zig",
     "src/foundation/spill.zig",
     "src/foundation/stream_framing.zig",

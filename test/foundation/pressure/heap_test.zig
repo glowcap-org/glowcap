@@ -332,3 +332,34 @@ test "a lent block is not the owner's to free, and trim takes back one its holde
     heap.trim();
     try expectEqual(0, heap.held);
 }
+
+test "a heap at its ceiling refuses a new pool and still serves from the pools it holds" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    heap.ceiling = 2 * pool_unit;
+    var blocks: [1024][]u8 = undefined;
+    var count: usize = 0;
+    defer for (blocks[0..count]) |block| allocator.free(block);
+    // tolerant: the refusal that ends the fill is what the test is for.
+    while (count < blocks.len) : (count += 1) blocks[count] = allocator.alloc(u8, 200) catch break;
+    try expect(count > 500 and count < blocks.len);
+    try expectEqual(2 * pool_unit, heap.held);
+    // Nothing larger than a pool fits, and a freed block is served again.
+    try std.testing.expectError(error.OutOfMemory, allocator.alloc(u8, 2 * pool_unit));
+    allocator.free(blocks[count - 1]);
+    blocks[count - 1] = try allocator.alloc(u8, 200);
+    try expectEqual(2 * pool_unit, heap.held);
+}
+
+test "a large block gives up the spare pool to fit under the ceiling" {
+    const heap: *Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const allocator = heap.allocator();
+    allocator.free(try allocator.alloc(u8, 64));
+    try expectEqual(pool_unit, heap.held);
+    heap.ceiling = 3 * pool_unit;
+    const large = try allocator.alloc(u8, 2 * pool_unit + 1024);
+    defer allocator.free(large);
+    try expect(heap.held <= 3 * pool_unit);
+}

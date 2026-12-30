@@ -9,12 +9,15 @@
 //! limit, up to the limit nothing passes, and the owner marks that work with
 //! `beginFreeing`.
 //!
-//! The count is the bytes asked for. What the owner's process pays for them
-//! is the child allocator's to decide, and a child that keeps freed memory
-//! where its owner cannot use it again pays far more than the count. `Heap`
-//! is the child made for this: it serves one owner, reuses what that owner
-//! frees, and returns what it does not need. Memory the owner takes from
-//! any other allocator is not counted.
+//! What the owner's process pays for the count is the child allocator's to
+//! decide, and a child that keeps freed memory where its owner cannot use it
+//! again pays far more than the count. `Heap` is the child made for this: it
+//! serves one owner, reuses what that owner frees, and returns what it does
+//! not need. Over a `Heap` the count is what each block takes in the heap,
+//! and the heap holds no more than the limit in force, so the limits bound
+//! what the process pays. Over any other allocator the count is the bytes
+//! asked for. Memory the owner takes from any other allocator is not
+//! counted.
 //!
 //! The limit and its allocator belong to one thread. A block that must be
 //! freed on another thread, or after the limit is gone, leaves the count
@@ -70,6 +73,7 @@ pub const Allocator = struct {
     /// A limit with nothing allocated. A soft limit of zero, one that is not
     /// below the hard limit, or a hard limit above `limit` is refused.
     pub fn init(child: std.mem.Allocator, limits: Limits) error{MarksOutOfOrder}!Allocator {
+        heap.Heap.setCeiling(child, std.math.cast(usize, limits.hard) orelse std.math.maxInt(usize));
         return .{ .limiter = .init(try limits.marks()), .child = child };
     }
 
@@ -90,9 +94,9 @@ pub const Allocator = struct {
     /// here on. The block is never freed through this limit again, so its
     /// holder may free it once on any thread and after the limit is gone.
     /// Null, with nothing changed, for a block some other allocator holds.
-    pub fn disown(self: *Allocator, held: std.mem.Allocator, memory: []u8) ?std.mem.Allocator {
+    pub fn disown(self: *Allocator, held: std.mem.Allocator, memory: []u8, alignment: Alignment) ?std.mem.Allocator {
         if (held.vtable != &vtable or @intFromPtr(held.ptr) != @intFromPtr(self)) return null;
-        self.limiter.release(memory.len);
+        self.limiter.release(self.cost(memory.len, alignment));
         return heap.Heap.lend(self.child, memory);
     }
 
@@ -101,13 +105,13 @@ pub const Allocator = struct {
         return self.limiter.kept;
     }
 
-    /// Whether new work is refused: `soft` bytes or more are allocated, or
-    /// the hard limit refused an allocation that has not been made since
-    /// (`forgetUnmet`). One allocation can be larger than the room between
+    /// Whether new work is refused: `soft` bytes or more are allocated, a
+    /// child that is a `Heap` holds all it may, or the hard limit refused an
+    /// allocation that has not been made since (`forgetUnmet`). One allocation can be larger than the room between
     /// the soft and hard limits, as a table that doubles is, and the work
     /// that waits for it is ahead of any new work.
     pub fn refusesNew(self: *const Allocator) bool {
-        return self.limiter.refusing() or self.unmet != 0;
+        return self.limiter.refusing() or self.unmet != 0 or heap.Heap.full(self.child);
     }
 
     /// Forget the allocation the hard limit last refused. The owner calls
@@ -135,6 +139,7 @@ pub const Allocator = struct {
             const memory = self.memory orelse return;
             std.debug.assert(memory.freeing);
             memory.freeing = false;
+            memory.holdTo(memory.limiter.marks.hard);
         }
     };
 
@@ -144,6 +149,7 @@ pub const Allocator = struct {
     pub fn beginFreeing(self: *Allocator) Freeing {
         std.debug.assert(!self.freeing);
         self.freeing = true;
+        self.holdTo(self.limiter.marks.remove_limit);
         return .{ .memory = self };
     }
 
@@ -151,6 +157,16 @@ pub const Allocator = struct {
     /// allocated is refused and changes nothing.
     pub fn setLimits(self: *Allocator, limits: ?Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
         try self.limiter.setMarks(try (limits orelse Limits.unreached).marks());
+        self.holdTo(if (self.freeing) self.limiter.marks.remove_limit else self.limiter.marks.hard);
+    }
+
+    /// Hold a child that is a `Heap` to the mark the count is held to now.
+    fn holdTo(self: *const Allocator, mark: u64) void {
+        heap.Heap.setCeiling(self.child, std.math.cast(usize, mark) orelse std.math.maxInt(usize));
+    }
+
+    fn cost(self: *const Allocator, len: usize, alignment: Alignment) usize {
+        return heap.Heap.costOf(self.child, len, alignment);
     }
 
     fn take(self: *Allocator, bytes: usize) bool {
@@ -164,21 +180,24 @@ pub const Allocator = struct {
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {
         const self: *Allocator = @ptrCast(@alignCast(context));
-        if (!self.take(len)) return null;
+        const bytes = self.cost(len, alignment);
+        if (!self.take(bytes)) return null;
         return self.child.rawAlloc(len, alignment, return_address) orelse {
-            self.limiter.release(len);
+            self.limiter.release(bytes);
             return null;
         };
     }
 
     fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {
         const self: *Allocator = @ptrCast(@alignCast(context));
-        if (new_len <= memory.len) {
+        const old = self.cost(memory.len, alignment);
+        const new = self.cost(new_len, alignment);
+        if (new <= old) {
             if (!self.child.rawResize(memory, alignment, new_len, return_address)) return false;
-            self.limiter.release(memory.len - new_len);
+            self.limiter.release(old - new);
             return true;
         }
-        const growth = new_len - memory.len;
+        const growth = new - old;
         if (!self.take(growth)) return false;
         if (self.child.rawResize(memory, alignment, new_len, return_address)) return true;
         self.limiter.release(growth);
@@ -187,12 +206,14 @@ pub const Allocator = struct {
 
     fn remap(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) ?[*]u8 {
         const self: *Allocator = @ptrCast(@alignCast(context));
-        if (new_len <= memory.len) {
+        const old = self.cost(memory.len, alignment);
+        const new = self.cost(new_len, alignment);
+        if (new <= old) {
             const moved = self.child.rawRemap(memory, alignment, new_len, return_address) orelse return null;
-            self.limiter.release(memory.len - new_len);
+            self.limiter.release(old - new);
             return moved;
         }
-        const growth = new_len - memory.len;
+        const growth = new - old;
         if (!self.take(growth)) return null;
         return self.child.rawRemap(memory, alignment, new_len, return_address) orelse {
             self.limiter.release(growth);
@@ -203,6 +224,6 @@ pub const Allocator = struct {
     fn free(context: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {
         const self: *Allocator = @ptrCast(@alignCast(context));
         self.child.rawFree(memory, alignment, return_address);
-        self.limiter.release(memory.len);
+        self.limiter.release(self.cost(memory.len, alignment));
     }
 };

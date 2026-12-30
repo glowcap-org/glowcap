@@ -99,25 +99,26 @@ allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 122 | 2.0 s | 17 | 134 | 24 MB |
-| 50% | 250 ms | 145 | 0.5 s | 81 | 41 | 46 MB |
-| 50% | 2 s | 94 | 3.8 s | 14 | 6 | 43 MB |
-| 50% | 8 s | 67 | 8.0 s | 3 | 34 | 43 MB |
-| 60% | 2 s | 102 | 3.5 s | 14 | 7 | 50 MB |
-| 75% | 2 s | 44 | 3.8 s | 13 | 6 | 64 MB |
+| 25% | 2 s | 133 | 1 ms | 3 | 93 | 22 MB |
+| 50% | 250 ms | 148 | 3 ms | 88 | 2 | 38 MB |
+| 50% | 2 s | 148 | 1 ms | 17 | 5 | 37 MB |
+| 50% | 8 s | 148 | 1 ms | 3 | 1 | 38 MB |
+| 60% | 2 s | 148 | 1 ms | 4 | 1 | 45 MB |
+| 75% | 2 s | 148 | 1 ms | 6 | 1 | 54 MB |
 
-Half of the quiet calls were answered within a millisecond in every run,
-and the slowest waited between one and two memory patiences. A short
-patience ends more sessions and serves the quiet partner sooner. A long
-one ends few sessions and makes the quiet partner wait. At a 75% share the
-container was full, so leave the rest of the process and the kernel more
-than a quarter of the container.
+The quiet partner's calls were answered within three milliseconds in every
+run, because a small call fits in memory the heap already holds while a
+flooding partner's next table does not. The heap held less than the Host's
+limit throughout. A short patience ends more flooding sessions, and a long
+one lets them wait. The container held four to six megabytes more than the
+limit, which is the rest of the process, so leave that much room beside
+the Host.
 
 ## The allocator under a limit
 
-The Host counts the bytes its sessions ask for. What the process pays for
-them is up to the allocator beneath, and an allocator shared by many
-threads can keep freed memory where the next session does not find it.
+What the process pays for the memory a Host counts is up to the allocator
+beneath, and an allocator shared by many threads can keep freed memory
+where the next session does not find it.
 With Zig's `std.heap.smp_allocator` beneath the Host, the same run held
 three and a half times the limit, grew with every session the Host ended,
 and was ended by the kernel at a 50% share.
@@ -125,9 +126,18 @@ and was ended by the kernel at a 50% share.
 So a limited Host allocates from a heap of its own, `pressure.Heap`. One
 Host owns it and uses it on one thread. Memory a session frees serves the
 next allocation of any size, and what the Host no longer needs goes back
-to the operating system. In the runs above the heap held between 1.09 and
-1.15 times the Host's count, and a call on it took within two percent of
-a call on `std.heap.smp_allocator`.
+to the operating system. Over this heap the Host counts what each block
+takes in it, and the heap holds no more than the hard limit, or the limit
+above it while the Host frees. So the limit bounds what the process pays
+for the Host, even against a partner that leaves one small block in every
+pool to keep the pools from going back. The heap refuses the pool that
+would pass the limit, and work that fits in the pools it holds goes on.
+
+A call on this heap took three percent longer than a call on
+`std.heap.smp_allocator`. Allocating and freeing a session's blocks with no
+Host around them took 88 ns a block on the heap and 33 ns on
+`std.heap.smp_allocator`, because the heap joins each freed block to its
+neighbors and checks it first.
 
 A Host made through the C header has one unless its context carries an
 allocator of the caller's own, which the Host then uses exactly as it was

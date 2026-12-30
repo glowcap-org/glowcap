@@ -1,0 +1,168 @@
+//! The layout of a heap's pools and blocks, and the arithmetic of its size
+//! classes. `heap.zig` holds the heap that uses them.
+
+const builtin = @import("builtin");
+const std = @import("std");
+
+/// The alignment every block has, and the unit of every block size.
+pub const unit: usize = 16;
+/// The alignment of a pool of small blocks, and with `child_slack` its size.
+pub const pool_unit: usize = 64 * 1024;
+/// The wasm allocator keeps a word of its own in each allocation and rounds
+/// the sum up to whole 64 KiB pages, so a pool asks for one unit less there
+/// and fills its pages.
+pub const child_slack: usize = if (builtin.target.cpu.arch.isWasm()) unit else 0;
+/// The size of a pool of small blocks, and the least pool.
+pub const pool_len: usize = pool_unit - child_slack;
+/// The multiple a large block's pool is a size of.
+pub const large_unit: usize = 4096;
+/// Sizes below this have one class for each `unit`.
+pub const linear_limit: usize = 512;
+pub const second_level_bits = 5;
+pub const second_level_count = 1 << second_level_bits;
+pub const first_level_shift: comptime_int = std.math.log2(linear_limit) - 1;
+/// The largest small block: a pool less its own header, its first block's
+/// header and the header of the block that ends it.
+pub const largest_small: usize = pool_len - Pool.header - 2 * Block.header;
+pub const first_level_count: comptime_int = std.math.log2(largest_small) - first_level_shift + 1;
+
+pub fn corrupt() noreturn {
+    @branchHint(.cold);
+    @panic("glowcap heap: a block or free list is corrupted");
+}
+
+pub const Block = extern struct {
+    /// The block before this one in its pool, or null for the pool's first.
+    /// A large block holds its pool here. Its alignment makes the header
+    /// one `unit` on every target.
+    before: ?*Block align(unit),
+    /// The bytes after this header, with `free_bit` set while they are free,
+    /// `large_bit` set for a block with a pool to itself and `lent_bit` set
+    /// while the block is lent. The block that ends a pool has none and is
+    /// never free.
+    tagged_size: usize,
+
+    pub const free_bit: usize = 1;
+    pub const large_bit: usize = 2;
+    pub const lent_bit: usize = 4;
+    pub const flags: usize = free_bit | large_bit | lent_bit;
+    pub const header: usize = @sizeOf(Block);
+    /// The least block that can stand alone: a header and its free links.
+    pub const least: usize = header + @sizeOf(Links);
+
+    pub const Links = extern struct { next: ?*Block, prev: ?*Block };
+
+    pub fn size(self: *const Block) usize {
+        return self.tagged_size & ~flags;
+    }
+
+    pub fn isFree(self: *const Block) bool {
+        return self.tagged_size & free_bit != 0;
+    }
+
+    pub fn isLarge(self: *const Block) bool {
+        return self.tagged_size & large_bit != 0;
+    }
+
+    pub fn bytes(self: *Block) [*]align(unit) u8 {
+        return @ptrFromInt(@intFromPtr(self) + header);
+    }
+
+    pub fn from(memory: [*]u8) *Block {
+        return @ptrFromInt(@intFromPtr(memory) - header);
+    }
+
+    pub fn after(self: *Block) *Block {
+        return @ptrFromInt(@intFromPtr(self) + header + self.size());
+    }
+
+    pub fn links(self: *Block) *Links {
+        return @ptrCast(self.bytes());
+    }
+};
+
+pub const Pool = extern struct {
+    next: ?*Pool align(unit),
+    prev: ?*Pool,
+    len: usize,
+    /// Says which heap owns this pool (`Heap.tagOf`).
+    tag: usize,
+    /// The alignment the child allocated this pool at.
+    alignment: usize,
+    reserved: usize = 0,
+
+    pub const header: usize = @sizeOf(Pool);
+
+    pub fn first(self: *Pool) *Block {
+        return @ptrFromInt(@intFromPtr(self) + header);
+    }
+
+    pub fn memory(self: *Pool) []u8 {
+        return @as([*]u8, @ptrCast(self))[0..self.len];
+    }
+};
+
+comptime {
+    std.debug.assert(Block.header == unit);
+    std.debug.assert(Pool.header % unit == 0);
+    std.debug.assert(first_level_count <= 32);
+}
+
+pub const Class = struct { first: u6, second: u5 };
+
+pub fn classOf(size: usize) Class {
+    if (size < linear_limit) return .{ .first = 0, .second = @intCast(size / unit) };
+    const top = std.math.log2_int(usize, size);
+    return .{
+        .first = @as(u6, top) - first_level_shift,
+        .second = @intCast((size >> (top - second_level_bits)) ^ second_level_count),
+    };
+}
+
+/// The least size whose class holds only blocks of `size` or more.
+pub fn searchSize(size: usize) usize {
+    if (size < linear_limit) return size;
+    const top = std.math.log2_int(usize, size);
+    return size + (@as(usize, 1) << (top - second_level_bits)) - 1;
+}
+
+/// Whether a block of `size` bytes is what an allocation of `len` bytes
+/// was given: the bytes asked for, and less than a block more.
+pub fn holds(size: usize, len: usize) bool {
+    const asked = sizeFor(len) orelse return false;
+    return size >= asked and size - asked < Block.least;
+}
+
+/// Where a large block's bytes start in its pool.
+pub fn largeOffset(alignment: usize) usize {
+    return std.mem.alignForward(usize, Pool.header + Block.header, alignment);
+}
+
+/// The pool size that holds a large block of `size` bytes at `offset`.
+pub fn largeLen(offset: usize, size: usize) ?usize {
+    const need = std.math.add(usize, offset, size + child_slack + (large_unit - 1)) catch return null;
+    return @max(pool_unit, std.mem.alignBackward(usize, need, large_unit)) - child_slack;
+}
+
+/// The size to search the free lists for, for a block of `size` bytes at
+/// this alignment, or null when the block is too large for a pool of small
+/// blocks. An aligned block is cut out of one large enough to hold it at
+/// any offset, with room before it for the free block that is cut off.
+pub fn smallReach(size: usize, aligned_to: usize) ?usize {
+    const reach = if (aligned_to <= unit) size else std.math.add(usize, size, aligned_to + Block.least) catch return null;
+    return if (searchSize(reach) > largest_small) null else reach;
+}
+
+/// The bytes of a pool a block of `len` bytes at this alignment takes: a
+/// small block and its header, or the whole pool of a large one.
+pub fn cost(len: usize, alignment: std.mem.Alignment) usize {
+    const size = sizeFor(len) orelse return len;
+    const aligned_to = alignment.toByteUnits();
+    if (smallReach(size, aligned_to) != null) return size + Block.header;
+    return largeLen(largeOffset(@max(unit, aligned_to)), size) orelse len;
+}
+
+pub fn sizeFor(len: usize) ?usize {
+    if (len > std.math.maxInt(usize) / 4) return null;
+    return @max(unit, std.mem.alignForward(usize, len, unit));
+}

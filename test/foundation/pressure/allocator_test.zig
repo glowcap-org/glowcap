@@ -186,3 +186,49 @@ test "the count equals what is allocated through a random run" {
     }
     try std.testing.expect(refused > 100);
 }
+
+test "over a heap the count is what each block takes, and the heap holds no more than the hard limit" {
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const unit = foundation.pressure.heap_pool_unit;
+    var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 16 * unit, .limit = 20 * unit });
+    const allocator = memory.allocator();
+    // A block of 200 bytes takes 208 and a 16-byte header.
+    const one = try allocator.alloc(u8, 200);
+    try std.testing.expectEqual(224, memory.allocated());
+    allocator.free(one);
+    try std.testing.expectEqual(0, memory.allocated());
+
+    // A partner pins one small block in each pool, then asks for blocks that
+    // need most of a pool. The count has room, and the heap's ceiling refuses.
+    var pins: std.ArrayList([]u8) = .empty;
+    defer pins.deinit(std.testing.allocator);
+    var filled: usize = 0;
+    while (heap.held < 12 * unit) : (filled += 1) try pins.append(std.testing.allocator, try allocator.alloc(u8, 200));
+    var kept: usize = 0;
+    for (pins.items, 0..) |pin, index| {
+        if (index % 300 == 150) {
+            pins.items[kept] = pin;
+            kept += 1;
+        } else allocator.free(pin);
+    }
+    pins.shrinkRetainingCapacity(kept);
+    var larges: std.ArrayList([]u8) = .empty;
+    defer larges.deinit(std.testing.allocator);
+    // tolerant: the refusal that ends the fill is what the test is for.
+    while (allocator.alloc(u8, 60 * 1024)) |large| try larges.append(std.testing.allocator, large) else |_| {}
+    try std.testing.expect(heap.held <= 16 * unit);
+    try std.testing.expect(memory.allocated() < 16 * unit);
+    try std.testing.expect(memory.refusesNew());
+
+    // Work that frees may pass the hard limit, up to the limit nothing passes.
+    const freeing = memory.beginFreeing();
+    const above = try allocator.alloc(u8, 3 * unit);
+    try std.testing.expect(heap.held > 16 * unit and heap.held <= 20 * unit);
+    allocator.free(above);
+    freeing.end();
+
+    for (larges.items) |large| allocator.free(large);
+    for (pins.items) |pin| allocator.free(pin);
+    try std.testing.expectEqual(0, memory.allocated());
+}

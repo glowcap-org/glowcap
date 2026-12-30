@@ -246,7 +246,7 @@ pub const Frame = struct {
                 const block = (self.storage.ptr - owner.head_len)[0 .. owner.head_len + self.storage.len + owner.spare_len];
                 // A frame with no bytes has no block to free, so none to lend.
                 if (block.len == 0) return;
-                owner.allocator = memory.disown(owner.allocator, block) orelse return;
+                owner.allocator = memory.disown(owner.allocator, block, owner.storage_alignment) orelse return;
             },
             .external => {},
         }

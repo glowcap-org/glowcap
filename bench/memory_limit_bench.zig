@@ -16,6 +16,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const nowNs = @import("support/clock.zig").nowNs;
+const heap_cost = @import("heap_cost.zig");
 const store_limit = @import("store_limit.zig");
 
 const driver = glowcap.driver;
@@ -257,6 +258,15 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("memory_limit held_feed_ns={d:.1}\n", .{held});
     std.debug.print("store_limit commit_room_ns={d:.1} commit_refused_ns={d:.1}\n", .{ store.room_ns, store.refused_ns });
     if (!gate) {
+        const heap: *glowcap.foundation.pressure.Heap = try .create(gpa);
+        defer heap.destroy();
+        const blocks: usize = if (smoke) 512 else 25_000;
+        std.debug.print("heap churn_shared_ns={d:.1} churn_heap_ns={d:.1}\n", .{ try heap_cost.churn(io, gpa, gpa, blocks), try heap_cost.churn(io, gpa, heap.allocator(), blocks) });
+        const fill: usize = if (smoke) 1 << 20 else 16 << 20;
+        for ([_]?usize{ null, fill + fill / 8 }) |ceiling| {
+            const squeezed = try heap_cost.squeeze(gpa, fill, ceiling);
+            std.debug.print("heap squeeze ceiling={?d} pinned_asked={d} pinned_held={d} asked={d} held={d}\n", .{ ceiling, squeezed.pinned_asked, squeezed.pinned_held, squeezed.asked, squeezed.held });
+        }
         const limits: []const u64 = if (smoke) &.{16 << 20} else &.{ 16 << 20, 64 << 20, 256 << 20 };
         for (limits) |limit| try measureSessions(gpa, limit, if (smoke) 64 else 200_000);
         return;
