@@ -169,6 +169,7 @@ pub const Volatile = struct {
         /// The bytes the rows would hold if this transaction committed now.
         pub fn usedBytes(self: *WriteTransaction) !u64 {
             if (self.state != .active) return error.Closed;
+            if (self.entries.items.len == 0) return self.store.stored;
             return (try self.measure()).bytes;
         }
 
