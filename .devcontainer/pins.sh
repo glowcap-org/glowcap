@@ -11,7 +11,7 @@
 # update-pins tracks them and env-sync checks their Dockerfile consumers.
 # dep Debian: The base image for the development container and the Rooms runtime.
 DEBIAN_BASE_TAG="trixie-slim"
-DEBIAN_BASE_DIGEST="sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0"
+DEBIAN_BASE_DIGEST="sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
 
 # --- Production service images ---
 # dep Distroless: The minimal base for the Rooms server image.
@@ -19,11 +19,11 @@ DISTROLESS_BASE_DIGEST="sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5
 
 # dep rooms-bot-base: The Node runtime for the members' agent image.
 ROOMS_BOT_BASE_TAG="24-trixie-slim"
-ROOMS_BOT_BASE_DIGEST="sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7"
+ROOMS_BOT_BASE_DIGEST="sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6"
 
 # dep claude-agent-acp: Claude Code's ACP adapter, the default agent of the
 #   members' image, which brings the Claude Code it runs.
-CLAUDE_AGENT_ACP_VERSION="0.118.1"
+CLAUDE_AGENT_ACP_VERSION="0.119.2"
 
 # --- Zig ---
 # dep Zig: Builds the library, the C archives, the CLI and every check.
@@ -48,12 +48,12 @@ RUSTUP_INIT_VERSION="1.29.4"
 
 # --- JavaScript / TypeScript ---
 # dep Deno: The TypeScript binding, Rooms' web client, ocapnviz and the browser tests.
-DENO_VERSION="2.9.9"
+DENO_VERSION="2.9.10"
 # dep Node and npm: Install the coding agents the container offers.
 NODE_VERSION="26.15.1"
 NPM_VERSION="12.2.3"
 # dep Bun: Runs the TypeScript binding's tests on a second JavaScript runtime.
-BUN_VERSION="1.4.5"
+BUN_VERSION="1.5.0"
 
 # --- Playwright (the browser proofs' Chromium) ---
 # This is the one place the version is written. The root deno.json resolves the
@@ -61,7 +61,7 @@ BUN_VERSION="1.4.5"
 # `zig build source-check` fails if the two ever disagree. The browser build
 # number (chromium-<rev>) is Playwright's to choose, so nothing here restates it.
 # dep Playwright: Drives Chromium for the browser tests.
-PLAYWRIGHT_VERSION="1.66.0"
+PLAYWRIGHT_VERSION="1.66.1"
 
 # --- Python (uv) / agent tools ---
 # dep uv: Installs Python and the Python projects' packages.
@@ -78,17 +78,12 @@ MYPY_VERSION="2.5.0"
 # are the verified cold-install seeds the dispatcher installs on first use
 # (.devcontainer/tools), and update-pins keeps them fresh. An explicit
 # `tools.sh update` may move a tool past its seed; the seed stays what a cold
-# machine installs. Cursor publishes the agent CLI as one dated build per
-# platform; the version string is the whole path segment (date and commit),
-# so it is copied verbatim into the download URL rather than composed from
-# parts.
-# dep Coding agents: Claude Code, opencode, Codex, Cursor Agent and Pi,
-#   installed on first use.
-CLAUDE_CODE_VERSION="2.1.352"
-OPENCODE_VERSION="2.6.4"
-CODEX_VERSION="0.179.0"
-CURSOR_AGENT_VERSION="2026.12.15-99da7c2"
-PI_VERSION="1.10.0"
+# machine installs.
+# dep Coding agents: Claude Code, opencode, Codex and Pi, installed on first use.
+CLAUDE_CODE_VERSION="2.1.357"
+OPENCODE_VERSION="2.6.7"
+CODEX_VERSION="0.180.0"
+PI_VERSION="1.11.0"
 
 # --- Host side (not in the image; used by up.sh when no CLI is installed) ---
 # dep Dev Container CLI: Starts and rebuilds the container from the host.
@@ -138,15 +133,6 @@ PLTUSERHOME="/opt/glowcap-racket-userhome"
 # Pointing CLAUDE_CONFIG_DIR at the directory puts `.claude.json` inside it, so
 # one bind carries the whole tool the way `~/.codex` already does.
 CLAUDE_STATE_DIR="/home/vscode/.claude"
-# Settings and session history live under CURSOR_CONFIG_DIR / CURSOR_DATA_DIR
-# (then XDG_CONFIG_HOME/cursor, then ~/.cursor). Access and refresh tokens on
-# Linux live separately at ~/.config/cursor/auth.json; that directory is its
-# own host bind. There is no environment variable that redirects the token
-# file, so CURSOR_CONFIG_DIR cannot cover it. Both directory variables still
-# point at the settings bind so ambient XDG settings cannot send harness
-# state into the writable layer.
-CURSOR_STATE_DIR="/home/vscode/.cursor"
-CURSOR_AUTH_DIR="/home/vscode/.config/cursor"
 UV_TOOL_DIR="/usr/local/uv/tools"
 UV_TOOL_BIN_DIR="/usr/local/bin"
 UV_PYTHON_INSTALL_DIR="/usr/local/uv/python"

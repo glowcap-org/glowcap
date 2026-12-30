@@ -76,8 +76,6 @@ glowcap_devcontainer_host_state_rows() {
         .claude:/home/vscode/.claude \
         .codex:/home/vscode/.codex \
         .pi:/home/vscode/.pi \
-        .cursor:/home/vscode/.cursor \
-        .config/cursor:/home/vscode/.config/cursor \
         .config/gh:/home/vscode/.config/gh \
         .config/opencode:/home/vscode/.config/opencode \
         .local/share/opencode:/home/vscode/.local/share/opencode \

@@ -487,11 +487,15 @@ the check workflow audits every workflow and action file with
 [zizmor](https://docs.zizmor.sh) on each push to `dev` and pull request, and
 `.github/zizmor.yml` records a finding a design answers with its reason. The
 `dependencies` job reviews every pull request's dependency changes against the
-advisory database and fails on a known vulnerability at any severity. The
+advisory database and fails on a known vulnerability at any severity.
+
+The
 [scorecard workflow](../.github/workflows/scorecard.yml) publishes the
 [OpenSSF Scorecard](https://scorecard.dev/viewer/?uri=github.com/glowcap-org/glowcap)
 weekly and sends each finding to code scanning, where GitHub's own code
-scanning, secret scanning, and Dependabot alerts also arrive. The
+scanning, secret scanning, and Dependabot alerts also arrive. An advisory that
+does not reach glowcap is recorded with its reason in an `osv-scanner.toml`
+beside the lockfile. The
 [repository policy workflow](../.github/workflows/repository-policy.yml) runs
 `tools/repository-policy.py` weekly and on every change to the policy files,
 with the [promotion app](#promotion-app)'s token, and fails on any drift,

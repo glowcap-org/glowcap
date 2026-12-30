@@ -1,6 +1,5 @@
 ---
 description: "Shapes the Rooms Rust crates and the Rust binding settled: lifecycle enums, validated replies, and coded refusal lines."
-globs: apps/rooms/rust/**/*.rs, bindings/rust/**/*.rs
 paths:
   - "apps/rooms/rust/**/*.rs"
   - "bindings/rust/**/*.rs"

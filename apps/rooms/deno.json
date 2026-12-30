@@ -71,7 +71,7 @@
     // dep @std/assert: Test assertions.
     "@std/assert": "jsr:@std/assert@1.0.19",
     // dep playwright: Drives the browser tests.
-    "playwright": "npm:playwright@1.66.0",
+    "playwright": "npm:playwright@1.66.1",
     // dep es-module-lexer: Reads import graphs in Rooms bundle tests.
     "es-module-lexer": "npm:es-module-lexer@3.0.5/minimal",
     // dep @std/jsonc: Reads the Rooms project manifest in browser package tests.

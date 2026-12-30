@@ -15,7 +15,6 @@ const manifests = [_][]const u8{ "build.zig.zon", "site/build.zig.zon" };
 const readable = [_]struct { tracked: []const u8, named: []const u8 }{
     .{ .tracked = "rustup-init", .named = "rustup" },
     .{ .tracked = "devcontainer-cli", .named = "dev container cli" },
-    .{ .tracked = "cursor-agent", .named = "cursor agent" },
 };
 
 pub fn check(

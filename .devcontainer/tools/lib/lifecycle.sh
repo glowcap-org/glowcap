@@ -32,9 +32,8 @@
 # installs stay until removed by hand: a process in another container may
 # still be running from one.
 #
-# Ordering: only harness updates compare versions, with LC_ALL=C sort -V. A
-# driver may override version_newer when its versions carry no chronological
-# order (cursor's same-day builds). Equality is never newer.
+# Ordering: only harness updates compare versions, with LC_ALL=C sort -V.
+# Equality is never newer.
 #
 # Exit codes: 1 install/verification failure, 2 upstream-query failure,
 # 64 invalid usage, 75 lock contention. Forwarded tools keep their own.
@@ -46,12 +45,10 @@
 #   download <version> <install-dir> <policy>
 #       Fill <install-dir> with a complete install of exactly <version>.
 #       policy is seed (verified against pins.sh and checksums.sh), upstream
-#       (verified against the upstream-published digest where one exists;
-#       otherwise the received digest is recorded, which is provenance, not
-#       authenticity), or pinned (the checkout's exact requirement). The
-#       lifecycle has already refused a policy the tool's registry row does
-#       not allow. Installers read closed stdin and write to stderr. Report
-#       provenance with glowcap_tools_record.
+#       (verified against the upstream-published digest), or pinned (the
+#       checkout's exact requirement). The lifecycle has already refused a
+#       policy the tool's registry row does not allow. Installers read closed
+#       stdin and write to stderr. Report provenance with glowcap_tools_record.
 #   verify <install-dir> <version>
 #       Exit zero when the install answers exactly <version>, with isolated
 #       state (glowcap_tools_expect_version). Called in conditional contexts.
@@ -61,14 +58,10 @@
 #       Optional. Print KEY=VALUE lines applied to the exec: the switches that
 #       hand update ownership to this lifecycle, or the paths a consuming
 #       process needs.
-#   argv_prefix <install-dir>
-#       Optional. Print words prepended to every exec.
 #   intercept <args...>
 #       Optional (default pass). Classify an invocation: print `pass`, `update`, `help`, or
 #       `refuse:<message>`. Only a bare lifecycle verb as the first argument
 #       is intercepted (glowcap_tools_intercept_verb).
-#   version_newer <candidate> <current>
-#       Optional ordering override.
 # ---------------------------------------------------------------------------
 
 glowcap_tools_cache_root() {
@@ -172,8 +165,7 @@ glowcap_tools_isolated() {
     scratch="$(mktemp -d)" || return 1
     env -i -C "${scratch}" PATH="${PATH}" HOME="${scratch}" XDG_CONFIG_HOME="${scratch}/config" XDG_DATA_HOME="${scratch}/data" \
         XDG_CACHE_HOME="${scratch}/cache" CLAUDE_CONFIG_DIR="${scratch}/claude" \
-        CODEX_HOME="${scratch}/codex" CURSOR_CONFIG_DIR="${scratch}/cursor" \
-        CURSOR_DATA_DIR="${scratch}/cursor-data" PI_CODING_AGENT_DIR="${scratch}/pi" "$@" || rc=$?
+        CODEX_HOME="${scratch}/codex" PI_CODING_AGENT_DIR="${scratch}/pi" "$@" || rc=$?
     rm -rf "${scratch}"
     return "${rc}"
 }
@@ -209,14 +201,10 @@ glowcap_tools_intercept_verb() {
     fi
 }
 
-glowcap_tools_default_version_newer() {
+glowcap_tools_version_newer() {
     local a="$1" b="$2"
     [[ "${a}" != "${b}" ]] || return 1
     [[ "$(printf '%s\n%s\n' "${a}" "${b}" | LC_ALL=C sort -V | tail -n 1)" == "${a}" ]]
-}
-
-glowcap_tools_default_argv_prefix() {
-    :
 }
 
 glowcap_tools_default_exec_env() {
@@ -243,7 +231,7 @@ glowcap_tools_dispatch() {
 glowcap_tools_adopts() {
     local tool="$1" candidate="$2" current="$3"
     [[ "${candidate}" != "${current}" ]] || return 1
-    ! glowcap_tools_dispatch "${tool}" version_newer "${current}" "${candidate}"
+    ! glowcap_tools_version_newer "${current}" "${candidate}"
 }
 
 # Acquire the tool's maintenance lock on descriptor 9. The lock file's inode
@@ -394,7 +382,7 @@ glowcap_tools_ensure_tool() {
         glowcap_tools_install_seed "${tool}" || rc=1
     elif [[ "$(glowcap_tools_policy "${tool}")" == seed ]]; then
         current_version="$(glowcap_tools_receipt_field "${current}" version)" || current_version=""
-        if glowcap_tools_dispatch "${tool}" version_newer "${seed}" "${current_version}"; then
+        if glowcap_tools_version_newer "${seed}" "${current_version}"; then
             echo "tools: ${tool}: adopting seed ${seed} over ${current_version}" >&2
             glowcap_tools_install_seed "${tool}" || rc=1
         fi

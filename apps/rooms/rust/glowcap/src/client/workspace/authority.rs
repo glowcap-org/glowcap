@@ -8,9 +8,9 @@ enum Standing<'a> {
 	/// This acquisition imports the room's entrance too, so the session holds
 	/// no seat and the imported entrance answers.
 	Imported(&'a Import),
-	/// The session already stands in the room, and the facade over its seat
-	/// answers.
-	Seated(Ref),
+	/// The session already stands in the room. The seat says which server the
+	/// room is on, and the facade over it answers.
+	Seated { seat: custody::Coordinate, reader: Ref },
 }
 
 /// A way into a room that arrives beside the rows already held.
@@ -439,22 +439,26 @@ impl<D: Deadline + Clone> Workspace<D> {
 				(Some(entry), _) => Standing::Imported(entry),
 				(None, Some(seat)) => {
 					let seat = custody::Coordinate::new(custody::Role::RoomSeat, seat);
-					Standing::Seated(self.room_identity_reader(seat).await?.ok_or(Error::WorkspaceConflict)?)
+					let reader = self.room_identity_reader(seat).await?.ok_or(Error::WorkspaceConflict)?;
+					Standing::Seated { seat, reader }
 				}
 				(None, None) => {
 					return Err(loam::refusal("join the room before taking a link to manage or moderate it").into());
 				}
 			};
-			// A room's identity is readable by any member, so a link elsewhere
-			// could answer it. An entrance imported alongside names the server
-			// the link must reach. A seat is held inside the managed runtime and
-			// this client reads it only through a facade, so a seated room is
-			// proved by identity alone.
-			if let Standing::Imported(entry) = &standing {
-				for link in [manager, moderator].into_iter().flatten() {
-					if !self.same_server(&entry.reference, &link.reference)? {
-						return Err(loam::refusal("that link does not reach this room's server").into());
+			// Any member can read a room's identity, so an object on another
+			// server could answer it. The link has to reach the server the
+			// room is on before its answer counts.
+			for link in [manager, moderator].into_iter().flatten() {
+				let reaches = match &standing {
+					Standing::Imported(entry) => self.same_server(&entry.reference, &link.reference)?,
+					Standing::Seated { seat, .. } => {
+						self.arrives_beside(super::acquisition::coordinate(*seat)?, &link.reference)
+							.await?
 					}
+				};
+				if !reaches {
+					return Err(loam::refusal("that link does not reach this room's server").into());
 				}
 			}
 			if let Some(manager) = manager {
@@ -478,7 +482,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 							)
 							.await?
 					}
-					Standing::Seated(reader) => {
+					Standing::Seated { reader, .. } => {
 						self.caller
 							.call(
 								reader,
@@ -502,7 +506,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 							.map_err(|_| loam::refusal("the room link is not well formed"))?;
 						authority::room_identity(token)?
 					}
-					Standing::Seated(reader) => self.room_identity_through(reader).await?,
+					Standing::Seated { reader, .. } => self.room_identity_through(reader).await?,
 				};
 				let governed = self
 					.caller

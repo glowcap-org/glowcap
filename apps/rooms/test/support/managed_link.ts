@@ -1,9 +1,10 @@
 // Controlled time and a controlled pair of workspaces for the link between a
 // page and a session a process elsewhere runs.
+import { ROOM_EXISTS } from "../../lib/error_codes.ts";
 import { Committed } from "../../web/ui/session/managed/committed.ts";
 import type { Sending } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedCommand, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
+import { ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
 import { backoff, type LinkClock, type ManagedLink } from "../../web/ui/session/managed/link.ts";
 import { FIRST_LINK } from "../../web/ui/session/managed/link_port.ts";
 import type { ObservationView } from "../../web/ui/session/managed/model.ts";
@@ -554,4 +555,13 @@ export const noCeilings = { editCeiling: null, issueCeiling: null };
 /** How `edit` stands, in one word: its phase, or how it ended. */
 export function editSaid(edit: { readonly phase: string; readonly outcome?: string } | undefined): string | undefined {
 	return edit?.phase === "ended" ? edit.outcome : edit?.phase;
+}
+
+/** A creation of `name` the directory refused because another room has the
+ * name, as the session reports it: a receipt it cannot vouch for, which
+ * carries the directory's refusal. */
+export function nameTaken(name: string): TerminalObservationError {
+	const detail = `room "${name}" already exists`;
+	const reason = `${ROOM_EXISTS}: ${detail}`;
+	return new TerminalObservationError(reason, browserFailure(null, reason, ROOM_EXISTS, detail));
 }

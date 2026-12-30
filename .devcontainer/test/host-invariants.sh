@@ -44,7 +44,7 @@ trap cleanup EXIT
                 exit 1
             fi
             [[ ! -s "${scratch}/query-output" ]]
-            grep -Fq "${dep}: invalid upstream version" "${scratch}/query-error"
+            grep -Fq "${dep}: invalid version" "${scratch}/query-error"
         done
     done
     glowcap_pins_query_version() { printf '1.2.3\n'; return 22; }

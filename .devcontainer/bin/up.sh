@@ -11,7 +11,7 @@
 # The CLI runs the whole lifecycle the editor would: initialize.sh on the host,
 # the compose build and up, the devcontainer features, and post-create.sh in
 # the container. The result carries the compose project name and labels the
-# editor computes from this folder, so VS Code or Cursor attaches to it, reuses
+# editor computes from this folder, so VS Code attaches to it, reuses
 # it, or rebuilds it as if the editor had created it. The one editor-only step
 # left is installing the editor's own server and extensions, which happens on
 # first attach.

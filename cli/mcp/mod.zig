@@ -17,7 +17,7 @@ const Parsed = @import("../cmd/types.zig").Parsed;
 const McpCatalog = registry.McpCatalog;
 
 /// MCP stdio transport: one JSON-RPC message per line (newline-delimited).
-/// Cursor/Claude speak NDJSON. LSP-style length headers leave them stalled.
+/// MCP hosts speak NDJSON. LSP-style length headers leave them stalled.
 /// `argv.writeStdout` owns the choice between stdout and the test capture.
 fn writeMessage(io: std.Io, body: []const u8) !void {
     try argv.writeStdout(io, body);
@@ -258,7 +258,7 @@ fn handleToolsCall(ctx: *Ctx, id_json: []const u8, root: std.json.Value, catalog
 
 /// Build a `tools/call` JSON-RPC result body (no framing). Hermetic goldens parse this.
 /// Zig `print` treats `}}` as one literal `}`, so the two closing braces after
-/// `isError` are appended. A missing root `}` is what made Cursor drop the MCP
+/// `isError` are appended. A missing root `}` makes a host drop the MCP
 /// connection on the first tool call.
 pub fn appendToolsCallResult(
     out: *std.ArrayList(u8),

@@ -88,7 +88,7 @@ fn frontPage(path: []const u8) bool {
 }
 
 /// Agent docs: these directories and root files.
-const agent_homes = [_][]const u8{ ".agents/", ".cursor/", ".claude/", ".codex/", "AGENTS.md", "CLAUDE.md" };
+const agent_homes = [_][]const u8{ ".agents/", ".claude/", ".codex/", "AGENTS.md", "CLAUDE.md" };
 
 /// Directories whose docs are temporary, with the pages in each that stay.
 pub const Home = struct { dir: []const u8, keep: []const []const u8 };

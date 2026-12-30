@@ -4,15 +4,13 @@
 # holds it. The formatters and their per-extension rules live in lib/format.sh,
 # which the pre-commit hook shares.
 #
-# Wired from:
-#   .cursor/hooks.json    (afterFileEdit), input is .file_path
-#   .claude/settings.json (PostToolUse, Edit|Write|MultiEdit), input is .tool_input.file_path
+# Wired from .claude/settings.json (PostToolUse, Edit|Write|MultiEdit), whose
+# input names the file at .tool_input.file_path.
 #
 # Failure posture: the edit has already happened, so no exit blocks it. A
-# formatter failure, often an unfinished edit, prints its message and exits 2
-# for Claude, the code that shows stderr to the model, and 1 for Cursor, whose
-# 2 means deny and whose other failures proceed. The owning format check stays
-# the gate.
+# formatter failure, often an unfinished edit, prints its message and exits 2,
+# the code that shows stderr to the model. The owning format check stays the
+# gate.
 
 set -uo pipefail
 
@@ -22,9 +20,7 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 payload="$(cat)"
-file_path="$(jq -r '.file_path // .tool_input.file_path // empty' <<<"$payload")"
-failure=1
-[[ "$(jq -r 'has("tool_input")' <<<"$payload")" == true ]] && failure=2
+file_path="$(jq -r '.tool_input.file_path // empty' <<<"$payload")"
 
 [[ -z "$file_path" ]] && exit 0
 [[ ! -f "$file_path" ]] && exit 0
@@ -35,5 +31,5 @@ source "${hook_dir}/lib/format.sh"
 
 # The caller's directory decides where ruff runs, so start from the file's own.
 file_dir="$(cd "$(dirname "$file_path")" && pwd -P)"
-cd "$file_dir" || exit "$failure"
-glowcap_format_files "${file_dir}/$(basename "$file_path")" || exit "$failure"
+cd "$file_dir" || exit 2
+glowcap_format_files "${file_dir}/$(basename "$file_path")" || exit 2

@@ -1,6 +1,5 @@
 ---
 description: "Memory and frame ownership: owned transfer, bounded borrow, explicit test-only copies."
-globs: src/**/*.zig
 paths:
   - "src/**/*.zig"
 ---

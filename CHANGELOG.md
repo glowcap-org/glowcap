@@ -144,7 +144,7 @@ Releases before 0.1.10 are in the
 
   Return a `LoadedLibrary` from `dlopen`. Its `bind()` resolves the symbols. The loader calls `close()` if binding or ABI verification fails. A resident Wasm module can leave `close()` empty.
 
-- Rebuild the devcontainer to pick up ZLS 0.17.1, Deno 2.9.9, Python 3.14.11 and Playwright 1.66.0. Zig stays on 0.17.1. The updated OCapN draft adds a message size limit to the proposed handshake. Live peers still use the four-field handshake.
+- Rebuild the devcontainer to pick up ZLS 0.17.1, Deno 2.9.10, Bun 1.5.0, Python 3.14.11 and Playwright 1.66.1. It no longer installs the Cursor agent CLI, and the repository no longer carries a `.cursor` folder. Zig stays on 0.17.1. The updated OCapN draft adds a message size limit to the proposed handshake. Live peers still use the four-field handshake.
 - The vow of a send between two actors of one Host passes on as a promise: `vowCapability` and `glowcap_host_vow_capability` accept it, where they refused it with `SessionlessVow`. No session's close ends that promise. A send, tell, call, or forward waits on it while it is unsettled, with or without a session of its own, and a promise's queue holds those with no session up to the Host's `queue_cap`. Releasing a waiting send's vow withdraws it unless that vow was passed on as a promise, and dropping a waiting call withdraws it. A settled local vow now keeps its completion until `vowRelease`, as a session vow does, and under a drive with no embedder it keeps the capabilities that completion names. Release each one.
 - When that promise settles to an actor whose queue is full, what waited with no session keeps its place until the actor's turns make room. A message too large for an empty queue fails with `ResourceExhausted`.
 - A turn that fails after queueing a send, tell, or forward on a pending promise withdraws it and fails its waiter with the turn's failure. Before, the promise's later settlement delivered it.
@@ -196,6 +196,8 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
+- Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.
 - A Rooms server gives a session key to the member who proves it. Before, a connection that proved nothing could claim another member's key first. That member was then refused as **That address isn't yours.** and direct connections meant for them went to the other connection. Restart the server to get this.
 - An invitation to a bridged IRC room ends when the member who made it leaves. In every room, an invitation that already let someone in no longer counts toward the 64 a room can hold.

@@ -1,6 +1,5 @@
 ---
 description: "Architecture guardrails: codec-neutral model, authoritative session, sync no-I/O core."
-globs: src/**/*.zig, build.zig, include/**/*.h, tools/gen/header/**
 paths:
   - "src/**/*.zig"
   - "build.zig"

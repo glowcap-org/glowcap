@@ -263,9 +263,8 @@ Cargo is configured for build speed:
 
 ## Managed tools
 
-`claude`, `codex`, `opencode`, `pi`, and the Cursor agent CLI (`agent` and
-`cursor-agent`) are not in the image, and neither are Playwright's browser set
-and the Bend prover.
+`claude`, `codex`, `opencode`, and `pi` are not in the image, and neither are
+Playwright's browser set and the Bend prover.
 A harness's first use installs the checkout's seed, the version `pins.sh`
 names, into the shared cache at `~/.cache/glowcap/installed/<platform>/<tool>`.
 It is verified by registry integrity for npm packages and by checksum for
@@ -286,9 +285,8 @@ The image keeps only the apt libraries the browsers launch against
 rebuild installs them.
 
 The wrapper owns the update lifecycle, so the vendors' updaters do not run:
-Claude Code runs with `DISABLE_UPDATES=1`, opencode with
-`OPENCODE_DISABLE_AUTOUPDATE=1`, and the Cursor agent CLI is exec'd with
-`--disable-auto-update`. `claude update`, `codex update`, and
+Claude Code runs with `DISABLE_UPDATES=1` and opencode with
+`OPENCODE_DISABLE_AUTOUPDATE=1`. `claude update`, `codex update`, and
 `opencode upgrade` route to the maintenance front instead:
 
 ```sh
@@ -305,11 +303,8 @@ cold first use. `claude install` and `opencode uninstall` are refused, because
 installer migration and shared-cache removal are not managed operations.
 
 Each install carries a receipt recording what was installed, from where, and
-how it was verified. Upstream tarballs that publish no digest (Cursor) are
-recorded as `tls-recorded`, because only the connection vouches for them.
+how it was verified.
 
-The container has no browser, so sign in with `NO_OPEN_BROWSER=1 agent login`
-and open the printed URL on the host. `agent status` says who you are.
 
 No Tor runs when the container opens. The image installs the binary only, a
 check that needs a live daemon starts and stops its own, and the in-tree onion
@@ -322,6 +317,7 @@ Use [`bin/update-pins.sh`](bin/update-pins.sh) to update a tool:
 ```sh
 .devcontainer/bin/update-pins.sh               # report pins vs upstream + submodule drift
 .devcontainer/bin/update-pins.sh bump <dep>    # rewrite the pin and everything restating it
+.devcontainer/bin/update-pins.sh bump pi=1.11.0   # take this version, not the newest
 .devcontainer/bin/update-pins.sh bump --safe   # bump everything outside the build graph
 ```
 
@@ -458,7 +454,6 @@ and Racket `compiled/` directories in the checkout.
 | `ZIG_LOCAL_PKG_DIR` | unset (image build uses a checkout `zig-pkg/`) | `zig-pkg` in the worktree's Docker volume |
 | `UV_CACHE_DIR` | unset | `tool/uv` on the host bind |
 | `CLAUDE_CONFIG_DIR` | `/home/vscode/.claude` | same host bind mount |
-| `CURSOR_CONFIG_DIR`, `CURSOR_DATA_DIR` | `/home/vscode/.cursor` | settings host bind. Linux tokens use `~/.config/cursor` |
 
 Rustup seeds the image under `/usr/local/cargo`. The first locked cargo build
 of an in-tree crate fills `cargo/` on the host bind, and later builds reuse it.
@@ -549,5 +544,4 @@ behavior tests run in `zig build infrastructure-check`.
 `test/tool-shared-cache.sh` runs by hand, because it proves the shared cache
 between two containers and needs a Docker host.
 
-Cursor users can enable Serena from [`.cursor/mcp.json`](../.cursor/mcp.json).
 The [Serena skill](../.agents/skills/serena/SKILL.md) covers project use.

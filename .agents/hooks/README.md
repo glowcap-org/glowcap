@@ -18,11 +18,9 @@ excludes, such as a generated file, is left alone.
 ## After an agent edit
 
 [`format-edited-file.sh`](format-edited-file.sh) formats the file named by a
-Cursor `afterFileEdit` or Claude `PostToolUse` event. An unfinished edit may
-fail to format. The edit has already happened, so the hook reports the
-formatter's message in the caller's non-blocking failure code: 2 for Claude,
-which shows it to the model, and 1 for Cursor, whose 2 means deny. The owning
-format check remains the gate.
+Claude `PostToolUse` event. An unfinished edit may fail to format. The edit has
+already happened, so the hook prints the formatter's message and exits 2, the
+code that shows it to the model. The owning format check remains the gate.
 
 ## Before a commit
 
@@ -49,7 +47,7 @@ still gate the change.
 ## Checks
 
 `zig build source-check` verifies the editor-hook wiring. `zig build
-infrastructure-check` exercises both event payloads, non-root invocation, Rust file isolation, Deno config discovery, and
+infrastructure-check` exercises the event payload, non-root invocation, Rust file isolation, Deno config discovery, and
 formatter failure behavior for the edit hook. It also commits in temporary
 repositories to cover the pre-commit hook, which Git skips when it is not executable: formatted blobs, one Deno scope per
 config, partial staging, a syntax error, a Markdown-only commit, and the

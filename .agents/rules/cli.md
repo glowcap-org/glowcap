@@ -1,6 +1,5 @@
 ---
 description: "Execution model: gates, the devcontainer front, generated state, and git posture."
-alwaysApply: true
 ---
 
 # glowcap — Execution Model

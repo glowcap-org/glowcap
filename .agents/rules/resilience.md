@@ -1,6 +1,5 @@
 ---
 description: "Resilience posture for untrusted inbound bytes and layer ownership."
-globs: src/ocapn/codec/**/*.zig, src/ocapn/engine/**/*.zig, src/ocapn/session/**/*.zig, src/net/**/*.zig, src/c_abi/**/*.zig
 paths:
   - "src/ocapn/codec/**/*.zig"
   - "src/ocapn/engine/**/*.zig"

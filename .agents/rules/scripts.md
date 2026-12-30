@@ -1,6 +1,5 @@
 ---
 description: "Committed helper scripts need one caller, one owner, a stable interface, and verification at the boundary they serve."
-globs: **/*.sh, glowcap, .agents/hooks/*, .agents/skills/**/bin/*, apps/**/scripts/**, tools/**/*.py, .devcontainer/**/*.py, ci/**/*.py, .devcontainer/bin/*
 paths:
   - "**/*.sh"
   - "glowcap"

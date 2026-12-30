@@ -3,7 +3,7 @@
 # Environment consistency is enforced by test/env-sync.sh at container open.
 # Gate: zig build check
 
-FROM debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 
 LABEL org.opencontainers.image.title="glowcap-dev:local" \
       org.opencontainers.image.description="glowcap-dev devcontainer: Zig, Goblins conformance, binding toolchains." \
@@ -26,8 +26,6 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     ZIG_GLOBAL_CACHE_DIR=/home/vscode/.cache/glowcap/tool/zig/0.17.1 \
     PLTUSERHOME=/opt/glowcap-racket-userhome \
     CLAUDE_CONFIG_DIR=/home/vscode/.claude \
-    CURSOR_CONFIG_DIR=/home/vscode/.cursor \
-    CURSOR_DATA_DIR=/home/vscode/.cursor \
     PATH=/home/vscode/.cache/glowcap/cargo/bin:/usr/local/cargo/bin:/usr/local/bin:${PATH}
 
 # `ripgrep` is a floor for the agent CLIs this container installs. Every one of
@@ -72,10 +70,8 @@ RUN groupadd --gid 1000 vscode \
      /home/vscode/.codex \
      /home/vscode/.config \
      /home/vscode/.config/agents \
-     /home/vscode/.config/cursor \
      /home/vscode/.config/gh \
      /home/vscode/.config/opencode \
-     /home/vscode/.cursor \
      /home/vscode/.local/share \
      /home/vscode/.local/share/opencode \
      /home/vscode/.local/state \

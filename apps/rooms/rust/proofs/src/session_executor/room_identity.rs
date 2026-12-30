@@ -7,7 +7,8 @@
 //! An imported entrance whose manager identity the held seat answers folds onto
 //! that seat's row, whichever directory each is held through, and one to another
 //! room, or from another server that claims the identity, keeps its own. A manager or
-//! moderator link for another room is refused. A foreign observer
+//! moderator link for another room is refused, and so is one from another server that
+//! answers this room's identity. A foreign observer
 //! reads the posting identity through the exact live seat's read facade.
 use super::*;
 use rooms_glowcap::client::workspace::Workspace;
@@ -207,7 +208,7 @@ pub(super) async fn run() {
 				client.session().send(&remote_sink, "seat", &[Argument::Reference(link)]).await.unwrap();
 				links.push(handed.borrow().clone().expect("the server handed the link"));
 			}
-			links_govern_this_room(&workspace, &original, &links).await;
+			links_govern_this_room(&workspace, &host, &original, &links).await;
 			drop(links);
 			stale_candidate(&workspace, &owner, &original, &seat_target, &reports).await;
 			let mut departed = original.clone();
@@ -403,16 +404,38 @@ async fn assert_not_held(workspace: &Workspace<Platform>, seat: custody::Coordin
 	}
 }
 
-/// A manager or moderator link is taken only for the room it governs. The
-/// links govern this room's manager, this room, and another room.
-async fn links_govern_this_room(workspace: &Workspace<Platform>, original: &Intent, links: &[Ref]) {
+/// A manager or moderator link is taken only for the room it governs, from the
+/// server that room is on. The links govern this room's manager, this room, and
+/// another room. An impostor's answer this room's identity word for word.
+async fn links_govern_this_room(workspace: &Workspace<Platform>, host: &Host, original: &Intent, links: &[Ref]) {
 	use rooms_application::{content::session::workspace::Conversation, room::authority::Refusal};
 	let [manager, moderator, foreign] = links else {
 		panic!("the fixture hands over three links")
 	};
-	for (role, own, mismatch) in [
-		(custody::Role::RoomControl, manager, Refusal::ManagerMismatch),
-		(custody::Role::RoomAccess, moderator, Refusal::StewardMismatch),
+	let impostor = Host::from_seed([126; 32]).unwrap();
+	let claims = |identity: &'static str| {
+		impostor
+			.spawn(move |verb, _| match verb {
+				Some("governs") => Ok(Argument::String(identity.into())),
+				verb => Err(format!("the impostor has no method {verb:?}")),
+			})
+			.unwrap()
+	};
+	let false_manager = Listing::reach(&impostor, host, "127.0.0.1:9163", &claims("manager-identity")).await;
+	let false_moderator = Listing::reach(&impostor, host, "127.0.0.1:9164", &claims("room-identity")).await;
+	for (role, own, mismatch, forged) in [
+		(
+			custody::Role::RoomControl,
+			manager,
+			Refusal::ManagerMismatch,
+			&false_manager.room,
+		),
+		(
+			custody::Role::RoomAccess,
+			moderator,
+			Refusal::StewardMismatch,
+			&false_moderator.room,
+		),
 	] {
 		let coordinate = requests::coordinate(role, 4);
 		let mut candidate = original.clone();
@@ -440,6 +463,15 @@ async fn links_govern_this_room(workspace: &Workspace<Platform>, original: &Inte
 		assert!(
 			refused.contains(&mismatch.to_string()),
 			"a {role:?} link for another room was refused as {refused}"
+		);
+		let refused = workspace
+			.validate_room_authority_imports(&[import(forged)], &candidate)
+			.await
+			.unwrap_err()
+			.to_string();
+		assert!(
+			refused.contains("does not reach this room's server"),
+			"an impostor's {role:?} link was refused as {refused}"
 		);
 	}
 }
