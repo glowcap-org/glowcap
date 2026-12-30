@@ -588,7 +588,8 @@ int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_
 int32_t glowcap_host_memory_progress(GlowcapHost *host, int64_t now_ms, int64_t *out_wait_ms);
 /* Read where this Host stands against its memory limit. *out_refusing is 1
    while the Host holds calls that start new work and refuses new sessions.
-   *out_sessions_held counts the sessions whose input waits for memory now.
+   *out_sessions_held counts the sessions that wait for memory now, with
+   input to read or output to send.
    *out_sessions_refused and *out_sessions_ended count the sessions refused as
    they opened and the sessions ended to give memory back, since the Host began.
    A Host with no limit reads zero for each. glowcap logs none of this. */

@@ -254,8 +254,10 @@ pub const HostSession = struct {
             host_memory.holdOutboundForRoom(self);
             return err;
         };
-        // From here the buffer was made, or nothing is left that needs one.
-        host_memory.bufferMade(self, .write_buffer);
+        // The wait for a write buffer is over once this take makes the one
+        // it needs or finds nothing that needs one.
+        var buffer_refused = false;
+        defer if (!buffer_refused) host_memory.bufferMade(self, .write_buffer);
         if (handshake) |wire| return wire;
         if (!channel.isOpen()) return null;
         const gpa = self.host.allocator;
@@ -268,6 +270,7 @@ pub const HostSession = struct {
             const freeing = host_memory.freeingWhileRefusing(self.host);
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
+                buffer_refused = true;
                 host_memory.holdOutboundForRoom(self);
                 return error.OutOfMemory;
             };

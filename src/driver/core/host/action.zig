@@ -239,6 +239,16 @@ pub fn liveHead(self: *Host) ?HostAction {
     return null;
 }
 
+/// Whether every action still queued is a dial. A dial frees no memory and
+/// a Host that refuses new work refuses it, so it is the one queued action
+/// that cannot be why memory is still held.
+pub fn onlyDialsQueued(self: *const Host) bool {
+    for (self.actions.unpopped()) |action| {
+        if (action != .dial and actionLive(self, action)) return false;
+    }
+    return true;
+}
+
 /// Whether a queued action still has work behind it. A gift request whose
 /// handoff settled, a dial whose pending row cannot begin, and a flush or
 /// close whose session was released are dead. Peek drops them by this
@@ -322,7 +332,7 @@ pub fn popAction(self: *Host) ?HostAction {
 pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // Held input wakes when the caller's own frees made its room, and again
     // when the pump below did, so the drain that follows finds its flush.
-    host_memory.endLargestIfDue(self, liveHead(self) == null);
+    host_memory.endLargestIfDue(self);
     host_memory.wakeHeld(self);
     defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more

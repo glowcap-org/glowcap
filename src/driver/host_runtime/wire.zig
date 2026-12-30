@@ -167,8 +167,11 @@ pub const Wire = struct {
 
         /// Park the `len` bytes read into `buffer` (`chunkOffset`) behind what
         /// is parked, by keeping `buffer` itself. This is how a wire holds a
-        /// chunk memory refused, so it allocates nothing. `buffer` came from
-        /// `allocator` and holds every parked byte with room to spare.
+        /// chunk memory refused, so it needs no allocation. `buffer` came from
+        /// `allocator` and holds every parked byte with room to spare. A
+        /// buffer left more than half empty is traded for one of the bytes
+        /// held when memory allows, so many held wires do not take the room
+        /// the next read needs.
         pub fn adoptChunk(
             link: *Link,
             allocator: std.mem.Allocator,
@@ -184,7 +187,8 @@ pub const Wire = struct {
             @memcpy(buffer[0..held], link.parked.items);
             link.parked.deinit(allocator);
             link.parked = .fromOwnedSlice(buffer);
-            link.parked.shrinkRetainingCapacity(total);
+            if (total > buffer.len / 2) return link.parked.shrinkRetainingCapacity(total);
+            link.parked.shrinkAndFree(allocator, total);
         }
 
         /// The packets a message-framed wire parked, oldest first. Each

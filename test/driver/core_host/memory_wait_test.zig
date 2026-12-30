@@ -312,6 +312,12 @@ test "a sealed frame the Host had no memory to seal ends its wait when it leaves
         for (0..2) |_| try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
         try std.testing.expect(kept.b.room.awaits_room and kept.b.room.wait == Wait.of(.none, .none, .since));
         try std.testing.expect(server.progressMemory(1_000) > 0);
+        // A refusal after the wait was measured leaves it measured, so a
+        // frame that never fits runs the patience out.
+        const measured = kept.b.room.wait;
+        try std.testing.expect(measured != Wait.of(.none, .none, .since));
+        try std.testing.expectError(error.OutOfMemory, kept.b.takeOutbound());
+        try std.testing.expect(kept.b.room.wait == measured);
 
         // The Host still refuses new work, and the frame now fits and leaves.
         try limit.setLimits(.{ .soft = 1, .hard = full + fixture.band, .limit = full + 2 * fixture.band });

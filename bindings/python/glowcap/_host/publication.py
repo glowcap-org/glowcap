@@ -47,7 +47,7 @@ class MemoryStanding(NamedTuple):
     refusing: bool
     """The Host holds calls that start new work and refuses new sessions."""
     sessions_held: int
-    """Sessions whose input waits for memory now."""
+    """Sessions that wait for memory now, with input to read or output to send."""
     sessions_refused: int
     """Sessions refused as they opened, since the Host began."""
     sessions_ended: int

@@ -39,7 +39,7 @@ export function machineMemoryShare(percent: number): number {
 export interface MemoryStanding {
 	/** The Host holds calls that start new work and refuses new sessions. */
 	refusing: boolean;
-	/** Sessions whose input waits for memory now. */
+	/** Sessions that wait for memory now, with input to read or output to send. */
 	sessionsHeld: number;
 	/** Sessions refused as they opened, since the Host began. */
 	sessionsRefused: bigint;

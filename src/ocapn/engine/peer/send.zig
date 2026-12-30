@@ -173,9 +173,6 @@ pub fn takeOutbound(self: *Peer) ?foundation.Frame {
     return taken.frame;
 }
 
-/// `takeOutbound` for a caller that also needs to know whether the partner is
-/// owed the frame. The drain lowers the queued bytes, so it can end a relief
-/// latch (`budget.releaseDrained`).
 /// The byte length of the frame `takeEncoded` hands out next, or null. A
 /// caller that wraps the frame allocates the wrapping before it takes it.
 pub fn nextEncodedLen(self: *const Peer) ?usize {
@@ -183,6 +180,9 @@ pub fn nextEncodedLen(self: *const Peer) ?usize {
     return next.frame.bytes().len;
 }
 
+/// `takeOutbound` for a caller that also needs to know whether the partner is
+/// owed the frame. The drain lowers the queued bytes, so it can end a relief
+/// latch (`budget.releaseDrained`).
 pub fn takeEncoded(self: *Peer) ?peer_outbound.EncodedFrame {
     const taken = self.outbound.pop(self.allocator) orelse return null;
     outbound_budget.releaseDrained(self);

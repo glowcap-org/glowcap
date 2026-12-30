@@ -220,6 +220,50 @@ law a_stop_leaves_no_wait:
   for +wait: Wait
   {step(wait, Stopped{}) == Waits{Clear{}, Clear{}, Clear{}} : Wait}
 
+# A take of a sealed session's output asks for one buffer, for a handshake
+# frame or for the wire form of the next frame. What the take says to the
+# wait is its outcome and nothing else.
+type Take is Data:
+  HandshakeRefused{}
+  FrameRefused{}
+  BufferMade{}
+  NothingQueued{}
+
+def taken(take: Take) -> Happening:
+  match take:
+    case HandshakeRefused{}: Refused{Writes{}}
+    case FrameRefused{}: Refused{Writes{}}
+    case BufferMade{}: Ended{Writes{}}
+    case NothingQueued{}: Ended{Writes{}}
+
+type RefusedTake is Data:
+  AtHandshake{}
+  AtFrame{}
+
+def refused_take(take: RefusedTake) -> Take:
+  match take:
+    case AtHandshake{}: HandshakeRefused{}
+    case AtFrame{}: FrameRefused{}
+
+def retaken(takes: List<&2, RefusedTake>, rest: List<&2, Happening>) -> List<&2, Happening>:
+  match takes:
+    case Nil{}: rest
+    case take <> more: taken(refused_take(take)) <> retaken(more, rest)
+
+# Output that never fits runs its patience out, however often the Host
+# offers the take again before and after the boundary.
+law a_take_that_stays_refused_runs_out:
+  for +mark: Mark
+  for +first: RefusedTake
+  for +before: List<&2, RefusedTake>
+  for +after: List<&2, RefusedTake>
+  {follow_all(retaken(before, Measured{} <> retaken(after, Nil{})), follow(mark, Writes{}, taken(refused_take(first))), Writes{}) == Through{} : Mark}
+
+# A take that makes its buffer, or finds nothing that needs one, ends the wait.
+law a_take_that_is_served_ends_its_wait:
+  for +mark: Mark
+  {follow(mark, Writes{}, taken(BufferMade{})) == follow(mark, Writes{}, taken(NothingQueued{})) : Mark}
+
 # The Host offers held input again at a pace while it holds any, whether or
 # not its limit still refuses. `Untimed` is no time, `At` a time to wake at,
 # and `Due` a drain owed now.
@@ -252,3 +296,82 @@ law held_input_always_has_a_time:
   for +now: Nat
   for +pace: Nat
   {has_time(offer_after(True{}, offer, now, pace)) == True{} : Bool}
+
+# Once a wait runs out, the Host owes an ending. A drain first offers held
+# input once more, and then ends a session unless an action is queued that
+# may be an offer its embedder has not made. A dial is no such action: it
+# waits for the same memory.
+type Queued is Data:
+  DialQueued{}
+  EffectQueued{}
+
+type Ending is Data:
+  NoEnding{}
+  EndOwed{}
+  EndOffered{}
+
+type Drained is Data:
+  Kept{ending: Ending}
+  EndedOne{}
+
+def dials(count: Nat) -> List<&2, Queued>:
+  match count:
+    case 0n: Nil{}
+    case 1n+more: DialQueued{} <> dials(more)
+
+def then_queued(+before: List<&2, Queued>, after: List<&2, Queued>) -> List<&2, Queued>:
+  match before:
+    case Nil{}: after
+    case action <> rest: action <> then_queued(rest, after)
+
+def only_dials(+queue: List<&2, Queued>) -> Bool:
+  match queue:
+    case Nil{}: True{}
+    case DialQueued{} <> rest: only_dials(rest)
+    case EffectQueued{} <> rest: False{}
+
+def settle(quiet: Bool, ending: Ending) -> Drained:
+  match quiet:
+    case True{}: EndedOne{}
+    case False{}: Kept{ending}
+
+# One drain. `takes` says a session took the offer of its held input.
+def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
+  match ending takes:
+    case NoEnding{} _: Kept{NoEnding{}}
+    case EndOwed{} True{}: Kept{EndOffered{}}
+    case EndOwed{} False{}: settle(only_dials(queue), EndOwed{})
+    case EndOffered{} _: settle(only_dials(queue), EndOffered{})
+
+def drain_again(drained: Drained, takes: Bool, queue: List<&2, Queued>) -> Drained:
+  match drained:
+    case Kept{ending}: drain(ending, takes, queue)
+    case EndedOne{}: EndedOne{}
+
+def is_kept(drained: Drained) -> Bool:
+  match drained:
+    case Kept{_}: True{}
+    case EndedOne{}: False{}
+
+# An ending owed is made by the second drain when nothing but dials is
+# queued, however many, and whether or not held input took its offer.
+law an_ending_owed_is_made_by_the_second_drain_past_any_dials:
+  for +first_takes: Bool
+  for +later_takes: Bool
+  for +first: Nat
+  for +later: Nat
+  {drain_again(drain(EndOwed{}, first_takes, dials(first)), later_takes, dials(later)) == EndedOne{} : Drained}
+
+# No session is ended while an action other than a dial is queued.
+law no_session_ends_ahead_of_a_queued_effect:
+  for +ending: Ending
+  for +takes: Bool
+  for +count: Nat
+  for +rest: List<&2, Queued>
+  {is_kept(drain(ending, takes, then_queued(dials(count), EffectQueued{} <> rest))) == True{} : Bool}
+
+# A Host that owes no ending ends no session.
+law nothing_owed_ends_no_session:
+  for +takes: Bool
+  for +queue: List<&2, Queued>
+  {drain(NoEnding{}, takes, queue) == Kept{NoEnding{}} : Drained}

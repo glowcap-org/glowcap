@@ -9,6 +9,8 @@ const glowcap = @import("glowcap");
 const driver = glowcap.driver;
 const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
 const Rig = @import("pressure_rig.zig").Rig;
+const open_fixture = @import("open_fixture.zig");
+const DialingResident = @import("../host_runtime_multiplexed/residents.zig").AcceptOwnershipResident;
 
 const disabled = std.math.maxInt(usize);
 
@@ -137,21 +139,24 @@ test "a runtime under a memory limit holds calls on their wire at the soft limit
         const band = roomy.hard - roomy.soft;
         const held = memory.allocated();
         const session_held = Host.sessionHeldBytes(rig.session);
-        try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+        try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
         try std.testing.expect(wire.memory_retry_due_ms != null);
         try std.testing.expect(!wire.closed);
-        try std.testing.expectEqual(held, memory.allocated());
-        // The wire kept the read buffer, and the session is counted with it.
+        // The wire keeps the bytes it holds and gives back the rest of the
+        // buffer they were read into. The session is counted with them.
         try std.testing.expect(wire.link.parked.capacity != 0);
+        try std.testing.expect(wire.link.parked.capacity <= 2 * wire.link.parked.items.len);
+        const holding = memory.allocated();
+        try std.testing.expect(holding < held);
         try std.testing.expectEqual(session_held + wire.link.parked.capacity, Host.sessionHeldBytes(rig.session));
         try std.testing.expectEqual(@as(usize, 0), rig.resident.written.items.len);
         // A limit that stays asks once per interval and keeps the wire.
         rig.clock.advanceMs(driver.memory_retry_ms);
         _ = try rig.stepQuiet();
         try std.testing.expect(!wire.closed);
-        try std.testing.expectEqual(held, memory.allocated());
+        try std.testing.expectEqual(holding, memory.allocated());
 
         try rig.runtime.core.setMemoryLimits(roomy);
         for (0..8) |_| {
@@ -218,7 +223,7 @@ test "a wire held at the memory limit closes at the end of stream deadline once 
         const held = memory.allocated();
         // The Host waits on refused input longer than on an ended stream.
         rig.runtime.core.opts.memory_patience_ms = 4 * driver.transport_close_ms;
-        try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+        try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
         rig.resident.offer(rig.packets.items);
         for (0..3) |_| _ = try rig.step();
         try std.testing.expect(rig.wire().memory_retry_due_ms != null);
@@ -293,25 +298,47 @@ test "a runtime never reports memory work due that its next step cannot run" {
 }
 
 test "a runtime ends the session whose input stays refused for as long as its Host is set to wait" {
+    try endsAfterPatience(.nothing_queued);
+}
+
+test "a dial that waits for the same memory does not keep the runtime from ending a session" {
+    try endsAfterPatience(.dial_queued);
+}
+
+fn endsAfterPatience(queue: enum { nothing_queued, dial_queued }) !void {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;
     const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
     const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
     var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
+    var dialing = try DialingResident.init();
+    defer dialing.deinit();
     const rig = try Rig.build(allocator, .{
         .fetches = 3,
         .memory = &memory,
         .clock_step_ns = std.time.ns_per_us,
     });
     defer rig.destroy();
+    _ = try rig.runtime.addResident(
+        .{ .symbol = open_fixture.transport, .designator_scheme = .address },
+        dialing.multiplexedResident(),
+    );
     const band = roomy.hard - roomy.soft;
     const held = memory.allocated();
     const patience_ms = 4 * driver.memory_retry_ms;
     rig.runtime.core.opts.memory_patience_ms = patience_ms;
-    try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
+    try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
     rig.resident.offer(rig.packets.items);
     for (0..3) |_| _ = try rig.step();
     try std.testing.expect(rig.wire().session.room.wait.isDue());
+    // A dial opens a session, which a Host that refuses new work refuses,
+    // so the runtime offers it again for as long as the limit stays.
+    if (queue == .dial_queued) {
+        const refused = rig.runtime.core.memoryStanding().counts.sessions_refused;
+        _ = try rig.runtime.core.enlivenSelectOrDial(.{ .peer = open_fixture.Fixture.locator(), .swissnum = "widget" });
+        _ = try rig.step();
+        try std.testing.expect(rig.runtime.core.memoryStanding().counts.sessions_refused > refused);
+    }
 
     // The limit stays. Until the wait has passed the runtime keeps the wire.
     for (0..3) |_| {

@@ -14,6 +14,7 @@ const engine = @import("engine");
 
 const host_mod = @import("../host.zig");
 const admission = @import("admission.zig");
+const host_action = @import("action.zig");
 const host_pump = @import("pump.zig");
 const vocab = @import("../vocab.zig");
 const stream_feed = @import("session/stream_feed.zig");
@@ -319,9 +320,8 @@ fn patienceDueMs(host: *const Host) ?i64 {
 /// first, so its CLOSE never waits behind work that is short of memory.
 /// What it held comes back as its embedder releases it, so no other session
 /// is ended before that release, and every session's wait starts over.
-/// `quiet` says no action waits for the embedder. Top-level, at an action
-/// drain.
-pub fn endLargestIfDue(host: *Host, quiet: bool) void {
+/// Top-level, at an action drain.
+pub fn endLargestIfDue(host: *Host) void {
     if (host.memory_state.end == .no) return;
     // Input the Host holds is offered once more first, so no session is
     // ended for input that can be read by now. When a session takes the
@@ -333,8 +333,9 @@ pub fn endLargestIfDue(host: *Host, quiet: bool) void {
             return;
         }
     }
-    // An action still queued may be an offer its embedder has not made.
-    if (!quiet) return;
+    // An action still queued may be an offer its embedder has not made. A
+    // dial is none: it waits for the same memory, so it ends no wait.
+    if (!host_action.onlyDialsQueued(host)) return;
     host.memory_state.end = .no;
     host.memory_state.wait_since_ms = null;
     const refuses = refusing(host);
@@ -436,7 +437,7 @@ pub const Standing = struct {
     limits: ?Allocator.Limits,
     /// The Host holds calls that start new work and refuses new sessions.
     refusing: bool,
-    /// Sessions whose input waits for memory now.
+    /// Sessions that wait for memory now, with input to read or output to send.
     sessions_held: u32,
     counts: Counts,
 };
@@ -446,7 +447,7 @@ pub fn standing(host: *const Host) Standing {
     var held: u32 = 0;
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
-        if (session.*.room.awaits_room and session.*.canServeInput()) held += 1;
+        if (waitsForRoom(session.*) and session.*.canServeInput()) held += 1;
     }
     const memory = host.memory;
     return .{

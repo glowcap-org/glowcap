@@ -273,3 +273,87 @@ def L.held_input_always_has_a_time(offer, now, pace):
     case L.Untimed{}: {==}
     case L.At{+due}: a_reached_time_is_a_time(Nat.is_le(due, now), due)
     case L.Due{}: {==}
+
+law dials_settle_an_ending:
+  for +count: Nat
+  for +ending: L.Ending
+  {L.settle(L.only_dials(L.dials(count)), ending) == L.EndedOne{} : L.Drained}
+
+def dials_settle_an_ending(count, ending):
+  match count:
+    case 0n: {==}
+    case 1n+more: dials_settle_an_ending(more, ending)
+
+law dials_settle_an_ending_drained_again:
+  for +count: Nat
+  for +takes: Bool
+  for +queue: List<&2, L.Queued>
+  {L.drain_again(L.settle(L.only_dials(L.dials(count)), L.EndOwed{}), takes, queue) == L.EndedOne{} : L.Drained}
+
+def dials_settle_an_ending_drained_again(count, takes, queue):
+  match count:
+    case 0n: {==}
+    case 1n+more: dials_settle_an_ending_drained_again(more, takes, queue)
+
+def L.an_ending_owed_is_made_by_the_second_drain_past_any_dials(first_takes, later_takes, first, later):
+  match first_takes later_takes:
+    case True{} True{}: dials_settle_an_ending(later, L.EndOffered{})
+    case True{} False{}: dials_settle_an_ending(later, L.EndOffered{})
+    case False{} _: dials_settle_an_ending_drained_again(first, later_takes, L.dials(later))
+
+law an_effect_behind_dials_keeps_the_ending:
+  for +count: Nat
+  for +rest: List<&2, L.Queued>
+  for +ending: L.Ending
+  {L.is_kept(L.settle(L.only_dials(L.then_queued(L.dials(count), L.EffectQueued{} <> rest)), ending)) == True{} : Bool}
+
+def an_effect_behind_dials_keeps_the_ending(count, rest, ending):
+  match count:
+    case 0n: {==}
+    case 1n+more: an_effect_behind_dials_keeps_the_ending(more, rest, ending)
+
+def L.no_session_ends_ahead_of_a_queued_effect(ending, takes, count, rest):
+  match ending takes:
+    case L.NoEnding{} _: {==}
+    case L.EndOwed{} True{}: {==}
+    case L.EndOwed{} False{}: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOwed{})
+    case L.EndOffered{} _: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOffered{})
+
+def L.nothing_owed_ends_no_session(takes, queue):
+  {==}
+
+law a_refused_take_keeps_a_measured_wait:
+  for +takes: List<&2, L.RefusedTake>
+  {L.follow_all(L.retaken(takes, Nil{}), L.Through{}, L.Writes{}) == L.Through{} : L.Mark}
+
+def a_refused_take_keeps_a_measured_wait(takes):
+  match takes:
+    case Nil{}: {==}
+    case L.AtHandshake{} <> more: a_refused_take_keeps_a_measured_wait(more)
+    case L.AtFrame{} <> more: a_refused_take_keeps_a_measured_wait(more)
+
+law a_wait_begun_is_measured_past_refused_takes:
+  for +before: List<&2, L.RefusedTake>
+  for +after: List<&2, L.RefusedTake>
+  for +mark: L.Mark
+  {L.follow_all(L.retaken(before, L.Measured{} <> L.retaken(after, Nil{})), L.refused(True{}, mark), L.Writes{}) == L.Through{} : L.Mark}
+
+def a_wait_begun_is_measured_past_refused_takes(before, after, mark):
+  match before mark:
+    case Nil{} L.Clear{}: a_refused_take_keeps_a_measured_wait(after)
+    case Nil{} L.Since{}: a_refused_take_keeps_a_measured_wait(after)
+    case Nil{} L.Through{}: a_refused_take_keeps_a_measured_wait(after)
+    case L.AtHandshake{} <> more L.Clear{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Since{})
+    case L.AtHandshake{} <> more L.Since{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Since{})
+    case L.AtHandshake{} <> more L.Through{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Through{})
+    case L.AtFrame{} <> more L.Clear{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Since{})
+    case L.AtFrame{} <> more L.Since{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Since{})
+    case L.AtFrame{} <> more L.Through{}: a_wait_begun_is_measured_past_refused_takes(more, after, L.Through{})
+
+def L.a_take_that_stays_refused_runs_out(mark, first, before, after):
+  match first:
+    case L.AtHandshake{}: a_wait_begun_is_measured_past_refused_takes(before, after, mark)
+    case L.AtFrame{}: a_wait_begun_is_measured_past_refused_takes(before, after, mark)
+
+def L.a_take_that_is_served_ends_its_wait(mark):
+  {==}

@@ -122,7 +122,7 @@
   bytes)
 
 ;; Where the Host stands against its memory limit, as four values: whether
-;; it refuses new work, the sessions whose input waits for memory now, and
+;; it refuses new work, the sessions that wait for memory now to be read or to send, and
 ;; the sessions it has refused as they opened and ended to give memory back.
 (define (host-memory-standing m)
   (call-with-host m

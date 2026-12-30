@@ -21,7 +21,7 @@ pub struct Host {
 pub struct MemoryStanding {
 	/// The Host holds calls that start new work and refuses new sessions.
 	pub refusing: bool,
-	/// Sessions whose input waits for memory now.
+	/// Sessions that wait for memory now, with input to read or output to send.
 	pub sessions_held: u32,
 	/// Sessions refused as they opened, since the Host began.
 	pub sessions_refused: u64,
