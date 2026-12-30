@@ -24,6 +24,7 @@ const expectError = std.testing.expectError;
 
 const fixture = @import("memory_limit_fixture.zig");
 const band = fixture.band;
+const wide_cap = fixture.wide_cap;
 const roomy = fixture.roomy;
 const refusingFrom = fixture.refusingFrom;
 
@@ -296,14 +297,15 @@ test "limits with too little room for a frame are refused" {
     var limit = try pressure.Allocator.init(std.testing.allocator, refusingFrom(m));
     var host = limited(&limit, 0x86);
     defer host.deinit();
-    try expectError(error.InvalidMemoryLimit, host.setSessionLimits(frame_cap + 1, null, null, null, null));
-    try host.setSessionLimits(frame_cap - 1, null, null, null, null);
+    // A frame cap that needs more pools needs more room than these limits keep.
+    try expectError(error.InvalidMemoryLimit, host.setSessionLimits(wide_cap, null, null, null, null));
+    try host.setSessionLimits(frame_cap / 2, null, null, null, null);
     try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m, .limit = m + band }));
     try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m + frame_cap, .limit = m + frame_cap + band }));
     try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m + band, .limit = m + band }));
-    const held = try limit.allocator().alloc(u8, 2 * band);
+    const held = try limit.allocator().alloc(u8, 3 * band);
     defer limit.allocator().free(held);
-    try expectError(error.MemoryLimitBelowUse, host.setMemoryLimits(.{ .soft = 1, .hard = band + 1, .limit = 2 * band - 1 }));
+    try expectError(error.MemoryLimitBelowUse, host.setMemoryLimits(.{ .soft = 1, .hard = band + 1, .limit = 2 * band + 1 }));
     // The least limit is the first one the Host takes.
     try expectError(error.MemoryLimitBelowUse, host.setMemoryLimit(host.leastMemoryLimit().? - 1));
     try host.setMemoryLimit(host.leastMemoryLimit().?);
@@ -314,31 +316,6 @@ test "limits with too little room for a frame are refused" {
     defer plain.deinit();
     try expectError(error.MemoryNotCounted, plain.setMemoryLimits(roomy));
     try expectError(error.MemoryNotCounted, plain.setMemoryLimit(1 << 30));
-}
-
-test "a memory limit keeps room for the largest frame an open session may send" {
-    var limit = try pressure.Allocator.init(std.testing.allocator, roomy);
-    {
-        var host = limited(&limit, 0x97);
-        defer host.deinit();
-        _ = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
-        // The session keeps the cap it was made with.
-        try host.setSessionLimits(frame_cap - 1, null, null, null, null);
-        const m = limit.allocated() + 1;
-        const lowered = Host.memoryBandFor(frame_cap - 1);
-        try expectError(error.InvalidMemoryLimit, host.setMemoryLimits(.{ .soft = m, .hard = m + lowered, .limit = m + 2 * lowered }));
-        try host.setMemoryLimits(refusingFrom(m));
-        // Limits made from one number keep that same room.
-        try host.setMemoryLimit(m + 2 * band);
-        try expectEqual(refusingFrom(m), limit.limitsNow().?);
-        try expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * band));
-        try expectEqual(refusingFrom(m), limit.limitsNow().?);
-        // No number removes the limit, and the Host still counts.
-        try host.setMemoryLimit(null);
-        try expectEqual(null, limit.limitsNow());
-        try std.testing.expect(limit.allocated() != 0);
-    }
-    try expectEqual(0, limit.allocated());
 }
 
 /// Open one session pair and bring it to rest with the acceptor allowed

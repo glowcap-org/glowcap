@@ -112,7 +112,7 @@ const Behind = struct {
 fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, started: bool, frees: ?usize, behind: Behind) error{OutOfMemory}!Sorted {
     const memory = host_memory.refusing(session.host) orelse return .serve;
     const limits = memory.limitsNow() orelse return .serve;
-    if (memory.allocated() -| behind.kept < limits.soft) return .serve;
+    if (memory.inUse() -| behind.kept < limits.soft and memory.places(session.served.port.peer.limits().max_frame_bytes)) return .serve;
     const peer = session.served.port.peer;
     const cap = peer.limits().max_frame_bytes;
     const begun = switch (peer.classifyInbound(frame)) {

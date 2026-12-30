@@ -6,6 +6,9 @@ const Host = glowcap.driver.core.Host;
 
 /// The least room the Host keeps between two limits for the frame cap.
 pub const band = Host.memoryBandFor(harness.frame_cap);
+/// A frame cap whose two frames need a pool each, so its limits keep more
+/// room than `harness.frame_cap`'s.
+pub const wide_cap = 40_000;
 /// Limits far above anything a test allocates.
 pub const roomy = Host.memoryLimitsUnder(1 << 30, harness.frame_cap) catch unreachable;
 

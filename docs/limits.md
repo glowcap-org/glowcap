@@ -99,20 +99,23 @@ allocated from a heap of its own.
 
 | Share | Memory patience | Quiet calls answered | Slowest quiet call | Sessions ended | Sessions refused | Most the container held |
 | --- | --- | --- | --- | --- | --- | --- |
-| 25% | 2 s | 133 | 1 ms | 3 | 93 | 22 MB |
-| 50% | 250 ms | 148 | 3 ms | 88 | 2 | 38 MB |
-| 50% | 2 s | 148 | 1 ms | 17 | 5 | 37 MB |
-| 50% | 8 s | 148 | 1 ms | 3 | 1 | 38 MB |
-| 60% | 2 s | 148 | 1 ms | 4 | 1 | 45 MB |
-| 75% | 2 s | 148 | 1 ms | 6 | 1 | 54 MB |
+| 25% | 2 s | 135 | 1.8 s | 18 | 86 | 22 MB |
+| 50% | 250 ms | 148 | 249 ms | 111 | 5 | 41 MB |
+| 50% | 2 s | 141 | 2.0 s | 17 | 197 | 38 MB |
+| 50% | 8 s | 116 | 1 ms | 3 | 34 | 39 MB |
+| 60% | 2 s | 127 | 3.7 s | 17 | 88 | 45 MB |
+| 75% | 2 s | 148 | 1 ms | 17 | 4 | 55 MB |
 
-The quiet partner's calls were answered within three milliseconds in every
-run, because a small call fits in memory the heap already holds while a
-flooding partner's next table does not. The heap held less than the Host's
-limit throughout. A short patience ends more flooding sessions, and a long
-one lets them wait. The container held four to six megabytes more than the
-limit, which is the rest of the process, so leave that much room beside
-the Host.
+Half of the quiet partner's calls were answered in under a millisecond in
+every run. A call that arrives while the Host is at its soft limit is held
+with the rest, so the slowest waited about one memory patience, and nearly
+two in one run. A partner that opens while the Host is there is refused
+and tries again, which is why the longest patience answered the fewest
+calls. The heap held less than the Host's limit throughout, and no
+session of the quiet partner was lost. A short patience ends more flooding
+sessions, and a long one lets them wait. The container held five to seven
+megabytes more than the limit, which is the rest of the process, so leave
+that much room beside the Host.
 
 ## The allocator under a limit
 
@@ -125,19 +128,32 @@ and was ended by the kernel at a 50% share.
 
 So a limited Host allocates from a heap of its own, `pressure.Heap`. One
 Host owns it and uses it on one thread. Memory a session frees serves the
-next allocation of any size, and what the Host no longer needs goes back
-to the operating system. Over this heap the Host counts what each block
+next allocation of any size. The heap keeps the pools its recent peak used,
+so use that rises and falls takes nothing from the operating system, and
+it gives them back as later frees go by and when a session ends.
+
+Over this heap the Host counts what each block
 takes in it, and the heap holds no more than the hard limit, or the limit
 above it while the Host frees. So the limit bounds what the process pays
 for the Host, even against a partner that leaves one small block in every
 pool to keep the pools from going back. The heap refuses the pool that
 would pass the limit, and work that fits in the pools it holds goes on.
 
-A call on this heap took three percent longer than a call on
+The Host treats that refusal as the limit's own. The soft limit is
+measured against the pools the heap has in use, and an allocation the heap
+has no place for is remembered until one as large is made. So a partner
+that pins pools meets the same hold, the same memory patience and the same
+ending as one that fills tables. A new limit below the pools in use is
+refused, and the least limit the Host reports includes them. The Host ends
+the session that asked for the most bytes, which may not be the one whose
+blocks pin the most pools.
+
+A call on this heap took two percent less time than a call on
 `std.heap.smp_allocator`. Allocating and freeing a session's blocks with no
-Host around them took 88 ns a block on the heap and 33 ns on
-`std.heap.smp_allocator`, because the heap joins each freed block to its
-neighbors and checks it first.
+Host around them took 29 ns a block on the heap and 33 ns on
+`std.heap.smp_allocator`. A freed block is kept as it is for the next
+allocation of its size, and is joined to its neighbors only when another
+size needs the room.
 
 A Host made through the C header has one unless its context carries an
 allocator of the caller's own, which the Host then uses exactly as it was

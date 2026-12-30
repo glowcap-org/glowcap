@@ -16,6 +16,8 @@ pub const child_slack: usize = if (builtin.target.cpu.arch.isWasm()) unit else 0
 pub const pool_len: usize = pool_unit - child_slack;
 /// The multiple a large block's pool is a size of.
 pub const large_unit: usize = 4096;
+/// Freed blocks below this size are kept unjoined, listed by size.
+pub const kept_limit: usize = 4096;
 /// Sizes below this have one class for each `unit`.
 pub const linear_limit: usize = 512;
 pub const second_level_bits = 5;
@@ -37,31 +39,40 @@ pub const Block = extern struct {
     /// one `unit` on every target.
     before: ?*Block align(unit),
     /// The bytes after this header, with `free_bit` set while they are free,
-    /// `large_bit` set for a block with a pool to itself and `lent_bit` set
-    /// while the block is lent. The block that ends a pool has none and is
-    /// never free.
+    /// `large_bit` set for a block with a pool to itself, `lent_bit` set
+    /// while the block is lent and `kept_bit` set while the heap keeps the
+    /// freed block for the next allocation of its size. The block that ends
+    /// a pool has none and is never free.
     tagged_size: usize,
 
     pub const free_bit: usize = 1;
     pub const large_bit: usize = 2;
     pub const lent_bit: usize = 4;
-    pub const flags: usize = free_bit | large_bit | lent_bit;
+    pub const kept_bit: usize = 8;
+    pub const flags: usize = free_bit | large_bit | lent_bit | kept_bit;
     pub const header: usize = @sizeOf(Block);
     /// The least block that can stand alone: a header and its free links.
     pub const least: usize = header + @sizeOf(Links);
 
     pub const Links = extern struct { next: ?*Block, prev: ?*Block };
 
+    /// The size and flags. A lent block's holder clears its lent bit on
+    /// another thread while the owner reads the block beside it, so the
+    /// owner reads the word whole.
+    pub fn tagged(self: *const Block) usize {
+        return @atomicLoad(usize, &self.tagged_size, .monotonic);
+    }
+
     pub fn size(self: *const Block) usize {
-        return self.tagged_size & ~flags;
+        return self.tagged() & ~flags;
     }
 
     pub fn isFree(self: *const Block) bool {
-        return self.tagged_size & free_bit != 0;
+        return self.tagged() & free_bit != 0;
     }
 
     pub fn isLarge(self: *const Block) bool {
-        return self.tagged_size & large_bit != 0;
+        return self.tagged() & large_bit != 0;
     }
 
     pub fn bytes(self: *Block) [*]align(unit) u8 {
@@ -89,7 +100,14 @@ pub const Pool = extern struct {
     tag: usize,
     /// The alignment the child allocated this pool at.
     alignment: usize,
-    reserved: usize = 0,
+    /// The small blocks of this pool in use or lent. A pool with none is
+    /// empty, whatever its free and kept blocks look like.
+    live: usize = 0,
+    /// The next pool in the heap's list of pools that were empty when
+    /// listed, while `listed` is set. A pool put back in use stays listed
+    /// until the list reaches it.
+    empty_next: ?*Pool = null,
+    listed: usize = 0,
 
     pub const header: usize = @sizeOf(Pool);
 
@@ -124,6 +142,15 @@ pub fn searchSize(size: usize) usize {
     if (size < linear_limit) return size;
     const top = std.math.log2_int(usize, size);
     return size + (@as(usize, 1) << (top - second_level_bits)) - 1;
+}
+
+/// The bytes of a pool a free block and its header take when the search is
+/// sure to give that block to an allocation of `len` bytes. The search
+/// starts from the next class up, so a free block that only just holds the
+/// allocation can be passed over.
+pub fn sureRoom(len: usize) usize {
+    const size = sizeFor(len) orelse return std.math.maxInt(usize);
+    return searchSize(size) +| Block.header;
 }
 
 /// Whether a block of `size` bytes is what an allocation of `len` bytes

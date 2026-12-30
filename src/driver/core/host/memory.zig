@@ -30,18 +30,36 @@ const Allocator = foundation.pressure.Allocator;
 /// fits where they were (`servingFits`). A release read at the hard limit
 /// is copied the same way above it. What a handler allocates beyond its
 /// reply comes on top, so an embedder sizes the room for its own handlers.
+///
+/// The room is what a `pressure.Heap` takes from the system to hold those
+/// blocks in pools none of them shares with anything else: one pool when
+/// both frames and the head fit in it, a pool for each when they do not,
+/// and for a frame too large for a pool, the pool it has to itself.
 pub fn memoryBandFor(max_frame_bytes: usize) u64 {
+    const pool = foundation.pressure.heap_pool_unit;
     const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
-    return 2 *| @as(u64, max_frame_bytes) +| head;
+    const frame: u64 = foundation.pressure.heap_cost(max_frame_bytes, .of(usize));
+    if (frame > pool) return 2 *| frame +| pool;
+    // Each is counted as the free block the heap's search is sure to give it.
+    const together = 2 *| foundation.pressure.heap_sure_room(max_frame_bytes) +| foundation.pressure.heap_sure_room(head);
+    return if (together <= foundation.pressure.heap_pool_room) pool else 3 * pool;
+}
+
+/// The room a Host needs under its hard limit to copy a frame of
+/// `frame_bytes` and hold that copy beside a reply as large as a frame.
+pub fn servingRoomFor(max_frame_bytes: usize, frame_bytes: usize) u64 {
+    const cost = foundation.pressure.heap_cost;
+    return memoryBandFor(max_frame_bytes) - cost(max_frame_bytes, .of(usize)) +| cost(frame_bytes, .of(usize));
 }
 
 /// Whether a Host that holds what `memory` counts can copy a frame of
 /// `frame_bytes` and then, with `frees` bytes given back, hold that copy
-/// beside a reply as large as a frame without passing its hard limit.
+/// beside a reply as large as a frame without passing its hard limit, and
+/// has a place for each of the two.
 pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
     const limits = memory.limitsNow() orelse return true;
-    const serving = memoryBandFor(max_frame_bytes) - max_frame_bytes +| frame_bytes;
-    return (memory.allocated() -| frees) +| serving <= limits.hard;
+    if ((memory.allocated() -| frees) +| servingRoomFor(max_frame_bytes, frame_bytes) > limits.hard) return false;
+    return memory.places(frame_bytes) and memory.places(max_frame_bytes);
 }
 
 /// The limits for a Host that may never allocate more than `limit` bytes,
@@ -71,13 +89,13 @@ pub fn largestFrameCap(self: *const Host, configured: usize) usize {
     return largest;
 }
 
-/// The least `limit` `setMemoryLimit` takes now: what the Host has
-/// allocated, and no less than the room the largest frame of any open
+/// The least `limit` `setMemoryLimit` takes now: what the Host holds for
+/// what it has allocated, and no less than the room the largest frame of any open
 /// session needs. Null for a Host that counts nothing.
 pub fn leastMemoryLimit(self: *const Host) ?u64 {
     const memory = self.memory orelse return null;
     const room = memoryBandFor(largestFrameCap(self, self.opts.limits.max_frame_bytes));
-    return @max(memory.allocated(), 2 *| room +| 1);
+    return @max(memory.inUse(), 2 *| room +| 1);
 }
 
 pub const SetError = error{ ReenteredHost, WrongThread, HostClosing, MemoryNotCounted, InvalidMemoryLimit, MemoryLimitBelowUse };
@@ -412,13 +430,13 @@ pub fn standing(host: *const Host) Standing {
     };
 }
 
-/// Whether the limit refuses new work now, or would once `bytes` more
-/// were allocated.
+/// Whether the limit refuses new work now, would once `bytes` more were
+/// allocated, or has no place for them.
 pub fn mayRefuseWithin(host: *const Host, bytes: usize) bool {
     const memory = host.memory orelse return false;
     if (memory.refusesNew()) return true;
     const limits = memory.limitsNow() orelse return false;
-    return memory.allocated() +| bytes >= limits.soft;
+    return memory.inUse() +| bytes >= limits.soft or !memory.places(bytes);
 }
 
 /// The Host's memory limit while it refuses new work.

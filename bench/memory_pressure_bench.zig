@@ -170,9 +170,13 @@ fn quiet(io: std.Io, gpa: std.mem.Allocator, to: model.PeerLocator, settings: Se
     defer late_ms.deinit(gpa);
     var failed: u64 = 0;
     var opened: u64 = 0;
+    var lost: u64 = 0;
+    var refused: u64 = 0;
+    const began_ns = nowNs(io);
     const until = deadline(io, settings.seconds);
     while (nowNs(io) < until) {
         const session = driver.connect(gpa, io, .{ .symbols = &.{.noise_tcp} }, to, .ephemeral, session_options) catch {
+            refused += 1;
             failed += 1;
             try std.Io.sleep(io, .fromMilliseconds(settings.interval_ms), .awake);
             continue;
@@ -190,8 +194,17 @@ fn quiet(io: std.Io, gpa: std.mem.Allocator, to: model.PeerLocator, settings: Se
             _ = arena.reset(.retain_capacity);
             const began = nowNs(io);
             // tolerant: a call that fails ends this session, and the loop below counts it.
-            const reply = session.call(sink, "take", &.{.{ .integer = 1 }}, arena.allocator()) catch break;
-            if (reply != .fulfilled) break;
+            const reply = session.call(sink, "take", &.{.{ .integer = 1 }}, arena.allocator()) catch |err| {
+                lost += 1;
+                const at_ms = @divTrunc(nowNs(io) - began_ns, std.time.ns_per_ms);
+                std.debug.print("memory_pressure quiet_lost at_ms={d} waited_ms={d} error={s} told={s}\n", .{ at_ms, @divTrunc(nowNs(io) - began, std.time.ns_per_ms), @errorName(err), session.abortReason() orelse "nothing" });
+                break;
+            };
+            if (reply != .fulfilled) {
+                lost += 1;
+                std.debug.print("memory_pressure quiet_lost waited_ms={d} reply={s} told={s}\n", .{ @divTrunc(nowNs(io) - began, std.time.ns_per_ms), @tagName(reply), session.abortReason() orelse "nothing" });
+                break;
+            }
             const took_ms: u64 = @intCast(@divTrunc(nowNs(io) - began, std.time.ns_per_ms));
             try late_ms.append(gpa, took_ms);
             if (took_ms < settings.interval_ms) try std.Io.sleep(io, .fromMilliseconds(@intCast(settings.interval_ms - took_ms)), .awake);
@@ -200,13 +213,15 @@ fn quiet(io: std.Io, gpa: std.mem.Allocator, to: model.PeerLocator, settings: Se
     }
     std.mem.sort(u64, late_ms.items, {}, std.sort.asc(u64));
     const calls = late_ms.items;
-    std.debug.print("memory_pressure quiet calls_answered={d} median_ms={d} p99_ms={d} slowest_ms={d} sessions_opened={d} failures={d}\n", .{
+    std.debug.print("memory_pressure quiet calls_answered={d} median_ms={d} p99_ms={d} slowest_ms={d} sessions_opened={d} failures={d} sessions_lost={d} opens_refused={d}\n", .{
         calls.len,
         if (calls.len == 0) 0 else calls[calls.len / 2],
         if (calls.len == 0) 0 else calls[(calls.len * 99) / 100],
         if (calls.len == 0) 0 else calls[calls.len - 1],
         opened,
         failed,
+        lost,
+        refused,
     });
     if (calls.len == 0) return error.QuietPartnerNeverServed;
 }

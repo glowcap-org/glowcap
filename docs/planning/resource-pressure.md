@@ -323,6 +323,16 @@ both are built.
 - Nothing checks that the session ended holds enough to matter. When the
   Host's own tables, the application or many small sessions hold the
   memory, the largest session is still the one ended.
+- A session's share is summed in the bytes it asked for, and the heap
+  holds whole pools. A partner that leaves one small block in each of many
+  pools holds those pools and looks small, so larger sessions are ended
+  before it. Counting each session's blocks as they are allocated would
+  rank it by the pools it pins.
+- The heap's pool tags come from the heap's own address. A seed from the
+  embedder's entropy would keep a tag secret from a partner that learns
+  an address.
+- The Host's standing reports the bytes counted and not the bytes the heap
+  holds.
 - The Zig runtime closes a held wire whose partner has ended its stream
   when the wait an ended stream has runs out.
 - A partner that stops partway through a frame keeps the bytes it sent

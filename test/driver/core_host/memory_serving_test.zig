@@ -1,7 +1,8 @@
 //! Serving a call under the Host's memory limit. A call the Host began
 //! gathering with room is served with its session left open, however large
 //! the call and its reply are, and a call that cannot be served yet waits
-//! with nothing recorded.
+//! with nothing recorded. The room a limit keeps for that is held to the
+//! pools its blocks need.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -131,6 +132,54 @@ test "a small gathered call whose reply could not fit under the hard limit waits
         try rig.server.feedBytes(rig.pair.b, rig.stream.items[cut..]);
         try rig.settle();
         try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "the room a limit keeps holds two frames and a head in pools of their own, at every frame cap" {
+    const pool = pressure.heap_pool_unit;
+    const cost = pressure.heap_cost;
+    var last: u64 = 0;
+    var cap: usize = 64;
+    while (cap <= 1 << 22) : (cap += 1 + cap / 7) {
+        const room = Host.memoryBandFor(cap);
+        const frame = cost(cap, .of(usize));
+        try std.testing.expect(room >= last and room >= 2 * frame + pool / 64);
+        if (frame > pool) {
+            try std.testing.expectEqual(2 * frame + pool, room);
+        } else {
+            try std.testing.expect(room == pool or room == 3 * pool);
+            if (room == pool) try std.testing.expect(2 * frame < pressure.heap_pool_room);
+        }
+        last = room;
+    }
+    try std.testing.expectEqual(pool, Host.memoryBandFor(4096));
+    try std.testing.expectEqual(3 * pool, Host.memoryBandFor(40_000));
+}
+
+test "a memory limit keeps room for the largest frame an open session may send" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, try Host.memoryLimitsUnder(1 << 30, fixture.wide_cap));
+    {
+        var host = try Host.initLimited(&limit, @splat(0x97), @splat(0x68), Host.Options.init(.unchecked, fixture.wide_cap));
+        defer host.deinit();
+        _ = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
+        // The session keeps the cap it was made with.
+        try host.setSessionLimits(frame_cap, null, null, null, null);
+        const m = limit.allocated() + 1;
+        const wide = Host.memoryBandFor(fixture.wide_cap);
+        try std.testing.expect(fixture.band < wide);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimits(fixture.refusingFrom(m)));
+        const kept: pressure.Allocator.Limits = .{ .soft = m, .hard = m + wide, .limit = m + 2 * wide };
+        try host.setMemoryLimits(kept);
+        // Limits made from one number keep that same room.
+        try host.setMemoryLimit(m + 2 * wide);
+        try std.testing.expectEqual(kept, limit.limitsNow().?);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * wide));
+        try std.testing.expectEqual(kept, limit.limitsNow().?);
+        // No number removes the limit, and the Host still counts.
+        try host.setMemoryLimit(null);
+        try std.testing.expectEqual(null, limit.limitsNow());
+        try std.testing.expect(limit.allocated() != 0);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

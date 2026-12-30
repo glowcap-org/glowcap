@@ -617,6 +617,8 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     self.allocator.free(session.transport.ptr[0..session.identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
+    // A session that ended is use that fell for good.
+    if (self.memory) |memory| memory.settle();
 }
 
 fn failOpen(self: *Host, session: *HostSession) void {

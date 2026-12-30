@@ -230,7 +230,7 @@ test "a call from a session under its floor waits whole when the bytes behind it
         // The Host has room for the first call and its reply, and none for
         // the bytes behind it. It reads nothing, so its caller keeps them.
         const held = limit.allocated();
-        const hard = held + fixture.band - harness.frame_cap + first_body;
+        const hard = held + Host.servingRoomFor(harness.frame_cap, first_body);
         try limit.setLimits(.{ .soft = held, .hard = hard, .limit = hard + fixture.band });
         try std.testing.expectError(error.OutOfMemory, server.feedBytes(opened.pair.b, chunk.items));
         try std.testing.expectEqual(held, limit.allocated());

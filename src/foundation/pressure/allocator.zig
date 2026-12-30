@@ -15,8 +15,10 @@
 //! serves one owner, reuses what that owner frees, and returns what it does
 //! not need. Over a `Heap` the count is what each block takes in the heap,
 //! and the heap holds no more than the limit in force, so the limits bound
-//! what the process pays. Over any other allocator the count is the bytes
-//! asked for. Memory the owner takes from any other allocator is not
+//! what the process pays. New work is refused from the soft limit by the
+//! pools the heap has in use (`inUse`), and an allocation the heap has no
+//! place for is refused as one the hard limit refuses. Over any other
+//! allocator the count is the bytes asked for. Memory the owner takes from any other allocator is not
 //! counted.
 //!
 //! The limit and its allocator belong to one thread. A block that must be
@@ -105,13 +107,14 @@ pub const Allocator = struct {
         return self.limiter.kept;
     }
 
-    /// Whether new work is refused: `soft` bytes or more are allocated, a
-    /// child that is a `Heap` holds all it may, or the hard limit refused an
-    /// allocation that has not been made since (`forgetUnmet`). One allocation can be larger than the room between
+    /// Whether new work is refused: `soft` bytes or more are in use
+    /// (`inUse`), or an allocation was refused, by the hard limit or by a `Heap` with no
+    /// place for it under that limit, and has not been made since
+    /// (`forgetUnmet`). One allocation can be larger than the room between
     /// the soft and hard limits, as a table that doubles is, and the work
     /// that waits for it is ahead of any new work.
     pub fn refusesNew(self: *const Allocator) bool {
-        return self.limiter.refusing() or self.unmet != 0 or heap.Heap.full(self.child);
+        return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }
 
     /// Forget the allocation the hard limit last refused. The owner calls
@@ -119,6 +122,26 @@ pub const Allocator = struct {
     /// refuses no new work.
     pub fn forgetUnmet(self: *Allocator) void {
         self.unmet = 0;
+    }
+
+    /// The bytes held for what is allocated, which the soft limit is
+    /// measured against: the pools a child that is a `Heap` has in use, and
+    /// the count over any other child.
+    pub fn inUse(self: *const Allocator) u64 {
+        return @max(self.limiter.kept, heap.Heap.holding(self.child) orelse 0);
+    }
+
+    /// Say that use fell for good, as when a session ends, so a child that
+    /// is a `Heap` gives back the empty pools it kept for use to rise again.
+    pub fn settle(self: *const Allocator) void {
+        heap.Heap.settle(self.child);
+    }
+
+    /// Whether an allocation of `len` bytes has a place under the limit
+    /// now. A child that is a `Heap` can have room in the count and no
+    /// block or pool for the allocation.
+    pub fn places(self: *const Allocator, len: usize) bool {
+        return heap.Heap.places(self.child, len);
     }
 
     /// The limits in force, or null for an allocator that only counts.
@@ -154,9 +177,12 @@ pub const Allocator = struct {
     }
 
     /// Change the limits, or remove them with null. A `limit` below what is
-    /// allocated is refused and changes nothing.
+    /// allocated, or below what a child that is a `Heap` holds in use, is
+    /// refused and changes nothing.
     pub fn setLimits(self: *Allocator, limits: ?Limits) error{ MarksOutOfOrder, MarksBelowUse }!void {
-        try self.limiter.setMarks(try (limits orelse Limits.unreached).marks());
+        const marks = try (limits orelse Limits.unreached).marks();
+        if (self.inUse() > marks.remove_limit) return error.MarksBelowUse;
+        try self.limiter.setMarks(marks);
         self.holdTo(if (self.freeing) self.limiter.marks.remove_limit else self.limiter.marks.hard);
     }
 
@@ -170,22 +196,29 @@ pub const Allocator = struct {
     }
 
     fn take(self: *Allocator, bytes: usize) bool {
-        if (self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes) {
-            if (self.unmet != 0 and bytes >= self.unmet) self.unmet = 0;
-            return true;
-        }
-        if (!self.freeing) self.unmet = bytes;
+        if (self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes) return true;
+        if (!self.freeing) self.unmet = @max(self.unmet, bytes);
         return false;
+    }
+
+    /// `bytes` were allocated, so a refusal no larger is no longer unmet.
+    fn met(self: *Allocator, bytes: usize) void {
+        if (self.unmet != 0 and bytes >= self.unmet) self.unmet = 0;
     }
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, return_address: usize) ?[*]u8 {
         const self: *Allocator = @ptrCast(@alignCast(context));
         const bytes = self.cost(len, alignment);
         if (!self.take(bytes)) return null;
-        return self.child.rawAlloc(len, alignment, return_address) orelse {
+        const memory = self.child.rawAlloc(len, alignment, return_address) orelse {
             self.limiter.release(bytes);
+            // A heap held to the limit had no place for it, which is the
+            // limit's refusal as much as the count's is.
+            if (!self.freeing and self.limitsNow() != null and heap.Heap.holding(self.child) != null) self.unmet = @max(self.unmet, bytes);
             return null;
         };
+        self.met(bytes);
+        return memory;
     }
 
     fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {
@@ -199,7 +232,10 @@ pub const Allocator = struct {
         }
         const growth = new - old;
         if (!self.take(growth)) return false;
-        if (self.child.rawResize(memory, alignment, new_len, return_address)) return true;
+        if (self.child.rawResize(memory, alignment, new_len, return_address)) {
+            self.met(growth);
+            return true;
+        }
         self.limiter.release(growth);
         return false;
     }
@@ -215,10 +251,12 @@ pub const Allocator = struct {
         }
         const growth = new - old;
         if (!self.take(growth)) return null;
-        return self.child.rawRemap(memory, alignment, new_len, return_address) orelse {
+        const moved = self.child.rawRemap(memory, alignment, new_len, return_address) orelse {
             self.limiter.release(growth);
             return null;
         };
+        self.met(growth);
+        return moved;
     }
 
     fn free(context: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {

@@ -232,3 +232,67 @@ test "over a heap the count is what each block takes, and the heap holds no more
     for (pins.items) |pin| allocator.free(pin);
     try std.testing.expectEqual(0, memory.allocated());
 }
+
+test "an allocation a heap has no place for is unmet until one as large is made" {
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const unit = foundation.pressure.heap_pool_unit;
+    var memory: Allocator = try .init(heap.allocator(), .{ .soft = 8 * unit, .hard = 9 * unit, .limit = 12 * unit });
+    const allocator = memory.allocator();
+    // Seven pools each keep one block, so the count is far under the soft
+    // limit and the heap has room for two pools more.
+    var pins: [7][]u8 = undefined;
+    for (&pins) |*pin| pin.* = try allocator.alloc(u8, 40 * 1024);
+    defer for (pins) |pin| allocator.free(pin);
+    try std.testing.expect(!memory.refusesNew());
+    try std.testing.expect(!memory.places(3 * unit));
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 3 * unit));
+    try std.testing.expect(memory.refusesNew());
+    // A smaller allocation is made and the refusal stands.
+    const small = try allocator.alloc(u8, 64);
+    defer allocator.free(small);
+    try std.testing.expect(memory.refusesNew());
+    // Work that frees has the room above the hard limit, and remembers
+    // nothing when it is refused.
+    memory.forgetUnmet();
+    const freeing = memory.beginFreeing();
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 6 * unit));
+    try std.testing.expect(!memory.refusesNew());
+    allocator.free(try allocator.alloc(u8, 3 * unit));
+    freeing.end();
+}
+
+test "the soft limit is measured against the pools a heap has in use, and no limit goes under them" {
+    const heap: *foundation.pressure.Heap = try .create(std.testing.allocator);
+    defer heap.destroy();
+    const unit = foundation.pressure.heap_pool_unit;
+    var memory: Allocator = try .init(heap.allocator(), .{ .soft = 4 * unit, .hard = 8 * unit, .limit = 12 * unit });
+    const allocator = memory.allocator();
+    var pins: [4][]u8 = undefined;
+    for (&pins) |*pin| pin.* = try allocator.alloc(u8, 40 * 1024);
+    try std.testing.expect(memory.allocated() < 3 * unit);
+    try expectEqual(4 * unit, memory.inUse());
+    try std.testing.expect(memory.refusesNew());
+    try expectError(error.MarksBelowUse, memory.setLimits(.{ .soft = unit, .hard = 2 * unit, .limit = 4 * unit - 1 }));
+    try memory.setLimits(.{ .soft = unit, .hard = 2 * unit, .limit = 4 * unit });
+    for (pins) |pin| allocator.free(pin);
+    try expectEqual(0, memory.inUse());
+    try std.testing.expect(!memory.refusesNew());
+}
+
+test "a small refusal does not take the place of a larger one that waits" {
+    var memory: Allocator = try .init(std.testing.allocator, .{ .soft = 60, .hard = 80, .limit = 100 });
+    const allocator = memory.allocator();
+    const kept = try allocator.alloc(u8, 30);
+    defer allocator.free(kept);
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 60));
+    const filler = try allocator.alloc(u8, 20);
+    try expectError(error.OutOfMemory, allocator.alloc(u8, 31));
+    allocator.free(filler);
+    // An allocation as large as the small refusal is made, and the large
+    // one still waits.
+    allocator.free(try allocator.alloc(u8, 31));
+    try std.testing.expect(memory.refusesNew());
+    allocator.free(kept[0..0]);
+    try std.testing.expect(memory.refusesNew());
+}

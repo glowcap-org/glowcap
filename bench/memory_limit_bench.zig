@@ -8,6 +8,11 @@
 //! The last rows open sessions under each of several limits until the Host
 //! refuses one, and print how many fit, the bytes each holds, and the limit
 //! that many sessions need.
+//! Two heap rows follow. The first allocates and frees a session's worth of
+//! blocks on `std.heap.smp_allocator` and on the heap, with no Host around
+//! them. The second leaves one small block in every pool and then asks for
+//! blocks that need most of a pool, with no ceiling and under one, and
+//! prints the bytes asked for beside the bytes the heap held.
 //! `--gate` (run by `perf-check`) holds the limited call to
 //! `gate_limited_ratio_ceiling` times the uncounted one and the held feed
 //! to `gate_held_ceiling_ns`, and the refused commit to

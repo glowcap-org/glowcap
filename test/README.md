@@ -292,6 +292,24 @@ finds only blocks large enough. The Zig test exercises the free lists, the
 class ranges, large blocks and lent blocks.
 [Heap laws](foundation/pressure/heap_laws/LAWS.bend)
 
+A heap held to a ceiling takes no pool past it in any history, and holds no
+more than its recent peak and the empty pools it keeps. A freed block the
+heap keeps is taken only at its size, never twice, and costs no refusal. An
+allocation has a place exactly when the heap serves it, and no pool is
+taken while one is empty. A block costs no less than its bytes, and the
+room a limit keeps holds two frames and a head in pools of their own at
+every frame cap and in every order.
+[Holding laws](foundation/pressure/heap_laws/HOLD.bend),
+[serving laws](foundation/pressure/heap_laws/SERVE.bend),
+[list laws](foundation/pressure/heap_laws/LISTS.bend) and
+[cost laws](foundation/pressure/heap_laws/COST.bend)
+
+Over a heap the count is what the live blocks cost through any history of
+allocations, resizes and frees. A refused allocation stays ahead of new
+work until one as large is made or the owner forgets it, a smaller one does
+not end the wait, and work that frees starts none.
+[Allocator laws](foundation/pressure/allocator_laws/LAWS.bend)
+
 ### CapTP session abort
 
 A partner abort breaks a pending promise with its cause and preserves an
