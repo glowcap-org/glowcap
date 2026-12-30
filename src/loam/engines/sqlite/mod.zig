@@ -326,7 +326,7 @@ pub const Sqlite = struct {
             given;
         const capacity = self.disk.capacity(given, file_bytes, room, page_bytes) orelse return;
         // The size is a page at least, so its limits are in order.
-        self.size.follow(sizeLimits(capacity)) catch unreachable;
+        self.size.follow(sizeLimits(capacity), self.disk.bound) catch unreachable;
     }
 
     pub const ReadTransaction = struct {

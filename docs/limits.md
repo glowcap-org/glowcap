@@ -187,6 +187,7 @@ and collection run in.
 | --- | --- | --- |
 | A write that adds data is refused | `error.StorageCapacity` in Zig. In C, a call on a resource returns `GLOWCAP_LOAM_ERR_FULL`, and an engine's own commit returns `GLOWCAP_LOAM_ERR_UNCHANGED` with that cause as its last error. The store is unchanged. | Delete records, or wait for collection and write again. |
 | A delete or a revoke on a full store | It commits. | Nothing. |
+| A revoke on a store that holds more than its size allows, as one does after a resize or on a disk that filled | It commits when it leaves the store no larger, and is refused like an add when it does not. | Delete records first. A delete commits while the store or its disk has room for the pages it writes. |
 
 A disk engine also holds the store to its disk. Before each write it reads
 the room the disk has left, and a store whose size is larger than its file
@@ -197,10 +198,14 @@ three quarters of the disk, kept reading, committed deletes, and took adds
 again once the deletes had made room
 (`zig build bench-loam -- --disk-fill=<directory>`).
 
+A store held to its disk has no room past the disk, so a delete or a
+collection step the disk cannot take is refused the same way.
+
 SQLite writes its log before its file, so a SQLite store takes no add while
 its disk has less than 4 MiB free. The room is read before the write, so a
 commit can still meet a full disk when something else fills it in between,
-or when an LMDB reader holds pages the file would have used again. That
+when an LMDB reader holds pages the file would have used again, or when one
+SQLite commit logs more than 4 MiB. That
 write's [outcome is unknown](loam/store.md#when-a-writes-outcome-is-unknown)
 and the store recovers as it does from any other.
 

@@ -4,6 +4,7 @@
 //! reports the account adds every byte a write puts, and credits no byte a
 //! write removes, so it never counts less than the last report plus what was
 //! written since.
+const std = @import("std");
 const core = @import("loam_core");
 
 pub const SuppliedSize = @This();
@@ -22,6 +23,9 @@ refused: bool = false,
 /// more than they give one refuses `error.Busy`. Neither changes anything.
 pub fn report(self: *SuppliedSize, used_bytes: u64, max_bytes: u64) error{ InvalidLimits, Busy }!void {
     const limits: core.size.Limits = .under(max_bytes);
+    // A store over its limits has room above what it holds, and the two
+    // together must be a size the account can count.
+    if (used_bytes > std.math.maxInt(u64) - max_bytes) return error.InvalidLimits;
     if (self.account) |*account| {
         try account.resize(limits);
         account.observe(used_bytes);

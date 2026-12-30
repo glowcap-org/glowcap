@@ -197,14 +197,17 @@ pub const Lmdb = struct {
         return self.statistics();
     }
 
-    /// The least size `resize` takes now: the pages the file has used, and
-    /// no less than the smallest a store opens with. Compacting lowers it.
+    /// The least size `resize` takes now: the pages the file has used and
+    /// the pages a delete needs to run, and no less than the smallest a
+    /// store opens with. Compacting lowers it.
     pub fn leastCapacity(self: *Lmdb) !usize {
         return leastFor(try self.inspect());
     }
 
     fn leastFor(stat: Statistics) usize {
-        return @max(stat.high_water_bytes, core.backend.min_capacity_bytes);
+        // A delete writes new pages before it frees old ones, so the file
+        // keeps room for them past the pages it has used.
+        return @max(stat.high_water_bytes +| reserve_pages * stat.page_bytes, core.backend.min_capacity_bytes);
     }
 
     /// Set the file's size limit between engine operations, larger or
@@ -327,7 +330,7 @@ pub const Lmdb = struct {
         const stat = try self.statistics();
         const capacity = self.disk.capacity(self.capacity_limit_bytes, stat.high_water_bytes, self.lock.room(), stat.page_bytes) orelse return;
         // The file holds its two header pages at least, so the limits are in order.
-        self.size.follow(sizeLimits(capacity, stat.page_bytes)) catch unreachable;
+        self.size.follow(sizeLimits(capacity, stat.page_bytes), self.disk.bound) catch unreachable;
     }
 
     pub const ReadTransaction = struct {

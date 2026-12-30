@@ -118,8 +118,8 @@ or smaller. It refuses while another engine operation is active and holds new
 ones back until it finishes. A lease you hold on a record stays usable because
 it owns copied bytes. Choose a page-aligned size from your storage budget,
 then commit as usual: the next successful write saves the new limit. `resize`
-refuses a size below the pages the file has used with
-`error.CapacityBelowUse`, and `Lmdb.leastCapacity` gives the least it takes.
+refuses a size below the pages the file has used and the 32 a delete needs to
+run with `error.CapacityBelowUse`, and `Lmdb.leastCapacity` gives the least it takes.
 Compact first to shrink further.
 
 It also refuses a size larger than the OS allows for a file. Loam never changes

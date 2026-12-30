@@ -228,8 +228,8 @@ access calls it for a revoke, a resource delete, each maintenance step, and a
 call that only drops references and keeps no receipt. `Store.declareNetRemoval`
 marks a batch that adds a record as a removal only if it leaves no more record
 bytes, and managed access calls it for any other call that only cuts content.
-A call that also creates a resource or changes the graph or the participants
-declares nothing.
+A call that also creates a resource or changes the participants declares
+nothing.
 Each engine measures its own use: the in-memory
 engine counts key and value bytes, SQLite counts the pages in use, and LMDB
 counts its tree pages and the pages a transaction frees. The file engines

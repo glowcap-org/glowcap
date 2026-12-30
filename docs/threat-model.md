@@ -429,5 +429,5 @@ law states them.
 - **How much a peer with a grant may store.** Loam derives from a grant until
   the store holds about three quarters of the size its controller opened it
   with, where every write that adds is refused, and it keeps no quota per
-  peer. The controller sizes the store (`Lmdb.grow`,
-  `Sqlite.grow`) and chooses the grant depth it hands out.
+  peer. The controller sizes the store (`Lmdb.resize`,
+  `Sqlite.resize`) and chooses the grant depth it hands out.
