@@ -173,7 +173,18 @@ impl Scope {
 		} else {
 			dm.installed_access()?
 		};
-		let target = json!(["direct", dm.peer, dm.source, dm.introduction, key]);
+		// The route alone names the bot's saved files. The name the introduction
+		// went out under is no part of it.
+		let introduction = dm.introduction.as_ref().map(|introduction| {
+			json!({
+				"access": introduction.access,
+				"name": introduction.name,
+				"callback": introduction.callback,
+				"registration": introduction.registration,
+				"opening": introduction.opening,
+			})
+		});
+		let target = json!(["direct", dm.peer, dm.source, introduction, key]);
 		Some(Self::new(
 			grant,
 			super::Kind::Direct,
@@ -229,7 +240,7 @@ mod tests {
 					"source": key(11, 1), "access": coordinate(access), "inbox": coordinate(inbox),
 					"introduction": {
 						"access": key(1, 1), "name": key(2, 1), "callback": key(4, 1),
-						"registration": "r1", "opening": "o"
+						"registration": "r1", "nick": "bot", "opening": "o"
 					},
 					"closed": false, "draft": ""
 				}],
