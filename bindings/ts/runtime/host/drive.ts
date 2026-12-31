@@ -414,12 +414,15 @@ export abstract class HostDrive extends HostApplication {
 		traceDrainHost(this._raw);
 		// A release refused for want of memory or room is tried again here.
 		hostGc(this).drainGc();
-		while (true) {
+		// Another drain may have failed while this one awaited an action or yield.
+		while (!this._drainOwed) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first
 			// external action, so behaviors may run inside this call.
 			const { actions, yielded, failure } = parkActions(this);
 			if (actions.length === 0 && !yielded && failure == null) return this.measureMemoryWait();
+			// Publish the retry before yielding, even with actions still to run.
+			if (failure != null) this._drainFailed(failure.error);
 			this._runningBatches++;
 			for (const action of actions) {
 				if (this._raw === NULL) break;
@@ -437,7 +440,7 @@ export abstract class HostDrive extends HostApplication {
 			// Signaling only when work ran keeps a close driver's own no-op
 			// kicks from waking the waiter it just armed.
 			if (actions.length > 0) this.signalCloseActivity();
-			if (failure != null) throw failure.error;
+			if (failure != null) return;
 			if (yielded) {
 				if (this._raw === NULL) return;
 				this._drainWaiting = true;

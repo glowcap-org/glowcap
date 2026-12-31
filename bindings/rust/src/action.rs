@@ -77,7 +77,14 @@ pub(crate) fn park(host: &HostShared) -> (Vec<Parked>, Result<bool>) {
 	}
 	let mut parked: Vec<Parked> = Vec::new();
 	#[cfg(test)]
-	parked.append(&mut host.kicks.planted.borrow_mut());
+	{
+		parked.append(&mut host.kicks.planted.borrow_mut());
+		// Like the C drain, hand RESUME back as a yield after the batch.
+		if matches!(parked.last(), Some(Ok(HostAction::Resume))) {
+			parked.pop();
+			return (parked, Ok(true));
+		}
+	}
 	let hooks = ffi::GlowcapHostPumpHooks {
 		ctx: &mut parked as *mut Vec<Parked> as *mut core::ffi::c_void,
 		flush: Some(park_arm),

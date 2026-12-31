@@ -162,3 +162,27 @@ fn a_tick_whose_local_set_is_dropped_wakes_every_waiter() {
 		assert!(finished.get(), "starved={starved}: the waiter never woke");
 	}
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_yielded_drain_observes_a_retry_owed_by_another_drain() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let shared = host.shared();
+			shared
+				.kicks
+				.planted
+				.borrow_mut()
+				.push(Ok(crate::host_action_gen::HostAction::Resume));
+			let (first, ()) = tokio::join!(biased; shared.drain(), async {
+				shared.kicks.starved.set(true);
+				assert!(!shared.drain().await.unwrap());
+				shared.kicks.starved.set(false);
+			});
+			assert!(!first.unwrap(), "the earlier drain skipped the retry delay");
+			shared.drained().await;
+			assert_eq!(host.take_failures().unwrap().len(), 1);
+			host.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}

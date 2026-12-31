@@ -352,16 +352,7 @@ impl HostShared {
 			self.measure_memory_wait();
 			return Ok(false);
 		}
-		match self.drain_actions().await {
-			Ok(()) => self.kicks.failing.set(false),
-			Err(error) => {
-				self.retry_drain(&error);
-				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
-				for session in sessions {
-					session.bound_undelivered_close();
-				}
-			}
-		}
+		self.drain_actions().await;
 		self.measure_memory_wait();
 		Ok(!self.kicks.failing.get())
 	}
@@ -513,28 +504,28 @@ impl HostShared {
 	/// awaited after the C loop returns, so overlapping kickers never await
 	/// inside the C callback. Re-parks until empty: a NEED_GIFT_ID's
 	/// `provide_gift_id` can queue FLUSH legs after the C drain returns.
-	async fn drain_actions(self: &Rc<HostShared>) -> Result<()> {
+	async fn drain_actions(self: &Rc<HostShared>) {
 		crate::gc::release_parked(self);
-		loop {
-			if self.raw.get().is_null() {
-				return Ok(());
-			}
+		// Another drain can fail while this one awaits an action or yield.
+		while !self.kicks.retry.get() && !self.raw.get().is_null() {
 			// The FFI drain resumes queued Host work, and before a FLUSH the
 			// input its session held. Both may synchronously invoke a behavior.
 			let (actions, drained) = crate::action::park(self);
 			let mut released = crate::finalizer::drain();
-			let (yielded, drained) = match drained {
-				Ok(yielded) => (yielded, Ok(())),
-				Err(error) => (false, Err(error)),
-			};
+			// Publish the retry before another task can pop, even when the
+			// failed drain already handed out actions we still have to run.
+			if let Err(error) = &drained {
+				self.retry_drain(error);
+			}
 			let stored = self.progress_storage();
 			released |= crate::finalizer::drain();
 			// A behavior the park ran may have dropped a session, a reference
 			// or a resolver. Releasing one can queue output, so the drain takes
 			// another look after it.
 			released |= crate::gc::release_parked(self);
-			if actions.is_empty() && !yielded && !stored && !released && drained.is_ok() {
-				return Ok(());
+			if actions.is_empty() && !stored && !released && matches!(drained, Ok(false)) {
+				self.kicks.failing.set(false);
+				return;
 			}
 			// The Host handed these actions out and keeps no copy, so they run
 			// even when the drain that parked them failed.
@@ -551,7 +542,13 @@ impl HostShared {
 			// returns above without signaling, which keeps two parked close
 			// drivers from waking each other in an endless idle exchange.
 			self.note_close_activity();
-			drained?;
+			let Ok(yielded) = drained else {
+				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
+				for session in sessions {
+					session.bound_undelivered_close();
+				}
+				return;
+			};
 			if yielded {
 				// A FLUSH may have just woken a writer. A cooperative
 				// budget check can complete without giving it a turn.

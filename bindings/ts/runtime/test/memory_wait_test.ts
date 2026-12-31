@@ -162,3 +162,17 @@ Deno.test("an expired memory deadline leaves a failed drain to its retry", async
 	await host.close();
 	assertEquals(host.failuresOf("host.drain"), 1);
 });
+
+Deno.test("overlapping drains share one retry after a refused pop", async () => {
+	const host = new BusyHost();
+	host.failingPops = 2;
+	await withVirtualClock(async () => {
+		await Promise.all([host.tryActions(), host.tryActions()]);
+		assertEquals(host.failedAt.length, 1);
+		await host.drainRetry;
+		assertEquals(host.failedAt.length, 2);
+		assert(host.failedAt[1] - host.failedAt[0] >= HOST_MEMORY_RETRY_MS - 1);
+	});
+	await host.close();
+	assertEquals(host.failuresOf("host.drain"), 1);
+});
