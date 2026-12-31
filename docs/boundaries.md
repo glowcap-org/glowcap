@@ -76,9 +76,12 @@ binding ([invocation contract](../bindings/README.md#invocation-shape)).
   A persistent accept failure such as a descriptor quota error can still end
   that listener. Other failures to re-arm can end the loop.
 - **Memory pressure can delay independent work on one Host.** Queued work that
-  can succeed later shares a retry deadline. A dial or session failure is
-  reported to its operation. Failures without a caller are recorded in the
-  Context. Once an admitted driver step returns a terminal error, later steps
+  can succeed later shares a retry deadline. The Host [chooses a session
+  to close](limits.md#which-session-closes) from its own queues and holdings.
+  It cannot see calls still on the way or know which shared heap pools
+  will empty.
+- **Driver failures.** The operation receives its dial or session failure.
+  The Context records failures without a caller. Once an admitted driver step returns a terminal error, later steps
   retain its cause. See the [driver failure contract](consuming-from-c.md).
 - **A driver permits one listener per transport.** The relay can host keyed or
   Noise traffic, but not both at once, because rendezvous queues by designator.

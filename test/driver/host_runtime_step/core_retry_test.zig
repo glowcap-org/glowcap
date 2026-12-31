@@ -237,6 +237,10 @@ test "a close tail's debt raised during a drain that completes is discharged by 
 }
 
 fn failTerminally(sink: *Sink) void {
+    // Even a closing session can owe a final write. If the deferred
+    // clock reading survives this failure it will rearm that retry.
+    const session: *driver.core.HostSession = @ptrCast(@alignCast(sink.probe_ctx.?));
+    session.bufferRefused(.write_buffer);
     sink.runtime.noteTerminalFailure(error.ProviderInternal);
 }
 
@@ -249,7 +253,13 @@ test "every terminal setter retires the deadline, and none re-arms it" {
         closeTailFailed(runtime, error.OutOfMemory);
         _ = try expectArmed(runtime);
         // A wait on refused input is measured only while operational.
-        runtime.core.memory_state.wait_since_ms = 1;
+        runtime.core.memory_state.wait = switch (which) {
+            0 => .{ .measuring = 1 },
+            1 => .writer_sent,
+            else => .{ .writing = 1 },
+        };
+        runtime.core.memory_state.offer = .{ .at = 2 };
+        try std.testing.expect(runtime.core.memoryDueMs(1) != null);
         switch (which) {
             0 => runtime.noteTerminalFailure(error.ProviderInternal),
             1 => HostRuntime.testing.noteTerminalFailureChain(runtime, .init(error.ProviderInternal)),
@@ -257,21 +267,27 @@ test "every terminal setter retires the deadline, and none re-arms it" {
         }
         try std.testing.expect(runtime.terminal_failure != null);
         try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
-        try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_state.wait_since_ms);
+        try std.testing.expectEqual(@as(?i64, null), runtime.core.memoryDueMs(1));
         closeTailFailed(runtime, error.OutOfMemory);
         try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
     }
 }
 
 test "a terminal failure during an attempt wins, and later drains are ungated and write no debt" {
-    const rig = try buildRig();
+    var memory = glowcap.foundation.pressure.Allocator.counting(std.testing.allocator);
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = std.time.ns_per_us, .memory = &memory });
     defer rig.destroy();
     const runtime = &rig.runtime;
-    var sink = Sink{ .runtime = runtime, .mode = .oom, .on_reserve = failTerminally };
+    var sink = Sink{ .runtime = runtime, .mode = .oom, .on_reserve = failTerminally, .probe_ctx = rig.session };
     sink.install();
     try queueCompletion(rig);
+    const held = memory.allocated();
+    try memory.setLimits(.{ .soft = 1, .hard = held + 1, .limit = held + 2 });
     try std.testing.expectEqual(HostRuntime.testing.Drain.retained, try HostRuntime.testing.attempt(runtime, .operational, .turn));
     try std.testing.expect(runtime.terminal_failure != null);
+    try std.testing.expect(rig.session.room.output);
+    try std.testing.expectEqual(@as(?i64, null), runtime.core.memoryDueMs(1));
+    try memory.setLimits(null);
     try std.testing.expectEqual(@as(?i64, null), runtime.core.memory_retry_due_ms);
 
     // After fail-stop, both modes keep their errors and arm nothing.

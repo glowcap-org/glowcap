@@ -224,11 +224,13 @@ pub fn attemptWith(
     // The Host measures how long input has stayed refused on this clock.
     // With no input refused it also forgets a refusal nobody will repeat, so
     // one refused call does not keep new sessions out.
-    if (gated and self.core.memory != null) _ = self.core.progressMemory(self.nowMs());
+    if (gated and self.core.memory != null) progressMemory(self);
     // A refusal inside this drain starts its wait here, so the step that
     // follows has the time to come back for it.
-    defer if (gated and self.core.memory != null) {
-        _ = self.core.progressMemory(self.nowMs());
+    defer if (gated and self.terminal_failure == null and self.core.memory != null) {
+        // The last FLUSH can spend a full retry interval in the resident.
+        if (self.turn_ms != null and self.core.memory_state.wait == .writer_sent) self.readTurnClock();
+        progressMemory(self);
     };
     // Resident debt has its own deadline and runs before the core gate, so a
     // not-due or failed core drain cannot starve it. A callback skips it
@@ -284,6 +286,15 @@ pub fn attemptWith(
     // A committed report can make a standby runnable outside the open sweep.
     Internal.nudgeReadyOpens(self);
     return .complete;
+}
+
+/// A verb or a nested drain can reach the deadline before the input
+/// sweep. Leave it due until that sweep offers the retained bytes, even
+/// when the ordinary wire retry is later. Never run a sweep inside a drain.
+fn progressMemory(self: *HostRuntime) void {
+    const now = self.nowMs();
+    if ((self.held_wires.first != null or self.held_wires.walking) and self.core.memoryDecisionDue(now)) return;
+    _ = self.core.progressMemory(now);
 }
 
 /// Whether a stepped drain returned to its embedder with core work the next

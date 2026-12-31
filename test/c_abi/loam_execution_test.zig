@@ -186,7 +186,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_new(&metadata, metadata.len, &schemas, schemas.len, &limits, &store));
     defer std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_release(store)) catch unreachable;
     const owner = try c.embedding.store(store);
-    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, 1 << 20));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, 1 << 20, 0));
     try owner.value.begin();
     const object = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = object, .revision = 0, .schema = 7, .payload = "retained", .edges = &.{} }, null);
@@ -272,12 +272,17 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     var limit: u64 = 0;
     var refused: u64 = 0;
     const max = 1 << 20;
-    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, 0));
+    var least: u64 = 0;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_least_capacity(store, &least));
+    try std.testing.expect(least > 0);
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 100, least - 1, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, least, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, 0, 0));
     // A figure the account could not add to another is refused.
     const huge = std.math.maxInt(u64) / 4 + 1;
-    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, huge, 1 << 20));
-    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, huge));
-    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, huge, 1 << 20, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, huge, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max, 0));
 
     // A commit counts the bytes it put above what the embedding reported.
     try owner.value.begin();
@@ -287,6 +292,18 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     var put: u64 = 0;
     for (kv.writes.items) |row| put += row.key.len + row.value.len;
     try kv.commit();
+
+    // Between worker retirement and Host delivery only the receipt
+    // knows the new floor. Replay this batch against a worker ledger.
+    const ticket = owner.store_batch.?.ticket;
+    const receipt = owner.store_result.?.committed;
+    var worker: c.embedding.Store.Size = .{ .written = put };
+    _ = try worker.report(100, max, 0);
+    _ = try worker.admit(ticket, .adds, receipt.metadata);
+    worker.finish(.{ .committed = receipt });
+    _ = try worker.report(0, max, 0);
+    try std.testing.expectEqual(receipt.metadata.record_bytes, worker.standing().?.used);
+
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
     try std.testing.expect(put != 0);
@@ -294,9 +311,53 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     try std.testing.expectEqual(@as(u64, max), limit);
     try std.testing.expect(soft < limit);
 
+    // Even over capacity a larger reserve can let collection proceed.
+    for ([_]u64{ 1024, 4096, 65536 }) |cap| {
+        _ = try worker.report(3 * cap, cap, 0);
+        worker.written = cap / 8;
+        try std.testing.expectError(error.StorageCapacity, worker.admit(ticket, .collects, receipt.metadata));
+        worker.finish(.{ .unchanged = error.StorageCapacity });
+        try std.testing.expect(try worker.report(3 * cap, 2 * cap, 0));
+        try std.testing.expect(!try worker.report(3 * cap, 2 * cap, 0));
+        worker.written = cap / 8;
+        _ = try worker.admit(ticket, .collects, receipt.metadata);
+        worker.finish(.{ .unchanged = error.StorageCapacity });
+    }
+    // A batch the account admits can still hit the storage quota. A
+    // lower measurement frees physical room even above the soft limit,
+    // where the account gives collection only its fixed reserve.
+    _ = try worker.report(max, max, 0);
+    worker.written = 1;
+    _ = try worker.admit(ticket, .collects, receipt.metadata);
+    worker.finish(.{ .unchanged = error.StorageCapacity });
+    try std.testing.expect(try worker.report(max - 1, max, 0));
+    try std.testing.expect(!try worker.report(max - 1, max, 0));
+    // Both figures can move together without giving a retry any room.
+    try std.testing.expect(!try worker.report(max, max + 1, 0));
+    try std.testing.expect(!try worker.report(max - 1, max, 0));
+    // Raising the medium's quota can also free room while the
+    // application's limit stays put. A rejected report changes neither.
+    try std.testing.expectError(error.InvalidLimits, worker.report(max - 1, max, max - 1));
+    try std.testing.expectError(error.InvalidLimits, worker.report(max - 1, max, huge));
+    try std.testing.expect(!try worker.report(max - 1, max, max));
+    try std.testing.expect(try worker.report(max - 1, max, max + 1));
+    try std.testing.expect(!try worker.report(max - 1, max, max + 1));
+    try std.testing.expectEqual(max, worker.standing().?.limits.limit);
+    // One committed byte above the soft limit needs collection room.
+    var collecting = receipt;
+    collecting.metadata.collection.phase = .trace;
+    worker.written = 1;
+    _ = try worker.admit(ticket, .collects, collecting.metadata);
+    worker.finish(.{ .committed = collecting });
+    const borrowed = try worker.leastCapacity();
+    try std.testing.expect(borrowed > least);
+    const measured = worker.standing().?.used;
+    try std.testing.expectError(error.Busy, worker.report(measured, borrowed - 1, 0));
+    _ = try worker.report(measured, borrowed, 0);
+
     // At the soft limit an add is refused by its plan, before its
     // transaction commits, and its abort settles as the refusal for room.
-    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, soft, max));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, soft, max, 0));
     try owner.value.begin();
     const more = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = more, .revision = 0, .schema = 7, .payload = "more", .edges = &.{} }, null);
@@ -318,7 +379,7 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     try std.testing.expectEqual(@as(u64, 2), owner.value.metadata.revision);
 
     // A report that the storage has room again admits the add.
-    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max, 0));
     try owner.value.begin();
     const again = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = again, .revision = 0, .schema = 7, .payload = "again", .edges = &.{} }, null);
@@ -357,7 +418,10 @@ test "portable Loam startup preserves emissions across reads and refuses callbac
     try std.testing.expect(kv.independent_thread_checked);
     try std.testing.expectEqual(@as(usize, 4), kv.writes.items.len);
     // Even a first report cannot replace the basis of a planned write.
-    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_report_size(store, 0, 1 << 20));
+    var least: u64 = 1;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_least_capacity(store, &least));
+    try std.testing.expectEqual(0, least);
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_report_size(store, 0, 1 << 20, 0));
     try std.testing.expectEqual(@as(u64, 0), owner.value.metadata.revision);
     try kv.commit();
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));

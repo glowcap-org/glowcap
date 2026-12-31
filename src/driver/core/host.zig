@@ -36,6 +36,7 @@ const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const host_admission = @import("host/admission.zig");
 const host_configuration = @import("host/configuration.zig");
+const frame_room = @import("host/frame_room.zig");
 const host_memory = @import("host/memory.zig");
 const host_delivery = @import("host/delivery.zig");
 const host_errors = @import("host/errors.zig");
@@ -166,10 +167,9 @@ pub const Host = struct {
     /// The most recently popped action. Its byte views stay valid until the
     /// next `nextAction`, which frees them.
     last_action: ?HostAction = null,
-    /// A C convenience-pump arm refused before committing its effect. The
-    /// borrowed action remains `last_action` and must be projected again before
-    /// any later FIFO row. Keeping the retry here preserves action order and
-    /// payload ownership without a second queue representation.
+    /// A C pump hook refused before committing its effect. Its payload
+    /// stays borrowed until retry. Dials return to the FIFO instead so
+    /// they cannot block memory relief.
     retry_last_action: bool = false,
     /// Rows in `vows` whose producer can still settle. Kept at the row
     /// lifecycle boundary so action reservation and close admission stay O(1)
@@ -304,11 +304,13 @@ pub const Host = struct {
     pub const progressMemory = host_memory.progressMemory;
     pub const memoryStanding = host_memory.standing;
     pub const memoryDueMs = host_memory.dueMs;
-    pub const memoryBandFor = host_memory.memoryBandFor;
-    pub const servingRoomFor = host_memory.servingRoomFor;
-    pub const servingFits = host_memory.servingFits;
+    pub const memoryDecisionDue = host_memory.memoryDecisionDue;
+    pub const preferMemoryRelief = host_action.preferRelief;
+    pub const memoryBandFor = frame_room.memoryBandFor;
+    pub const servingRoomFor = frame_room.servingRoomFor;
+    pub const servingFits = frame_room.servingFits;
     pub const sessionHeldBytes = host_memory.sessionHeldBytes;
-    pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;
+    pub const memoryLimitsUnder = frame_room.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;
     pub const releaseOnDrop = host_configuration.releaseOnDrop;

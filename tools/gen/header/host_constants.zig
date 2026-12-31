@@ -9,7 +9,7 @@ pub const docs = [_]struct { name: []const u8, doc: []const u8 }{
     .{ .name = "GLOWCAP_HOST_ACTION_SETTLE", .doc = "GlowcapHostAction.kind: the vow named by ticket settled fulfilled with value; route the outcome to whatever awaits it." },
     .{ .name = "GLOWCAP_HOST_ACTION_FAIL", .doc = "GlowcapHostAction.kind: the vow named by ticket failed with result and message; route the outcome to whatever awaits it." },
     .{ .name = "GLOWCAP_HOST_ACTION_CLOSE", .doc = "GlowcapHostAction.kind: the host retired this session; write any queued terminal frame, close its transport, and release the session." },
-    .{ .name = "GLOWCAP_HOST_ACTION_RESUME", .doc = "GlowcapHostAction.kind: the finite host scheduler yielded with internal work remaining; continue draining actions, with no session or I/O payload." },
+    .{ .name = "GLOWCAP_HOST_ACTION_RESUME", .doc = "GlowcapHostAction.kind: run the actions taken and yield to the scheduler before draining again. No payload." },
     .{ .name = "GLOWCAP_HOST_ACTION_CANCEL_DIAL", .doc = "GlowcapHostAction.kind: interrupt and join the external dial named by ticket, then report glowcap_host_dial_cancelled." },
     .{ .name = "GLOWCAP_UNKNOWN_SWISSNUM_MESSAGE", .doc = "Exact partner fetch-refusal text for an unknown publication. Match only with partner origin, application reason, and fetch context. Local misses carry publication_absent." },
     .{ .name = "GLOWCAP_PENDING_CANCEL", .doc = "glowcap_host_close pending policy: seal admission, cancel admitted work, and begin terminal session shutdown." },

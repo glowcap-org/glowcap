@@ -376,6 +376,20 @@ test "core host cancel settles a parked select-or-dial without realizing its tic
     try std.testing.expectEqual(Host.LifecyclePhase.closed, host.lifecyclePhase());
 }
 
+test "a dial refused during cancellation owes no physical cancellation" {
+    var host = test_host.init(std.testing.allocator, @splat(0x29), Host.Options.init(.unchecked, frame_cap));
+    defer host.deinit();
+    const id = try host.enlivenSelectOrDial(tcpSturdyref("127.0.0.1:7088", "widget"));
+    try std.testing.expect((try host.nextAction()).? == .dial);
+    host.beginClose(.cancel, 0);
+    try std.testing.expect(host.retryBorrowedAction());
+    try std.testing.expectEqual(0, host.node.pendingDialCount());
+    try std.testing.expect((try host.peekAction()).? == .failed);
+    try std.testing.expectEqual(id, (try host.nextAction()).?.failed.vow_id);
+    try std.testing.expect((try host.nextAction()) == null);
+    try std.testing.expectEqual(Host.LifecyclePhase.closed, host.lifecyclePhase());
+}
+
 test "core host every action verb skips a retried dial that cancel retired" {
     const Verb = enum { next, take, peek };
     for ([_]Verb{ .next, .take, .peek }) |verb| {

@@ -144,10 +144,13 @@ test "concurrent enlivenments reserve every eventual cache row before settlement
 
         for (1..65) |position| try s.registerImport(.from(position));
         var names: [64][2]u8 = undefined;
+        const before = s.heldRowBytes();
         for (&names, 0..) |*name, i| {
             name.* = .{ @intCast(i), 0 };
             try s.notePendingEnliven(name, .from(i));
         }
+        // Each name has two indexes but one owner, even as it moves.
+        try std.testing.expectEqual(before + @sizeOf(@TypeOf(names)), s.heldRowBytes());
         // No allocation is possible once the peer's replies start arriving.
         failing.fail_index = failing.alloc_index;
         failing.resize_fail_index = failing.resize_index;
@@ -156,6 +159,8 @@ test "concurrent enlivenments reserve every eventual cache row before settlement
                 .import_position = .from(i + 1),
                 .kind = .object,
             });
+            const kept = names.len - (i + 1) + @min(cap, i + 1);
+            try std.testing.expectEqual(before + kept * name.len, s.heldRowBytes());
         }
 
         try std.testing.expect(!failing.has_induced_failure);

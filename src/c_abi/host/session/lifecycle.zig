@@ -298,8 +298,8 @@ pub fn glowcap_host_session_transport_name(
     const name = out_name orelse return GLOWCAP_ERR_NULL_POINTER;
     const len = out_name_len orelse return GLOWCAP_ERR_NULL_POINTER;
     if (instance.readerRefusal(session.host)) |code| return code;
-    name.* = session.transport.ptr;
-    len.* = session.transport.len;
+    name.* = session.transportName().ptr;
+    len.* = session.transportName().len;
     return GLOWCAP_OK;
 }
 

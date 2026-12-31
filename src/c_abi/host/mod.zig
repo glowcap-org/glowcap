@@ -299,8 +299,8 @@ pub const GLOWCAP_HOST_ACTION_FAIL: u32 = 4;
 /// queued terminal frame, then close its transport and release the connection.
 /// A condemned session carries an abort. Redeem-only cleanup closes quietly.
 pub const GLOWCAP_HOST_ACTION_CLOSE: u32 = 5;
-/// `GlowcapHostAction.kind`: the finite host scheduler yielded with internal
-/// work remaining. Return to the embedder scheduler before continuing
+/// `GlowcapHostAction.kind`: run the actions taken and return to
+/// the embedder scheduler before continuing
 /// `glowcap_host_next_action`. This carries no session, ticket, or I/O request.
 pub const GLOWCAP_HOST_ACTION_RESUME: u32 = 6;
 /// `GlowcapHostAction.kind`: interrupt and join the external dial named by

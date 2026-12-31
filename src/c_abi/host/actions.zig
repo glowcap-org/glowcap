@@ -141,6 +141,11 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(inst, "next_action")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     const slot = out_action orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    if (instance.readerRefusal(&inst.core)) |code| return code;
+    if (inst.pump_phase == .in_hook) {
+        shared.setLastError("host: next_action refused inside a pump_drain hook", .{});
+        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
+    }
     // The core pop ends the preceding action's borrow even when it is
     // refused. The projection scratch is reset once the pop commits.
     var popped = popAction(inst) catch |err| return host_error.errToCode(err);

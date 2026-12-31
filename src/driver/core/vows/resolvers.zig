@@ -67,7 +67,7 @@ pub fn deferTurn(self: *Host, maybe_session: ?*HostSession, turn: *actors.Turn) 
     else
         .{ .wire_resolver = destination };
     session_rows.holdResolver(row, role, session);
-    self.beginSessionOperation(session);
+    if (role == .wire_resolver) session.beginWireReply() else self.beginSessionOperation(session);
     return resolver_id;
 }
 
@@ -90,19 +90,22 @@ fn abortSessionResolver(ctx: *anyopaque, _: *actors.Vat, _: Broken) void {
     const entry = self.resolver_index.get(held.resolver) orelse unreachable;
     // The break reaches the deferred answer through its forward listener.
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
-    retireSettled(self, row, held.resolver);
-    // A session ends only at the top level, never under the turn it serves.
-    self.finishSessionOperation(self.sessions.get(held.peer) orelse unreachable);
+    _ = retireSettled(self, row, held.resolver);
     host_pump.markDirty(self, held.peer);
 }
 
 /// Retire a resolver row whose vow has just settled. Its id stays issued, so
 /// a later settle is refused `AlreadySettled`.
-pub fn retireSettled(self: *Host, row: *VowRow, resolver_id: u64) void {
+pub fn retireSettled(self: *Host, row: *VowRow, resolver_id: u64) ?*HostSession {
     settlement.markRowSettled(self, row);
     const removed = self.resolver_index.fetchRemove(resolver_id) orelse unreachable;
     std.debug.assert(removed.value.row == row);
+    const role = row.role;
     settlement.retireRow(self, row);
+    const peer = role.resolverPeer() orelse return null;
+    const session = self.sessions.get(peer) orelse return null;
+    if (role == .wire_resolver) session.finishWireReply() else self.finishSessionOperation(session);
+    return session;
 }
 
 /// A never-issued id is a caller defect. An issued id stays spent after
@@ -202,15 +205,10 @@ pub fn abandon(self: *Host, resolver_id: u64, reason: []const u8) !void {
 /// Only now may the pump run their settlement actions.
 fn finish(self: *Host, row: *VowRow, resolver_id: u64) void {
     const role = row.role;
-    retireSettled(self, row, resolver_id);
-    if (role == .owning_resolver) {
-        role.owning_resolver.producer.release();
-    } else if (role.resolverPeer()) |peer_handle| {
-        const session = self.sessions.get(peer_handle) orelse return;
-        self.finishSessionOperation(session);
-        host_pump.markDirty(self, peer_handle);
+    if (retireSettled(self, row, resolver_id)) |session| {
+        host_pump.markDirty(self, session.peer_handle);
         host_pump.finishCommittedWork(self, session);
-    }
+    } else if (role == .owning_resolver) role.owning_resolver.producer.release();
 }
 
 /// Local owning deferral reserves the existing Host/Vat resolver and listener
@@ -268,6 +266,6 @@ fn terminateOwned(row: *VowRow) void {
     const owner = row.role.owning_resolver;
     const entry = self.resolver_index.get(owner.resolver) orelse unreachable;
     self.vat.breakVowTerminal(entry.vat_resolver, "TurnAborted");
-    retireSettled(self, row, owner.resolver);
+    _ = retireSettled(self, row, owner.resolver);
     owner.producer.release();
 }

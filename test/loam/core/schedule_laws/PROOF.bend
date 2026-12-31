@@ -1,16 +1,39 @@
 import Base
 import ./LAWS.bend as L
 import ./HOLDER_PROOF.bend as Holder
+import ../../../foundation/pressure/heap_laws/ORDER.bend as O
 
-def L.a_refused_smallest_step_waits_for_a_commit(refused, running, pressed, orphan, grown): {==}
+def L.a_smallest_step_waits_without_new_room(refused, running, pressed, orphan, grown): {==}
+
+def L.new_room_wakes_a_blocked_cycle(refused, pressed, orphan, grown): {==}
 
 def L.a_failed_step_waits_for_the_store_to_move(running, pressed, orphan, grown): {==}
 
 def L.a_commit_ends_every_wait(wait, refused, pressed, orphan, grown):
   match wait:
     case L.Nothing{}: {==}
-    case L.Commit{}: {==}
+    case L.Room{_}: {==}
     case L.Write{}: {==}
+
+law no_trace:
+  for +committed: Bool
+  for +changed: Bool
+  for +pressed: Bool
+  {L.due(L.Write{}, committed, changed, False{}, pressed, False{}, False{}) == False{} : Bool}
+
+def no_trace(committed, changed, pressed):
+  match committed:
+    case True{}:
+      match pressed:
+        case True{}: {==}
+        case False{}: {==}
+    case False{}:
+      match changed:
+        case True{}:
+          match pressed:
+            case True{}: {==}
+            case False{}: {==}
+        case False{}: {==}
 
 def L.a_full_store_in_use_does_not_trace_again(wait, committed, refused, pressed):
   match wait:
@@ -18,26 +41,8 @@ def L.a_full_store_in_use_does_not_trace_again(wait, committed, refused, pressed
       match pressed:
         case True{}: {==}
         case False{}: {==}
-    case L.Commit{}:
-      match committed:
-        case True{}:
-          match pressed:
-            case True{}: {==}
-            case False{}: {==}
-        case False{}: {==}
-    case L.Write{}:
-      match committed:
-        case True{}:
-          match pressed:
-            case True{}: {==}
-            case False{}: {==}
-        case False{}:
-          match refused:
-            case True{}:
-              match pressed:
-                case True{}: {==}
-                case False{}: {==}
-            case False{}: {==}
+    case L.Room{changed}: no_trace(committed, changed, pressed)
+    case L.Write{}: no_trace(committed, refused, pressed)
 
 def L.pressure_with_a_possible_orphan_is_due(committed, refused, running, grown):
   match running:
@@ -55,7 +60,7 @@ def L.growth_is_due(committed, refused, running, pressed, orphan):
             case False{}: {==}
         case False{}: {==}
 
-def L.the_smallest_step_waits_for_a_commit(odd, work): {==}
+def L.the_smallest_step_waits_for_room(odd, work): {==}
 
 law room_for_the_half:
   for +half: Nat
@@ -142,3 +147,27 @@ def L.a_retry_fits_the_new_budget(half, odd, work):
   match half:
     case 0n: zero_is_a_lower_bound(work)
     case 1n+rest: the_lesser_is_at_most_the_first(work, rest)
+
+def L.more_collection_allowance_wakes_even_without_physical_relief(quota, used, next_quota, next_used): {==}
+
+def wakes(+changed: Bool) -> {L.wake(changed) == changed : Bool}:
+  match changed:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.at_fixed_quota_only_a_drop_in_use_wakes(quota, used, next):
+  match quota:
+    case 0n: wakes(Nat.is_lt(next, used))
+    case 1n+n: L.at_fixed_quota_only_a_drop_in_use_wakes(n, used, next)
+
+def L.at_fixed_use_only_a_rise_in_quota_wakes(used, quota, next):
+  %O.sum_commutes(used, quota) : {L.wake(Nat.is_lt(_, Nat.add(next, used))) == Nat.is_lt(quota, next) : Bool}
+  %O.sum_commutes(used, next) : {L.wake(Nat.is_lt(Nat.add(used, quota), _)) == Nat.is_lt(quota, next) : Bool}
+  L.at_fixed_quota_only_a_drop_in_use_wakes(used, next, quota)
+
+def L.growth_must_buy_more_than_the_bytes_written(quota, used, raised, written):
+  %O.sum_swaps(written, quota, used) : {
+    L.wake(Nat.is_lt(_, Nat.add(Nat.add(raised, quota), used))) == Nat.is_lt(written, raised) : Bool}
+  %Equal.sym(Nat, Nat.add(Nat.add(raised, quota), used), Nat.add(raised, Nat.add(quota, used)), O.sum_associates(raised, quota, used)) : {
+    L.wake(Nat.is_lt(Nat.add(written, Nat.add(quota, used)), _)) == Nat.is_lt(written, raised) : Bool}
+  L.at_fixed_use_only_a_rise_in_quota_wakes(Nat.add(quota, used), written, raised)

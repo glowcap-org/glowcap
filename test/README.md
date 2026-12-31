@@ -152,14 +152,24 @@ the result after any number of busy observations, including shutdown,
 durable cancellation and expiry as the lease becomes available.
 [Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
+### Binding memory waits
+
+The [clock laws](bindings/memory_wait_laws/LAWS.bend) bound the delay a
+binding requests after the Host gives it a deadline. A stopped event loop
+can still dispatch the timer late. While a failed drain waits for its
+retry, another drain cannot spend that delay. The
+[writer](../bindings/proofs/memory_wait/WRITER.bend) must register before
+it reads the clock because that very call can deliver the FLUSH it needs.
+
 ### Binding secondary failures
 
 Cleanup preserves the primary error and retains the earliest eligible
 secondary failures in order. Its reported count includes failures beyond
 the retention limit and saturates at `Number.MAX_SAFE_INTEGER`.
-TypeScript exercises
-the real error object, identity, limits, and asynchronous cleanup.
-[Secondary failure laws](bindings/secondary_failure_laws/LAWS.bend)
+TypeScript checks error identity, limits and asynchronous cleanup.
+The [secondary failure laws](bindings/secondary_failure_laws/LAWS.bend)
+also cover a browser store that rolls back a creation at quota. Recovery
+must report the original cause even after a later operation fails.
 
 ### Spill growth
 
@@ -225,8 +235,10 @@ a detached settlement after position reuse.
 A full store with only live records should not trace them on every commit.
 The [schedule laws](loam/core/schedule_laws/LAWS.bend) cover when to try
 again and how much work to do. A refused step gets smaller until it reaches
-one. A refusal there waits for a commit. Zig exercises the scheduler over
-short histories of commits, refusals and completed steps.
+one. At that point the collector waits for a commit or more room. A
+larger quota helps only if usage grows by less, unless the store also
+raises the collection allowance. Zig checks the scheduler over short
+histories of commits, refusals and completed steps.
 
 Only the attachment that asked for collection can stop it. If a step is
 still running, its attachment holds the schedule until the store is idle.
@@ -496,12 +508,45 @@ ends no other, that a frame read ends the waits for input and its buffer and
 leaves output waiting, and that a cause which stays refused runs out
 whatever else happens to its session. It proves that no wait runs out within
 one patience, that ending a session leaves no wait due, and that held input
-always has a time to be offered again. The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
-check that each comparison preserves the largest byte count, including
-a closing session whose memory has yet to come back. Zig holds every step of the Host's
-wait to the laws, drives a sealed frame through a refused buffer, and checks
-that a runtime never reports memory work due that its next step cannot run.
-[Memory wait laws](driver/memory_wait_laws/LAWS.bend)
+always has a time to be offered again.
+
+The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
+check how much output remains after any sequence of drains and refills.
+They check that replies owed to a partner alone never spare its session.
+They prove that choosing a quiet session leaves the required margin in
+the estimate and neither preference can displace a session twice its size.
+On a quick return to pressure, the smaller close must give up fewer bytes
+than the Host has already recovered during this wait.
+The same book proves that checking the floor in parts admits exactly the
+sessions that fit when counted in full.
+
+The [input laws](driver/memory_wait_laws/INPUT.bend) cover refused opens
+and frame admission. Reserving the rest of a read can leave too little
+room to answer its first call. The caller can retry with the same bytes
+in order. A release needs no room for a reply.
+
+The [wait laws](driver/memory_wait_laws/LAWS.bend) cover the retry order.
+The [final decision](driver/memory_wait_laws/FINAL.bend) depends on which
+waits survive that retry. If the last one clears, nobody closes on that
+deadline. Zig checks that when the last writer succeeds, the Host still
+finds a reader waiting in an earlier slot.
+
+The [history laws](driver/memory_wait_laws/HISTORY.bend) follow every
+finite sequence of callbacks, clock readings, drains and releases over
+any number of slots. At each step a second model counts every expired
+cause. Both must agree on the next state and on every close and release.
+Replaying those signals alone must account for the outstanding close.
+
+Once a wait expires, a reader needs at most two eligible drains. A
+writer may need four turns to deliver the batch, start its clock, reach
+the deadline and drain again. Other callbacks cannot extend that count.
+The driver still has to supply those turns. The model takes clock
+expiry, release identity and the winner’s liveness as inputs.
+
+Zig also checks the choice between live sessions, a refused write buffer
+and a closing session whose memory has yet to come back. It checks the
+Host's wait against the laws and verifies that the runtime can act on
+each memory deadline it reports.
 
 A write can be lost because the partner closed first, while the abort the
 partner sent is still waiting to be read. Bend proves that an abort behind
@@ -535,6 +580,26 @@ Only the next sequence can start a new operation before exhaustion.
 Eviction moves the floor and shifts the surviving receipt indices. Bend
 checks those rules. Zig checks the exact receipt for each retained sequence.
 [Retry laws](loam/access/retry_laws/LAWS.bend)
+
+## Pressure histories
+
+The [driver fuzz tests](driver/pressure/fuzz_test.zig) vary which sessions
+wait, when each buffer becomes available and how much output stays queued.
+A second clock drives a wire after its partner leaves. If room returns in
+time, the partner must get every answer in order. Otherwise the original
+close deadline still applies.
+
+The [allocator tests](foundation/pressure/fuzz_test.zig) compare a live
+heap with the intervals and charges of its outstanding blocks. A wider
+integer model checks changes to the limits. The [store tests](loam/core/fuzz_test.zig)
+follow collection, deletion and recovery. Two [attachments](loam/hosting/fuzz_test.zig)
+compete for one collection schedule, including while a batch is open.
+
+Run `zig build test -Dtest-filter='fuzz: pressure'` to replay the starting
+cases. `zig build fuzz` mutates each target separately. The TypeScript
+tests generate their own repeatable sequences for timers, drains, sealed
+writes and secondary failures. Bend checks the general rules. These
+bounded runs check how the implementations apply them.
 
 ## Fuzz regression inputs
 

@@ -15,7 +15,7 @@ from .._ffi_host import _host
 from .._lifecycle import _monotonic_ms
 from .._trampoline import _inside_callback, _inside_turn
 from .finalizer import _drain_deferred_finalizer_states, _parked_releases
-from .state import HostMixinBase
+from .state import HostMixinBase, MemoryTimer
 
 if TYPE_CHECKING:
     from .._session import Session
@@ -38,6 +38,7 @@ class _ProgressMixin(HostMixinBase):
     _waiting_drain: asyncio.Task[None] | None
     _drain_failing: bool
     _drain_paused: bool
+    _memory_timer: MemoryTimer | None
     _retry_timer: asyncio.TimerHandle | None
 
     @functools.cached_property
@@ -289,25 +290,41 @@ class _ProgressMixin(HostMixinBase):
             for session in tuple(self._sessions.values()):
                 session.bound_failed_drain()
 
-    def _measure_memory_wait(self) -> None:
-        """Give the Host the time, as ``glowcap_host_memory_progress`` asks,
-        so it can end a session when input has stayed refused for memory as
-        long as it waits. A drain and the retry timer both come here. While
-        the Host measures a wait the timer runs, and a drain the Host says is
-        due is scheduled at once. A driver loop gives the time to a Host it
-        has taken."""
-        if not self._raw or self._driver_loop is not None:
+    def _cancel_memory_timer(self) -> None:
+        if self._memory_timer is not None:
+            self._memory_timer.handle.cancel()
+            self._memory_timer = None
+
+    def _memory_due(self) -> None:
+        self._memory_timer = None
+        self._measure_memory_wait()
+
+    def _measure_memory_wait(self, *, draining: bool = False) -> None:
+        """After a drain or a refused buffer give the Host its clock. The
+        deadline can require a drain before the next I/O retry, without
+        waking any caller waiting for that retry."""
+        loop = self._loop
+        if not self._raw or self._driver_loop is not None or loop is None:
             return
         wait_ms = ctypes.c_int64(-1)
+        now = _monotonic_ms()
         try:
-            _check_host(_host.glowcap_host_memory_progress(self._raw, _monotonic_ms(), ctypes.byref(wait_ms)))
+            _check_host(_host.glowcap_host_memory_progress(self._raw, now, ctypes.byref(wait_ms)))
         except GlowcapError as error:
             self._record_callerless_failure("host.memory", error)
             return
-        if wait_ms.value == 0:
-            self.schedule_kick()
-        elif wait_ms.value > 0:
-            self._arm_retry_timer()
+        if wait_ms.value <= 0:
+            self._cancel_memory_timer()
+            if wait_ms.value == 0 and not draining and not self._drain_paused:
+                self.schedule_kick()
+            return
+        due = now + wait_ms.value
+        if self._memory_timer is not None and self._memory_timer.due_ms == due:
+            return
+        self._cancel_memory_timer()
+        delay = max(0, due - _monotonic_ms())
+        timer = loop.call_later(delay / 1000, self._memory_due)
+        self._memory_timer = MemoryTimer(due, timer)
 
     def _arm_retry_timer(self) -> bool:
         """Start the one timer for whatever waits on memory or room, unless it
@@ -326,14 +343,29 @@ class _ProgressMixin(HostMixinBase):
         for another."""
         self._retry_timer = None
         self._drain_paused = False
-        self._retry_ticks += 1
-        self._drain_progress.set()
+        self._wake_retries()
         self.drain_gc()
         if self._drain_failing:
             self.schedule_kick()
-        # A feed the Host refused for memory arms this timer and runs no drain,
-        # so the timer gives the Host the time.
-        self._measure_memory_wait()
+
+    def _wake_retries(self) -> None:
+        self._retry_ticks += 1
+        self._drain_progress.set()
+        for wake in self._waiting_writers:
+            if not wake.done():
+                wake.set_result(None)
+
+    async def wait_for_take(self, wake: asyncio.Future[None]) -> None:
+        """The writer may also settle its own wait on FLUSH, CLOSE or stop."""
+        self._arm_retry_timer()
+        self._waiting_writers.add(wake)
+        try:
+            # An eager drain can deliver FLUSH inside the clock call.
+            # Both the writer and the retry timer must already be armed.
+            self._measure_memory_wait()
+            await wake
+        finally:
+            self._waiting_writers.discard(wake)
 
     async def wait_for_retry(self, over: Callable[[], bool]) -> None:
         """Wait for the one timer's next tick, or until ``over``, which a release
@@ -354,12 +386,12 @@ class _ProgressMixin(HostMixinBase):
 
     def _retire_retry_timer(self) -> None:
         """End the retries with the Host. Binding-internal."""
+        self._cancel_memory_timer()
         if self._retry_timer is not None:
             self._retry_timer.cancel()
             self._retry_timer = None
         self._drain_failing = self._drain_paused = False
-        self._retry_ticks += 1
-        self._drain_progress.set()
+        self._wake_retries()
 
     async def drain_for(self, session: Session) -> None:
         """Drain until no action waits, for a session that cannot go on before
@@ -406,7 +438,10 @@ class _ProgressMixin(HostMixinBase):
             if not self._raw:
                 return
             while True:
-                if not self._raw or self._drain_paused:
+                if not self._raw:
+                    return
+                if self._drain_paused:
+                    self._measure_memory_wait()
                     return
                 self.drain_gc()
                 # The FFI drain resumes queued Host work before its first
@@ -414,8 +449,7 @@ class _ProgressMixin(HostMixinBase):
                 parked, yielded, drain_failure = _park_actions(self)
                 self._drain_ended(drain_failure)
                 if not parked and not yielded:
-                    if drain_failure is None:
-                        self._measure_memory_wait()
+                    self._measure_memory_wait()
                     return
                 for action in parked:
                     # One failing action must not strand the rest of the drain:
@@ -432,6 +466,8 @@ class _ProgressMixin(HostMixinBase):
                 if parked:
                     self.signal_close_activity()
                 if yielded:
+                    # Start the writer interval even if the next batch is full.
+                    self._measure_memory_wait(draining=True)
                     await _next_loop_turn()
         finally:
             if admitted_task is not None:

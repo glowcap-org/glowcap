@@ -23,6 +23,7 @@ import {
 import { assert } from "../../test/assert.ts";
 import { withCleanup } from "../cleanup.ts";
 import lint from "../../lint.ts";
+import { pressureChoices } from "../../test/pressure.ts";
 
 Deno.test("the binding lint checks the catch parameter regardless of spelling", () => {
 	const findings = Deno.lint.runPlugin(
@@ -279,6 +280,30 @@ Deno.test("publication miss query requires exact partner fetch text or a typed l
 					assert(cause.isPublicationNotFound(message) === expected);
 				}
 			}
+		}
+	}
+});
+
+Deno.test("pressure histories retain the first secondary identities and count all reports", () => {
+	for (let seed = 0; seed < 32; seed++) {
+		const draw = pressureChoices(seed);
+		const primary = new Error("primary");
+		if (draw(2)) Object.freeze(primary);
+		const repeat = new Error("repeated");
+		const expected: Error[] = [];
+		let total = 0n;
+		for (let i = 0; i < 2 * BINDING_SECONDARY_FAILURE_CAP + 8; i++) {
+			const error = [primary, repeat, new Error("later")][draw(3)];
+			const count = draw(8) ? draw(12) : Number.MAX_SAFE_INTEGER;
+			assert(retainSecondaryFailure(primary, error, count) === primary);
+			if (error !== primary) {
+				expected.push(error);
+				total += BigInt(Math.max(1, count));
+			}
+			const retained = secondaryFailures(primary);
+			assert(retained.length === Math.min(expected.length, BINDING_SECONDARY_FAILURE_CAP));
+			assert(retained.every((failure, index) => failure === expected[index]));
+			assert(secondaryFailureCount(primary) === Math.min(Number.MAX_SAFE_INTEGER, Number(total)));
 		}
 	}
 });

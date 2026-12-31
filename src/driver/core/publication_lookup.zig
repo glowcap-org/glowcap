@@ -92,7 +92,7 @@ pub const Fetch = struct {
         const host = self.host orelse return;
         self.host = null;
         switch (self.destination) {
-            .wire => |wire| host.finishSessionOperation(host.sessions.get(wire.peer) orelse unreachable),
+            .wire => |wire| (host.sessions.get(wire.peer) orelse unreachable).finishWireReply(),
             .local => |*local| {
                 local.lifetime.complete();
                 host.pending_enliven_count -= 1;
@@ -177,7 +177,7 @@ pub fn resolveFetch(context: ?*anyopaque, scope: engine.PeerHandle, request: eng
         .refused => |carried| return .{ .refused = carried.name() },
         .accepted => {},
     }
-    host.beginSessionOperation(session);
+    session.beginWireReply();
     return .deferred;
 }
 

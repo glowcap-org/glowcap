@@ -207,6 +207,7 @@ pub fn Executor(comptime Engine: type) type {
                 shared.setLastError("loam: CapacityBelowUse: the store needs {d} bytes", .{least});
                 return code;
             };
+            self.store.capacityChanged();
             return shared.GLOWCAP_OK;
         }
 

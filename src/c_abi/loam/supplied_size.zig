@@ -5,6 +5,7 @@
 //! write removes, so it never counts less than the last report plus what was
 //! written since.
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("loam_core");
 
 /// The most a reported figure can be.
@@ -18,37 +19,73 @@ pub const SuppliedSize = @This();
 guard: std.atomic.Mutex = .unlocked,
 /// Null until the embedding reports a size. A store with none has no limit.
 account: ?core.size.Account = null,
-/// The key and value bytes the write being evaluated has put.
+/// The medium can have more room than the application allows the store.
+quota: u64 = 0,
+/// The worker can have a confirmed receipt while the Host still has the
+/// previous metadata. An origin estimate cannot undo that receipt.
+record_bytes: u64 = 0,
+/// Only the Store's one writer touches this total. The executor counts
+/// puts across suspensions and clears it on finish. A Host settling an
+/// abandoned write takes over only after joining that executor.
 written: u64 = 0,
-/// Even an unmetered plan must finish before accepting its first report.
+/// Only that writer changes the phase, under the guard for concurrent
+/// reports and queries. Even an unmetered plan must finish before its
+/// first report.
 state: enum { evaluating, planned, refused } = .evaluating,
 
 fn lock(self: *SuppliedSize) void {
-    while (!self.guard.tryLock()) std.atomic.spinLoopHint();
+    if (self.guard.tryLock()) return;
+    // The portable single-threaded build cannot contend. On a threaded
+    // target give a preempted worker a chance to finish the update.
+    if (builtin.single_threaded) unreachable;
+    for (0..64) |_| {
+        std.atomic.spinLoopHint();
+        if (self.guard.tryLock()) return;
+    }
+    while (!self.guard.tryLock()) std.Thread.yield() catch std.atomic.spinLoopHint();
 }
 
-/// The storage holds `used_bytes` and allows `max_bytes`. The embedding is
-/// the authority for both, so a store that holds more than the limits allow
-/// takes them and refuses adds until it has freed enough. Limits out of
-/// order refuse `error.InvalidLimits`, and a collection that has borrowed
-/// more than they give one refuses `error.Busy`. Neither changes anything.
-pub fn report(self: *SuppliedSize, used_bytes: u64, max_bytes: u64) error{ InvalidLimits, Busy }!void {
+/// Set the store limit within the storage quota. A store already over
+/// its limit refuses adds until it has freed enough. Invalid limits or
+/// a collection loan that no longer fits leave the account unchanged.
+/// Return true when a collection step has more room to run.
+pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64, quota_bytes: u64) error{ InvalidLimits, Busy }!bool {
     self.lock();
     defer self.guard.unlock();
+    const used_bytes = @max(measured, self.record_bytes);
     if (self.state == .planned) return error.Busy;
     const limits: core.size.Limits = .under(max_bytes);
     // A store over its limits has room above what it holds and above what
     // a collection borrows, and a quarter of the range for each figure
     // keeps every such sum one the account can count.
-    if (used_bytes > most_bytes or max_bytes > most_bytes) return error.InvalidLimits;
+    const quota = if (quota_bytes == 0) max_bytes else quota_bytes;
+    if (used_bytes > most_bytes or max_bytes > quota or quota > most_bytes) return error.InvalidLimits;
     if (self.account) |*account| {
+        // A transaction can fit the reserve and still hit the medium's
+        // quota. Above soft, freeing space on the medium need not change
+        // the reserve. Either kind of relief merits one more attempt.
+        const used = account.used();
+        const previous_quota = self.quota;
+        const before = account.collectionRoom();
         try account.resize(limits);
         account.observe(used_bytes);
-        return;
+        self.quota = quota;
+        // Compare signed headroom even when usage exceeds the quota.
+        return account.collectionRoom() > before or quota + used > previous_quota + account.used();
     }
     var account: core.size.Account = try .init(limits);
     account.observe(used_bytes);
     self.account = account;
+    self.quota = quota;
+    return true;
+}
+
+/// The smallest capacity the embedding can report, even for its first report.
+pub fn leastCapacity(self: *SuppliedSize) error{Busy}!u64 {
+    self.lock();
+    defer self.guard.unlock();
+    if (self.state == .planned) return error.Busy;
+    return if (self.account) |*account| account.leastCapacity() else core.size.Limits.least_capacity;
 }
 
 /// Where the store stands, or null before the first report.
@@ -78,6 +115,8 @@ pub fn proposed(self: *SuppliedSize) ?core.size.Standing {
     return if (self.account) |*account| account.proposed() else null;
 }
 
+/// The executor reads its own admission result before settlement.
+/// Concurrent observers can read the phase but never write it.
 pub fn outcomeFor(self: *const SuppliedSize, outcome: u32) u32 {
     return if (self.state == .refused and outcome == 1) 3 else outcome;
 }
@@ -86,12 +125,17 @@ pub fn outcomeFor(self: *const SuppliedSize, outcome: u32) u32 {
 /// recovery keeps the proposal for the next read of the receipt.
 pub fn finish(self: *SuppliedSize, result: core.Outcome) void {
     self.written = 0;
-    if (result != .unknown) self.resolve(result == .committed);
+    switch (result) {
+        .committed => |receipt| self.resolve(.{ .committed = receipt }),
+        .unchanged => self.resolve(.unchanged),
+        .unknown => {},
+    }
 }
 
-pub fn resolve(self: *SuppliedSize, committed: bool) void {
+pub fn resolve(self: *SuppliedSize, resolution: core.Resolution) void {
     self.lock();
     defer self.guard.unlock();
     self.state = .evaluating;
-    if (self.account) |*account| account.settle(committed);
+    if (resolution == .committed) self.record_bytes = resolution.committed.metadata.record_bytes;
+    if (self.account) |*account| account.settle(resolution == .committed);
 }

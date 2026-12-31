@@ -96,11 +96,11 @@ never `WOULD_BLOCK`.
      in `Limits`.
    - The `Lmdb` value takes `map_bytes` instead, the largest size its file may
      reach.
-   - A write that adds is refused with `GLOWCAP_LOAM_ERR_FULL` from about
-     three quarters of the capacity and changes nothing, because the rest is
-     kept for the work that frees room
-     ([When a store fills](store.md#when-a-store-fills)). The engine's
-     `resize` call gives it a larger size while it runs.
+   - At about three quarters of capacity, Loam refuses new data with
+     `GLOWCAP_LOAM_ERR_FULL` to keep room for deletes and collection.
+     When you create a resource before attaching the store, the final
+     result is `GLOWCAP_LOAM_ERR_UNCHANGED` and the diagnostic names
+     `StorageCapacity`. You can [resize the store while it runs](store.md#when-a-store-fills).
    - Creating refuses an existing store, and opening refuses a missing or
      mismatched one. One process holds the store at a time.
 2. Define a policy and create the resource.
@@ -544,9 +544,13 @@ The baseline cannot exceed the current size.
 Once growth reaches the threshold, or a write is refused for room,
 the attachment sends one batch at a time to its usual storage worker.
 It takes one turn between writes and uses idle turns to finish.
-A batch refused for room is tried again at half the size and reports nothing,
-and the smallest reports its cause and waits for a commit. Any other reports its cause and waits for a
-commit or a write refused for room. One attachment of a store schedules collection
+If a batch won't fit, the collector halves it and tries again. At one
+unit it reports the failure and waits for a commit, a successful resize
+or a measurement that shows more room. After freeing disk space outside
+the process, reapply the capacity and drive the attachment to retry.
+Other failures wait for a commit or a write refused for room.
+
+One attachment of a store schedules collection
 at a time, and a second is refused as busy. The attachment that scheduled it
 runs it, and a stop or a close on another attachment leaves it running.
 

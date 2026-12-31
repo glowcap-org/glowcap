@@ -1,6 +1,6 @@
 # bindings/proofs/
 
-Each directory runs one end-to-end scenario through every language binding.
+The transport scenarios run through every language binding.
 All peers are glowcap and all traffic stays on loopback, so a failure points to
 the binding or C ABI and not to an interoperability disagreement.
 
@@ -14,6 +14,7 @@ are in [`test/support/transport/`](../../test/support/transport/).
 
 | Family | What it proves | Run |
 | --- | --- | --- |
+| [`memory_wait/`](memory_wait/) | A FLUSH wakes a refused writer without advancing the retry clock. The four bindings exercise the same sequence in their session tests. | The `bend-proofs` CI phase and the binding tests |
 | [`keyed_tcp_restart/`](keyed_tcp_restart/) | Restart, key-squatter refusal, identity continuity, and a new port with the same seed ([ADR-0028](../../docs/decisions/adr/ADR-0028-session-and-durable-peer-authentication.md)) | `zig build bindings-keyed-tcp-restart` and language siblings |
 | [`iroh_redeem_posture/`](iroh_redeem_posture/) | The recipient's redeem policy controls a hint-free iroh handoff | `zig build bindings-iroh-redeem-posture` and language siblings |
 | [`keyed_relay_rendezvous/`](keyed_relay_rendezvous/) | A binding cold-dials a registered non-listening peer through the reference relay's rendezvous bridge ([ADR-0034](../../docs/decisions/adr/ADR-0034-browser-peers.md)) | `zig build bindings-keyed-relay-rendezvous` and language siblings |

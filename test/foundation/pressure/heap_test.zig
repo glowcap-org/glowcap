@@ -354,7 +354,7 @@ test "an allocation has a place exactly when the heap serves it" {
         }
         try expect(heap.held <= 2 * pool_unit);
     }
-    try expect(Heap.places(std.testing.allocator, 1 << 40));
+    try expect(Heap.places(std.testing.allocator, std.math.maxInt(usize)));
 }
 
 test "a heap whose ceiling drops gives back its spare and keeps none until it is under" {

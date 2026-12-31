@@ -54,7 +54,7 @@ pub fn glowcap_host_machine_memory_share(percent: u32, out_bytes: ?*u64) callcon
 }
 
 /// Set how long a session's input may stay refused for memory before the
-/// Host ends the session that holds the most, in milliseconds. Zero is
+/// Host can close a session, in milliseconds. Zero is
 /// refused.
 pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32) callconv(.c) i32 {
     shared.lastErrorClear();

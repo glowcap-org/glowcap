@@ -1,7 +1,7 @@
 #lang racket/base
 ;; A session the Host ends because a call stayed refused for memory for as long as the
-;; Host's memory patience. The Host is given the time on the timer that retries a refused
-;; chunk.
+;; Host's memory patience. Neither the retry nor the original patience can satisfy
+;; the two-second bound after patience changes.
 
 (require "../../glowcap.rkt"
          "../../private/host.rkt"
@@ -9,7 +9,7 @@
          "support.rkt")
 
 (define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
-(define retry-ms 5)
+(define retry-ms 60000)
 (define patience-ms 60)
 
 (define r (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
@@ -30,11 +30,15 @@
          (search low middle)
          (search (add1 middle) high))]
     [else (host-set-memory-limit! server low)]))
-(host-set-memory-patience! server patience-ms)
+(host-set-memory-patience! server 60000)
 
 (define began (current-inexact-monotonic-milliseconds))
 (define asking
   (thread (lambda () (with-handlers ([exn? void]) (session-fetch (rig-dialed r) "echo")))))
+(sync-idle!)
+(let-values ([(refusing held _refused _ended) (host-memory-standing server)])
+  (expect (and refusing (= held 1)) "the wait is underway before shortening patience"))
+(host-set-memory-patience! server patience-ms)
 (expect (sync/timeout 2 serving) "a session whose call stays refused is ended")
 (define waited (- (current-inexact-monotonic-milliseconds) began))
 (define ended (unbox served))

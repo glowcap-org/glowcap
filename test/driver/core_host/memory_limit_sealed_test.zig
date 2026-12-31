@@ -89,7 +89,11 @@ test "a sealed session held at the soft limit keeps one record and takes nothing
     try expectEqual(0, limit.allocated());
 }
 
-test "a sealed session at its hard limit holds a call and keeps the record behind it" {
+test "a sealed session at its hard limit holds both records until it can serve them or ends" {
+    for ([_]bool{ true, false }) |relieved| try heldRecords(relieved);
+}
+
+fn heldRecords(relieved: bool) !void {
     const allocator = std.testing.allocator;
     const seed_a: [32]u8 = @splat(0xb5);
     const seed_b: [32]u8 = @splat(0xb6);
@@ -124,6 +128,29 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
         try std.testing.expect(pair.b.sealed.?.staged.isActive());
         try expectEqual(@as(usize, 0), pair.b.served.queuedOutboundBytes());
 
+        if (!relieved) {
+            try b.setMemoryPatience(10);
+            while (try b.nextAction()) |action| {
+                if (action == .flush) pair.b.resumeAtDrain();
+            }
+            try expectEqual(10, b.progressMemory(0));
+            try expectEqual(0, b.progressMemory(10));
+            while (try b.nextAction()) |action| {
+                if (action == .flush) pair.b.resumeAtDrain();
+            }
+            try expectEqual(1, b.memoryStanding().counts.sessions_ended);
+            try expectEqual(0, pair.b.sealed.?.heldBytes());
+            try expectEqual(-1, b.progressMemory(11));
+            // Ending the receive side leaves the send keys for the abort.
+            var abort = (try pair.b.takeOutbound()) orelse return error.MissingAbort;
+            defer abort.deinit();
+            // tolerant: the partner may refuse the abort. Its cause must survive.
+            a.feedBytes(pair.a, abort.bytes()) catch {};
+            const received = pair.a.served.last_abort orelse return error.MissingCause;
+            try expectEqual(glowcap.ocapn.model.AbortKind.resource_exhausted, received.kind);
+            return;
+        }
+
         // With room, both calls are read and each is answered.
         try b.setMemoryLimits(roomy);
         var answered: usize = 0;
@@ -138,7 +165,20 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
         // Each fetch is answered with two records.
         try expectEqual(@as(usize, 4), answered);
         try std.testing.expect(pair.b.sealed.?.pendingPlaintext() == null);
-        try std.testing.expect(!pair.b.sealed.?.staged.isActive());
+        const channel = pair.b.sealed.?;
+        try std.testing.expect(!channel.staged.isActive());
+
+        // Both records have been read. Their empty buffers can cover
+        // the next shortage without ending a session.
+        const spare = channel.heldBytes();
+        try std.testing.expect(spare != 0);
+        const before = limit.allocated();
+        try b.setMemoryLimits(refusingFrom(before - spare + 1));
+        pair.b.bufferRefused(.read_buffer);
+        try expectEqual(-1, b.progressMemory(0));
+        try std.testing.expect(!limit.refusesNew());
+        try expectEqual(0, channel.heldBytes());
+        try std.testing.expect(pair.b.sessionOpen());
     }
     try expectEqual(0, limit.allocated());
 }
@@ -160,7 +200,17 @@ test "under memory pressure a sealed resume needs no parking allocation for byte
         const bytes = record.bytes();
         const channel = pair.b.sealed.?;
 
+        // Refuse the first byte, then give the channel enough room to
+        // keep it. No complete record has arrived to clear the wait.
+        _ = channel.trimInbound(b.allocator);
+        const full = limit.allocated();
+        try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full });
+        try expectError(error.OutOfMemory, b.feedBytes(pair.b, bytes[0..1]));
+        try std.testing.expect(b.progressMemory(0) > 0);
+        try b.setMemoryLimits(refusingFrom(limit.allocated()));
         try b.feedBytes(pair.b, bytes[0..1]);
+        try expectEqual(-1, b.progressMemory(glowcap.driver.core.transport_close_ms));
+        try std.testing.expect(limit.refusesNew());
         try std.testing.expectEqualSlices(u8, bytes[0..1], channel.staged.bytes());
         const held = limit.allocated();
         // Fill even the reserve above the hard limit. A resume can still

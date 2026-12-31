@@ -36,7 +36,19 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try std.testing.expect(!owner.hasPendingWork());
     try std.testing.expect(!try owner.advanceProgress());
     // A refused write gave the smallest step no room, so it is not tried again.
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
+    try std.testing.expect(!owner.hasPendingWork());
+    // An engine can grow without a metadata commit. Each signal earns
+    // one bounded retry, even between dispatch and delivery of a failure.
+    store.capacityChanged();
+    for (0..2) |attempt| {
+        try std.testing.expect(owner.hasPendingWork());
+        try owner.advance();
+        const retry = (try owner.nextWrite()).?;
+        try std.testing.expectEqual(@as(usize, 1), retry.collection.?.work_limit);
+        if (attempt == 0) store.capacityChanged();
+        try std.testing.expectError(error.StorageCapacity, owner.completeWrite(retry.ticket, .{ .unchanged = error.StorageCapacity }));
+    }
     try std.testing.expect(!owner.hasPendingWork());
     // Another attachment's commit can have made the room.
     const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
@@ -76,16 +88,6 @@ test "loam attached collection reclaims only unreachable records and stops betwe
     try store.release(lease);
 }
 
-/// Stage one record and complete its write as refused for room.
-fn refuseWrite(attached: anytype, store: anytype) !void {
-    const records = @import("../core/fixture.zig");
-    try store.begin();
-    try store.putCopying(records.record(try store.allocateId(), "refused"), null);
-    _ = try attached.submit();
-    const batch = (try attached.nextWrite()).?;
-    try attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
-}
-
 test "a write refused for room starts one collection cycle, and no other until a record could be unreachable" {
     var fixture: f.Fixture = undefined;
     try fixture.init(.{});
@@ -107,7 +109,7 @@ test "a write refused for room starts one collection cycle, and no other until a
     try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 64);
     try std.testing.expect(!owner.hasPendingWork());
 
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(owner.hasPendingWork());
     for (0..64) |_| {
         try owner.advance();
@@ -119,16 +121,16 @@ test "a write refused for room starts one collection cycle, and no other until a
     try std.testing.expect(store.metadata.objects < objects);
     try std.testing.expect(!owner.hasPendingWork());
     // Nothing was committed since that cycle, so it has nothing new to find.
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(!owner.hasPendingWork());
     // A retention that began after the cycle kept nothing from it.
     try store.releaseRetention(try store.retain(held));
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(!owner.hasPendingWork());
     // One the cycle kept as a root commits nothing when it ends, and leaves
     // its record for the next cycle to find.
     try store.releaseRetention(retention);
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(owner.hasPendingWork());
 }
 
@@ -170,11 +172,11 @@ test "a store near full collects with no schedule from its embedder, and takes o
     // A stopped attachment starts none for a refused write, and another does.
     try owner.collectStop();
     try std.testing.expect(store.schedule == null);
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(store.schedule == null and !owner.hasPendingWork());
     const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
     defer sibling.destroy() catch unreachable;
-    try refuseWrite(sibling, store);
+    try f.refuseWrite(sibling);
     try std.testing.expect(store.schedule.?.own and sibling.hasPendingWork() and !owner.hasPendingWork());
 }
 
@@ -185,7 +187,7 @@ test "the attachment an embedder asks runs the schedule, and only it stops or en
     const owner = fixture.attached;
     const store = &fixture.data.store;
     // The store starts its own collection on the first attachment.
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(store.schedule.?.own and owner.holdsSchedule());
     // The embedder asks a second, which runs the schedule from here.
     const asked = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
@@ -218,7 +220,7 @@ test "a collection handoff retries the refused batch within the new work limit" 
         const store = owner.store;
         const asked = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
         defer asked.destroy() catch unreachable;
-        try refuseWrite(owner, store);
+        try f.refuseWrite(owner);
         try owner.advance();
         const batch = (try owner.nextWrite()).?;
         const sent = batch.collection.?.work_limit;
@@ -262,7 +264,7 @@ test "a write another attachment had refused for room starts the scheduled colle
     defer sibling.destroy() catch unreachable;
     try owner.collectAfter(store.metadata.record_bytes, 1 << 40, 64);
     try std.testing.expect(!owner.hasPendingWork());
-    try refuseWrite(sibling, store);
+    try f.refuseWrite(sibling);
     try std.testing.expect(owner.hasPendingWork());
     try owner.advance();
     const batch = (try owner.nextWrite()).?;
@@ -293,7 +295,7 @@ test "a collection step that fails for another cause is tried again after a comm
     const sibling = try f.hosting.Attachment.create(std.testing.allocator, &fixture.host, store, &f.behaviors, .{});
     defer sibling.destroy() catch unreachable;
     try std.testing.expectError(error.Busy, sibling.collectAfter(0, 1, 2));
-    try refuseWrite(sibling, store);
+    try f.refuseWrite(sibling);
     try std.testing.expect(owner.hasPendingWork());
 
     // A step that fails after the cycle began leaves the cycle to go on,
@@ -305,14 +307,14 @@ test "a collection step that fails for another cause is tried again after a comm
     try owner.advance();
     const failed = (try owner.nextWrite()).?;
     try std.testing.expectError(error.OutOfMemory, owner.completeWrite(failed.ticket, .{ .unchanged = error.OutOfMemory }));
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     for (0..64) |_| {
         try owner.advance();
         const step = (try owner.nextWrite()) orelse break;
         try owner.completeWrite(step.ticket, fixture.data.backend.commit(step));
     }
     try std.testing.expect(store.metadata.collection.phase == .idle);
-    try refuseWrite(owner, store);
+    try f.refuseWrite(owner);
     try std.testing.expect(!owner.hasPendingWork());
 }
 

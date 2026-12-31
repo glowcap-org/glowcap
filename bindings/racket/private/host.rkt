@@ -276,6 +276,7 @@
                 (trace-detach-host! m)
                 ((unbox host-gc-retire-hook) m)
                 (set-host-ptr! m #f)
+                (host-cancel-memory-alarm! m)
                 (set-box! (host-released? m) #t)
                 (hash-clear! (host-vows m))
                 (hash-clear! (host-dial-workers m))

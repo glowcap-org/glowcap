@@ -58,7 +58,7 @@ test "blocking enliven uses a live authenticated accepted session" {
     });
     defer rig.destroy();
     const designator = rig.partner.host.node.secretKey().publicKey().toDesignator();
-    const peer = model.PeerLocator.hintless(rig.session.transport, &designator);
+    const peer = model.PeerLocator.hintless(rig.session.transportName(), &designator);
     try std.testing.expectEqual(.authenticated_transport, rig.session.served.port.peer.partnerDurableProvenance(glowcap.crypto.DurableName.fromDesignator(&designator).?));
     try rig.runtime.unpublish("treasure");
     try rig.park(1);
@@ -114,7 +114,7 @@ test "blocking enliven checks attendance before using an authenticated exporter 
             rig.runtime.core.opts.captp_version = .next;
             rig.runtime.core.opts.features = model.FeatureSet.full().forCaptpVersion(.next);
         }
-        try std.testing.expect(!std.mem.eql(u8, peer.transport, rig.session.transport));
+        try std.testing.expect(!std.mem.eql(u8, peer.transport, rig.session.transportName()));
         const next_vow = rig.runtime.core.vow_ids.next;
         const writes = rig.resident.write_attempts;
         rig.runtime.opts.settle = .{ .ms = 0 };

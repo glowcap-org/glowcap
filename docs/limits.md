@@ -3,7 +3,9 @@ type: static
 description: The two numbers that keep a glowcap program inside its memory and its disk, and what each refusal means.
 audience: human
 sources:
+  - resource: /src/driver/core/host/frame_room.zig
   - resource: /src/driver/core/host/memory.zig
+  - resource: /src/driver/core/host/holdings.zig
   - resource: /src/net/machine_memory.zig
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
@@ -42,33 +44,121 @@ In WebAssembly the share is of the module's address space.
 | TypeScript | `Host.setMemoryLimit` | `machineMemoryShare` | `Host.leastMemoryLimit` |
 | Racket | `host-set-memory-limit!` | `machine-memory-share` | `host-least-memory-limit` |
 
-The number covers what the Host and its sessions allocate. A store's record
-cache has its own fixed size, and your own allocations are yours, so choose a
-share that leaves room for both.
+The limit covers protocol state, session queues and the buffers a driver
+allocates through the Host. Leave room for the store's record cache, your
+application and the binding. In particular, the C wrapper allocates its own
+space to translate arguments and replies. A large nested reply can need
+both representations at once.
 
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport. If the session resumes, the Host reads them in
 order. A release, an answer or an abort already at the front of a session's
-stream can still free memory.
+stream can still free memory. On a sealed connection even a release
+can wait if other sessions hold the space needed to open its record.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |
 | A call waits for memory | Nothing. The call is served late. | Nothing. |
 | A new session is refused | The open fails for memory and may be tried again. | Try again later. |
-| A session is ended | It closes with an `OutOfMemory` abort, and the others carry on. A partner whose own write fails first still reads the abort. | Reconnect. |
+| A session is ended | The local cause is `OutOfMemory`. If the Host cannot send the abort, the partner sees a disconnect. | Reconnect and check the outcome of outstanding calls. |
 
 When a read or a sealed write runs out of room, the Host gives it time
 to finish. If it still cannot proceed after a full interval of **memory
-patience**, the Host ends the session holding the most bytes. The Host
-waits for its release before ending another. A call already accepted
+patience**, the Host can close one session. It waits for the embedder
+to release that session before closing another. A call already accepted
 cannot be replayed, so running out of memory during that call can end
-its session immediately.
+its own session immediately.
+
+If you drive a Host through C, call `glowcap_host_memory_progress` after
+each drain and after changing memory patience. Call it too when a feed,
+resume or outbound take needs memory. If the Host can't get a buffer to
+seal a frame, the frame stays queued. Retry the take on `FLUSH` or after
+`GLOWCAP_HOST_MEMORY_RETRY_MS`.
+
+A positive result in `out_wait_ms` tells you when to call again, even
+on a quiet connection. Zero means drain now. A negative result means
+there's no deadline. Keep that clock separate from retries. For example,
+a Host with 100 ms of patience needs attention before a 250 ms retry.
+
+If you collect actions in batches, run the batch and yield to your
+writers when you see `RESUME`. After a final `FLUSH`, the first clock
+reading after you take `RESUME` starts one retry interval for the writer
+to seal the frame. Draining the queue again cannot shorten it. If the
+Host observes room at any point, a new refusal starts a fresh wait.
 
 A shorter interval gives other sessions a chance sooner, at the cost of
 more disconnects. The **session floor** lets a small session keep making
 calls while the Host refuses new work. It applies to the tables and
 output the session keeps for its partner. The call still needs room
 under the hard limit.
+
+### Which session closes?
+
+The Host returns spare stream buffers first. If that makes room, nobody
+disconnects. If the last wait clears on retry, the Host skips selection even
+when memory use is still high. Once the Host accepts a partial frame,
+the time it spends waiting for the next byte doesn't count.
+
+When a request still needs room, the Host estimates what each session
+would give back. The largest is the default choice. If that session is
+already ending, the Host waits for its release. At the hard limit,
+or while a failed allocation still waits, the Host sticks with that choice.
+
+Suppose one session holds 10 MiB and another holds 8 MiB. The first keeps
+sending. The second still has 3 MiB of the same output in its queue after
+the whole wait. If the Host needs 2 MiB, it picks the second session.
+If it needs 4 MiB, it picks the first.
+
+The Host counts old output twice if it covers the shortage. The weighted
+score has to beat the largest holding outright. If the Host couldn't
+allocate a write buffer, it ignores that session's stalled output.
+A slow network and a partner that stopped reading can look alike.
+
+If the Host is waiting for an answer from the largest session, it can
+sometimes keep that call alive. Say the Host needs 20 MiB and the session
+holds 100 MiB. If stalled output hasn't decided the choice, a quiet
+session holding 97 MiB could close instead. Giving up 20 MiB or more
+would cost too much.
+
+Only work the Host started on a session can spare it. A partner can't
+buy that preference by asking for an answer, pipelining more calls onto
+it or waiting for a gift. When the Host forwards a call, it protects the
+send on the destination session. The reply it owes the caller still
+counts toward finishing the source session.
+
+The Host looks for a session with no pending operations, queued messages,
+held reads or writes, or deferred answers it can see. It checks the final
+candidate for output still owed through other sessions. Even a quiet
+session can hold answers the partner hasn't released. The partner may
+also have calls on the way. The Host can only protect work it knows about.
+
+The quiet session must cover the shortage and leave at least as much
+again, or its session floor if larger. That margin is an estimate.
+The Host can't see the partner's own work or predict which heap pools
+will empty.
+
+### After a disconnect
+
+A partner can reconnect and fetch an object again while the Host
+still lacks room for all its calls. The new session faces the same
+limits. If the Host holds a frame, let it retry when memory frees up.
+If the previous connection broke after a call went out, check its
+outcome before attempting it again.
+
+Until the Host observes room again after release, it picks the largest
+holding if another wait expires. Two sessions can share a heap pool,
+so closing one may leave the whole pool in use.
+
+Suppose the Host saw room and is short again a second later. Closing the 97 MiB
+session instead of the 100 MiB one would give up 3 MiB. This time
+the Host will make that trade only if memory use has already fallen
+by more than 3 MiB during the new wait. Raising the limit doesn't count.
+If use is flat or rising, the largest session closes.
+
+The Host resumes weighing stalled output and drops this extra condition
+once it has seen room after release and a full patience interval has
+passed without another observed refusal. It keeps no history about who
+reconnected.
 
 ### How many sessions fit
 

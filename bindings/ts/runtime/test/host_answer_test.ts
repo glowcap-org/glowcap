@@ -2,7 +2,6 @@
 import {
 	CLOSED,
 	DESIGNATOR_SCHEME_ADDRESS,
-	DESIGNATOR_SCHEME_KEY,
 	HOST_MEMORY_RETRY_MS,
 	INTERNAL,
 	INVALID_ARGUMENT,
@@ -17,7 +16,6 @@ import {
 	TRANSPORT_READ_FAILED,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
-import { Context } from "../context.ts";
 import { DriverLoop } from "../driver_loop.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
@@ -30,7 +28,7 @@ import { refFromId } from "../value.ts";
 import { assert, assertDeepEquals, assertEquals, assertRejects } from "../../test/assert.ts";
 import { real, replacing, type Report, reporting } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
-import { deliverTogether, endBehind, outcome, StarvingAllocator, withRig } from "../../test/ending_rig.ts";
+import { deliverTogether, endBehind, outcome, withRig, withSealedPair } from "../../test/ending_rig.ts";
 
 Deno.test("each session reports the end of its transport once", async () => {
 	for (const how of ["ended", "read failed", "closed"] as const) {
@@ -156,91 +154,6 @@ Deno.test("a kept release is made again at the interval and holds nothing else b
 		});
 		assertEquals(host.takeFailures().length, 0);
 	}
-});
-
-/** Open a sealed session whose dialing Host has no memory for the next take
- * once `starve` is called, and give `check` both sides. */
-async function withSealedPair(
-	starvesHello: boolean,
-	check: (pair: {
-		readonly dialed: Session;
-		readonly accepted: Session;
-		readonly refused: number[];
-		starve(): void;
-	}) => Promise<void>,
-): Promise<void> {
-	const allocator = new StarvingAllocator();
-	using context = Context.withAllocator(allocator);
-	const dialer = new Host(undefined, { context });
-	const accepter = new Host();
-	const refused: number[] = [];
-	let armed = starvesHello;
-	let target: Ptr | null = null;
-	const starvingTake = (session: Ptr, ...rest: unknown[]) => {
-		target ??= session;
-		allocator.starving = armed && session === target;
-		const result = real.glowcap_host_session_take_packet(session, ...rest);
-		if (allocator.starving && result !== WOULD_BLOCK) {
-			refused.push(result);
-			armed = false;
-		}
-		allocator.starving = false;
-		return result;
-	};
-	try {
-		await replacing({ glowcap_host_session_take_packet: starvingTake }, async () => {
-			// No handshake budget: a virtual clock would spend it before the retry.
-			const designator = accepter.sealedDesignator();
-			accepter.setAdvertisedLocator(bareLocator("noise-tcp", designator));
-			dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.sealedDesignator()));
-			const [dialSide, acceptSide] = channelPair(1 << 16);
-			const [dialed, accepted] = await Promise.all([
-				Session.establishDialedLocator(dialer, bareLocator("noise-tcp", designator), dialSide, null, null),
-				Session.establishAccepted(accepter, {
-					transport: "noise-tcp",
-					designatorScheme: DESIGNATOR_SCHEME_KEY,
-					serverDesignator: designator,
-					channel: acceptSide,
-					verifiedChannelKey: null,
-				}, null),
-			]);
-			await check({ dialed, accepted, refused, starve: () => armed = true });
-		});
-	} finally {
-		// best-effort: the test already asserted each session's own outcome.
-		await dialer.close().catch(() => {});
-		await accepter.close().catch(() => {});
-	}
-}
-
-Deno.test("a take with no memory for a sealed hello is made again", async () => {
-	await withVirtualClock(async () => {
-		await withSealedPair(true, async ({ dialed, accepted, refused }) => {
-			assertDeepEquals(refused, [INTERNAL]);
-			accepted.host.publish("name", () => null);
-			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
-			await within(dialed.fetch("name"), 2_000, "a call on the opened session");
-			assertEquals(dialed.host.takeFailures().length, 0);
-			await dialed.close();
-			await within(Promise.all(served), 2_000, "serve");
-		});
-	});
-});
-
-Deno.test("a take with no memory for a sealed frame is made again, and the session stays", async () => {
-	await withVirtualClock(async () => {
-		await withSealedPair(false, async ({ dialed, accepted, refused, starve }) => {
-			accepted.host.publish("name", () => null);
-			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
-			await within(dialed.fetch("name"), 2_000, "a call before the take is starved");
-			starve();
-			await within(dialed.fetch("name"), 2_000, "the call the kept frame carried");
-			assertDeepEquals(refused, [INTERNAL]);
-			assertEquals(dialed.host.takeFailures().length, 0);
-			await dialed.close();
-			await within(Promise.all(served), 2_000, "serve");
-		});
-	});
 });
 
 Deno.test("a take the Host refuses is the session's failure, and no write failed", async () => {

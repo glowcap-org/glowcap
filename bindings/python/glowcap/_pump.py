@@ -239,14 +239,7 @@ def core_ended(session) -> bool:
     return _lifecycle_closed(state.value) or state.value == _abi.LIFECYCLE_TERMINATING
 
 
-async def _await_memory(session) -> None:
-    # The Host's one timer paces every retry. A release or a delivered CLOSE
-    # ends the wait early.
-    closed = session.close_delivered
-    await session.host.wait_for_retry(lambda: session.released or session.close_delivered != closed)
-
-
-async def _refused(session, rc: int) -> tuple[GlowcapError, BaseException | None] | None:
+async def _refused(session, rc: int, *, take: bool = False) -> tuple[GlowcapError, BaseException | None] | None:
     # What a refused feed or take means. None says that the Host had no memory for
     # the call and changed nothing, and that its next try has come. Any other
     # refusal ends the session, and the report of its transport names the failure,
@@ -260,7 +253,12 @@ async def _refused(session, rc: int) -> tuple[GlowcapError, BaseException | None
         return refusal, error
     if abort is None:
         if rc == _abi.ERR_INTERNAL:
-            await _await_memory(session)
+            if take:
+                await session.retry_take()
+            else:
+                closed = session.close_delivered
+                session.host._measure_memory_wait()
+                await session.host.wait_for_retry(lambda: session.released or session.close_delivered != closed)
             return None
         if rc in (_abi.ERR_INVALID_ARGUMENT, _abi.ERR_NULL_POINTER):
             session.record_wire_failure(refusal)
@@ -371,7 +369,7 @@ async def flush_outbound(session) -> None:
         if rc == _WOULD_BLOCK:
             return
         if rc != _OK:
-            refused = await _refused(session, rc)
+            refused = await _refused(session, rc, take=True)
             if refused is None:
                 continue  # The Host had no memory for the take and kept the frame.
             refusal, unread = refused

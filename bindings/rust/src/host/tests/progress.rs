@@ -1,6 +1,23 @@
 //! A drain that waits to start covers each kick asked for until it does.
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(start_paused = true)]
+async fn changing_patience_after_adoption_wakes_the_driver() {
+	use crate::abi_constants::{DRIVER_DEFAULT_HANDSHAKE_MS, DRIVER_DEFAULT_SETTLE_MS};
+	let host = Host::new_host();
+	let driver = host
+		.shared
+		.ensure_driver_loop(DRIVER_DEFAULT_HANDSHAKE_MS, DRIVER_DEFAULT_SETTLE_MS)
+		.unwrap();
+	let wake = driver.step_activity();
+	tokio::pin!(wake);
+	wake.as_mut().enable();
+	host.set_memory_patience(Duration::from_millis(10)).unwrap();
+	tokio::time::timeout(Duration::ZERO, wake).await.unwrap();
+	assert!(host.take_failures().unwrap().is_empty());
+}
+
 #[test]
 fn kicks_before_a_drain_starts_share_it() {
 	let runtime = tokio::runtime::Builder::new_current_thread()
@@ -82,8 +99,12 @@ async fn a_failed_action_is_recorded_once_and_stops_no_other_work() {
 					Ok(crate::Argument::Void)
 				})
 				.unwrap();
-			let cancels =
-				[1, 2].map(|ticket| Ok(crate::host_action_gen::HostAction::CancelDial { ticket, route_index: 0 }));
+			let cancels = [1, 2].map(|ticket| {
+				crate::action::Parked::planted(crate::host_action_gen::HostAction::CancelDial {
+					ticket,
+					route_index: 0,
+				})
+			});
 			shared.kicks.planted.borrow_mut().extend(cancels);
 			// Leaves neither action a task to run in.
 			let owned = shared.owned_tasks.replace(usize::MAX);
@@ -144,4 +165,26 @@ fn a_tick_whose_local_set_is_dropped_wakes_every_waiter() {
 		waiter.block_on(&runtime, async { tokio::time::sleep(interval * 2).await });
 		assert!(finished.get(), "starved={starved}: the waiter never woke");
 	}
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_yielded_drain_observes_a_retry_owed_by_another_drain() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let shared = host.shared();
+			shared.kicks.planted.borrow_mut().push(crate::action::Parked::planted(
+				crate::host_action_gen::HostAction::Resume,
+			));
+			let (first, ()) = tokio::join!(biased; shared.drain(), async {
+				shared.kicks.starved.set(true);
+				assert!(!shared.drain().await.unwrap());
+				shared.kicks.starved.set(false);
+			});
+			assert!(!first.unwrap(), "the earlier drain skipped the retry delay");
+			shared.drained().await;
+			assert_eq!(host.take_failures().unwrap().len(), 1);
+			host.close(crate::PendingWork::Cancel).await.unwrap();
+		})
+		.await;
 }

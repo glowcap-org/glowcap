@@ -47,7 +47,7 @@ pub fn resumeAtDrain(self: *HostSession) void {
 /// session that stays at its waterline asks for no further drain.
 fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
     // Input that waits for its partner to read is not refused for memory.
-    self.room.wait = self.room.wait.after(.{ .ended = .input });
+    self.bufferMade(.input);
     self.flow.feed_resume_pending = hasCompleteStreamInput(self);
     if (!self.flow.feed_resume_pending) return;
     self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;

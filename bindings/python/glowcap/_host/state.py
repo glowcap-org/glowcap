@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 from collections.abc import Awaitable, Callable, Coroutine
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
 
 from .._errors import GlowcapError, TerminalFailures
 from .._gc import HostGc
@@ -33,6 +33,11 @@ class RetiringSession(Protocol):
     async def _await_terminal(self) -> None: ...
 
 
+class MemoryTimer(NamedTuple):
+    due_ms: int
+    handle: asyncio.TimerHandle
+
+
 class HostState(Protocol):
     _driver_loop: DriverLoop | None
     _raw: ctypes.c_void_p | None
@@ -54,8 +59,10 @@ class HostState(Protocol):
     _waiting_drain: asyncio.Task[None] | None
     _drain_failing: bool
     _drain_paused: bool
+    _memory_timer: MemoryTimer | None
     _retry_timer: asyncio.TimerHandle | None
     _retry_ticks: int
+    _waiting_writers: set[asyncio.Future[None]]
     _drain_progress: asyncio.Event
     _session_writers: set[asyncio.Task[Any]]
     _close_activity: asyncio.Event
@@ -97,6 +104,8 @@ class HostState(Protocol):
     def _own_session_writer(self, task: asyncio.Task[Any]) -> None: ...
     def _join_behavior_tasks(self) -> Awaitable[None]: ...
     def _drain_ended(self, failure: GlowcapError | None) -> None: ...
+    def _measure_memory_wait(self) -> None: ...
+    def _cancel_memory_timer(self) -> None: ...
     def _retire_retry_timer(self) -> None: ...
     def _own_action_drain(self, task: asyncio.Task[Any]) -> None: ...
     def _own_behavior_task(self, task: asyncio.Task[Any]) -> None: ...

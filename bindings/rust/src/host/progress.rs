@@ -1,6 +1,7 @@
 //! Action-drain scheduling and terminal failure projection.
 
 use super::*;
+use tokio::sync::watch;
 
 /// The drains that are scheduled and have not started, and what the last
 /// one that failed left behind.
@@ -10,8 +11,11 @@ pub(crate) struct Kicks {
 	/// The retry of a failed drain waits for the tick. No other drain runs
 	/// until then.
 	retry: Cell<bool>,
-	/// The Host's one clock for what waits on memory or room is running.
+	/// The fixed retry interval is running.
 	pub(crate) tick: Cell<bool>,
+	/// The core's next reading can fall between retries. Dropping the
+	/// sender cancels the wait, including on driver transfer and teardown.
+	memory_due: RefCell<Option<watch::Sender<i64>>>,
 	/// The Host's storage has failed to advance since it last could, or a kick
 	/// was refused, and the Host's failure record names the first.
 	stalled: Cell<bool>,
@@ -343,50 +347,84 @@ impl HostShared {
 		}
 		if self.kicks.retry.get() {
 			self.settle_persistence();
+			// A successful feed may have left input with the Host while
+			// the action queue is still waiting for its next try.
+			self.measure_memory_wait();
 			return Ok(false);
 		}
-		match self.drain_actions().await {
-			Ok(()) => {
-				self.kicks.failing.set(false);
-				self.measure_memory_wait();
-			}
-			Err(error) => {
-				self.retry_drain(&error);
-				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
-				for session in sessions {
-					session.bound_undelivered_close();
-				}
-			}
-		}
+		self.drain_actions().await;
+		self.measure_memory_wait();
 		Ok(!self.kicks.failing.get())
 	}
 
 	/// Give the Host the time, as `glowcap_host_memory_progress` asks, so it
 	/// can end a session when input has stayed refused for memory as long as
-	/// it waits. A drain and a tick both come here. While the Host measures a
-	/// wait the tick runs, and a drain the Host says is due is scheduled at
-	/// once.
-	fn measure_memory_wait(self: &Rc<Self>) {
+	/// it waits. Only the retry tick can resume a failed drain.
+	pub(crate) fn measure_memory_wait(self: &Rc<Self>) {
+		if self.memory_drain_due() && !self.kicks.retry.get() {
+			self.kick_committed();
+		}
+	}
+
+	fn memory_drain_due(self: &Rc<Self>) -> bool {
 		if self.raw.get().is_null() {
-			return;
+			return false;
 		}
-		// A driver loop gives the time to a Host it has taken.
+		// A driver loop owns the clock after adoption. A patience change
+		// can shorten the wait that its park task already read.
 		#[cfg(not(target_arch = "wasm32"))]
-		if self.driver_loop().is_some() {
-			return;
+		if let Some(driver) = self.driver_loop() {
+			driver.note_step_activity();
+			return false;
 		}
+		let now = monotonic_ms();
 		let mut wait_ms: i64 = -1;
 		// SAFETY: `self.raw()` is this `HostShared`'s handle from `glowcap_host_new_in`, checked non-null above and
 		// cleared only by teardown on this thread; `wait_ms` is a local out-parameter the callee writes.
-		let rc = unsafe { ffi::glowcap_host_memory_progress(self.raw(), monotonic_ms(), &mut wait_ms) };
+		let rc = unsafe { ffi::glowcap_host_memory_progress(self.raw(), now, &mut wait_ms) };
 		if let Err(error) = check_host(rc) {
+			self.stop_memory_clock();
 			self.report_host_failure("host.memory", &error);
+			return false;
+		}
+		if wait_ms <= 0 {
+			self.stop_memory_clock();
+			return wait_ms == 0;
+		}
+		self.wake_for_memory_at(now.saturating_add(wait_ms));
+		false
+	}
+
+	pub(super) fn stop_memory_clock(&self) {
+		self.kicks.memory_due.take();
+	}
+
+	fn wake_for_memory_at(self: &Rc<Self>, due: i64) {
+		// A busy Host reports the same deadline after many drains. Only
+		// wake its task when that deadline moves. A dropped LocalSet has
+		// closed its receiver, so the next reading starts a new task.
+		if let Some(clock) = self.kicks.memory_due.borrow().as_ref()
+			&& !clock.is_closed()
+		{
+			clock.send_if_modified(|deadline| std::mem::replace(deadline, due) != due);
 			return;
 		}
-		match wait_ms {
-			0 => self.kick_committed(),
-			wait if wait > 0 => self.start_tick(),
-			_ => {}
+		let (clock, mut deadline) = watch::channel(due);
+		let host = Rc::downgrade(self);
+		if try_spawn_local(async move {
+			loop {
+				let remaining = u64::try_from(*deadline.borrow_and_update() - monotonic_ms()).unwrap_or_default();
+				tokio::select! {
+					biased;
+					changed = deadline.changed() => if changed.is_err() { return; },
+					() = crate::execution::sleep(Duration::from_millis(remaining)) => {
+						let Some(host) = host.upgrade() else { return };
+						host.measure_memory_wait();
+					}
+				}
+			}
+		}) {
+			self.kicks.memory_due.replace(Some(clock));
 		}
 	}
 
@@ -429,10 +467,6 @@ impl HostShared {
 			let Some((host, drain_failed)) = tick.fire() else {
 				return;
 			};
-			// A feed the Host refused for memory arms this tick and runs no
-			// drain, and a failing drain measures nothing, so every tick gives
-			// the Host the time before the retry that acts on it.
-			host.measure_memory_wait();
 			if !drain_failed {
 				if crate::gc::release_parked(&host) || host.kicks.stalled.get() {
 					host.kick_committed();
@@ -474,28 +508,28 @@ impl HostShared {
 	/// awaited after the C loop returns, so overlapping kickers never await
 	/// inside the C callback. Re-parks until empty: a NEED_GIFT_ID's
 	/// `provide_gift_id` can queue FLUSH legs after the C drain returns.
-	async fn drain_actions(self: &Rc<HostShared>) -> Result<()> {
+	async fn drain_actions(self: &Rc<HostShared>) {
 		crate::gc::release_parked(self);
-		loop {
-			if self.raw.get().is_null() {
-				return Ok(());
-			}
+		// Another drain can fail while this one awaits an action or yield.
+		while !self.kicks.retry.get() && !self.raw.get().is_null() {
 			// The FFI drain resumes queued Host work, and before a FLUSH the
 			// input its session held. Both may synchronously invoke a behavior.
 			let (actions, drained) = crate::action::park(self);
 			let mut released = crate::finalizer::drain();
-			let (yielded, drained) = match drained {
-				Ok(yielded) => (yielded, Ok(())),
-				Err(error) => (false, Err(error)),
-			};
+			// Publish the retry before another task can pop, even when the
+			// failed drain already handed out actions we still have to run.
+			if let Err(error) = &drained {
+				self.retry_drain(error);
+			}
 			let stored = self.progress_storage();
 			released |= crate::finalizer::drain();
 			// A behavior the park ran may have dropped a session, a reference
 			// or a resolver. Releasing one can queue output, so the drain takes
 			// another look after it.
 			released |= crate::gc::release_parked(self);
-			if actions.is_empty() && !yielded && !stored && !released && drained.is_ok() {
-				return Ok(());
+			if actions.is_empty() && !stored && !released && matches!(drained, Ok(false)) {
+				self.kicks.failing.set(false);
+				return;
 			}
 			// The Host handed these actions out and keeps no copy, so they run
 			// even when the drain that parked them failed.
@@ -512,9 +546,20 @@ impl HostShared {
 			// returns above without signaling, which keeps two parked close
 			// drivers from waking each other in an endless idle exchange.
 			self.note_close_activity();
-			drained?;
+			let Ok(yielded) = drained else {
+				let sessions: Vec<_> = self.sessions.borrow().values().cloned().collect();
+				for session in sessions {
+					session.bound_undelivered_close();
+				}
+				return;
+			};
 			if yielded {
-				tokio::task::coop::consume_budget().await;
+				// Start the writer interval even if work stays queued. This
+				// drain continues after the yield, so it needs no extra kick.
+				self.memory_drain_due();
+				// A FLUSH may have just woken a writer. A cooperative
+				// budget check can complete without giving it a turn.
+				crate::execution::yield_now().await;
 			}
 		}
 	}

@@ -118,6 +118,26 @@ pub const Allocator = struct {
         return self.inUse() >= self.limiter.marks.soft or self.unmet != 0;
     }
 
+    pub const Refusal = struct {
+        /// The same in-use reading that determined the shortage.
+        used: u64,
+        /// Bytes to get below soft or meet the largest outstanding allocation,
+        /// whichever is greater. Placement can still fail after a release.
+        bytes: u64,
+        /// Started work has no room or a refused allocation still waits.
+        hard: bool,
+    };
+
+    pub fn refusal(self: *const Allocator) Refusal {
+        const used = self.inUse();
+        const marks = self.limiter.marks;
+        return .{
+            .used = used,
+            .bytes = @max(self.unmet, if (used >= marks.soft) (used - marks.soft) +| 1 else 0),
+            .hard = self.unmet != 0 or used >= marks.hard,
+        };
+    }
+
     /// Forget the allocation the hard limit refused. The owner calls
     /// this when no work waits for memory or the work that waited is gone,
     /// so a request nobody will repeat refuses no new work.
@@ -205,9 +225,20 @@ pub const Allocator = struct {
         return heap.Heap.costOf(self.child, len, alignment);
     }
 
+    /// A speculative block could be made alone, but could not stay
+    /// beside the work it was reserved for. Returning it must leave the
+    /// same demand as refusing its allocation in the first place.
+    pub fn refusePlacement(self: *Allocator, len: usize, alignment: Alignment) void {
+        if (self.limitsNow() != null) self.refused(self.cost(len, alignment));
+    }
+
+    fn refused(self: *Allocator, bytes: usize) void {
+        if (!self.freeing) self.unmet = @max(self.unmet, bytes);
+    }
+
     fn take(self: *Allocator, bytes: usize) bool {
         if (self.limiter.admit(if (self.freeing) .remove else .grow, bytes) == .yes) return true;
-        if (!self.freeing) self.unmet = @max(self.unmet, bytes);
+        self.refused(bytes);
         return false;
     }
 
@@ -226,7 +257,7 @@ pub const Allocator = struct {
             self.limiter.release(bytes);
             // A heap held to the limit had no place for it, which is the
             // limit's refusal as much as the count's is.
-            if (!self.freeing and self.limitsNow() != null and heap.Heap.holding(self.child) != null) self.unmet = @max(self.unmet, bytes);
+            if (self.limitsNow() != null and heap.Heap.holding(self.child) != null) self.refused(bytes);
             return null;
         };
         self.met(bytes);

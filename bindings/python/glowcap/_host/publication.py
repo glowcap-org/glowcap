@@ -211,12 +211,11 @@ class _PublicationMixin(HostMixinBase):
     def set_memory_limit(self, limit_bytes: int | None) -> None:
         """Limit the memory this Host allocates, or remove the limit with ``None``.
 
-        Near its limit the Host holds each call a partner sends until there
-        is room, and still reads the releases and answers ahead of one. A
-        limit too small for
-        the room the Host keeps to free memory is refused, and so is one
-        below what the Host holds now. When a partner's input stays refused,
-        the Host ends the session that holds the most memory.
+        The limit must cover current use and leave room to process releases.
+        Near the limit, new calls wait while earlier releases and answers get
+        through. If a read or sealed write still needs memory after the wait,
+        the Host can close one session. It weighs memory held, stalled
+        output and the work a close would interrupt.
         """
         limit = 0 if limit_bytes is None else _c_uint("limit_bytes", limit_bytes, ctypes.c_uint64, minimum=1)
         _check_host(_host.glowcap_host_set_memory_limit(self.raw, limit))
@@ -225,7 +224,7 @@ class _PublicationMixin(HostMixinBase):
 
     def set_memory_patience(self, patience_ms: int) -> None:
         """Set how long a partner's input may stay refused for memory before
-        the Host ends the session that holds the most, in milliseconds.
+        the Host can close a session, in milliseconds.
 
         The default is five seconds. A long wait keeps every session and
         serves calls late. A short one ends a session sooner, so the others
@@ -234,6 +233,10 @@ class _PublicationMixin(HostMixinBase):
         """
         patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32, minimum=1)
         _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))
+        if self._driver_loop is not None:
+            self._driver_loop.schedule_step()
+        elif self._memory_timer is not None:
+            self._measure_memory_wait()
 
     def set_memory_session_floor(self, floor_bytes: int) -> None:
         """Set how many bytes a session may hold and still have its new calls

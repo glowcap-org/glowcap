@@ -1,0 +1,56 @@
+<extend template="base.shtml">
+<head id="head">
+	<style>
+		.pressure { max-width: 49rem; }
+		.pressure > div > p:first-child {
+			font-size: clamp(1.12rem, 2vw, 1.35rem);
+			line-height: 1.5;
+			text-wrap: pretty;
+		}
+		.pressure figure { font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+		.bands { display: grid; grid-template-columns: 2fr 1fr 1fr; column-gap: 3px; }
+		.bands > div { display: grid; grid-row: span 2; grid-template-rows: subgrid; }
+		.bands strong { display: block; padding: 0 0.5rem 0.5rem 0; text-align: right; border-right: 1px solid; }
+		.bands span, .bar span {
+			display: grid;
+			place-items: center;
+			text-align: center;
+			font-weight: 600;
+			background: color-mix(in srgb, var(--ink) 9%, transparent);
+		}
+		.bands span { padding: 0.85rem 0.1rem; border-top: 3px solid; }
+		.bands > :first-child, .bar .fresh { color: var(--teal-ink); }
+		.bands > :first-child span, .bar .fresh { background: color-mix(in srgb, var(--teal) 15%, transparent); }
+		.bands > :last-child, .bar .old { color: var(--accent-ink); }
+		.bands > :last-child span, .bar .old {
+			background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--accent) 17%, transparent) 0 4px, transparent 4px 8px);
+		}
+
+		.pressure .selection figcaption { margin: 0 0 1rem; text-align: left; font-style: normal; }
+		.holding { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.65rem 1rem; }
+		.bar { display: grid; grid-template-columns: 7fr 3fr; grid-auto-rows: 2.75rem; }
+		.bar.shorter { grid-template-columns: 5fr 3fr 2fr; }
+		.bar span + span { border-left: 2px solid var(--paper-raised); }
+		.bar.pool { grid-template-columns: 2fr 3fr 1fr 4fr; }
+		.bar.joined { grid-template-columns: 5fr 1fr 4fr; }
+		.selection fieldset { min-width: 0; border: 0; padding: 0; margin: 1.25rem 0 0; }
+		.selection legend { padding: 0; font-weight: 600; }
+		.selection label { display: inline-block; padding: 0.65rem 1.25rem 0.65rem 0.35rem; cursor: pointer; }
+		.selection input { margin: 0; accent-color: var(--teal-ink); cursor: pointer; }
+		.selection [role=status] { margin: 0 0 0.65rem; text-wrap: pretty; }
+		#need-two:checked ~ div .four, #need-four:checked ~ div .two { display: none; }
+		@media (max-width: 38rem) {
+			.pressure figure { font-size: 0.85rem; padding-inline: 0.75rem; }
+			.bands { grid-template-columns: 1.4fr 1fr 1fr; }
+			.bands strong { padding-right: 0.25rem; }
+			.holding { grid-template-columns: 1fr; gap: 0.35rem; }
+			.bar { margin-bottom: 0.5rem; }
+		}
+	</style>
+</head>
+<main id="content">
+	<article class="prose pressure">
+		<h1 :text="$page.title"></h1>
+		<div :html="$page.content()"></div>
+	</article>
+</main>

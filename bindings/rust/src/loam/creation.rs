@@ -127,16 +127,12 @@ impl StagedResource {
 	}
 	#[cfg(target_arch = "wasm32")]
 	pub async fn commit(mut self) -> Result<Resource> {
-		super::browser::claim_store_batch(&self.inner).await;
-		if let Err(error) = self.submitting() {
-			self.inner.creation_active.set(false);
-			self.inner.creation_changed.notify_waiters();
-			return Err(error);
-		}
-		let inner = self.inner.clone();
-		super::browser::retained(async move { super::browser::startup(&inner, false).await }).await?;
-		self.inner.creation_outcome.set(None);
-		self.inner.pending_creation.borrow_mut().take();
+		let inner = Rc::clone(&self.inner);
+		let observer = inner.observe_creation()?;
+		let batch = super::browser::Batch::claim(&inner).await;
+		self.submitting()?;
+		super::browser::retained(batch.startup(false)).await?;
+		observer.consume();
 		Ok(self.resource)
 	}
 }

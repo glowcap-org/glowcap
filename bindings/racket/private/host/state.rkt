@@ -57,12 +57,12 @@
 ;; the NEED_GIFT_ID tickets taken and not yet answered, oldest first.
 ;; `drain-failing?` is true from a failed library drain until one succeeds, and
 ;; `retry-tick` boxes the semaphore the Host's one retry timer posts, or #f when no timer
-;; runs.
+;; runs. The memory alarm asks the core for its next deadline independently.
 ;;
 ;; A thread can be killed inside any table operation, and an `equal?`-based
 ;; table it was using then blocks every later caller. Each table here is keyed
 ;; by `eq?` or `eqv?`.
-(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets drain-failing? retry-tick))
+(struct host ([ptr #:mutable] context diagnostic-id seed lock sessions progress keep vows dial-workers redeem-reachability runtime-failure close-result released? codec captp-version features driver-loop connectors owed gift-tickets drain-failing? retry-tick memory-alarm))
 
 ;; The binding state of a live library Host nothing has used yet.
 (define (make-host-state ptr context diagnostic-id seed codec captp-version features)
@@ -70,7 +70,17 @@
         (box (make-semaphore 0)) (make-hasheq) (make-hasheqv) (make-hasheqv)
         (box IROH-REACH-REDEEM-DEFAULT) (box #f) (box #f) (box #f)
         codec captp-version features (box #f) (make-hasheq)
-        (make-owed-fires) (box '()) (box #f) (box #f)))
+        (make-owed-fires) (box '()) (box #f) (box #f) (box #f)))
+
+;; The alarm wakes on its deadline, on changed patience, or on cancellation.
+;; Only the current alarm can enter the byte-fed pump.
+(struct memory-alarm (due wake))
+
+(define (host-cancel-memory-alarm! m)
+  (define old (unbox (host-memory-alarm m)))
+  (when old
+    (set-box! (host-memory-alarm m) #f)
+    (semaphore-post (memory-alarm-wake old))))
 
 ;; One exact primary plus the first exact consequence and total consequence
 ;; count. This is the binding attachment behind the shared diagnostic shape;

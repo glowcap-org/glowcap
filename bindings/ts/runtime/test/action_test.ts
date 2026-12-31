@@ -1,7 +1,16 @@
 import { answerGiftId, parkActions } from "../action.ts";
 import { GlowcapError } from "../errors.ts";
 import { L } from "../internal/layout.ts";
-import { HOST_ACTION_DIAL, HOST_ACTION_SETTLE, INTERNAL, INVALID_ARGUMENT, NULL_POINTER, OK } from "@glowcap/abi";
+import {
+	HOST_ACTION_CLOSE,
+	HOST_ACTION_DIAL,
+	HOST_ACTION_FLUSH,
+	HOST_ACTION_SETTLE,
+	INTERNAL,
+	INVALID_ARGUMENT,
+	NULL_POINTER,
+	OK,
+} from "@glowcap/abi";
 import { assert } from "../../test/assert.ts";
 
 Deno.test("gift-id completion reports only entropy failure", () => {
@@ -70,24 +79,31 @@ Deno.test("a record that cannot be read costs only its own action", () => {
 	const settled: Array<[bigint, unknown]> = [];
 	const recorded: unknown[] = [];
 	const exhausted = new Error("out of memory");
+	const lookup = new Error("session lookup failed");
+	const queue = [HOST_ACTION_DIAL, HOST_ACTION_SETTLE, HOST_ACTION_FLUSH, HOST_ACTION_CLOSE, HOST_ACTION_DIAL];
 	let pops = 0;
 	const parked = parkActions({
+		getSession: () => {
+			throw lookup;
+		},
 		settleVow: (vow, outcome) => settled.push([vow, "err" in outcome ? outcome.err : null]),
 		recordCallerlessBindingFailure: (_operation, error) => recorded.push(error),
 		nextAction: (out) => {
-			pops++;
+			const kind = queue[pops++];
+			if (kind === undefined) throw exhausted;
+			const record = write(out, kind, BigInt(pops));
 			// A settlement whose value names no argument kind.
-			if (pops === 2) {
-				write(out, HOST_ACTION_SETTLE, 9n).setUint32(L.HOST_ACTION_VALUE_OFF + L.ARG_KIND_OFF, 0xffff, true);
-			} else if (pops <= 3) write(out, HOST_ACTION_DIAL, BigInt(pops));
-			else throw exhausted;
+			if (kind === HOST_ACTION_SETTLE) record.setUint32(L.HOST_ACTION_VALUE_OFF + L.ARG_KIND_OFF, 0xffff, true);
 			return OK;
 		},
 	});
-	const kinds = parked.actions.map((action) => action.kind);
-	assert(kinds.join() === [HOST_ACTION_DIAL, HOST_ACTION_DIAL].join(), `the drain popped ${kinds}`);
-	assert(recorded.length === 1 && recorded[0] instanceof GlowcapError, "the refusal was not recorded once");
-	assert(settled.length === 1 && settled[0][0] === 9n, "the unreadable settlement left its promise pending");
+	const [before, after] = parked.actions;
+	assert(parked.actions.length === 2, "only the two dials should survive");
+	assert(before?.kind === HOST_ACTION_DIAL && before.ticket === 1n, "the earlier dial was lost");
+	assert(after?.kind === HOST_ACTION_DIAL && after.ticket === 5n, "the later dial was lost");
+	assert(recorded.length === 3 && recorded[0] instanceof GlowcapError, "the refusal was not recorded once");
+	assert(recorded[1] === lookup && recorded[2] === lookup, "each failed lookup should cost one action");
+	assert(settled.length === 1 && settled[0][0] === 2n, "the unreadable settlement left its promise pending");
 	assert(settled[0][1] === recorded[0], "the promise did not receive the refusal");
 	assert(parked.failure?.error === exhausted, "the failed pop was not reported");
 });

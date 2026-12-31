@@ -362,7 +362,7 @@ fn exerciseAuthenticatedRoute(close_before_adoption: bool) !void {
     const cached = try runtime.core.node.stageDial(uri);
     try std.testing.expect(cached == .open);
     const winner = runtime.core.sessionForPeer(cached.open) orelse return error.WinnerMissing;
-    try std.testing.expectEqualStrings(model.transport.iroh, winner.transport);
+    try std.testing.expectEqualStrings(model.transport.iroh, winner.transportName());
     const locator = try model.uri.parsePeer(allocator, uri);
     defer model.freePeerLocator(allocator, locator);
     const access = try runtime.core.enlivenCapability(allocator, .{

@@ -31,12 +31,14 @@ impl Storage {
 	/// origin's quota and the application's capacity. With neither known the
 	/// store keeps no size limit.
 	fn report(&self, store: *mut ffi::GlowcapLoamStore, used: u64) -> Result<()> {
-		let max = self.room.quota.get().min(self.room.capacity.get());
+		let quota = self.room.quota.get();
+		let max = quota.min(self.room.capacity.get());
 		if max == u64::MAX {
 			return Ok(());
 		}
+		let storage = if quota == u64::MAX { 0 } else { quota };
 		// SAFETY: The caller holds the live portable Store this storage serves.
-		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max) })?;
+		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max, storage) })?;
 		self.room.reported.set(used);
 		Ok(())
 	}
@@ -83,6 +85,21 @@ impl Storage {
 			return;
 		}
 		self.remeasure(store).await;
+	}
+	/// The core knows the collection's loan. The browser knows the quota.
+	pub(in crate::loam) fn least_capacity(&self, store: *mut ffi::GlowcapLoamStore) -> Result<usize> {
+		let mut least = 0;
+		// SAFETY: The live Store owns the handle and the output lasts through the call.
+		check(unsafe { ffi::glowcap_loam_store_least_capacity(store, &mut least) })?;
+		if least <= self.room.quota.get()
+			&& let Ok(bytes) = usize::try_from(least)
+		{
+			return Ok(bytes);
+		}
+		Err(crate::Error::with_detail(
+			crate::sys::WOULD_BLOCK,
+			"no browser capacity can cover the store's current minimum".into(),
+		))
 	}
 	/// Take the application's capacity and report it with the usage the
 	/// store counts now. A refusal leaves the capacity it had.

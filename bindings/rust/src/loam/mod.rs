@@ -182,11 +182,7 @@ pub(super) struct StoreInner {
 	#[cfg(target_arch = "wasm32")]
 	backend: browser::Storage,
 	#[cfg(target_arch = "wasm32")]
-	creation_outcome: Cell<Option<i32>>,
-	#[cfg(target_arch = "wasm32")]
-	creation_active: Cell<bool>,
-	#[cfg(target_arch = "wasm32")]
-	creation_changed: tokio::sync::Notify,
+	batches: browser::Batches,
 	store: *mut ffi::GlowcapLoamStore,
 	pending_creation: RefCell<Option<Resource>>,
 }

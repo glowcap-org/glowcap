@@ -17,7 +17,7 @@ const enliven = @import("../enliven.zig");
 const capability_promise = @import("../capability_promise.zig");
 const action = @import("action.zig");
 const admission = @import("admission.zig");
-const host_memory = @import("memory.zig");
+const frame_room = @import("frame_room.zig");
 const host_close = @import("close.zig");
 const host_pump = @import("pump.zig");
 
@@ -74,7 +74,8 @@ pub fn init(
 /// would pass the hard limit fails the work that asked. Memory an operation
 /// takes from its caller's allocator is not counted, and neither is an
 /// adopted peer, which keeps its embedder's. When a session's input stays
-/// refused, the Host ends the session that holds the most memory.
+/// refused, the Host chooses one session to close by memory held, stalled
+/// output and the work a close would interrupt.
 pub fn initLimited(
     memory: *foundation.pressure.Allocator,
     seed: [crypto.seed_bytes]u8,
@@ -82,7 +83,7 @@ pub fn initLimited(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
-    if (!host_memory.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    if (!frame_room.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
     return construct(memory.allocator(), memory, seed, session_seed_root, opts);
 }
 
@@ -198,6 +199,8 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     }
     self.vows.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
+    self.memory_state.retries.deinit(self.allocator);
+    self.memory_state.observed.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

@@ -43,11 +43,10 @@ pub const HostSession = struct {
     host: *Host,
     peer_handle: engine.PeerHandle,
     served: Served,
-    /// The actual netlayer name this session was opened through. Owned by
-    /// the shell. Sturdyref peer equality includes it and never infers it from
-    /// a partner's signed claim.
-    transport: []const u8,
-    /// The dial target follows the transport in the same allocation.
+    /// The dial target follows the transport in one allocation. Both
+    /// offsets fit the checked allocation length, including on 64-bit.
+    identity: [*]const u8,
+    transport_len: u32,
     identity_len: u32,
     /// The adapter reports a u32 count of unwritten frames. They are the
     /// newest takes, so only a longer suffix than this includes owed output.
@@ -56,6 +55,9 @@ pub const HostSession = struct {
     /// Host's allocator while its transport cannot take them. The adapter
     /// keeps this, and `host/memory.zig` counts it for the session.
     transport_held_bytes: u32 = 0,
+    /// Prefix of the encoded FIFO left from the start of a memory wait.
+    /// Appends never extend it. The Host excludes embedder-owned queues.
+    undrained_bytes: usize = 0,
     /// The bytes of input the adapter holds for this session under the
     /// Host's allocator until the Host can read them. The adapter keeps
     /// this, and `host/memory.zig` counts it as input the session holds.
@@ -66,6 +68,8 @@ pub const HostSession = struct {
     /// Compact accounting, lifecycle, and intrusive queue membership for this
     /// shell. See `ControlWord`. This is operational storage, not CapTP state.
     control: ControlWord = .{},
+    /// The part of pending_operations owed to callers on this wire.
+    pending_replies: u24 = 0,
     /// The 32-byte seed of the key this session signs with: its keyed hello,
     /// and every handoff record naming this session (ADR-0028). Held per
     /// session because session identity and durable node identity are different
@@ -122,6 +126,10 @@ pub const HostSession = struct {
         pub fn held(self: @This()) bool {
             return self.input or self.output;
         }
+
+        pub fn waiting(self: @This()) bool {
+            return self.held() or !self.wait.isIdle();
+        }
     } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
@@ -133,16 +141,22 @@ pub const HostSession = struct {
         /// How the session ended, when that decides a later verdict. It lives
         /// until shell release, here because ControlWord is full.
         ended: Ended = .other,
-        /// The released session's Peer left the Node with it, and is freed
-        /// with the shell.
+        /// The Host minted this Peer and frees it with the shell. A pinned
+        /// Peer belongs to its embedder even after the session ends.
         owns_peer: bool = false,
         /// A dial target can be empty, so its length cannot tell us the role.
         dialed: bool = false,
     } = .{},
 
+    /// Sturdyref peer equality uses the actual netlayer name, never
+    /// one inferred from a partner's signed claim.
+    pub fn transportName(self: *const HostSession) []const u8 {
+        return self.identity[0..self.transport_len];
+    }
+
     pub fn dialedDesignator(self: *const HostSession) ?[]const u8 {
         if (!self.flow.dialed) return null;
-        return self.transport.ptr[self.transport.len..self.identity_len];
+        return self.identity[self.transport_len..self.identity_len];
     }
 
     pub const Ended = @import("session/ended.zig").Ended;
@@ -196,6 +210,9 @@ pub const HostSession = struct {
         return self.control.pending_operations;
     }
 
+    pub const beginWireReply = @import("admission.zig").beginWireReply;
+    pub const finishWireReply = @import("admission.zig").finishWireReply;
+
     pub fn isTerminating(self: *const HostSession) bool {
         return self.lifecyclePhase() == .terminating;
     }
@@ -231,11 +248,12 @@ pub const HostSession = struct {
     /// handshake message first, then each encoded frame sealed into records
     /// (the outer Syrup prefix rides inside the plaintext). Until the
     /// handshake completes, encoded CapTP frames stay queued and this returns
-    /// null once the handshake bytes drain. A frame that cannot be sealed is
-    /// unrecoverable (it has left the queue and no plaintext may follow),
-    /// so the session is condemned without an abort echo and the caller sees
-    /// `SealedChannelFailed` (or the allocation failure that forced it). When
-    /// a finish owed that frame, its loss is recorded too (`condemnUnsealed`).
+    /// null once the handshake bytes drain. If the handshake or frame needs
+    /// a buffer and allocation fails, it stays queued. Give `progressMemory`
+    /// the time and retry the take. A seal failure after dequeue loses the
+    /// frame. No plaintext may follow, so the Host condemns the session
+    /// without an abort echo. This includes a frame owed by a finish
+    /// (`condemnUnsealed`).
     ///
     /// A take runs no behavior and no listener. Work the taken frame makes
     /// room for is queued for the next action drain (`wakePressured`).
@@ -251,7 +269,7 @@ pub const HostSession = struct {
             return frame;
         };
         const handshake = channel.takeWire(self.host.allocator) catch |err| {
-            host_memory.holdOutboundForRoom(self);
+            self.bufferRefused(.write_buffer);
             return err;
         };
         // The wait for a write buffer is over once this take makes the one
@@ -271,7 +289,7 @@ pub const HostSession = struct {
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
                 buffer_refused = true;
-                host_memory.holdOutboundForRoom(self);
+                self.bufferRefused(.write_buffer);
                 return error.OutOfMemory;
             };
         };
@@ -299,6 +317,8 @@ pub const HostSession = struct {
     // frame through one more optional.
     inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
+        if (self.undrained_bytes != 0)
+            self.undrained_bytes -|= taken.frame.bytes().len;
         self.unowed_taken = if (taken.owed) 0 else self.unowed_taken +| 1;
         return taken.frame;
     }
@@ -509,7 +529,7 @@ pub const HostSession = struct {
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    pub const bufferRefused = host_memory.bufferRefused;
+    pub const bufferRefused = host_memory.markRefused;
     pub const bufferMade = host_memory.bufferMade;
 
     /// Whether held input can still reach the application. The Host shell may
@@ -614,7 +634,7 @@ pub fn bindVerifiedChannelKey(self: *Host, session: *HostSession, designator: []
 /// cost 16 bytes, one per list, so a session's close reads its own vow rows
 /// and no other session's. The transport and dial target
 /// share one allocation and one pointer.
-pub const host_session_struct_budget_bytes = 536;
+pub const host_session_struct_budget_bytes = 528;
 comptime {
     if (@sizeOf(HostSession) > host_session_struct_budget_bytes) @compileError(std.fmt.comptimePrint(
         "driver_core.HostSession is {d} bytes, over the {d}-byte per-session shell budget. " ++

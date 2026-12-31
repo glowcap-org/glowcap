@@ -467,7 +467,7 @@ pub fn glowcap_host_fetch_at(
 /// Queued Host work resumes before the pop, and a FLUSH first resumes input
 /// its session held for outbound room. Both may synchronously invoke a
 /// `GlowcapHostBehavior`. Binding runtimes must install their Host delivery
-/// context around every drain call.
+/// context around every drain call. Call this outside pump hooks on this Host.
 ///
 /// A call that runs out of memory returns `GLOWCAP_ERR_INTERNAL` before it hands
 /// out an action. No action or authority is lost. The failure is the Host's and

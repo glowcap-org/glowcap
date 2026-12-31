@@ -11,6 +11,7 @@
 // buffer drain could never run there.
 
 import { hostS } from "./internal/ffi/host.ts";
+import type { Ptr } from "./internal/ffi/runtime.ts";
 import { L } from "./internal/layout.ts";
 import {
 	HOST_ACTION_FAIL,
@@ -24,14 +25,15 @@ import {
 import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
 import { asGlowcapError, checkHost, GlowcapError, retainSecondaryFailure, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
+import type { Session } from "./session.ts";
 import type { Argument } from "./value.ts";
 
 export type { HostAction };
 
-/** What the pop loop needs of a Host: the next action record, written to
- * `out`, and where the failure of a record it cannot read goes. */
+/** The Host supplies the record, its session, and where to report an unreadable record. */
 export interface ActionHost {
 	nextAction(out: Uint8Array): number;
+	getSession(ptr: Ptr): Session | undefined;
 	settleVow(vow: bigint, outcome: { ok: Argument } | { err: GlowcapError }): void;
 	recordCallerlessBindingFailure(operation: string, error: unknown): void;
 }
@@ -66,11 +68,14 @@ export function answerGiftId(
 	}
 }
 
+type SessionAction = Extract<HostAction, { session: Ptr }>;
+type ParkedAction = Exclude<HostAction, SessionAction> | (SessionAction & { target: Session | undefined });
+
 /** One drain's popped actions. `failure` is the refused pop that stopped the
  * drain. The actions before it are already out of the Host's queue, so the
  * caller still runs them and then reports the failure. */
 export interface Parked {
-	actions: HostAction[];
+	actions: ParkedAction[];
 	yielded: boolean;
 	failure?: { error: unknown };
 }
@@ -78,9 +83,10 @@ export interface Parked {
 /** Pop every pending embedder action (`nextAction` until
  * WOULD_BLOCK); return them decoded, in queue order. A popped action's byte
  * views are host-owned and valid only until the next pop frees them, so
- * `decodeHostAction` copies each out before the loop continues. */
+ * `decodeHostAction` copies each out before the loop continues. Resolve session
+ * addresses here, before an awaited action can let a reconnect reuse one. */
 export function parkActions(host: ActionHost): Parked {
-	const parked: HostAction[] = [];
+	const parked: ParkedAction[] = [];
 	const out = new Uint8Array(L.HOST_ACTION_SIZE);
 	const record = new DataView(out.buffer);
 	while (true) {
@@ -91,12 +97,16 @@ export function parkActions(host: ActionHost): Parked {
 		} catch (error) {
 			return { actions: parked, yielded: false, failure: { error } };
 		}
-		let action: HostAction;
+		// Once popped, a record cannot be retried. Decoding it and
+		// resolving its original session belong to that one action.
 		try {
-			action = decodeHostAction(record);
+			const action = decodeHostAction(record);
+			if (action.kind === HOST_ACTION_RESUME) return { actions: parked, yielded: true };
+			parked.push(
+				"session" in action ? Object.assign(action, { target: host.getSession(action.session) }) : action,
+			);
 		} catch (error) {
-			// The pop consumed this record. A settlement that cannot be read
-			// still owes its promise an outcome, and that is this refusal.
+			// An unreadable settlement still owes its promise this refusal.
 			const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
 			if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
 				host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
@@ -104,19 +114,17 @@ export function parkActions(host: ActionHost): Parked {
 				});
 			}
 			host.recordCallerlessBindingFailure("host.action", error);
-			continue;
 		}
-		if (action.kind === HOST_ACTION_RESUME) {
-			return { actions: parked, yielded: true };
-		}
-		parked.push(action);
 	}
 }
 
 /** The executor is deliberately dumb: every decision was already made in the
  * core; each arm is pure I/O or marshalling. The kind inventory lives in the
  * generated `dispatchHostAction`: a new kind fails generate/check. */
-export async function runAction(host: Host, action: HostAction): Promise<void> {
+export async function runAction(host: Host, action: ParkedAction): Promise<void> {
+	// A retired wrapper clears its address. A replacement at that address
+	// cannot inherit the old wrapper's FLUSH or CLOSE.
+	const target = "target" in action && action.target?.raw === action.session ? action.target : undefined;
 	await dispatchHostAction(action, {
 		dial: (a) => {
 			// Started, not awaited. A dial can itself need this host's drains and
@@ -140,17 +148,17 @@ export async function runAction(host: Host, action: HostAction): Promise<void> {
 		cancelDial: (a) => {
 			host.startDialCancellation(a.ticket, a.routeIndex);
 		},
-		flush: (a) => {
+		flush: () => {
 			// The session's writer owns the write, so this drain, and the serve
 			// loop running it, keeps reading while the partner is slow to. A
 			// write failure retires only that session, never this Host drain.
-			host.getSession(a.session)?.requestFlush();
+			target?.requestFlush();
 		},
 		close: (a) => {
 			// The writer drains what the core queued ahead of this CLOSE, then
 			// commits retirement and settles an explicit close. The asynchronous
 			// Channel.close() barrier stays with Session.close() or the serve pump.
-			host.getSession(a.session)?.closeAfterFlush(a.result);
+			target?.closeAfterFlush(a.result);
 		},
 		needGiftId: (a) => {
 			answerGiftId(

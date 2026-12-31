@@ -121,6 +121,7 @@ pub const glowcap_loam_collect_after = @import("execution_abi.zig").glowcap_loam
 pub const glowcap_loam_collect_stop = @import("execution_abi.zig").glowcap_loam_collect_stop;
 pub const glowcap_loam_store_collecting = @import("execution_abi.zig").glowcap_loam_store_collecting;
 pub const glowcap_loam_store_size = @import("execution_abi.zig").glowcap_loam_store_size;
+pub const glowcap_loam_store_least_capacity = @import("execution_abi.zig").glowcap_loam_store_least_capacity;
 pub const glowcap_loam_store_report_size = @import("execution_abi.zig").glowcap_loam_store_report_size;
 pub const glowcap_loam_work_kind = @import("execution_abi.zig").glowcap_loam_work_kind;
 pub const glowcap_loam_work_plan = @import("execution_abi.zig").glowcap_loam_work_plan;
@@ -202,6 +203,7 @@ pub fn glowcap_loam_advance(raw: ?*GlowcapLoamAttachment, out_progress: ?*u32) c
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
     const target = out_progress orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    owner.observeCapacity(.advance) catch |err| return refusal.code(err);
     target.* = if (owner.value.advanceProgress() catch |err| return refusal.code(err)) 1 else 0;
     return shared.GLOWCAP_OK;
 }
@@ -399,7 +401,7 @@ pub fn glowcap_loam_has_pending_work(raw: ?*GlowcapLoamAttachment, out_pending: 
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
     const target = out_pending orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    owner.host_borrow.core().claimOwner() catch |err| return refusal.code(err);
+    owner.observeCapacity(.query) catch |err| return refusal.code(err);
     target.* = if (owner.value.hasPendingWork()) 1 else 0;
     return shared.GLOWCAP_OK;
 }

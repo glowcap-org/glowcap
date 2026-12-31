@@ -78,11 +78,15 @@ test "a parked suffix ending mid-record finishes from fresh bytes" {
 
     const first = try responder.ingest(gpa, wire.items[split_at..]);
     try std.testing.expectEqual(@as(usize, 0), first.consumed);
+    // A trim cannot take the borrowed record or the staged suffix.
+    try std.testing.expect(!responder.trimInbound(gpa));
     try std.testing.expectEqualStrings("whole record", first.event.plaintext);
     responder.releasePlaintext();
+    try std.testing.expect(responder.trimInbound(gpa));
 
     const second = try responder.ingest(gpa, wire.items[split_at..]);
     try std.testing.expectEqual(@as(usize, 4), second.consumed);
+    _ = responder.trimInbound(gpa);
     try std.testing.expectEqualStrings("split record", second.event.plaintext);
     responder.releasePlaintext();
 

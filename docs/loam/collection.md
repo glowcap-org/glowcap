@@ -115,8 +115,9 @@ records these rules, and the
 [cost measurements](../../bench/loam/README.md#collection-cost) separate
 root work from tracing and commit counts.
 
-The engine stores the marks and a first-in, first-out work queue, so the store
-needs free space for them and for the batch writes. A full store aborts the
+The sweep keeps every durable root. The root scan only queues those with
+strong edges to follow. The store still needs space for marks, the tracing
+queue and the batch writes. A full store aborts the
 batch without deleting anything it has not shown to be garbage. Every
 engine counts these rows against the store's size and keeps room that only a
 collection may use. Both disk engines find rows

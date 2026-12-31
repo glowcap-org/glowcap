@@ -75,6 +75,9 @@ test "Loam C in-memory resource is staged, committed, and collected" {
     var soft: u64 = 0;
     var limit: u64 = 0;
     var refused: u64 = 0;
+    var least: u64 = 1;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_least_capacity(store, &least));
+    try std.testing.expectEqual(0, least);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
     try std.testing.expectEqual(@as(u64, capacity), limit);
     try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, n.glowcap_loam_volatile_resize(backend, 1));

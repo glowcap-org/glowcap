@@ -251,9 +251,7 @@ pub fn transferPendingToAnswerStore(self: *Peer, reservation: *PendingReservatio
 
 /// Refuse a new producer once all retained outbound work reaches the waterline.
 pub fn checkWaterline(self: *const Peer) !void {
-    const current = std.math.add(usize, self.pending_send_bytes, self.outbound.weight()) catch
-        return error.OutboundBackpressure;
-    if (current >= self.outbound_budget) return error.OutboundBackpressure;
+    if (saturated(self)) return error.OutboundBackpressure;
 }
 
 /// Whether retained outbound work has reached this peer's waterline. This is
@@ -288,6 +286,5 @@ pub fn chargeDeferred(self: *Peer, item: semantic.Outbound) PendingReservation {
 /// sent resolutions answer to the session's table bounds, not this flow
 /// waterline. Host and adapters use this without re-walking payloads.
 pub fn queuedBytes(self: *const Peer) usize {
-    return std.math.add(usize, self.pending_send_bytes, self.outbound.weight()) catch
-        std.math.maxInt(usize);
+    return self.pending_send_bytes +| self.encodedOutboundBytes();
 }

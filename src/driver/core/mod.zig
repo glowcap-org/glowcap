@@ -26,6 +26,7 @@ const close = @import("close.zig");
 /// pump mechanics and direct GC emission never become embedder API.
 pub const testing = if (builtin.is_test) struct {
     pub const StatelessCollection = gc.Collection;
+    pub const preferRelief = host_action.preferRelief;
     pub const queueUniqueSessionAction = host_pump.testing.queueUniqueSessionAction;
     pub const startAbnormalTermination = @import("host/close.zig").testing.startAbnormalTermination;
     pub const failCloseDrive = @import("host/close.zig").testing.failDrive;

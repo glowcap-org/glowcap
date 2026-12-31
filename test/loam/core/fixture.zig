@@ -63,3 +63,26 @@ pub fn load(store: *core.Store, backend: anytype, object: core.ObjectId) !core.L
         },
     };
 }
+
+/// A disk can shrink while a collection still has pages on loan.
+pub fn checkShrinkingDisk(initial: core.size.Limits, borrowed: u64, extra: u64, reserve: u64) !void {
+    const size = core.size;
+    const used = initial.soft - 1 + borrowed;
+    const wall = used + extra;
+    var account = try size.Account.init(initial);
+    account.observe(initial.soft - 1);
+    try account.admit(.collects, used);
+    const disk = size.Limits.underReserving(wall, reserve);
+    try account.follow(disk, wall);
+    try std.testing.expectEqual(disk, account.limits);
+    try std.testing.expectEqual(borrowed, account.limiter.collecting);
+    for (std.enums.values(size.Kind)) |kind| {
+        try std.testing.expectError(error.StorageCapacity, account.admit(kind, wall + 1));
+        try std.testing.expectEqual(used, account.used());
+    }
+    // The delete can still use a full share or whatever is left.
+    const share = @min(extra, disk.held_back / size.Account.held_back_share);
+    try account.admit(.shrinks, used + share);
+    account.endCollection();
+    try std.testing.expectEqual(used + share, account.used());
+}

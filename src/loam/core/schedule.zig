@@ -13,8 +13,8 @@
 //! that frees a record, or a write refused for room, ends that wait.
 //!
 //! A step refused for room is tried again at once at half the size. The
-//! smallest step waits for a commit, and a step that failed for another cause
-//! waits for a commit or a write refused for room. Only a halved step is tried
+//! smallest step waits for a commit or a capacity change. Other failures
+//! wait for a commit or a write refused for room. Only a halved step is tried
 //! again before the store's facts move, and halving ends at one, so a schedule
 //! never spins.
 //!
@@ -37,7 +37,7 @@ pub const Schedule = struct {
     /// to this power events that could have left a record unreachable.
     fruitless: u6 = 0,
     /// What the last failed step waits for before it is tried again.
-    waits: enum { nothing, commit, write } = .nothing,
+    waits: enum { nothing, room, write } = .nothing,
     /// The facts the last failed step left.
     failed: struct { revision: u64 = 0, record_bytes: u64 = 0, refused_for_room: u64 = 0 } = .{},
     /// The store started this schedule for a store near full, and no
@@ -66,6 +66,7 @@ pub const Schedule = struct {
         record_bytes: u64,
         /// Writes other than collection steps that the engine refused for room.
         refused_for_room: u64,
+        capacity_changed: bool = false,
         /// The engine's last answer said the store is near its soft limit.
         near_full: bool = false,
         /// Events that could have left a record unreachable.
@@ -101,7 +102,7 @@ pub const Schedule = struct {
         const committed = now.revision != self.failed.revision;
         switch (self.waits) {
             .nothing => {},
-            .commit => if (!committed) return false,
+            .room => if (!committed and !now.capacity_changed) return false,
             .write => if (!committed and now.refused_for_room == self.failed.refused_for_room) return false,
         }
         // Events since the last trace began that could have left a record
@@ -115,7 +116,7 @@ pub const Schedule = struct {
 
     /// The work limit of the step a due schedule takes now.
     pub fn nextStep(self: Schedule, now: Facts) usize {
-        return if (self.waits == .commit and now.record_bytes < self.failed.record_bytes) self.work else self.step;
+        return if (self.waits == .room and now.record_bytes < self.failed.record_bytes) self.work else self.step;
     }
 
     /// A step of `step` was prepared from `now`.
@@ -139,7 +140,7 @@ pub const Schedule = struct {
         if (!now.running) self.traced = null;
         switch (cause) {
             .room => |attempted| {
-                self.waitFor(if (attempted > 1) .nothing else .commit, now);
+                self.waitFor(if (attempted > 1) .nothing else .room, now);
                 self.step = @min(self.work, @max(1, attempted / 2));
             },
             .other => self.waitFor(.write, now),

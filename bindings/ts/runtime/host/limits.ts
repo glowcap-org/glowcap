@@ -6,6 +6,7 @@ import { INVALID_ARGUMENT, SESSION_LIMIT_OPTIONS_ABI_VERSION } from "@glowcap/ab
 import { checkHost, GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { L } from "../internal/layout.ts";
+import { monotonicNowMs } from "../lifecycle.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
 /** Selective overrides copied into sessions minted after the call. Omitted or
@@ -100,12 +101,11 @@ export abstract class HostLimits extends HostLifecycle {
 	}
 
 	/** Limit the memory this Host allocates to `limitBytes`, or remove the
-	 * limit with `null`. Near its limit the Host holds each call a partner
-	 * sends until there is room, and still reads the releases and answers ahead
-	 * of one. A limit
-	 * too small for the room the Host keeps to free memory is refused, and so
-	 * is one below what the Host holds now. When a partner's input stays
-	 * refused, the Host ends the session that holds the most memory. */
+	 * limit with `null`. The limit must cover current use and leave room
+	 * to process releases. Near the limit, new calls wait while earlier
+	 * releases and answers get through. If a read or sealed write still
+	 * needs memory after the wait, the Host can close one session. It weighs
+	 * memory held, stalled output and the work a close would interrupt. */
 	setMemoryLimit(limitBytes: number | null): void {
 		if (limitBytes != null && (!Number.isSafeInteger(limitBytes) || limitBytes <= 0)) {
 			throw new GlowcapError(INVALID_ARGUMENT, "a memory limit is a positive safe integer, or null for none");
@@ -116,7 +116,7 @@ export abstract class HostLimits extends HostLifecycle {
 	}
 
 	/** Set how long a partner's input may stay refused for memory before the
-	 * Host ends the session that holds the most, in milliseconds. The default
+	 * Host can close a session, in milliseconds. The default
 	 * is five seconds. A long wait keeps every session and serves calls late.
 	 * A short one ends a session sooner, so the others are served sooner.
 	 * Zero is refused. A change applies to input that already waits. */
@@ -128,6 +128,8 @@ export abstract class HostLimits extends HostLifecycle {
 			);
 		}
 		checkHost(hostS.glowcap_host_set_memory_patience(this._raw, patienceMs));
+		if (this._driverLoop != null) this.scheduleKick();
+		else if (this._memoryTimer != null) this.measureMemoryWait();
 	}
 
 	/** Set how many bytes a session may hold and still have its new calls read
@@ -146,6 +148,44 @@ export abstract class HostLimits extends HostLifecycle {
 		checkHost(hostS.glowcap_host_set_memory_session_floor(this._raw, floorBytes));
 		// A higher floor is progress for input the Host held, and no caller waits on it.
 		this.scheduleKick();
+	}
+
+	protected _memoryReadingOwed = false;
+	private readonly _memoryWait = new Uint8Array(8);
+	private readonly _memoryDelay = new DataView(this._memoryWait.buffer);
+
+	/** After a drain or refused buffer, give the Host its clock. The deadline
+	 * can require a drain before the next I/O retry. It never releases the
+	 * callers waiting for that retry. Binding-internal. */
+	measureMemoryWait(): void {
+		// RESUME may already be out of the core while a drain is still
+		// notifying writers. That drain supplies the next clock reading.
+		if (this.released || this._driverLoop != null) return;
+		this._memoryReadingOwed = this._runningBatches !== 0;
+		if (this._memoryReadingOwed) return;
+		const now = monotonicNowMs();
+		let wait: bigint;
+		try {
+			checkHost(hostS.glowcap_host_memory_progress(this._raw, now, this._memoryWait));
+			wait = this._memoryDelay.getBigInt64(0, true);
+		} catch (error) {
+			this.recordCallerlessBindingFailure("host.memory", error);
+			return;
+		}
+		if (wait <= 0n) {
+			this.cancelMemoryTimer();
+			if (wait === 0n && !this._drainOwed) this.scheduleKick();
+			return;
+		}
+		const due = now + wait;
+		if (this._memoryTimer?.due === due) return;
+		this.cancelMemoryTimer();
+		// A u32 patience can exceed setTimeout's signed 32-bit range.
+		const timer = setTimeout(() => {
+			this._memoryTimer = null;
+			this.measureMemoryWait();
+		}, Math.min(2_147_483_647, Math.max(0, Number(due - monotonicNowMs()))));
+		this._memoryTimer = { due, timer };
 	}
 
 	/** The bytes this Host and its sessions hold now. */

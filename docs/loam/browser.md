@@ -75,7 +75,9 @@ replace a root another tab has already saved.
   under them. A write that adds data is refused with `FULL` while deletes,
   revokes, and collection still have room, as on a disk store.
   `Store::size` reports where it stands, and `Store::resize` sets a smaller
-  capacity of the application's own.
+  capacity of the application's own. You can set that capacity below
+  current usage. `Store::least_capacity` tells you how far you can shrink
+  it. The minimum includes any space a collection has borrowed.
 - The store counts its own writes and reads the origin's usage again as that
   count moves or the store fills. The usage covers the whole origin and the
   browser updates it late, so room a delete frees can take a moment to show.

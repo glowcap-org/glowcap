@@ -16,6 +16,7 @@ const engine = @import("engine");
 const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const host_pump = @import("../pump.zig");
+const frame_room = @import("../frame_room.zig");
 const host_memory = @import("../memory.zig");
 
 const Host = host_mod.Host;
@@ -74,7 +75,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 /// gives the frame's gathered bytes back before it drives passes how many
 /// as `frees`. The frame is then read only when its copy and a reply as
 /// large as a frame fit under the hard limit with those bytes gone
-/// (`host_memory.servingFits`). Otherwise it refuses `error.OutOfMemory`
+/// (`frame_room.servingFits`). Otherwise it refuses `error.OutOfMemory`
 /// with nothing recorded, as a failed copy does, so the call waits and
 /// does not end its session by starting. A frame served from bytes the
 /// Host keeps behind a pause has no such check, because those bytes stay.
@@ -84,7 +85,7 @@ pub fn recvPacketUnderLimit(session: *HostSession, packet: []const u8) !void {
 fn recvUnderLimit(session: *HostSession, frame: foundation.FrameView, started: bool, frees: ?usize) !enum { applied, held } {
     const sorted = try sortUnderLimit(session, frame, started, frees, .{});
     if (sorted == .held) return .held;
-    try applySorted(session, frame, sorted);
+    try applySorted(session, frame, sorted, null);
     return .applied;
 }
 
@@ -98,22 +99,27 @@ const Lender = struct {
     idle_capacity: usize,
 };
 
-/// Room in the tail for bytes a caller lends behind a frame (`keepRoom`).
+/// Room in the tail for bytes a caller lends behind a frame (`Reservation`).
 const Behind = struct {
     /// Kept by an earlier frame of the same call. It is no use of the
     /// Host's yet, so no frame is held as new work for it.
     kept: usize = 0,
-    /// Check placement only after keepRoom reserves a separate suffix.
+    /// Check placement only after reserving a separate suffix.
     reserves: bool = false,
 };
 
 /// Sort one frame under the limit and allocate nothing (`recvUnderLimit`
 /// holds the rules).
 fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, started: bool, frees: ?usize, behind: Behind) error{OutOfMemory}!Sorted {
-    const memory = host_memory.refusing(session.host) orelse return .serve;
-    const limits = memory.limitsNow() orelse return .serve;
-    if (roomForNew(session, memory, limits, behind.kept)) return .serve;
     const peer = session.served.port.peer;
+    const memory = session.host.memory orelse return .serve;
+    const limits = if (memory.refusesNew()) memory.limitsNow() else null;
+    if (limits == null or roomForNew(session, memory, limits.?, behind.kept)) {
+        // Reserving the suffix can itself cross soft. A release needs no
+        // reply and can still run when the ordinary copy would not fit.
+        if (behind.reserves and peer.classifyInbound(frame) == .gives_room_back) return .gives_room_back;
+        return .serve;
+    }
     const cap = peer.limits().max_frame_bytes;
     const begun = switch (peer.classifyInbound(frame)) {
         .gives_room_back => return .gives_room_back,
@@ -123,20 +129,33 @@ fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, star
     };
     if (!begun and !host_memory.underFloor(session)) return .held;
     if (behind.reserves or (begun and frees == null)) return .serve;
-    if (host_memory.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
+    if (frame_room.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
     if (begun) return error.OutOfMemory;
     return .held;
 }
 
 /// Apply a frame the limit sorted as one to read.
-fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorted) !void {
-    const freeing: foundation.pressure.Allocator.Freeing = if (sorted == .gives_room_back) host_memory.freeingWhileRefusing(session.host) else .none;
-    defer freeing.end();
-    try session.served.port.peer.recvBorrowed(frame);
+fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorted, suffix: ?Reservation) !void {
+    receive(session, frame, sorted, suffix) catch |err| {
+        // Rollback can take use back below soft. Preserve the unmet
+        // request even when each allocation would fit on its own.
+        if (err == error.OutOfMemory) {
+            if (suffix) |held| session.host.memory.?.refusePlacement(held.bytes, .of(u8));
+        }
+        return err;
+    };
     // A frame was read, so no input of this session waits for memory. A
     // frame refused behind it is marked by its own refusal.
-    session.room.wait = session.room.wait.after(.frame_read);
-    session.room.input = false;
+    host_memory.frameRead(session);
+}
+
+fn receive(session: *HostSession, frame: foundation.FrameView, sorted: Sorted, suffix: ?Reservation) !void {
+    // A release may cross hard while reserving its suffix or copying
+    // the frame itself. Both belong to the same admission.
+    const freeing: foundation.pressure.Allocator.Freeing = if (sorted == .gives_room_back) session.host.memory.?.beginFreeing() else .none;
+    defer freeing.end();
+    if (suffix) |held| try held.reserve(session, sorted, frame.bytes.len);
+    try session.served.port.peer.recvBorrowed(frame);
 }
 
 /// Whether the next frame of the stream was held as new work and the limit
@@ -269,8 +288,8 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
                     tail.truncate(mark);
                     spare.deinit(gpa);
                 }
-                if (keeps) try keepRoom(gpa, session, sorted.verdict, frame.body.len, behind, &spare);
-                try applySorted(session, .{ .bytes = frame.body, .shape = sorted.shape }, sorted.verdict);
+                const suffix: ?Reservation = if (keeps) .{ .gpa = gpa, .tail = &spare, .bytes = behind } else null;
+                try applySorted(session, .{ .bytes = frame.body, .shape = sorted.shape }, sorted.verdict, suffix);
             }
             if (spare.buf.len != 0) {
                 tail.deinit(gpa);
@@ -345,25 +364,28 @@ fn needsRoomBehind(session: *const HostSession, behind: usize) bool {
     if (behind == 0) return false;
     const memory = session.host.memory orelse return false;
     const limits = memory.limitsNow() orelse return false;
-    const band = host_memory.memoryBandFor(session.served.port.peer.limits().max_frame_bytes);
+    const band = frame_room.memoryBandFor(session.served.port.peer.limits().max_frame_bytes);
     // The hard limit holds the pools a heap has in use, not the bytes in them.
     return memory.inUse() +| band +| behind > limits.hard;
 }
 
-/// Keep room in the tail for `behind` more bytes. Kept after the frame is
-/// sorted and before it is applied, a refusal takes nothing and the caller
-/// feeds the same bytes again. Behind a frame that gives memory back the
-/// room comes from above the hard limit, so a release is read at any level.
-fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, body_len: usize, behind: usize, reserve: *foundation.Spill) std.mem.Allocator.Error!void {
-    const freeing: foundation.pressure.Allocator.Freeing = if (sorted == .gives_room_back) host_memory.freeingWhileRefusing(session.host) else .none;
-    defer freeing.end();
-    if (behind > session.feed_tail.buf.len) try reserve.ensureUnusedCapacityPrecise(gpa, behind);
-    // The suffix has its own pool rounding and may have taken the only
-    // place that fit the copy. Check both remaining blocks before dispatch.
-    if (sorted == .gives_room_back) return;
-    const cap = session.served.port.peer.limits().max_frame_bytes;
-    if (!host_memory.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
-}
+/// Keep the lent suffix before committing the frame in front of it.
+/// A gathered frame still borrows the old tail, so its replacement
+/// must be reserved separately when that tail is too small.
+const Reservation = struct {
+    gpa: std.mem.Allocator,
+    tail: *foundation.Spill,
+    bytes: usize,
+
+    fn reserve(self: Reservation, session: *HostSession, sorted: Sorted, body_len: usize) std.mem.Allocator.Error!void {
+        if (self.bytes > session.feed_tail.buf.len) try self.tail.ensureUnusedCapacityPrecise(self.gpa, self.bytes);
+        // The suffix has its own pool rounding. Check both remaining
+        // blocks after reserving it. A release needs no reply.
+        if (sorted == .gives_room_back) return;
+        const cap = session.served.port.peer.limits().max_frame_bytes;
+        if (!frame_room.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
+    }
+};
 
 /// Delimit and dispatch complete outer Syrup byte strings from `bytes`. Each
 /// body is exactly one bare codec frame. The opening hello remains the pause
@@ -405,7 +427,7 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
     const lent = lender orelse {
         // The tail's own bytes stay where they are.
         const sorted = try sortBody(session, body, started, null, .{});
-        try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
+        try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict, null);
         return driveCommitted(session);
     };
     const keeps = needsRoomBehind(session, behind);
@@ -414,8 +436,8 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
         .kept = session.feed_tail.buf.len -| lent.idle_capacity,
         .reserves = keeps,
     });
-    if (keeps) try keepRoom(lent.gpa, session, sorted.verdict, body.len, behind, &session.feed_tail);
-    try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
+    const suffix: ?Reservation = if (keeps) .{ .gpa = lent.gpa, .tail = &session.feed_tail, .bytes = behind } else null;
+    try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict, suffix);
     return driveCommitted(session);
 }
 

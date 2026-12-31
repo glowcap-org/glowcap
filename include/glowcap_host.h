@@ -220,7 +220,7 @@ typedef void (*GlowcapTraceCallback)(void *ctx, const GlowcapTraceEvent *event);
 #define GLOWCAP_HOST_ACTION_FAIL 4
 /* GlowcapHostAction.kind: the host retired this session; write any queued terminal frame, close its transport, and release the session. */
 #define GLOWCAP_HOST_ACTION_CLOSE 5
-/* GlowcapHostAction.kind: the finite host scheduler yielded with internal work remaining; continue draining actions, with no session or I/O payload. */
+/* GlowcapHostAction.kind: run the actions taken and yield to the scheduler before draining again. No payload. */
 #define GLOWCAP_HOST_ACTION_RESUME 6
 /* GlowcapHostAction.kind: interrupt and join the external dial named by ticket, then report glowcap_host_dial_cancelled. */
 #define GLOWCAP_HOST_ACTION_CANCEL_DIAL 7
@@ -320,8 +320,10 @@ typedef struct GlowcapSessionLimitOptions {
    NEED_GIFT_ID carries ticket. SETTLE carries the settled vow id in ticket
    and the fulfilled value in value; FAIL carries the vow id in ticket and
    the typed failure code in result and the reason in message/message_len.
-   RESUME carries no payload and
-   means the finite host scheduler yielded with internal work remaining.
+   RESUME ends the batch and carries no payload. Run the actions
+   already taken and yield to the scheduler before draining again.
+   After RESUME the next memory clock reading starts one final retry
+   interval for a sealed writer before a pressure close.
    Every popped byte view and
    value's sub-structure are host-owned and valid until the NEXT
    glowcap_host_next_action call, which frees them. Unused fields are zeroed. */
@@ -512,9 +514,10 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    its session is under its floor (glowcap_host_set_memory_session_floor). The
    feed returns GLOWCAP_ERR_INTERNAL with no last-abort and takes nothing: wait
    GLOWCAP_HOST_MEMORY_RETRY_MS and feed the same bytes again. A partner's
-   releases and abort are still read, and so are answers to calls this Host
-   made while they fit below the room kept for work that frees memory. A
-   session's frames keep their order, so one behind a held call waits with it.
+   releases and abort may use the reserve. Even these can wait for enough
+   space to open a sealed record. Answers to calls this Host made may use
+   the space below the reserve. Frames stay in order, so a frame behind a
+   held call waits with it.
    Work that would pass the limit fails as it does when the allocator has no
    memory.
 
@@ -523,7 +526,8 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    glowcap_host_memory_progress is given while there is not.
 
    When memory patience expires for input or for a sealed write, the Host
-   ends the session holding the most memory. That can be another session.
+   chooses one session to close by memory held, stalled output and pending
+   work. That can be another session.
    The Host reports OutOfMemory on the ended session. Release it on CLOSE
    so the Host can recover its memory before ending another session.
    A byte-fed embedder must call glowcap_host_memory_progress to run this clock.
@@ -546,7 +550,7 @@ int32_t glowcap_host_set_memory_limit(GlowcapHost *host, uint64_t limit_bytes);
    does not say how much memory it allows. It needs no Host. */
 int32_t glowcap_host_machine_memory_share(uint32_t percent, uint64_t *out_bytes);
 /* Set how long input or a sealed write may wait for memory before the Host
-   ends the session holding the most memory. The default in milliseconds is
+   can close one session. The default in milliseconds is
    GLOWCAP_HOST_TRANSPORT_CLOSE_MS. Zero returns GLOWCAP_ERR_INVALID_ARGUMENT.
 
    The new patience applies to current waits. A byte-fed embedder calls
@@ -566,11 +570,13 @@ int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms
 int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_bytes);
 /* Give the Host the embedder's monotonic time. *out_wait_ms receives the
    delay until the next call, -1 when nothing waits and zero when an action
-   drain is due now. Call after an action drain, after a feed or resume the
-   Host refuses for memory, and within the returned delay even without input.
+   drain is due now. Call after each drain, after changing memory patience,
+   and when a feed, resume or outbound take waits for memory. Call again
+   within the returned delay even without input.
 
-   Reading a frame ends its input wait. Making a sealed write buffer ends
-   its output wait. A session can owe both. A new wait joins the next round,
+   Once a retry takes the bytes, waiting for the rest of a frame costs no
+   patience. A sealed write waits separately for its own buffer.
+   A new wait joins the next round,
    so it may last up to twice the patience. Before ending a session the Host
    retries the work it holds. If the old waits clear, no session needs to end.
 
@@ -890,9 +896,9 @@ int32_t glowcap_host_session_take_packet(GlowcapHostSession *session, GlowcapMan
 
    A take that fails hands over no frame, and what it means is one of four:
 
-   - GLOWCAP_ERR_INTERNAL with no last-abort: no memory for a message of a sealed
-     session's handshake. It is still queued, so take again after
-     GLOWCAP_HOST_MEMORY_RETRY_MS.
+   - GLOWCAP_ERR_INTERNAL with no last-abort: the handshake message or frame
+     is still queued. Call glowcap_host_memory_progress and take again on
+     FLUSH or after GLOWCAP_HOST_MEMORY_RETRY_MS.
    - The frame of a live session, or one its FINISH still owed, could not be sealed:
      glowcap_host_session_last_abort names the failure, the frame is lost, and the
      Host has ended the session. Report
@@ -916,7 +922,8 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
    glowcap_host_next_action call, which frees them. See the one loop
-   rule in the header preamble. Refused inside a callback.
+   rule in the header preamble. On the same Host, a callback or a pump hook
+   receives GLOWCAP_ERR_INVALID_ARGUMENT from this call.
 
    A call that runs out of memory returns GLOWCAP_ERR_INTERNAL before it hands
    out an action. No action or authority is lost. The failure is the Host's and
@@ -956,11 +963,12 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    its Host as glowcap_host_next_action describes, never from this call. A pop
    that fails ends the drain with the code and last error glowcap_host_next_action
    reports, and the actions already handed to hooks stay handled. A hook that
-   refuses ends it with the hook's own code, and the next drain hands out that
-   action first. No action is lost either way and neither failure is a session's,
+   refuses ends it with the hook's own code. Its action goes first on retry,
+   except that a final memory pressure drain puts relief ahead of a refused
+   DIAL. No action is lost either way and neither failure is a session's,
    so drain again. glowcap_host_next_action states when, and what bounds the
-   retry. The drain reads the host after a hook returns, so glowcap_host_release
-   and a second drain are refused inside a hook. See GlowcapHostPumpHooks. */
+   retry. Inside a hook, the same Host refuses glowcap_host_next_action,
+   glowcap_host_pump_drain, and glowcap_host_release. See GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
 /* Report a DIAL attempt's success with a session driven open over its route.
    If glowcap_host_session_open_pending_dial associated a session with this route,

@@ -167,7 +167,15 @@ fn Cycle(comptime Metadata: type, comptime Kv: type) type {
             return &self.metadata.collection;
         }
 
-        /// Walk every object row and mark the rooted ones.
+        // Sweep already preserves the root. Queue it only if tracing
+        // can reach another record. A later write shades new edges.
+        fn needsTrace(view: records.View) bool {
+            if (!view.rooted) return false;
+            var edges = view.edges();
+            while (edges.next()) |edge| if (edge.strength == .strong) return true;
+            return false;
+        }
+
         fn roots(self: *Self) !void {
             const progress = self.cycleProgress();
             if (self.carry.held) |held| {
@@ -176,7 +184,7 @@ fn Cycle(comptime Metadata: type, comptime Kv: type) type {
                 self.carry.held = null;
             } else if (try nextObject(progress, self.kv)) |row| {
                 const view = try checked(row, self.metadata.*, self.limits, self.schemas);
-                if (view.rooted) self.carry.held = .{ .id = view.id, .length = row.value.len } else progress.cursor = view.id.key();
+                if (needsTrace(view)) self.carry.held = .{ .id = view.id, .length = row.value.len } else progress.cursor = view.id.key();
             } else {
                 progress.cursor = @splat(0);
                 progress.phase = .trace;

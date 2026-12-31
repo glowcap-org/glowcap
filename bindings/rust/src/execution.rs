@@ -6,6 +6,8 @@ use std::sync::OnceLock;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use std::time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
+pub(crate) use tokio::task::yield_now;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use tokio::time::{sleep, timeout};
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web_time::Instant;
@@ -39,6 +41,13 @@ pub(crate) fn monotonic_ms() -> i64 {
 	#[cfg(target_arch = "wasm32")]
 	let now = TimerInstant::now();
 	i64::try_from(now.saturating_duration_since(epoch).as_millis()).unwrap_or(i64::MAX)
+}
+
+/// A LocalSet can be polled again in the same browser microtask queue.
+/// Give transport events and timers a task turn between drain batches.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn yield_now() {
+	gloo_timers::future::TimeoutFuture::new(0).await;
 }
 
 #[cfg(target_arch = "wasm32")]

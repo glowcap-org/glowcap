@@ -9,10 +9,13 @@ after its request, which takes every frame the core had queued by then.
 from __future__ import annotations
 
 import asyncio
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from .. import _constants as _abi
 from .._errors import GlowcapError
+
+if TYPE_CHECKING:
+    from .._host import Host
 
 
 class WriterOwner(Protocol):
@@ -40,6 +43,7 @@ class Outbound:
         "_owner",
         "_phase",
         "_wake",
+        "_take",
         "_stopped",
         "_started",
         "_finished",
@@ -53,6 +57,7 @@ class Outbound:
         # idle, running, closing, or exited.
         self._phase = "idle"
         self._wake = asyncio.Event()
+        self._take: asyncio.Future[None] | None = None
         self._stopped = False
         self._started = 0
         self._finished = 0
@@ -82,7 +87,7 @@ class Outbound:
         """Wake the writer to drain the core's outbound frames, starting it on
         first use. Returns before any byte is written, with the number of the
         pass that takes every frame queued so far, for :meth:`written`."""
-        self._wake.set()
+        self._signal()
         covering = self._started + 1
         if self._phase == "idle":
             self._phase = "running"
@@ -118,7 +123,20 @@ class Outbound:
         """The transport closed under the writer: exit after any pass in
         flight."""
         self._stopped = True
+        self._signal()
+
+    def _signal(self) -> None:
         self._wake.set()
+        if self._take is not None and not self._take.done():
+            self._take.set_result(None)
+
+    async def retry_take(self, host: Host) -> None:
+        """A queued pass stays queued. Only a fresh request wakes this take."""
+        self._take = asyncio.get_running_loop().create_future()
+        try:
+            await host.wait_for_take(self._take)
+        finally:
+            self._take = None
 
     def cancel(self) -> None:
         """End a pass whose write outlasted the session's close deadline."""

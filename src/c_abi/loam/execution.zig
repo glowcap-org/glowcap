@@ -137,7 +137,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
         }
         const result = owner.store_result orelse return error.WorkerNotRetired;
         try owner.value.resolve((try owner.value.recoveryBatch()).ticket, result);
-        owner.size.resolve(result == .committed);
+        owner.size.resolve(result);
         owner.store_batch = null;
         owner.store_evaluation = null;
         owner.store_result = null;

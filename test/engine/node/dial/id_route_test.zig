@@ -149,7 +149,12 @@ test "id route rank fills a bounded strong window before serial weak fallback" {
     try std.testing.expect(node.nextAction() == null);
 }
 
-test "first completed admitted id route wins and late losers are stale" {
+test "first completed admitted id route wins and late dial refusals leave no work" {
+    try winningRoute(.accepted);
+    try winningRoute(.refused);
+}
+
+fn winningRoute(loser: enum { accepted, refused }) !void {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x35)));
     defer node.deinit();
@@ -170,6 +175,14 @@ test "first completed admitted id route wins and late losers are stale" {
     const winner = try node.registerPeer(.{});
     node.peer(winner).?.bindVerifiedChannelKey(crypto.PeerKey.fromDesignator(&key).?);
     try std.testing.expect(try node.exporterDialed(second.pending, second.route_index, winner));
+    if (loser == .refused) {
+        // A sibling won while the executor was deciding whether to
+        // take this route. No operation started, so no report can come.
+        node.rollbackDialEffect(first.pending, first.route_index);
+        try std.testing.expectEqual(0, node.pendingDialCount());
+        try std.testing.expect(node.nextAction() == null);
+        return;
+    }
     const cancel = node.nextAction().?.cancel_dial;
     try std.testing.expectEqual(first.pending, cancel.pending);
     try std.testing.expectEqual(first.route_index, cancel.route_index);
@@ -187,6 +200,12 @@ test "first completed admitted id route wins and late losers are stale" {
 }
 
 test "a racing dial whose last waiter left begins no route still queued" {
+    try lastWaiterLeaves(.rejoin);
+    try lastWaiterLeaves(.refuse_only_route);
+    try lastWaiterLeaves(.refuse_both_routes);
+}
+
+fn lastWaiterLeaves(next: enum { rejoin, refuse_only_route, refuse_both_routes }) !void {
     const allocator = std.testing.allocator;
     var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x3c)));
     defer node.deinit();
@@ -202,9 +221,20 @@ test "a racing dial whose last waiter left begins no route still queued" {
     try node.acceptInlineGive(recipient, 1, "give", id_locator);
     const first = node.nextAction().?.dial;
     try std.testing.expectEqual(@as(usize, 0), first.route_index);
-    // The second route is published and waits its turn in the queue.
+    const other = if (next == .refuse_both_routes) node.nextAction().?.dial else null;
     node.cancelInlineGivesForPeer(recipient);
     try std.testing.expect(node.nextAction() == null);
+    if (next != .rejoin) {
+        node.rollbackDialEffect(first.pending, first.route_index);
+        try std.testing.expect(!node.dialEffectBeginnable(first.pending, first.route_index));
+        if (other) |route| {
+            try std.testing.expectEqual(1, node.pendingDialCount());
+            node.rollbackDialEffect(route.pending, route.route_index);
+        }
+        try std.testing.expectEqual(0, node.pendingDialCount());
+        try std.testing.expect(!node.dialServesIdentity(first.pending));
+        return;
+    }
 
     // A waiter that joins the running dial races the withdrawn route again
     // at once, without waiting out the route still running.

@@ -22,7 +22,7 @@ test "a heap with room for one pool has a place for either of two blocks and not
     const one = try allocator.alloc(u8, most);
     defer allocator.free(one);
     try std.testing.expectError(error.OutOfMemory, allocator.alloc(u8, most));
-    try expect(Heap.placesBoth(std.testing.allocator, 1 << 40, 1 << 40));
+    try expect(Heap.placesBoth(std.testing.allocator, std.math.maxInt(usize), std.math.maxInt(usize)));
 }
 
 test "two blocks a heap says it places are both served, through a heap filled and freed at random" {

@@ -32,6 +32,8 @@ comptime {
         _ = @import("loam/core/backend_test.zig");
         _ = @import("loam/core/size_test.zig");
         _ = @import("loam/core/schedule_test.zig");
+        _ = @import("loam/core/fuzz_test.zig");
+        _ = @import("loam/hosting/fuzz_test.zig");
         _ = @import("loam/core/engine_test.zig");
         _ = @import("loam/core/evaluation_test.zig");
         _ = @import("loam/core/names_test.zig");
@@ -124,6 +126,7 @@ comptime {
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
         _ = @import("foundation/pressure/allocator_test.zig");
+        _ = @import("foundation/pressure/fuzz_test.zig");
         _ = @import("foundation/pressure/heap_large_test.zig");
         _ = @import("foundation/pressure/heap_pair_test.zig");
         _ = @import("foundation/pressure/heap_test.zig");
@@ -279,6 +282,7 @@ comptime {
     }
     if (wanted(.driver)) {
         _ = @import("driver/fuzz_test.zig");
+        _ = @import("driver/pressure/fuzz_test.zig");
         _ = @import("driver/promise_argument_test.zig");
         _ = @import("driver/promise_owner_test.zig");
         _ = @import("driver/vow_capability_test.zig");

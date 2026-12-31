@@ -65,23 +65,35 @@ pub fn requestCancellations(self: *Node) CancellationIterator {
     };
 }
 
+// A cancellation can be queued while the executor is still deciding
+// whether to start the dial. Its refusal retires the same obligation.
+fn outstanding(self: *const Node, pending: PendingId, route_index: usize) ?*Pending {
+    if (route_index >= model.route_bundle.max_route_list_count) return null;
+    const row = self.redeems.dials.pending.getPtr(pending) orelse return null;
+    const owed = switch (row.*) {
+        .dialing => |*entry| entry.cancel_requested and entry.attempts.inFlight(route_index),
+        .retiring => |routes| routes & attempts.bit(route_index) != 0,
+    };
+    return if (owed) row else null;
+}
+
+pub fn owedByExecutor(self: *const Node, pending: PendingId, route_index: usize) bool {
+    return outstanding(self, pending, route_index) != null;
+}
+
 /// Physical cancellation completion. Idempotent when an ordinary outcome won.
 pub fn cancelled(self: *Node, pending: PendingId, route_index: usize) void {
-    if (route_index >= model.route_bundle.max_route_list_count) return;
+    const row = outstanding(self, pending, route_index) orelse return;
     const state = &self.redeems.dials;
-    const row = state.pending.getPtr(pending) orelse return;
     switch (row.*) {
         .dialing => |*entry| {
-            if (!entry.cancel_requested or !entry.attempts.inFlight(route_index)) return;
             if (!entry.attempts.clearFlight(route_index)) return;
             const removed = (state.pending.fetchRemove(pending) orelse unreachable).value;
             var owned = removed.dialing;
             dials.freeDialing(self, &owned);
         },
         .retiring => |*routes| {
-            const route = attempts.bit(route_index);
-            if (routes.* & route == 0) return;
-            routes.* &= ~route;
+            routes.* &= ~attempts.bit(route_index);
             if (routes.* == 0) std.debug.assert(state.pending.remove(pending));
         },
     }

@@ -9,6 +9,7 @@ const glowcap = @import("glowcap");
 const driver = glowcap.driver;
 const FailingOnce = @import("../../support/failing_once.zig").FailingOnce;
 const Rig = @import("pressure_rig.zig").Rig;
+const SteppedClock = @import("../../support/stepped_clock.zig").SteppedClock;
 const open_fixture = @import("open_fixture.zig");
 const DialingResident = @import("../host_runtime_multiplexed/residents.zig").AcceptOwnershipResident;
 
@@ -75,6 +76,43 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
         if (!reached) break;
     };
     for (holds) |count| try std.testing.expect(count != 0);
+}
+
+test "memory pressure offers a retained call before closing ahead of its wire retry" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    var limits = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, limits);
+    const rig = try Rig.build(allocator, .{ .fetches = 1, .memory = &memory, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const core = rig.runtime.core;
+    // Delay an actual queued FLUSH until the last offer. The retained
+    // call fits its floor only after the resident takes this frame.
+    _ = try core.fetch(rig.session, "treasure");
+    const flush = (try core.takeAction()) orelse return error.MissingWriterFlush;
+    try std.testing.expect(flush == .flush);
+    rig.resident.write_open = false;
+    const patience = driver.memory_retry_ms / 2;
+    try core.setMemoryPatience(patience);
+    limits.soft = 1;
+    try core.setMemoryLimits(limits);
+    rig.resident.offer(rig.packets.items);
+    for (0..3) |_| _ = try rig.step();
+    try std.testing.expect(rig.wire().memory_retry_due_ms != null);
+    try std.testing.expectEqual(1, core.memoryStanding().sessions_held);
+
+    const served = &rig.session.served;
+    const used = served.port.heldBytes() + served.port.peer.heldBytes();
+    try std.testing.expect(rig.session.transport_held_bytes > 0);
+    try core.setMemorySessionFloor(@intCast(used));
+    rig.resident.write_open = true;
+    try core.reserveActions(1);
+    core.actions.pushReserved(flush);
+    rig.clock.advanceMs(patience);
+    for (0..4) |_| _ = try rig.stepQuiet();
+    try std.testing.expectEqual(0, core.memoryStanding().counts.sessions_ended);
+    try rig.expectAnswersInOrder();
 }
 
 test "readiness cannot postpone a refused loan's memory retry" {
@@ -243,73 +281,6 @@ test "input a wire holds for memory leaves the buffer its transport lent" {
     try std.testing.expectEqual(@as(u32, 0), rig.session.transport_input_bytes);
 }
 
-test "a wire held at the memory limit closes at the end of stream deadline once its partner has gone" {
-    const allocator = std.testing.allocator;
-    const Host = driver.core.Host;
-    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
-    for ([_]bool{ false, true }) |message| {
-        const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
-        var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
-        const rig = try Rig.build(allocator, .{
-            .fetches = 3,
-            .message = message,
-            .memory = &memory,
-            .clock_step_ns = std.time.ns_per_us,
-        });
-        defer rig.destroy();
-        const band = roomy.hard - roomy.soft;
-        const held = memory.allocated();
-        // The Host waits on refused input longer than on an ended stream.
-        try rig.runtime.core.setMemoryPatience(4 * driver.transport_close_ms);
-        try rig.runtime.core.setMemoryLimits(.{ .soft = 1, .hard = held + band, .limit = held + 2 * band });
-        rig.resident.offer(rig.packets.items);
-        for (0..3) |_| _ = try rig.step();
-        try std.testing.expect(rig.wire().memory_retry_due_ms != null);
-        try std.testing.expect(rig.wire().session.room.wait.isDue());
-        // The partner leaves, and the limit stays.
-        rig.endStream();
-        for (0..4) |_| {
-            rig.clock.advanceMs(driver.memory_retry_ms);
-            _ = try rig.step();
-        }
-        // Its last input is still tried, as long as any ended stream waits.
-        try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
-        rig.clock.advanceMs(driver.transport_close_ms);
-        for (0..4) |_| _ = try rig.step();
-        try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
-        try std.testing.expectEqual(@as(?anyerror, error.CloseTimedOut), rig.observed.close_failure);
-    }
-}
-
-test "a wire held at the memory limit when its partner goes closes clean once there is room" {
-    const allocator = std.testing.allocator;
-    const Host = driver.core.Host;
-    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
-    const roomy = try Host.memoryLimitsUnder(1 << 30, frame_cap);
-    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, roomy);
-    const rig = try Rig.build(allocator, .{ .fetches = 3, .memory = &memory, .clock_step_ns = std.time.ns_per_us });
-    defer rig.destroy();
-    const band = roomy.hard - roomy.soft;
-    const held = memory.allocated();
-    try rig.runtime.core.setMemoryLimits(.{ .soft = held, .hard = held + band, .limit = held + 2 * band });
-    rig.resident.offer(rig.packets.items);
-    for (0..3) |_| _ = try rig.step();
-    try std.testing.expect(rig.wire().memory_retry_due_ms != null);
-    rig.endStream();
-    rig.clock.advanceMs(driver.memory_retry_ms);
-    _ = try rig.step();
-    try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
-    // Room comes back inside the time the close has.
-    try rig.runtime.core.setMemoryLimits(roomy);
-    for (0..8) |_| {
-        rig.clock.advanceMs(driver.memory_retry_ms);
-        _ = try rig.step();
-    }
-    try rig.expectAnswersInOrder();
-    try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
-    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
-}
-
 test "a runtime never reports memory work due that its next step cannot run" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;
@@ -341,6 +312,97 @@ test "a runtime ends the session whose input stays refused for as long as its Ho
 
 test "a dial that waits for the same memory does not keep the runtime from ending a session" {
     try endsAfterPatience(.dial_queued);
+}
+
+test "the runtime gives the final writer a full interval after delivering its flush" {
+    var memory = glowcap.foundation.pressure.Allocator.counting(std.testing.allocator);
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .memory = &memory, .clock_step_ns = 0 });
+    defer rig.destroy();
+    try prepareMemoryWriter(rig);
+    try expireMemoryWriter(rig, &memory);
+
+    const resident = &rig.runtime.residents.items[rig.wire().link.index].resident;
+    const original = resident.vtable;
+    var table = original.*;
+    table.flush_writes = SlowWriter.flush;
+    resident.vtable = &table;
+    defer resident.vtable = original;
+    SlowWriter.clock = &rig.clock;
+    defer SlowWriter.clock = null;
+
+    const attempts = rig.resident.write_attempts;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(SlowWriter.clock == null);
+    try std.testing.expect(rig.resident.write_attempts > attempts);
+    try std.testing.expectEqual(@as(u64, 0), rig.runtime.core.memoryStanding().counts.sessions_ended);
+
+    rig.clock.advanceMs(driver.memory_retry_ms - 1);
+    _ = try rig.stepQuiet();
+    try std.testing.expectEqual(@as(u64, 0), rig.runtime.core.memoryStanding().counts.sessions_ended);
+    rig.clock.advanceMs(1);
+    _ = try rig.stepQuiet();
+    try std.testing.expectEqual(@as(u64, 1), rig.runtime.core.memoryStanding().counts.sessions_ended);
+}
+
+test "dials waiting for memory cannot delay the final writer flush by a retry per dial" {
+    var memory = glowcap.foundation.pressure.Allocator.counting(std.testing.allocator);
+    var dialing = try DialingResident.init();
+    defer dialing.deinit();
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .memory = &memory, .clock_step_ns = 0 });
+    defer rig.destroy();
+    _ = try rig.runtime.addResident(
+        .{ .symbol = open_fixture.transport, .designator_scheme = .address },
+        dialing.multiplexedResident(),
+    );
+    try prepareMemoryWriter(rig);
+    for ([_][]const u8{ "remote.test:1", "remote.test:2", "remote.test:3" }) |designator| {
+        var locator = open_fixture.Fixture.locator();
+        locator.designator = designator;
+        _ = try rig.runtime.core.enlivenSelectOrDial(.{ .peer = locator, .swissnum = "widget" });
+    }
+    try std.testing.expectEqual(@as(usize, 3), rig.runtime.core.node.pendingDialCount());
+    try std.testing.expect((try rig.runtime.core.peekAction()).? == .dial);
+    try expireMemoryWriter(rig, &memory);
+
+    const attempts = rig.resident.write_attempts;
+    _ = try rig.stepQuiet();
+    try std.testing.expect(rig.resident.write_attempts > attempts);
+    try std.testing.expectEqual(@as(usize, 3), rig.runtime.core.node.pendingDialCount());
+    try std.testing.expectEqual(@as(u64, 0), rig.runtime.core.memoryStanding().counts.sessions_ended);
+}
+
+const SlowWriter = struct {
+    var clock: ?*const SteppedClock = null;
+
+    fn flush(_: *anyopaque, _: usize) void {
+        const active = clock orelse return;
+        clock = null;
+        active.advanceMs(driver.memory_retry_ms + 1);
+    }
+};
+
+fn prepareMemoryWriter(rig: *Rig) !void {
+    const core = rig.runtime.core;
+    _ = try core.fetch(rig.session, "treasure");
+    // Remove the original cue while leaving its frame queued. The resident
+    // only sees a write once the Host delivers the memory retry's FLUSH.
+    const action = (try core.takeAction()) orelse return error.MissingWriterFlush;
+    try std.testing.expect(action == .flush);
+    try std.testing.expectEqual(rig.session.peer_handle, action.flush);
+    try std.testing.expect(rig.queued() != 0);
+    rig.resident.write_open = false;
+}
+
+fn expireMemoryWriter(rig: *Rig, memory: *glowcap.foundation.pressure.Allocator) !void {
+    const patience_ms = 100;
+    const core = rig.runtime.core;
+    try core.setMemoryPatience(patience_ms);
+    try memory.setLimits(.{ .soft = 1, .hard = 1 << 29, .limit = 1 << 30 });
+    // Script the sealed writer's allocation refusal while using the rig's
+    // plain resident to observe its retry reaching the actual write path.
+    rig.session.bufferRefused(.write_buffer);
+    try std.testing.expectEqual(patience_ms, core.progressMemory(rig.clock.peekMs()));
+    rig.clock.advanceMs(patience_ms);
 }
 
 fn endsAfterPatience(queue: enum { nothing_queued, dial_queued }) !void {
@@ -409,6 +471,10 @@ test "a runtime forgets a refusal no session waits on, so the next step takes ne
     // One request larger than the limit is refused, and its caller has gone.
     try std.testing.expectError(error.OutOfMemory, memory.allocator().alloc(u8, 2 << 30));
     try std.testing.expect(rig.runtime.core.memoryStanding().refusing);
+    rig.runtime.core.memory_state.recovery = .unrelieved;
+    try std.testing.expectEqual(-1, rig.runtime.core.progressMemory(rig.clock.peekMs()));
+    try std.testing.expect(rig.runtime.core.memory_state.recovery == .clear_since);
+    try std.testing.expectError(error.OutOfMemory, memory.allocator().alloc(u8, 2 << 30));
     _ = try rig.stepQuiet();
     try std.testing.expect(!rig.runtime.core.memoryStanding().refusing);
 }

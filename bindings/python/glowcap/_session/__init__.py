@@ -316,6 +316,9 @@ class Session(_LifecycleMixin, _VerbsMixin):
         queued so far. Binding-internal."""
         return self._outbound.request()
 
+    async def retry_take(self) -> None:
+        await self._outbound.retry_take(self._host)
+
     async def written(self, covering: int) -> None:
         """Wait until that writer pass has finished. Pump seam."""
         await self._outbound.written(covering)

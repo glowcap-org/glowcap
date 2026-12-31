@@ -1,11 +1,14 @@
 //! Browser storage executes the same Zig plans under exclusive Web Lock custody.
+mod batch;
 mod origin;
 mod plan;
 mod room;
+mod transaction;
 pub(crate) mod work;
 use super::{Attachment, Limits, Resource, Schema, Store, StoreInner, check, invalid};
 use crate::{Ref, Result, sys::loam as ffi};
-use js_sys::{Function, Promise, Reflect, Uint8Array};
+pub(super) use batch::{Batch, Batches};
+use js_sys::{Promise, Uint8Array};
 pub use origin::{BrowserStorageFence, BrowserStoreLock};
 pub use plan::StorageStatistics;
 use plan::{Plan, callback};
@@ -15,7 +18,7 @@ use std::{
 	future::Future,
 	rc::Rc,
 };
-use wasm_bindgen::{JsCast, JsValue, closure::Closure, prelude::*};
+use wasm_bindgen::{JsValue, prelude::*};
 use wasm_bindgen_futures::JsFuture;
 
 #[wasm_bindgen(module = "/src/loam/browser/storage.js")]
@@ -26,8 +29,6 @@ extern "C" {
 	fn js_close(owner: &JsValue) -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = quiescent)]
 	fn js_quiescent(owner: &JsValue) -> std::result::Result<(), JsValue>;
-	#[wasm_bindgen(catch, js_name = execute)]
-	fn js_execute(owner: &JsValue, write: bool, step: &Function) -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = estimate)]
 	fn js_estimate() -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = put)]
@@ -105,93 +106,7 @@ pub(crate) struct Storage {
 	statistics: Rc<RefCell<StorageStatistics>>,
 	room: Rc<Room>,
 }
-pub(super) struct Terminal {
-	pub outcome: u32,
-	pub failure: Option<crate::Error>,
-}
 impl Storage {
-	async fn transaction(&self, write: bool, mut evaluate: impl FnMut(&mut Plan) -> Result<i32> + 'static) -> Terminal {
-		let mut plan = match Plan::new(self.limit, write, Rc::clone(&self.statistics)) {
-			Ok(plan) => plan,
-			Err(error) => {
-				return Terminal {
-					outcome: 1,
-					failure: Some(error),
-				};
-			}
-		};
-		// JavaScript observes the refusal to abort its transaction. Keep the
-		// original typed error in Rust until that terminal event; stringifying it
-		// cannot erase NotFound, capacity, or corruption distinctions at recovery.
-		let failure = Rc::new(RefCell::new(None));
-		let callback_failure = Rc::clone(&failure);
-		let entries = Rc::clone(&self.statistics);
-		let step = Closure::wrap(Box::new(
-			move |rows: JsValue, key: JsValue, value: JsValue, cursor: bool| -> std::result::Result<JsValue, JsValue> {
-				entries.borrow_mut().count_callback();
-				let apply = || -> Result<JsValue> {
-					if cursor {
-						plan.input_cursor(rows, key, value)?;
-					} else {
-						plan.input(rows, key, value)?;
-					}
-					let code = evaluate(&mut plan)?;
-					plan.output(code)
-				};
-				apply().map_err(|error| {
-					let message = JsValue::from_str(&error.to_string());
-					*callback_failure.borrow_mut() = Some(error);
-					message
-				})
-			},
-		)
-			as Box<dyn FnMut(JsValue, JsValue, JsValue, bool) -> std::result::Result<JsValue, JsValue>>);
-		let terminal = async {
-			{
-				// A transaction is counted where it crosses into JavaScript.
-				let mut statistics = self.statistics.borrow_mut();
-				statistics.transactions = statistics.transactions.saturating_add(1);
-				statistics.count_js_call();
-			}
-			let promise = js_execute(&self.owner, write, step.as_ref().unchecked_ref()).map_err(js_error)?;
-			let result = settled(&self.statistics, promise).await.map_err(js_error)?;
-			// A malformed terminal result cannot establish non-commit. Fence
-			// writes conservatively; Promise rejection only occurs before I/O.
-			let parsed = (|| -> Result<Terminal> {
-				let outcome = Reflect::get(&result, &"outcome".into())
-					.map_err(js_error)?
-					.as_f64()
-					.ok_or_else(|| invalid("invalid browser transaction outcome"))?;
-				if outcome != 0.0 && outcome != 1.0 && outcome != 2.0 && !(write && outcome == 3.0) {
-					return Err(invalid("invalid browser transaction outcome"));
-				}
-				let error = Reflect::get(&result, &"error".into())
-					.map_err(js_error)?
-					.as_string()
-					.ok_or_else(|| invalid("invalid browser transaction error"))?;
-				Ok(Terminal {
-					outcome: outcome as u32,
-					failure: (!error.is_empty()).then(|| invalid(&error)),
-				})
-			})();
-			Ok(parsed.unwrap_or_else(|error| Terminal {
-				outcome: if write { 2 } else { 1 },
-				failure: Some(error),
-			}))
-		}
-		.await;
-		let mut terminal = match terminal {
-			Ok(result) => result,
-			Err(error) => Terminal {
-				outcome: 1,
-				failure: Some(error),
-			},
-		};
-		if let Some(error) = failure.borrow_mut().take() {
-			terminal.failure = Some(error);
-		}
-		terminal
-	}
 	async fn close(&self, store: *mut ffi::GlowcapLoamStore) -> Result<()> {
 		if !self.closed.get() {
 			self.statistics.borrow_mut().count_js_call();
@@ -260,7 +175,11 @@ impl Store {
 	/// close owner alive. Successful return permits an immediate reopen.
 	pub async fn close(&mut self) -> Result<()> {
 		let inner = Rc::clone(&self.inner);
-		retained(async move { inner.backend.close(inner.store).await }).await
+		retained(async move {
+			let _batch = Batch::claim(&inner).await;
+			inner.backend.close(inner.store).await
+		})
+		.await
 	}
 	/// Inspect physical adapter work and copies independently of core residency.
 	pub fn storage_statistics(&self) -> StorageStatistics {
@@ -379,9 +298,7 @@ impl Store {
 					backend,
 					store: slot.get(),
 					pending_creation: Default::default(),
-					creation_outcome: Cell::new(None),
-					creation_active: Cell::new(false),
-					creation_changed: Default::default(),
+					batches: Batches::default(),
 				}),
 			})
 		})
@@ -394,10 +311,10 @@ impl Store {
 	/// nothing. An indeterminate IndexedDB outcome leaves the store needing the
 	/// same recovery as a creation.
 	pub async fn collect(&self, work_limit: usize) -> Result<bool> {
-		claim_store_batch(&self.inner).await;
-		let inner = Rc::clone(&self.inner);
+		let batch = Batch::claim(&self.inner).await;
+		self.inner.live()?;
 		retained(async move {
-			let _done = CreationDone(Rc::clone(&inner));
+			let inner = &batch.0;
 			let store = inner.store;
 			let terminal = inner
 				.backend
@@ -410,8 +327,10 @@ impl Store {
 			// A batch that never reached evaluation left no staging, so there is
 			// nothing to abort, and the refusal that stopped it is the cause.
 			let rc = unsafe { ffi::glowcap_loam_store_finish(store, 0, terminal.outcome) };
-			inner.backend.measure_after_write(store, terminal.outcome == 3).await;
-			if let Err(error) = check(rc) {
+			// The next size query can replace the thread-local diagnostic.
+			let completion = check(rc);
+			inner.backend.measure_after_write(store, terminal.full()).await;
+			if let Err(error) = completion {
 				return Err(match terminal.failure {
 					Some(physical) if rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION => physical,
 					Some(physical) => error.with_secondary(physical),
@@ -429,10 +348,11 @@ impl Store {
 		})
 		.await
 	}
+	/// Recover a creation after its original observer has gone away.
 	pub async fn recover_creation(&self) -> Result<Resource> {
-		while self.inner.creation_active.get() {
-			self.inner.creation_changed.notified().await;
-		}
+		let observer = self.inner.observe_creation()?;
+		let batch = Batch::claim(&self.inner).await;
+		self.inner.live()?;
 		let resource = self
 			.inner
 			.pending_creation
@@ -440,78 +360,20 @@ impl Store {
 			.as_ref()
 			.copied()
 			.ok_or_else(|| invalid("there is no retained creation result"))?;
-		let inner = Rc::clone(&self.inner);
-		let result = if let Some(code) = inner.creation_outcome.get() {
-			check(code)
-		} else {
-			inner.creation_active.set(true);
-			retained(async move { startup(&inner, true).await }).await
+		let result = match self.inner.batches.outcome.take() {
+			Some(outcome) => outcome,
+			None => retained(batch.startup(true)).await,
 		};
-		if result.as_ref().is_ok()
+		if result.is_ok()
 			|| result
 				.as_ref()
 				.is_err_and(|error| error.code == ffi::GLOWCAP_LOAM_ERR_UNCHANGED)
 		{
-			self.inner.creation_outcome.set(None);
-			self.inner.pending_creation.borrow_mut().take();
+			observer.consume();
 		}
 		result?;
-		self.inner.pending_creation.borrow_mut().take();
 		Ok(resource)
 	}
-}
-/// Wait until no store-level batch is in flight, then claim the flag for the
-/// caller. A creation commit, a creation recovery, and a collection step each
-/// finish through `glowcap_loam_store_finish`, which retires whichever batch is
-/// open, so only one may be in flight. The claim has no await after the wait,
-/// so nothing interleaves between them.
-pub(super) async fn claim_store_batch(inner: &StoreInner) {
-	while inner.creation_active.get() {
-		inner.creation_changed.notified().await;
-	}
-	inner.creation_active.set(true);
-}
-/// Clears the store-level batch flag when the holder's work ends, however it ends.
-struct CreationDone(Rc<StoreInner>);
-impl Drop for CreationDone {
-	fn drop(&mut self) {
-		self.0.creation_active.set(false);
-		self.0.creation_changed.notify_waiters();
-	}
-}
-pub(super) async fn startup(inner: &Rc<StoreInner>, recovery: bool) -> Result<()> {
-	let _done = CreationDone(Rc::clone(inner));
-	let store = inner.store;
-	let terminal = inner
-		.backend
-		.transaction(!recovery, move |plan| {
-			Ok(unsafe { ffi::glowcap_loam_store_plan(store, u32::from(recovery), Some(callback), plan.context()) })
-		})
-		.await;
-	let mut rc = unsafe { ffi::glowcap_loam_store_finish(store, u32::from(recovery), terminal.outcome) };
-	if !recovery && matches!(terminal.outcome, 1 | 3) && rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION {
-		// The database refused before evaluation prepared a write. Retire
-		// the still-unsubmitted staging through its ordinary abort boundary.
-		check(unsafe { ffi::glowcap_loam_store_abort(store) })?;
-		rc = ffi::GLOWCAP_LOAM_ERR_UNCHANGED;
-	}
-	if rc == crate::sys::OK || rc == ffi::GLOWCAP_LOAM_ERR_UNCHANGED {
-		inner.creation_outcome.set(Some(rc));
-	}
-	if !recovery {
-		inner.backend.measure_after_write(store, terminal.outcome == 3).await;
-	}
-	if let Err(error) = check(rc) {
-		return Err(if let Some(physical) = terminal.failure {
-			error.with_secondary(physical)
-		} else {
-			error
-		});
-	}
-	if let Some(error) = terminal.failure {
-		return Err(error);
-	}
-	Ok(())
 }
 impl Attachment {
 	pub async fn restore(&self, resource: Resource) -> Result<(Ref, Ref)> {

@@ -167,6 +167,17 @@ law each_cause_is_stepped_by_itself:
   for +event: Happening
   {mark_of(step(wait, event), cause) == follow(mark_of(wait, cause), cause, event) : Mark}
 
+def evolve(events: List<&2, Happening>, wait: Wait) -> Wait:
+  match events:
+    case Nil{}: wait
+    case event <> rest: evolve(rest, step(wait, event))
+
+law every_cause_tracks_its_own_history:
+  for +events: List<&2, Happening>
+  for +wait: Wait
+  for +cause: Cause
+  {mark_of(evolve(events, wait), cause) == follow_all(events, mark_of(wait, cause), cause) : Mark}
+
 # A buffer that is made ends the wait for it, however many times it was
 # refused first and however long that took.
 law an_end_is_the_end_of_its_own_cause:
@@ -202,6 +213,25 @@ law a_cause_that_stays_refused_runs_out:
   for +before: List<&2, Standing>
   for +after: List<&2, Standing>
   {follow_all(standing(before, cause, Measured{} <> standing(after, cause, Nil{})), follow(mark, cause, Refused{cause}), cause) == Through{} : Mark}
+
+# A clock reading can find room while the deadline is still ahead,
+# or after it has already asked the drain for a decision.
+def observed(+refusing: Bool, +expired: Bool, mark: Mark) -> Mark:
+  match refusing expired:
+    case False{} _: Clear{}
+    case True{} _: mark
+
+law continuous_refusal_keeps_the_mark_until_the_decision:
+  for +mark: Mark
+  for +expired: Bool
+  {observed(True{}, expired, mark) == mark : Mark}
+
+law relief_breaks_the_wait_at_any_clock_reading:
+  for +mark: Mark
+  for +expired: Bool
+  for +events: List<&2, Within>
+  for +cause: Cause
+  {out(follow_all(within(events), observed(False{}, expired, mark), cause)) == False{} : Bool}
 
 # No session is ended for a wait younger than a patience.
 law no_wait_runs_out_within_a_patience:
@@ -262,7 +292,11 @@ law a_take_that_stays_refused_runs_out:
 # A take that makes its buffer, or finds nothing that needs one, ends the wait.
 law a_take_that_is_served_ends_its_wait:
   for +mark: Mark
-  {follow(mark, Writes{}, taken(BufferMade{})) == follow(mark, Writes{}, taken(NothingQueued{})) : Mark}
+  {follow(mark, Writes{}, taken(BufferMade{})) == Clear{} : Mark}
+
+law an_empty_take_ends_its_wait:
+  for +mark: Mark
+  {follow(mark, Writes{}, taken(NothingQueued{})) == Clear{} : Mark}
 
 # The Host offers held input again at a pace while it holds any, whether or
 # not its limit still refuses. `Untimed` is no time, `At` a time to wake at,
@@ -309,6 +343,9 @@ type Ending is Data:
   NoEnding{}
   EndOwed{}
   EndOffered{}
+  Writing{}
+  Delivered{}
+  WriterTurn{}
 
 type Drained is Data:
   Kept{ending: Ending}
@@ -335,6 +372,13 @@ def settle(quiet: Bool, ending: Ending) -> Drained:
     case True{}: EndedOne{}
     case False{}: Kept{ending}
 
+# A sealed write runs after the embedder has collected its batch. Peeking
+# leaves the boundary in place. Delivery starts an untimed writer turn.
+def writer(+quiet: Bool, +take: Bool) -> Drained:
+  match quiet take:
+    case True{} True{}: Kept{Delivered{}}
+    case _ _: Kept{Writing{}}
+
 # One drain. `takes` says a session took the offer of its held input.
 def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
   match ending takes:
@@ -342,6 +386,9 @@ def drain(ending: Ending, takes: Bool, queue: List<&2, Queued>) -> Drained:
     case EndOwed{} True{}: Kept{EndOffered{}}
     case EndOwed{} False{}: settle(only_dials(queue), EndOwed{})
     case EndOffered{} _: settle(only_dials(queue), EndOffered{})
+    case Writing{} _: writer(only_dials(queue), True{})
+    case Delivered{} _: Kept{Delivered{}}
+    case WriterTurn{} _: Kept{WriterTurn{}}
 
 def drain_again(drained: Drained, takes: Bool, queue: List<&2, Queued>) -> Drained:
   match drained:
@@ -353,7 +400,40 @@ def is_kept(drained: Drained) -> Bool:
     case Kept{_}: True{}
     case EndedOne{}: False{}
 
-# An ending owed is made by the second drain when nothing but dials is
+law peeking_never_consumes_a_write_boundary:
+  for +queue: List<&2, Queued>
+  {writer(only_dials(queue), False{}) == Kept{Writing{}} : Drained}
+
+law a_final_write_gets_one_turn_past_dials:
+  for +count: Nat
+  for +takes: Bool
+  {drain(Writing{}, takes, dials(count)) == Kept{Delivered{}} : Drained}
+
+# Neither a competing drain nor the writer's failure to run can
+# change the deadline. Only a clock reading can spend this turn.
+def writer_time(+ending: Ending, +elapsed: Bool) -> Ending:
+  match ending elapsed:
+    case Delivered{} _: WriterTurn{}
+    case WriterTurn{} True{}: EndOffered{}
+    case _ _: ending
+
+law delivery_delay_cannot_spend_the_writers_turn:
+  for +elapsed: Bool
+  for +takes: Bool
+  for +queue: List<&2, Queued>
+  {drain(writer_time(Delivered{}, elapsed), takes, queue) == Kept{WriterTurn{}} : Drained}
+
+law a_drain_cannot_spend_the_writers_turn:
+  for +takes: Bool
+  for +queue: List<&2, Queued>
+  {drain(writer_time(WriterTurn{}, False{}), takes, queue) == Kept{WriterTurn{}} : Drained}
+
+law a_missing_writer_cannot_block_an_ending:
+  for +takes: Bool
+  for +count: Nat
+  {drain(writer_time(WriterTurn{}, True{}), takes, dials(count)) == EndedOne{} : Drained}
+
+# An ending owed for input is made by the second drain when nothing but dials is
 # queued, however many, and whether or not held input took its offer.
 law an_ending_owed_is_made_by_the_second_drain_past_any_dials:
   for +first_takes: Bool
@@ -375,3 +455,39 @@ law nothing_owed_ends_no_session:
   for +takes: Bool
   for +queue: List<&2, Queued>
   {drain(NoEnding{}, takes, queue) == Kept{NoEnding{}} : Drained}
+
+# A saved slot may now be past the end or name an entirely different
+# action. Only a live effect at that slot can settle the question early.
+def hinted(+queue: List<&2, Queued>, +slot: Nat) -> Bool:
+  match queue slot:
+    case Nil{} _: False{}
+    case DialQueued{} <> _ 0n: False{}
+    case EffectQueued{} <> _ 0n: True{}
+    case _ <> rest 1n+more: hinted(rest, more)
+
+def checked(+found: Bool, fallback: Bool) -> Bool:
+  match found:
+    case True{}: False{}
+    case False{}: fallback
+
+law any_hint_agrees_with_a_full_scan:
+  for +queue: List<&2, Queued>
+  for +slot: Nat
+  {checked(hinted(queue, slot), only_dials(queue)) == only_dials(queue) : Bool}
+
+# One bit per slot, true only for a live session with a measured wait.
+# A final offer can move the cursor or retire its session. Split the slots
+# at any cursor, including either end, and search the suffix first.
+def search(+slots: List<&2, Bool>, fallback: Bool) -> Bool:
+  match slots:
+    case Nil{}: fallback
+    case True{} <> _: True{}
+    case False{} <> rest: search(rest, fallback)
+
+def after_offer(+before: List<&2, Bool>, +after: List<&2, Bool>) -> Bool:
+  search(after, search(before, False{}))
+
+law a_final_offer_cannot_hide_a_wait:
+  for +before: List<&2, Bool>
+  for +after: List<&2, Bool>
+  {after_offer(before, after) == search(before, search(after, False{})) : Bool}

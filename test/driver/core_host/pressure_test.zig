@@ -7,7 +7,6 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
-const promise_capture = @import("../../support/capture.zig");
 
 const model = glowcap.ocapn.model;
 const actors = glowcap.actors;
@@ -163,8 +162,8 @@ test "core host: staged outbound pressure refuses before the shared high-water i
         .target = .{ .far = model.FarRef.object(flood_target) },
         .refused = &refused,
     });
-    var fetched = promise_capture.CapturedRef{};
-    try client.vowOn(try client.fetch(pair.a, "pressure"), .{ .ctx = &fetched, .func = promise_capture.CapturedRef.record });
+    var fetched = CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "pressure"), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pumpToQuiescence(allocator, &.{ &client, &host }, &.{pair}, &dials);
     const pressure = try fetched.require();
 
@@ -328,8 +327,8 @@ test "core host: feedBytes retains only the unapplied suffix after mid-chunk pre
         .hits = &hits,
         .lower_budget_to = 100,
     });
-    var fetched = promise_capture.CapturedRef{};
-    try client.vowOn(try client.fetch(pair.a, "pressure"), .{ .ctx = &fetched, .func = promise_capture.CapturedRef.record });
+    var fetched = CapturedRef{};
+    try client.vowOn(try client.fetch(pair.a, "pressure"), .{ .ctx = &fetched, .func = CapturedRef.record });
     try pumpToQuiescence(allocator, &.{ &client, &host }, &.{pair}, &dials);
     const pressure = try fetched.require();
 
@@ -441,60 +440,6 @@ const FeedPressure = struct {
     }
 };
 
-/// Defer the answer and hand the test the wire answer this turn must settle,
-/// so a Node action can address that pending answer directly.
-const DeferringCapture = struct {
-    host: *Host,
-    session: *HostSession,
-    out_resolver: *u64,
-    out_answer: *?engine.AnswerTarget,
-
-    pub fn handle(self: *DeferringCapture, turn: *actors.Turn, msg: actors.Delivery) !model.Argument {
-        if (!msg.is("work")) return error.NoSuchMethod;
-        self.out_answer.* = turn.origin.served;
-        self.out_resolver.* = try self.host.deferTurn(self.session, turn);
-        return .{ .void = {} };
-    }
-};
-
-/// One deferred call left pending on the server: the wire answer a Node
-/// action can address, and the flag its break sets on the client side.
-const PendingDeferral = struct {
-    resolver: u64 = 0,
-    answer: ?engine.AnswerTarget = null,
-    broken: bool = false,
-
-    /// Publish a deferring worker on the server side of `pair`, fetch and
-    /// call it from the client, and pump until the call is parked on its
-    /// resolver. `self` must outlive the call: its `broken` flag is the
-    /// listener's context.
-    fn open(
-        self: *PendingDeferral,
-        allocator: std.mem.Allocator,
-        client: *Host,
-        server: *Host,
-        pair: Pair,
-        dials: *std.ArrayList(ParkedDial),
-    ) !engine.AnswerTarget {
-        _ = try pair.b.served.publish(&server.vat, "worker", DeferringCapture, .{
-            .host = server,
-            .session = pair.b,
-            .out_resolver = &self.resolver,
-            .out_answer = &self.answer,
-        });
-        var worker = CapturedRef{};
-        try client.vowOn(try client.fetch(pair.a, "worker"), .{ .ctx = &worker, .func = CapturedRef.record });
-        try pumpToQuiescence(allocator, &.{ client, server }, &.{pair}, dials);
-        try client.vowOn(
-            try client.send(pair.a, try worker.require(), .{ .verb = "work", .args = &.{} }),
-            .{ .ctx = &self.broken, .func = promise_capture.captureBroken },
-        );
-        try pumpToQuiescence(allocator, &.{ client, server }, &.{pair}, dials);
-        if (self.resolver == 0) return error.MissingResolver;
-        return self.answer orelse error.MissingAnswer;
-    }
-};
-
 test "core host: a node action parked on one recipient's pressure leaves sibling actions live" {
     const allocator = std.testing.allocator;
     var first = test_host.init(allocator, @as([32]u8, @splat(0x3c)), Host.Options.init(.unchecked, frame_cap));
@@ -510,9 +455,9 @@ test "core host: a node action parked on one recipient's pressure leaves sibling
     const hosts = [_]*Host{ &first, &second, &server };
     const pairs = [_]Pair{ pressured, sibling };
 
-    var pressured_call = PendingDeferral{};
+    var pressured_call = harness.PendingDeferral{};
     const pressured_target = try pressured_call.open(allocator, &first, &server, pressured, &dials);
-    var sibling_call = PendingDeferral{};
+    var sibling_call = harness.PendingDeferral{};
     const sibling_target = try sibling_call.open(allocator, &second, &server, sibling, &dials);
 
     // The first recipient can take no more outbound frames. A Node break for
@@ -559,7 +504,7 @@ test "core host: releasing a pressured recipient returns its parked actions to t
     defer dials.deinit(allocator);
     const pair = try openPair(allocator, &client, &server, "127.0.0.1:7099", &dials);
 
-    var call = PendingDeferral{};
+    var call = harness.PendingDeferral{};
     const target = try call.open(allocator, &client, &server, pair, &dials);
 
     // Park a break on the pressured recipient, with an owned reason so the
@@ -601,7 +546,7 @@ test "core host: refused node action parking retains its payload and frees provi
         var dials: std.ArrayList(ParkedDial) = .empty;
         defer dials.deinit(allocator);
         const pair = try openPair(allocator, &client, &server, "127.0.0.1:7100", &dials);
-        var call = PendingDeferral{};
+        var call = harness.PendingDeferral{};
         const target = try call.open(allocator, &client, &server, pair, &dials);
 
         const held = try pressure_support.hold(pair.b.served.port.peer);

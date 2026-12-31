@@ -94,9 +94,8 @@ export interface PumpHandle {
 	kickActions(): Promise<void>;
 	/** Make one drain, and leave the retry of a failed one to the Host. */
 	tryActions(): Promise<void>;
-	/** Wait for the Host's next retry tick, for no longer than the session
-	 * lasts. */
-	waitForMemory(): Promise<void>;
+	/** A fresh FLUSH can retry a refused take before the shared tick. */
+	waitForMemory(operation: "feed" | "take"): Promise<void>;
 	/** Start an action drain without waiting for it. */
 	scheduleKick(): void;
 	/** Wake any parked close driver after an FFI verb that can advance
@@ -388,7 +387,7 @@ async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
 			return true;
 		}
 		if (rc === WOULD_BLOCK) await writeQueued(h);
-		else if (rc === INTERNAL && lastAbort(h) === null) await h.waitForMemory();
+		else if (rc === INTERNAL && lastAbort(h) === null) await h.waitForMemory("feed");
 		else {
 			await inputRefused(h, misuse);
 			return false;
@@ -528,7 +527,7 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 async function takeRefused(h: PumpHandle, rc: number): Promise<void> {
 	const refusal = hostError(rc);
 	const ended = lastAbort(h) !== null;
-	if (rc === INTERNAL && !ended) return await h.waitForMemory();
+	if (rc === INTERNAL && !ended) return await h.waitForMemory("take");
 	if (!ended) h.recordWireConsequence(refusal);
 	throw refusal;
 }

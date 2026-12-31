@@ -33,7 +33,7 @@ pub const Work = struct {
     pub fn settle(self: *Work, result: Result) void {
         switch (result) {
             .write => |write| self.owner.store.size.finish(write),
-            .recover => |resolution| self.owner.store.size.resolve(resolution == .committed),
+            .recover => |resolution| self.owner.store.size.resolve(resolution),
             else => {},
         }
         self.slot.settle(result);

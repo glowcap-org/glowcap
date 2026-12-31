@@ -145,12 +145,12 @@ listening, and events through one transport-independent ABI.
   bounded. One partner's backpressure holds back only its own work
   ([ADR-0017](decisions/adr/ADR-0017-outbound-pressure-and-fairness.md)). Every binding sets these limits through
   one versioned options value.
-- **A memory limit.** A Host takes one limit for the memory it allocates, in Zig, C, and each binding, as bytes or as
-  a share of the machine ([limits guide](limits.md)). Near the limit
-  it holds each call a partner sends and still reads the releases and answers ahead of one. A session can be given a
-  floor, and a session that keeps no more than it still has its calls read while there is room for them. When a partner's input stays refused for as
-  long as its memory patience, it ends the session that holds the most memory. A long wait keeps every session and
-  serves calls late, and a short one ends a session sooner. The runtime's sockets and buffers are outside the count.
+- **A memory limit.** Set a [Host budget](limits.md) in bytes or as a share of machine memory from Zig, C or any binding.
+  It includes runtime buffers allocated through the Host and excludes kernel socket buffers.
+  Near the limit the Host returns spare stream buffers and holds new calls while still reading earlier releases
+  and answers. A per-session floor lets small calls through. Before closing a session under sustained pressure,
+  the Host gives the writer a chance to retry a sealed frame. It weighs memory held, stalled output
+  and the work a close would interrupt.
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval
   instead of failing the loop. The Host reports no runnable work until that retry runs, so a progress loop parks. A

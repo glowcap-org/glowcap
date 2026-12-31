@@ -47,7 +47,9 @@ one step plus the event queue. The byte-fed drain can request:
 - `SETTLE` or `FAIL`: resolve the language promise named by the ticket.
 - `CLOSE`: write any queued last frame, close the session's transport, and
   release the session.
-- `RESUME`: keep draining, because the Host yielded with work left.
+- `RESUME` ends the batch. Run the actions already taken, then yield to
+  the scheduler before draining again. A writer may need that turn to
+  retry its final `FLUSH` before a pressure close.
 - `CANCEL_DIAL`: interrupt and join the dial named by the ticket, then report
   that it was cancelled.
 

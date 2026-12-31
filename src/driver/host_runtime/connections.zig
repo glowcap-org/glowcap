@@ -142,7 +142,7 @@ pub fn adoptResidentConn(
     claimed: *net.multiplexed_resident.ClaimedConnection,
 ) !void {
     const conn = claimed.borrow() orelse return error.ProviderContract;
-    const profile = try session.host.transportProfile(session.transport);
+    const profile = try session.host.transportProfile(session.transportName());
     // A resident that lends its received bytes is never read into scratch.
     const lends = self.residents.items[resident_index].resident.vtable.borrowed_read != null;
     const read_buf_len: usize = if (lends) 0 else switch (session.wire.framing) {

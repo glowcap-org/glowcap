@@ -223,14 +223,29 @@ pub fn closeWireForRefusedFeed(self: *HostRuntime, wire: *Wire, err: anyerror) !
 /// dispatches nothing, so the sweep only finishes a read it owes (`endOwed`)
 /// or one that memory held back.
 pub fn resumeFeedTails(self: *HostRuntime, skip: ?*driver_core.HostSession) !bool {
-    return self.held_wires.walk(Sweep{ .runtime = self, .skip = skip });
+    if (self.held_wires.first == null) return false;
+    const final = finalOfferDue(self);
+    const moved = try self.held_wires.walk(Sweep{ .runtime = self, .skip = skip, .final = final });
+    if (final and self.terminal_failure == null) _ = self.core.progressMemory(self.nowMs());
+    return moved;
+}
+
+// A queued write can make the retained input fit. Give relief the
+// same priority as the core's final offer, then sweep before selection.
+fn finalOfferDue(self: *HostRuntime) bool {
+    if (self.core.memory == null) return false;
+    const now = self.nowMs();
+    if (self.core.memory_retry_due_ms) |due| if (now < due) return false;
+    return self.core.memoryDecisionDue(now) and !self.core.preferMemoryRelief();
 }
 
 const Sweep = struct {
     runtime: *HostRuntime,
     skip: ?*driver_core.HostSession,
+    final: bool,
 
     pub fn visit(sweep: Sweep, wire: *Wire) !bool {
+        if (waitsForMemory(sweep.runtime, wire) and !(sweep.final and wire.session.room.wait.inputDue())) return false;
         return visitHeld(sweep.runtime, wire, sweep.skip);
     }
 
@@ -248,7 +263,7 @@ const Sweep = struct {
 /// leaves the wire waiting for the memory retry did nothing. A visit that
 /// drained may have freed its wire, which is then no longer `visiting`.
 fn visitHeld(self: *HostRuntime, wire: *Wire, skip: ?*driver_core.HostSession) !bool {
-    if (waitsForMemory(self, wire) or heldByOpen(wire, wire.session == skip) or !sweepHolds(self, wire)) return false;
+    if (heldByOpen(wire, wire.session == skip) or !sweepHolds(self, wire)) return false;
     const waited = awaitsMemoryRetry(self, wire);
     wire.memory_retry_due_ms = null;
     if (!try moveHeld(self, wire)) return false;

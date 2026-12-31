@@ -189,24 +189,29 @@ test "libglowcap_host: inside a callback every top-level verb refuses and every 
     try std.testing.expectEqual(@as(u32, 2), counter.pokes);
 }
 
-/// One direction's staging buffer for the feed_bytes shuttle: the encoded
-/// frames awaiting their chunked presentation. The library owns the
-/// unconsumed stream tail, so nothing carries over between rounds.
 const PumpRetryCtx = struct {
     calls: usize = 0,
-    tickets: [2]u64 = undefined,
+    routes: [3]struct { ticket: u64, index: usize } = undefined,
+    nested_code: i32 = 0,
+    nested_kind: u32 = 0,
 };
 
 fn refuseFirstPumpArm(
     raw: ?*anyopaque,
-    _: ?*cd.GlowcapHost,
+    host: ?*cd.GlowcapHost,
     action: *const cd.GlowcapHostAction,
     out_progressed: ?*u32,
 ) callconv(.c) i32 {
     const ctx: *PumpRetryCtx = @ptrCast(@alignCast(raw.?));
-    ctx.tickets[ctx.calls] = action.ticket;
+    ctx.routes[ctx.calls] = .{ .ticket = action.ticket, .index = action.route_index };
     ctx.calls += 1;
-    if (ctx.calls == 1) return c.GLOWCAP_ERR_IO;
+    if (ctx.calls == 1) {
+        var nested: cd.GlowcapHostAction = undefined;
+        nested.kind = cd.GLOWCAP_HOST_ACTION_RESUME;
+        ctx.nested_code = cd.glowcap_host_next_action(host, &nested);
+        ctx.nested_kind = nested.kind;
+        return c.GLOWCAP_ERR_IO;
+    }
     if (out_progressed) |progressed| progressed.* = 1;
     return c.GLOWCAP_OK;
 }
@@ -216,8 +221,10 @@ test "libglowcap_host: pump callback refusal preserves the exact action for retr
     defer _ = cd.glowcap_host_release(client);
 
     const sturdyref = "ocapn://127.0.0.1%3A7025.tcp/s/d2lkZ2V0";
+    const later_sturdyref = "ocapn://127.0.0.1%3A7026.tcp/s/d2lkZ2V0";
     var vow: u64 = 0;
     try expectOk(cd.glowcap_host_enliven(client, sturdyref, sturdyref.len, &vow));
+    try expectOk(cd.glowcap_host_enliven(client, later_sturdyref, later_sturdyref.len, &vow));
 
     var ctx = PumpRetryCtx{};
     const hooks = cd.GlowcapHostPumpHooks{
@@ -234,9 +241,12 @@ test "libglowcap_host: pump callback refusal preserves the exact action for retr
         c.GLOWCAP_ERR_IO,
         cd.glowcap_host_pump_drain(client, &hooks, &acted, &yielded),
     );
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, ctx.nested_code);
+    try std.testing.expectEqual(cd.GLOWCAP_HOST_ACTION_RESUME, ctx.nested_kind);
     try expectOk(cd.glowcap_host_pump_drain(client, &hooks, &acted, &yielded));
-    try std.testing.expectEqual(@as(usize, 2), ctx.calls);
-    try std.testing.expectEqual(ctx.tickets[0], ctx.tickets[1]);
+    try std.testing.expectEqual(@as(usize, 3), ctx.calls);
+    try std.testing.expectEqual(ctx.routes[0], ctx.routes[1]);
+    try std.testing.expect(ctx.routes[0].ticket != ctx.routes[2].ticket);
     try std.testing.expectEqual(@as(u32, 1), acted);
 }
 

@@ -524,6 +524,7 @@ pub const Node = struct {
         gift_tickets.cancelAll(self);
     }
 
+    pub const dialCancellationOwed = redeem_dial_cancellation.owedByExecutor;
     pub const dialCancelled = redeem_dial_cancellation.cancelled;
 
     pub const hasAction = node_actions.hasAction;

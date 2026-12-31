@@ -14,6 +14,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const capability = @import("../capability.zig");
 const admission = @import("admission.zig");
+const frame_room = @import("frame_room.zig");
 const host_memory = @import("memory.zig");
 const served = @import("../served.zig");
 const vocab = @import("../vocab.zig");
@@ -84,8 +85,8 @@ pub const Options = struct {
     /// safe only when every partner is trusted.
     max_sessions: ?usize = default_max_sessions,
     /// How long a session's input may stay refused for memory, with none of
-    /// its frames read, before the Host ends the session that holds the
-    /// most, in milliseconds on the clock `Host.progressMemory` is given.
+    /// its frames read, before the Host can close one session, in
+    /// milliseconds on the clock `Host.progressMemory` is given.
     /// A long wait keeps every session and serves calls late. A short one
     /// ends a session sooner, so the others are served sooner. Zero is
     /// refused, because a wait of no time ends a session for input the
@@ -206,7 +207,7 @@ pub fn setSessionLimits(
     };
     if (self.memory) |memory| {
         const cap = host_memory.largestFrameCap(self, next.limits.max_frame_bytes);
-        if (!host_memory.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
+        if (!frame_room.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
     }
     self.opts = next;
 }

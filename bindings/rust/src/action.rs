@@ -8,23 +8,47 @@
 //! that [`HostShared::drain`](crate::host::HostShared::drain)
 //! drives. Async I/O never runs inside the C callback.
 
-use std::rc::Rc;
+use std::rc::{Rc, Weak};
 
 use crate::dial::run_dial_ticket;
 use crate::host::{HostShared, check_host};
 use crate::host_action_gen::{self, HostAction, HostActionHandlers};
+use crate::session_shared::SessionShared;
 use crate::sys::host as ffi;
 use crate::{Error, Result, sys};
 
 /// An action this binding could not read.
-pub(crate) struct Undecoded {
+struct Undecoded {
 	/// The vow the action settles, when it settles one.
 	vow: Option<u64>,
 	error: Error,
 }
 
 /// One action a drain handed out.
-pub(crate) type Parked = core::result::Result<HostAction, Undecoded>;
+pub(crate) struct Parked {
+	action: core::result::Result<HostAction, Undecoded>,
+	// A drain can await an earlier effect while this session is released and
+	// its FFI address reused. The action keeps its identity, not its lifetime.
+	session: Option<Weak<SessionShared>>,
+}
+
+impl Parked {
+	#[cfg(test)]
+	pub(crate) fn planted(action: HostAction) -> Self {
+		Self {
+			action: Ok(action),
+			session: None,
+		}
+	}
+}
+
+fn bind_sessions(host: &HostShared, actions: &mut [Parked]) {
+	for parked in actions {
+		if let Ok(HostAction::Flush { session } | HostAction::Close { session, .. }) = &parked.action {
+			parked.session = host.sessions.borrow().get(session).map(Rc::downgrade);
+		}
+	}
+}
 
 /// Sync park arm for every `GlowcapHostPumpHooks` slot: decode+append, set
 /// progress, return. Views are copied inside [`host_action_gen::decode`]
@@ -54,8 +78,8 @@ unsafe extern "C" fn park_arm(
 	// SAFETY: `ctx` is non-null (checked above) and is the `&mut Vec<Parked>` that `park` put in the hooks struct,
 	// live for the whole `glowcap_host_pump_drain` call; the pump invokes the arms one at a time, so this is the only
 	// reference to it.
-	let parked = unsafe { &mut *(ctx as *mut Vec<Parked>) };
-	parked.push(action);
+	let parked = unsafe { &mut *ctx.cast::<Vec<Parked>>() };
+	parked.push(Parked { action, session: None });
 	if !out_progressed.is_null() {
 		// SAFETY: `out_progressed` is non-null (checked just above) and points to a `u32` the C side gave this callback
 		// for the arm to write.
@@ -77,9 +101,17 @@ pub(crate) fn park(host: &HostShared) -> (Vec<Parked>, Result<bool>) {
 	}
 	let mut parked: Vec<Parked> = Vec::new();
 	#[cfg(test)]
-	parked.append(&mut host.kicks.planted.borrow_mut());
+	{
+		parked.append(&mut host.kicks.planted.borrow_mut());
+		// Like the C drain, hand RESUME back as a yield after the batch.
+		if matches!(parked.last().map(|parked| &parked.action), Some(Ok(HostAction::Resume))) {
+			parked.pop();
+			return (parked, Ok(true));
+		}
+	}
+	let first_new = parked.len();
 	let hooks = ffi::GlowcapHostPumpHooks {
-		ctx: &mut parked as *mut Vec<Parked> as *mut core::ffi::c_void,
+		ctx: (&raw mut parked).cast(),
 		flush: Some(park_arm),
 		close: Some(park_arm),
 		need_gift_id: Some(park_arm),
@@ -92,12 +124,25 @@ pub(crate) fn park(host: &HostShared) -> (Vec<Parked>, Result<bool>) {
 	// its teardown, and the `&HostShared` borrow keeps it for the call; `hooks` is a local `GlowcapHostPumpHooks` whose
 	// `ctx` is `parked`, and `acted` and `yielded` are local out-parameters the callee writes, all live for the call.
 	let drained = check_host(unsafe { ffi::glowcap_host_pump_drain(host.raw(), &hooks, &mut acted, &mut yielded) });
+	// Callbacks defer session release. Bind these actions before the drain
+	// applies deferred releases or awaits an action from this batch.
+	bind_sessions(host, &mut parked[first_new..]);
 	(parked, drained.map(|()| yielded != 0))
 }
 
 /// Per-arm I/O for the generated [`host_action_gen::dispatch`] inventory.
 struct Handlers<'a> {
 	host: &'a Rc<HostShared>,
+	session: Option<Weak<SessionShared>>,
+}
+
+impl Handlers<'_> {
+	fn session(&self, raw: *mut ffi::GlowcapHostSession) -> Option<Rc<SessionShared>> {
+		self.session
+			.as_ref()?
+			.upgrade()
+			.filter(|session| session.raw_session() == raw)
+	}
 }
 
 /// Answer one gift ticket, once. The Host settles the ticket whatever it
@@ -151,7 +196,7 @@ impl HostActionHandlers for Handlers<'_> {
 	}
 
 	async fn flush(&self, session: *mut ffi::GlowcapHostSession) -> Result<()> {
-		let target = self.host.session_for_ptr(session);
+		let target = self.session(session);
 		match target {
 			Some(session) => {
 				// The session's writer task owns the write, so this drain, and the
@@ -169,7 +214,7 @@ impl HostActionHandlers for Handlers<'_> {
 	}
 
 	async fn close(&self, session: *mut ffi::GlowcapHostSession, result: i32) -> Result<()> {
-		let target = self.host.session_for_ptr(session);
+		let target = self.session(session);
 		if let Some(session) = target {
 			session.record_close_result(result);
 			if let Err(error) = crate::pump::writer::close_after_flush(&session) {
@@ -246,8 +291,9 @@ impl HostActionHandlers for Handlers<'_> {
 /// that could not be read breaks the vow it would have settled, and its failure
 /// is returned like any other action's.
 pub(crate) async fn run(host: &Rc<HostShared>, action: Parked) -> Result<()> {
+	let Parked { action, session } = action;
 	match action {
-		Ok(action) => host_action_gen::dispatch(action, &Handlers { host }).await,
+		Ok(action) => host_action_gen::dispatch(action, &Handlers { host, session }).await,
 		Err(Undecoded { vow, error }) => {
 			if let Some(vow) = vow {
 				host.settle_vow(vow, Err(error.clone()));
@@ -348,7 +394,8 @@ mod tests {
 			.run_until(host.close(crate::PendingWork::Cancel))
 			.await
 			.unwrap();
-		let refusal = run(&host.shared(), Ok(HostAction::NeedGiftId { ticket: 1 }))
+		let shared = host.shared();
+		let refusal = run(&shared, Parked::planted(HostAction::NeedGiftId { ticket: 1 }))
 			.await
 			.expect_err("a released Host must refuse a gift id");
 		assert_eq!(refusal.code(), sys::ERR_NULL_POINTER);
@@ -357,16 +404,78 @@ mod tests {
 
 	/// Offer `action` to the arm as the Host's drain does.
 	fn offer(action: &ffi::GlowcapHostAction, parked: &mut Vec<Parked>) -> i32 {
-		// SAFETY: `ctx` is the caller's live `Vec<Parked>`, `action` is a live borrow, and the null host and null
+		// SAFETY: `ctx` points to the caller's live vec, `action` is a live borrow, and the null host and null
 		// `out_progressed` are the shapes the arm ignores or checks for.
 		unsafe {
 			park_arm(
-				parked as *mut Vec<Parked> as *mut core::ffi::c_void,
+				core::ptr::from_mut(parked).cast(),
 				core::ptr::null_mut(),
 				action,
 				core::ptr::null_mut(),
 			)
 		}
+	}
+
+	#[tokio::test]
+	async fn parked_session_actions_do_not_follow_a_reused_address() {
+		tokio::task::LocalSet::new()
+			.run_until(async {
+				let host = crate::Host::new_host();
+				let shared = host.shared();
+				let locator = crate::Locator::bare(crate::abi_constants::TRANSPORT_TCP, "127.0.0.1:1");
+				let locator = crate::uri::OwnedLocator::new(&locator).unwrap();
+				let view = locator.borrow_view().unwrap();
+				let mut raw = core::ptr::null_mut();
+				// SAFETY: This Host is live, `locator` owns the view through the call, and `raw` is a local output.
+				check_host(unsafe { ffi::glowcap_host_session_open_dialed_locator(shared.raw(), view, &mut raw) })
+					.unwrap();
+				let wrap_session = || {
+					let (stream, _) = tokio::io::duplex(64);
+					SessionShared::new_channel(raw, Rc::clone(&shared), crate::Channel::stream(stream))
+				};
+				let original = wrap_session();
+				let (mut parked, drained) = park(&shared);
+				drained.unwrap();
+				assert!(
+					parked
+						.iter()
+						.any(|entry| matches!(entry.action, Ok(HostAction::Flush { .. })))
+				);
+				let mut close = Vec::new();
+				// SAFETY: This C record contains integers, pointers and nested C records that accept all-zero bytes.
+				let mut action = unsafe { core::mem::zeroed::<ffi::GlowcapHostAction>() };
+				action.session = raw;
+				action.kind = host_action_gen::HOST_ACTION_CLOSE;
+				action.result = sys::ERR_TIMEOUT;
+				assert_eq!(offer(&action, &mut close), sys::OK);
+				bind_sessions(&shared, &mut close);
+				parked.extend(close);
+				assert_eq!(Rc::strong_count(&original), 2, "parking kept the session alive");
+
+				tokio::task::yield_now().await;
+				// Reuse the address at the registry boundary. The Host keeps its
+				// actual handle alive until the test releases the replacement.
+				original.commit_ffi_release();
+				let replacement = wrap_session();
+				for stale in parked.drain(..) {
+					run(&shared, stale).await.unwrap();
+				}
+				let stale = (
+					original.close_result.get(),
+					replacement.close_result.get(),
+					Rc::strong_count(&replacement),
+				);
+				assert_eq!(offer(&action, &mut parked), sys::OK);
+				bind_sessions(&shared, &mut parked);
+				run(&shared, parked.pop().unwrap()).await.unwrap();
+				let fresh = replacement.close_result.get();
+				shared.release_ffi_session(raw);
+				replacement.commit_ffi_release();
+				assert_eq!(stale, (None, None, 2));
+				assert_eq!(fresh, Some(sys::ERR_TIMEOUT));
+				host.close(crate::PendingWork::Cancel).await.unwrap();
+			})
+			.await;
 	}
 
 	/// An action the binding cannot read is accepted, so the Host never offers

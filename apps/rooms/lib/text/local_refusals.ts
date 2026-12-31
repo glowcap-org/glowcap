@@ -33,7 +33,7 @@ export const LOCAL_REFUSALS = {
 	"mentions-limit": { summary: `Choose up to ${MAX_ROOM_AUDIENCE} members per room.`, retry: "never" },
 	"shared-session-full": {
 		summary:
-			"The shared session has reached its storage limit. Keep your saved workspace. Ask the operator to restart the session, which clears what it no longer needs, and to check its storage. Then reload this page.",
+			"The shared session has reached its storage limit. Keep your saved workspace. Ask the operator to check free space and restart the session. Reload this page when the session is ready.",
 		retry: "after-state-change",
 	},
 	"session-startup-failed": {

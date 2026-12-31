@@ -28,7 +28,7 @@ enum Phase {
 pub(crate) struct Outbound {
 	phase: Cell<Phase>,
 	// Holds a permit, so a request made before the writer parks is kept.
-	wanted: Notify,
+	pub(super) wanted: Notify,
 	// Signaled after every pass and when the writer exits.
 	progress: Notify,
 	// Signaled when a CLOSE arrives while the writer runs.
@@ -56,6 +56,20 @@ impl Outbound {
 		}
 	}
 
+	fn request(&self) -> u64 {
+		// During a pass, wake a take already waiting for memory. Saving a
+		// permit here would also retry a later refusal. The pass itself
+		// schedules the next one from `requested` before publishing completion.
+		if self.started.get() == self.finished.get() {
+			self.wanted.notify_one();
+		} else {
+			self.wanted.notify_waiters();
+		}
+		let covering = self.started.get() + 1;
+		self.requested.set(covering);
+		covering
+	}
+
 	/// Whether a pass is running or has been requested. While neither is true,
 	/// no frame the core announced waits to be written.
 	fn writing(&self) -> bool {
@@ -80,9 +94,7 @@ impl Outbound {
 pub(crate) fn request_flush(shared: &Rc<SessionShared>) -> Result<u64> {
 	let channel = shared.pump()?;
 	let outbound = &channel.outbound;
-	outbound.wanted.notify_one();
-	let covering = outbound.started.get() + 1;
-	outbound.requested.set(covering);
+	let covering = outbound.request();
 	if outbound.phase.get() == Phase::Idle {
 		// Host-owned, because a CLOSE leaves the transport close to this task
 		// and the Host's release must wait for it.
@@ -212,8 +224,8 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 			() = outbound.wanted.notified() => {}
 			() = closed => break,
 		}
-		// Read before the pass: a CLOSE that lands during it also leaves a
-		// permit, so the next pass drains its frames and then closes.
+		// Read before the pass: a CLOSE that lands during it also requests
+		// another pass, so the next pass drains its frames and then closes.
 		let closing = outbound.phase.get() == Phase::Closing;
 		outbound.started.set(outbound.started.get() + 1);
 		let drained = tokio::select! {
@@ -223,6 +235,10 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 				Err(shared.missed_close_deadline("the partner did not read the session's close before its deadline"))
 			}
 		};
+		// A request during this pass never banked a permit.
+		if outbound.requested.get() > outbound.started.get() {
+			outbound.wanted.notify_one();
+		}
 		outbound.finished.set(outbound.started.get());
 		outbound.progress.notify_waiters();
 		match drained {
@@ -245,4 +261,25 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 	}
 	outbound.phase.set(Phase::Exited);
 	outbound.progress.notify_waiters();
+}
+
+#[test]
+fn a_flush_wakes_only_the_take_already_waiting() {
+	use std::task::{Context, Waker};
+
+	let outbound = Outbound::new();
+	outbound.started.set(1);
+	let mut cx = Context::from_waker(Waker::noop());
+	// A request during a write covers the next pass, not a future refusal.
+	assert_eq!(outbound.request(), 2);
+	let mut take = std::pin::pin!(outbound.wanted.notified());
+	assert!(take.as_mut().poll(&mut cx).is_pending());
+	assert_eq!(outbound.request(), 2);
+	assert!(take.as_mut().poll(&mut cx).is_ready());
+	assert!(
+		std::pin::pin!(outbound.wanted.notified())
+			.as_mut()
+			.poll(&mut cx)
+			.is_pending()
+	);
 }

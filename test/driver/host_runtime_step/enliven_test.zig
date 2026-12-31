@@ -93,7 +93,7 @@ test "blocking enliven attributes a malformed frame only to its selected peer" {
         defer rig.destroy();
         const key = rig.partner.host.node.publicKey().toDesignator();
         const sturdy: model.SturdyRef = .{
-            .peer = .hintless(rig.session.transport, &key),
+            .peer = .hintless(rig.session.transportName(), &key),
             .swissnum = "treasure",
         };
         var malformed: std.ArrayList(u8) = .empty;
@@ -127,7 +127,7 @@ test "blocking enliven waits for pending writes on its fetch peer alone" {
     _ = try rig.partner.host.publish("treasure", driver.core.Hosting(harness.Treasure), .{ .inner = .{} });
     const key = rig.partner.host.node.publicKey().toDesignator();
     const sturdy: model.SturdyRef = .{
-        .peer = .hintless(rig.session.transport, &key),
+        .peer = .hintless(rig.session.transportName(), &key),
         .swissnum = "treasure",
     };
     const warm = try rig.runtime.core.enlivenCapability(allocator, sturdy);

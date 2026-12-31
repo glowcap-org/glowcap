@@ -236,10 +236,17 @@ counts its tree pages and the pages a transaction frees. The file engines
 also keep a few pages outside every limit, because a delete needs pages to
 run.
 
-A store whose records are driven through the C work interface over your own
-key-value storage has no engine to measure it. Give it your measure with
-`glowcap_loam_store_report_size`, and it refuses adds and keeps room the
-same way.
+If you supply the key-value storage through the C work interface, you
+measure its usage. Call
+`glowcap_loam_store_report_size(store, used, limit, quota)` when the
+figures change. Set the limit no higher than the storage quota. If they
+share a single limit, pass zero for the quota.
+
+A browser might give your origin more space while your application keeps
+the same limit. Reporting both lets a blocked collection try again without
+letting the store grow past your limit. `glowcap_loam_store_least_capacity`
+reads the smallest limit you can report, including any space a collection
+has borrowed.
 
 ## What a commit costs
 

@@ -14,6 +14,9 @@ pub const max_schemas = 128;
 pub const Store = struct {
     allocator: std.mem.Allocator,
     value: core.Store,
+    // A storage caller can report room between Host turns. Only the
+    // scheduler needs the signal. The engine rechecks room on each try.
+    capacity_pending: std.atomic.Value(bool) = .init(false),
     schemas: []core.Schema,
     limits: c.GlowcapLoamLimits,
     attachments: usize = 0,
@@ -29,6 +32,10 @@ pub const Store = struct {
     /// Counts storage the embedding supplies. An engine keeps its own account.
     size: Size = .{},
     pub const Size = @import("supplied_size.zig");
+    pub fn capacityChanged(self: *Store) void {
+        self.capacity_pending.store(true, .monotonic);
+    }
+
     /// Validate foreign configuration before a storage open has durable effects.
     /// The core checks schema and cache laws. This profile only bounds its ABI.
     pub fn validateConfiguration(schemas: []const c.GlowcapLoamSchema, limits: c.GlowcapLoamLimits) !void {
@@ -63,7 +70,7 @@ pub const Store = struct {
         const owner = try gpa.create(Store);
         errdefer gpa.destroy(owner);
         const value = try core.Store.init(gpa, metadata, declarations, try coreLimits(limits));
-        owner.* = .{ .allocator = gpa, .value = value, .schemas = declarations, .limits = limits };
+        owner.* = .{ .allocator = gpa, .value = value, .schemas = declarations, .limits = limits, .size = .{ .record_bytes = metadata.record_bytes } };
         return owner;
     }
     pub fn destroy(self: *Store) !void {

@@ -60,3 +60,19 @@ def L.reporting_the_primary_leaves_the_count_unchanged(before, after, room):
         Nat.add(Nat.min(room, charge), L.counted(List.append(&2, L.Failure, rest, L.Primary{} <> after), remaining)) ==
         Nat.add(Nat.min(room, charge), _) : Nat}
       {==}
+
+def saved_result(operations: List<&2, L.CreationResult>, +creation: L.CreationResult, ambient: L.CreationResult) ->
+    {L.recover(L.later(operations, L.Saved{creation, ambient})) == creation : L.CreationResult}:
+  match operations:
+    case Nil{}: {==}
+    case result <> rest: saved_result(rest, creation, result)
+
+def L.creation_recovery_keeps_the_original_rollback(primary, events, capacity, room, operations):
+  %L.retention_keeps_the_first_eligible_identities_in_order(events, capacity) : {
+    L.recover(L.later(operations, L.capture(primary, events, capacity, room))) ==
+    L.Rollback{primary, _, Nat.min(room, L.weight(events))} : L.CreationResult}
+  %L.observed_count_includes_unretained_failures_up_to_its_ceiling(events, room) : {
+    L.recover(L.later(operations, L.capture(primary, events, capacity, room))) ==
+    L.Rollback{primary, L.retained(events, capacity), _} : L.CreationResult}
+  +result: L.CreationResult = L.Rollback{primary, L.retained(events, capacity), L.counted(events, room)}
+  saved_result(operations, result, result)

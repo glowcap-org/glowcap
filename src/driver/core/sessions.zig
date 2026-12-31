@@ -251,7 +251,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 identity,
                 remote,
                 &seeds,
-                session.transport,
+                session.transportName(),
             ) catch |err| switch (err) {
                 // A designator whose key is degenerate for Diffie-Hellman
                 // names a peer no handshake can reach: an undialable address.
@@ -264,7 +264,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
             self.allocator,
             identity,
             &seeds,
-            session.transport,
+            session.transportName(),
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.SealedChannelFailed,
@@ -362,7 +362,7 @@ fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLoca
 /// eager hello, and every other transport says hello at accept as
 /// the dial side does.
 fn acceptedHelloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator) !*HostSession {
-    if (std.mem.eql(u8, session.transport, model.transport.onion) and
+    if (std.mem.eql(u8, session.transportName(), model.transport.onion) and
         session.served.port.peer.session_state.statesUpgradedProfile())
     {
         errdefer failOpen(self, session);
@@ -464,12 +464,13 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
         .over => |peer| try self.node.registerPeerOver(peer),
     };
     errdefer self.node.removePeer(peer_handle);
-    try self.sessions.reserve(self.allocator, peer_handle);
-    const peer = switch (source) {
-        .mint => self.node.peer(peer_handle).?,
-        .over => |peer| peer,
-    };
-    return mintShell(self, peer, peer_handle, spec, transport);
+    // A refusal must never need memory to mark its session for retry.
+    const marks = &self.memory_state;
+    try self.sessions.reserveWithMarks(self.allocator, peer_handle, if (self.memory != null)
+        &.{ &marks.retries, &marks.observed }
+    else
+        &.{});
+    return mintShell(self, source, peer_handle, spec, transport);
 }
 
 /// The host posture imposed on every minted or adopted peer. The export
@@ -492,7 +493,11 @@ fn negotiatingOptions(self: *const Host) engine.Peer.NegotiatingOptions {
 /// is not among the knobs: `engine.Node` draws one at registration on both
 /// paths, and `reposture` cannot overwrite it because `NegotiatingOptions`
 /// does not carry one.
-fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
+fn mintShell(self: *Host, source: PeerSource, peer_handle: engine.PeerHandle, spec: RoleSpec, transport: []const u8) !*HostSession {
+    const peer = switch (source) {
+        .mint => self.node.peer(peer_handle).?,
+        .over => |pinned| pinned,
+    };
     const profile = try self.transportProfile(transport);
     var session_seed = secrets.nextSessionSeed(self);
     defer std.crypto.secureZero(u8, &session_seed);
@@ -518,9 +523,10 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .peer_handle = peer_handle,
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
-        .transport = identity[0..transport.len],
+        .identity = identity.ptr,
+        .transport_len = @intCast(transport.len),
         .identity_len = identity_len,
-        .flow = .{ .dialed = spec == .dialed },
+        .flow = .{ .dialed = spec == .dialed, .owns_peer = source == .mint },
         .wire = .{ .framing = profile.wire_framing },
     };
     // A refused mint frees the shell, so its seed is wiped first, as
@@ -549,7 +555,7 @@ fn resolveTransportProfile(ctx: ?*anyopaque, transport: []const u8) ?model.trans
 fn resolveSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]const u8 {
     const self: *Host = @ptrCast(@alignCast(ctx.?));
     const session = self.sessions.get(peer_handle) orelse return null;
-    return session.transport;
+    return session.transportName();
 }
 
 const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
@@ -588,6 +594,7 @@ pub const spawnHosted = publication.spawnHosted;
 /// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
 pub fn retireSessionShell(self: *Host, session: *HostSession) void {
+    host_memory.forgetSession(session);
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();
@@ -604,11 +611,11 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// Free a retired shell and its Peer. No behavior runs here, and none may name
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
-    if (self.memory_state.ended == session) self.memory_state.ended = null;
+    self.memory_state.recovery.released(session);
     // The allocation the limit refused may be one this session waited for,
     // which nobody will ask for again. Another that waits asks again at its
     // next offer.
-    if (host_memory.waitsForRoom(session)) if (self.memory) |memory| memory.forgetUnmet();
+    if (session.room.waiting()) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {
@@ -616,7 +623,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
         self.allocator.destroy(channel);
         session.sealed = null;
     }
-    self.allocator.free(session.transport.ptr[0..session.identity_len]);
+    self.allocator.free(session.identity[0..session.identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
     // A session that ended is use that fell for good.

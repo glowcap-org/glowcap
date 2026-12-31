@@ -119,9 +119,9 @@ pub const HostAction = union(enum) {
         message: RetainedFailureMessage,
         cause: engine.BreakCause,
     },
-    /// The finite Host scheduler yielded with internal work remaining and no
-    /// ordinary action available to wake the next drain. A reactor-backed
-    /// embedder returns to its scheduler before starting the next drain turn.
+    /// The scheduler ended this batch. Run the actions already taken
+    /// before requesting the next batch. In particular, a final FLUSH
+    /// gets a chance to make its write buffer before a pressure close.
     /// No I/O or session belongs to this action.
     resume_work,
 };
@@ -181,8 +181,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         freePayload(self, last);
     }
-    try resumeWorkForActionDrain(self);
-    const action = popAction(self) orelse return null;
+    const action = try readyAction(self, .take) orelse return null;
     self.last_action = action;
     return action;
 }
@@ -194,18 +193,23 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
 /// is due. Querying never drives a turn.
 pub fn hasRunnableWork(self: *const Host) bool {
     if (self.memory_retry_due_ms != null) return false;
-    return self.retry_last_action or self.actions.peek() != null or self.memory_state.end != .no or host_memory.heldCanResume(self) or
+    return self.retry_last_action or self.actions.peek() != null or self.memory_state.ending() or host_memory.heldCanResume(self) or
         (!self.resume_pump_refused and host_pump.hasInternalWork(self));
 }
 
 /// Preserve the current borrowed pop for the next `nextAction` call. This is
 /// the transactional refusal path for the C convenience pump: a non-OK arm
-/// means it committed no externally visible effect, so the exact action must
-/// remain first without being copied or appended behind younger rows.
+/// means it committed no externally visible effect. Restore a dial to
+/// the FIFO so a final pressure drain can put relief ahead of it.
 pub fn retryBorrowedAction(self: *Host) bool {
     if (self.last_action == null or self.retry_last_action) return false;
-    if (self.last_action.? == .dial)
-        self.node.rollbackDialEffect(self.last_action.?.dial.ticket, self.last_action.?.dial.route_index);
+    if (self.last_action.? == .dial) {
+        const action = self.last_action.?;
+        self.node.rollbackDialEffect(action.dial.ticket, action.dial.route_index);
+        self.last_action = null;
+        self.actions.restoreReserved(action);
+        return true;
+    }
     self.retry_last_action = true;
     return true;
 }
@@ -223,8 +227,7 @@ pub fn peekAction(self: *Host) HostError!?HostAction {
         self.retry_last_action = false;
         self.last_action = null;
     }
-    try resumeWorkForActionDrain(self);
-    return liveHead(self);
+    return readyAction(self, .peek);
 }
 
 /// The first queued action an embedder will be handed, after dropping the
@@ -239,14 +242,33 @@ pub fn liveHead(self: *Host) ?HostAction {
     return null;
 }
 
-/// Whether every action still queued is a dial. A dial frees no memory and
-/// a Host that refuses new work refuses it, so it is the one queued action
-/// that cannot be why memory is still held.
-pub fn onlyDialsQueued(self: *const Host) bool {
-    for (self.actions.unpopped()) |action| {
-        if (action != .dial and actionLive(self, action)) return false;
-    }
-    return true;
+/// A refused dial parks the whole drain. Put effects that can free
+/// memory first, preserving both effect order and dial route order.
+pub fn preferRelief(self: *Host) bool {
+    const queued = self.actions.unpoppedMut();
+    if (queued.len == 0) return false;
+    if (blocksEnding(self, &queued[0])) return true;
+    return partitionRelief(self, queued) != 0;
+}
+
+// Stable in-place partition. Skip ordered runs at both ends. A dial
+// prefix followed by flushes takes one rotation. Interleaving costs at
+// most logarithmic stack depth and O(n log n) moves, with no heap work.
+fn partitionRelief(self: *const Host, rows: []HostAction) usize {
+    var first: usize = 0;
+    while (first < rows.len and blocksEnding(self, &rows[first])) first += 1;
+    var end = rows.len;
+    while (end > first and !blocksEnding(self, &rows[end - 1])) end -= 1;
+    if (end == first) return first;
+    const mid = first + (end - first) / 2;
+    const left = first + partitionRelief(self, rows[first..mid]);
+    const right = partitionRelief(self, rows[mid..end]);
+    std.mem.rotate(HostAction, rows[left .. mid + right], mid - left);
+    return left + right;
+}
+
+fn blocksEnding(self: *const Host, action: *const HostAction) bool {
+    return action.* != .dial and actionLive(self, action.*);
 }
 
 /// Whether a queued action still has work behind it. A gift request whose
@@ -258,6 +280,7 @@ fn actionLive(self: *const Host, action: HostAction) bool {
     return switch (action) {
         .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.dialEffectBeginnable(dial.ticket, dial.route_index),
+        .cancel_dial => |cancel| self.node.dialCancellationOwed(cancel.ticket, cancel.route_index),
         .flush, .close => |peer_handle| self.sessions.contains(peer_handle),
         else => true,
     };
@@ -288,8 +311,13 @@ pub fn takeAction(self: *Host) HostError!?HostAction {
         if (beginEffect(self, action)) return action;
         return takeAction(self);
     }
+    return readyAction(self, .take);
+}
+
+fn readyAction(self: *Host, comptime mode: enum { peek, take }) HostError!?HostAction {
+    if (host_memory.yieldBeforeClose(self, mode == .take)) return .resume_work;
     try resumeWorkForActionDrain(self);
-    return popAction(self);
+    return if (mode == .take) popAction(self) else liveHead(self);
 }
 
 /// Free an action `takeAction` transferred, once its payload is consumed
@@ -329,10 +357,9 @@ pub fn popAction(self: *Host) ?HostAction {
     return action;
 }
 
-pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
+fn resumeWorkForActionDrain(self: *Host) HostError!void {
     // Held input wakes when the caller's own frees made its room, and again
     // when the pump below did, so the drain that follows finds its flush.
-    host_memory.endLargestIfDue(self);
     host_memory.wakeHeld(self);
     defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more
@@ -394,6 +421,8 @@ pub fn reserveActions(self: *Host, extra: usize) !void {
     try self.actions.reserve(
         self.allocator,
         self.pendingVowCount() + self.pending_enliven_count + 2 * self.sessions.count() +
-            self.node.pendingDialCancellationCapacity() + extra,
+            self.node.pendingDialCancellationCapacity() + extra +
+            // A hook can run other verbs before refusing its borrowed dial.
+            @intFromBool(self.last_action != null and self.last_action.? == .dial),
     );
 }

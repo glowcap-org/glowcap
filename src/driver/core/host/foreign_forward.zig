@@ -206,6 +206,9 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
         turn.forwardNoAnswer();
         return;
     };
+    // A pending target can put both the send and the source reply on
+    // this wire. Admit both before committing either.
+    if (source == destination) try admission.requireSessionSlots(source, 2);
     const self = try host.allocator.create(WireForward);
     errdefer host.allocator.destroy(self);
     self.* = .{ .host = host, .source = source.peer_handle, .transfer = answer };
@@ -214,6 +217,6 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
     }, proof);
     const row = host.vows.get(id).?;
     @import("../vows/session_rows.zig").holdWireForward(row, source);
-    host.beginSessionOperation(source);
+    source.beginWireReply();
     answer.commit(turn);
 }

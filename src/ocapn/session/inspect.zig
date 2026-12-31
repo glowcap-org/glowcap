@@ -44,6 +44,14 @@ pub fn importCount(self: *const Session) usize {
     return self.imports.len();
 }
 
+/// Work still attached to answers, even when the wire queues are empty.
+/// Counts already maintained at admission keep this probe constant time.
+pub fn hasDeferredAnswerWork(self: *const Session) bool {
+    if (self.queued_call_bytes != 0 or self.inbound_answers.host_promises != 0) return true;
+    const detached = self.detached_inbound_answers orelse return false;
+    return detached.rows.count() != 0;
+}
+
 pub fn inboundAnswerCount(self: *const Session) usize {
     return self.inbound_answers.len();
 }

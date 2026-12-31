@@ -72,3 +72,34 @@ law reporting_the_primary_leaves_the_count_unchanged:
   for +room: Nat
   {counted(List.append(&2, Failure, before, Primary{} <> after), room) ==
    counted(List.append(&2, Failure, before, after), room) : Nat}
+
+# In the browser, a creation result can outlive the foreign error slot.
+# Track the full rollback (primary, retained identities, total count)
+# until recovery consumes it. The ambient slot can change independently.
+type CreationResult is Data:
+  Rollback{code: Nat, causes: List<&2, Nat>, count: Nat}
+
+type Saved is Data:
+  Saved{creation: CreationResult, ambient: CreationResult}
+
+def capture(+primary: Nat, +events: List<&2, Failure>, capacity: Nat, room: Nat) -> Saved:
+  +result: CreationResult = Rollback{primary, retained(events, capacity), counted(events, room)}
+  Saved{result, result}
+
+def later(operations: List<&2, CreationResult>, +saved: Saved) -> Saved:
+  match operations saved:
+    case Nil{} _: saved
+    case result <> rest Saved{creation, _}: later(rest, Saved{creation, result})
+
+def recover(+saved: Saved) -> CreationResult:
+  match saved:
+    case Saved{creation, _}: creation
+
+law creation_recovery_keeps_the_original_rollback:
+  for +primary: Nat
+  for +events: List<&2, Failure>
+  for +capacity: Nat
+  for +room: Nat
+  for +operations: List<&2, CreationResult>
+  {recover(later(operations, capture(primary, events, capacity, room))) ==
+   Rollback{primary, take(eligible(events), capacity), Nat.min(room, weight(events))} : CreationResult}

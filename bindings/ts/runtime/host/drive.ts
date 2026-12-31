@@ -23,7 +23,6 @@ import { NULL } from "../internal/ffi/runtime.ts";
 import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { settled } from "../settled.ts";
 import { traceDrainHost } from "../trace.ts";
-import { monotonicNowMs } from "../lifecycle.ts";
 import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
@@ -48,10 +47,6 @@ async function yieldToRuntime(): Promise<void> {
 }
 
 export abstract class HostDrive extends HostApplication {
-	/** Where the Host writes how long may pass before it is given the time
-	 * again. */
-	private readonly _memoryWait = new Uint8Array(8);
-
 	// ── The vow table ──────────────────────────────────────────────────────────
 
 	/** Reject every pending vow with one loop failure before loop teardown
@@ -331,7 +326,11 @@ export abstract class HostDrive extends HostApplication {
 	 * Host's failure, and its retry goes on after this returns. A driver loop
 	 * drains for itself, so its refusal is thrown. Binding-internal. */
 	async tryActions(): Promise<void> {
-		if (this._drainOwed) return this.drainParkedReleases();
+		if (this._drainOwed) {
+			this.drainParkedReleases();
+			if (!insideTurn()) this.measureMemoryWait();
+			return;
+		}
 		try {
 			await this._drainOnce();
 		} catch (error) {
@@ -348,6 +347,7 @@ export abstract class HostDrive extends HostApplication {
 			this.recordCallerlessBindingFailure("host.drain", error);
 			this._drainRetry = this._retryDrains();
 		}
+		this.measureMemoryWait();
 		for (const session of this._sessions.values()) session.boundRetainedClose();
 	}
 
@@ -369,9 +369,6 @@ export abstract class HostDrive extends HostApplication {
 				} catch (error) {
 					this.recordCallerlessBindingFailure("host.release", error);
 				}
-				// A feed the Host refused for memory arms this tick and runs no
-				// drain, so the tick gives the Host the time.
-				this._measureMemoryWait();
 			}, HOST_MEMORY_RETRY_MS);
 		});
 	}
@@ -405,27 +402,6 @@ export abstract class HostDrive extends HostApplication {
 		void settled(this.tryActions());
 	}
 
-	/** Give the Host the time, as `glowcap_host_memory_progress` asks, so it
-	 * can end a session when input has stayed refused for memory as long as it
-	 * waits. A drain and a retry tick both come here. While the Host measures a
-	 * wait the tick runs, and a drain the Host says is due is scheduled at
-	 * once. */
-	private _measureMemoryWait(): void {
-		// A driver loop gives the time to a Host it has taken.
-		if (this._raw === NULL || this._driverLoop != null) return;
-		let wait: bigint;
-		try {
-			checkHost(hostS.glowcap_host_memory_progress(this._raw, monotonicNowMs(), this._memoryWait));
-			wait = new DataView(this._memoryWait.buffer).getBigInt64(0, true);
-		} catch (error) {
-			this.recordCallerlessBindingFailure("host.memory", error);
-			return;
-		}
-		if (wait < 0n) return;
-		if (wait === 0n) return this.scheduleKick();
-		void this.retryTick();
-	}
-
 	protected async _drainActions(): Promise<void> {
 		// A publication schedules this byte-fed drain as a microtask. Listener
 		// adoption can transfer the still-quiescent Host before that microtask
@@ -438,35 +414,44 @@ export abstract class HostDrive extends HostApplication {
 		traceDrainHost(this._raw);
 		// A release refused for want of memory or room is tried again here.
 		hostGc(this).drainGc();
-		while (true) {
+		// Another drain may have failed while this one awaited an action or yield.
+		while (!this._drainOwed) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first
 			// external action, so behaviors may run inside this call.
 			const { actions, yielded, failure } = parkActions(this);
-			if (actions.length === 0 && !yielded && failure == null) return this._measureMemoryWait();
+			if (actions.length === 0 && !yielded && failure == null) return this.measureMemoryWait();
 			this._runningBatches++;
-			for (const action of actions) {
-				if (this._raw === NULL) break;
-				// The pop consumed this action, so no retry runs it again. The
-				// actions behind it belong to other, live sessions.
-				try {
-					await runAction(this, action);
-				} catch (error) {
-					this.recordCallerlessBindingFailure("host.action", error);
+			try {
+				// Publish the retry before yielding, even with actions still to run.
+				if (failure != null) this._drainFailed(failure.error);
+				for (const action of actions) {
+					if (this._raw === NULL) break;
+					// The pop consumed this action, so no retry runs it again. The
+					// actions behind it belong to other, live sessions.
+					try {
+						await runAction(this, action);
+					} catch (error) {
+						this.recordCallerlessBindingFailure("host.action", error);
+					}
 				}
+			} finally {
+				this._runningBatches--;
 			}
-			this._runningBatches--;
 			// A drained batch may have advanced close-relevant state (FLUSH,
 			// CLOSE, SETTLE, dial retirement); wake any parked close driver.
 			// Signaling only when work ran keeps a close driver's own no-op
 			// kicks from waking the waiter it just armed.
 			if (actions.length > 0) this.signalCloseActivity();
-			if (failure != null) throw failure.error;
-			if (yielded) {
-				if (this._raw === NULL) return;
+			// RESUME hands the turn to the writers even if more actions are
+			// queued. A drain already continuing after the yield needs no kick.
+			if (yielded && !this._drainOwed && this._raw !== NULL) {
 				this._drainWaiting = true;
+				this.measureMemoryWait();
 				await yieldToRuntime();
 				this._drainWaiting = false;
+			} else if (this._memoryReadingOwed) {
+				this.measureMemoryWait();
 			}
 		}
 	}

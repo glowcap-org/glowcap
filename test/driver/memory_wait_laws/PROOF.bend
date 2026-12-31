@@ -1,12 +1,24 @@
 import Base
 import ./LAWS.bend as L
 import ./LARGEST_PROOF.bend as Largest
+import ./FINAL_PROOF.bend as Final
+import ./INPUT_PROOF.bend as Input
+import ./HISTORY.bend as H
+import ./HISTORY_PROOF.bend as History
 
 def L.each_cause_is_stepped_by_itself(wait, cause, event):
   match wait cause:
     case L.Waits{_, _, _} L.Input{}: {==}
     case L.Waits{_, _, _} L.Reads{}: {==}
     case L.Waits{_, _, _} L.Writes{}: {==}
+
+def L.every_cause_tracks_its_own_history(events, wait, cause):
+  match events:
+    case Nil{}: {==}
+    case +event <> +rest:
+      %L.each_cause_is_stepped_by_itself(wait, cause, event) : {
+        L.mark_of(L.evolve(rest, L.step(wait, event)), cause) == L.follow_all(rest, _, cause) : L.Mark}
+      L.every_cause_tracks_its_own_history(rest, L.step(wait, event), cause)
 
 def L.an_end_is_the_end_of_its_own_cause(mark, cause):
   match cause:
@@ -222,38 +234,45 @@ def a_young_cause_stays_young(events, as, cause):
         case Yet{} L.Reads{}: a_young_cause_stays_young(more, Not{}, L.Reads{})
         case Yet{} L.Writes{}: a_young_cause_stays_young(more, Not{}, L.Writes{})
 
+def L.continuous_refusal_keeps_the_mark_until_the_decision(mark, expired):
+  match expired:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.relief_breaks_the_wait_at_any_clock_reading(mark, expired, events, cause):
+  match expired:
+    case True{}: a_young_cause_stays_young(events, Not{}, cause)
+    case False{}: a_young_cause_stays_young(events, Not{}, cause)
+
 def L.no_wait_runs_out_within_a_patience(events, cause):
   a_young_cause_stays_young(events, Not{}, cause)
 
+def cleared(+mark: L.Mark, +rest: Bool, idle: {rest == False{} : Bool}) ->
+    {L.either(L.out(L.restarted(mark)), rest) == False{} : Bool}:
+  match mark:
+    case L.Clear{}: idle
+    case L.Since{}: idle
+    case L.Through{}: idle
+
+def cleared_output(+mark: L.Mark) -> {L.out(L.restarted(mark)) == False{} : Bool}:
+  match mark:
+    case L.Clear{}: {==}
+    case L.Since{}: {==}
+    case L.Through{}: {==}
+
 def L.an_end_leaves_no_wait_due(wait):
   match wait:
-    case L.Waits{L.Clear{}, L.Clear{}, L.Clear{}}: {==}
-    case L.Waits{L.Clear{}, L.Clear{}, L.Since{}}: {==}
-    case L.Waits{L.Clear{}, L.Clear{}, L.Through{}}: {==}
-    case L.Waits{L.Clear{}, L.Since{}, L.Clear{}}: {==}
-    case L.Waits{L.Clear{}, L.Since{}, L.Since{}}: {==}
-    case L.Waits{L.Clear{}, L.Since{}, L.Through{}}: {==}
-    case L.Waits{L.Clear{}, L.Through{}, L.Clear{}}: {==}
-    case L.Waits{L.Clear{}, L.Through{}, L.Since{}}: {==}
-    case L.Waits{L.Clear{}, L.Through{}, L.Through{}}: {==}
-    case L.Waits{L.Since{}, L.Clear{}, L.Clear{}}: {==}
-    case L.Waits{L.Since{}, L.Clear{}, L.Since{}}: {==}
-    case L.Waits{L.Since{}, L.Clear{}, L.Through{}}: {==}
-    case L.Waits{L.Since{}, L.Since{}, L.Clear{}}: {==}
-    case L.Waits{L.Since{}, L.Since{}, L.Since{}}: {==}
-    case L.Waits{L.Since{}, L.Since{}, L.Through{}}: {==}
-    case L.Waits{L.Since{}, L.Through{}, L.Clear{}}: {==}
-    case L.Waits{L.Since{}, L.Through{}, L.Since{}}: {==}
-    case L.Waits{L.Since{}, L.Through{}, L.Through{}}: {==}
-    case L.Waits{L.Through{}, L.Clear{}, L.Clear{}}: {==}
-    case L.Waits{L.Through{}, L.Clear{}, L.Since{}}: {==}
-    case L.Waits{L.Through{}, L.Clear{}, L.Through{}}: {==}
-    case L.Waits{L.Through{}, L.Since{}, L.Clear{}}: {==}
-    case L.Waits{L.Through{}, L.Since{}, L.Since{}}: {==}
-    case L.Waits{L.Through{}, L.Since{}, L.Through{}}: {==}
-    case L.Waits{L.Through{}, L.Through{}, L.Clear{}}: {==}
-    case L.Waits{L.Through{}, L.Through{}, L.Since{}}: {==}
-    case L.Waits{L.Through{}, L.Through{}, L.Through{}}: {==}
+    case L.Waits{a, b, c}:
+      cleared(a, L.either(L.out(L.restarted(b)), L.out(L.restarted(c))),
+        cleared(b, L.out(L.restarted(c)), cleared_output(c)))
+
+def H.a_decision_retires_every_expired_cause(slots):
+  match slots:
+    case Nil{}: {==}
+    case +wait <> +rest:
+      %Equal.sym(Bool, L.due(L.step(wait, L.Restarted{})), False{}, L.an_end_leaves_no_wait_due(wait)) : {
+        L.search(_ <> H.marks(H.each(rest, L.Restarted{})), False{}) == False{} : Bool}
+      H.a_decision_retires_every_expired_cause(rest)
 
 def L.a_stop_leaves_no_wait(wait):
   match wait:
@@ -313,12 +332,43 @@ def an_effect_behind_dials_keeps_the_ending(count, rest, ending):
     case 0n: {==}
     case 1n+more: an_effect_behind_dials_keeps_the_ending(more, rest, ending)
 
+def peek_writer(quiet: Bool) -> {L.writer(quiet, False{}) == L.Kept{L.Writing{}} : L.Drained}:
+  match quiet:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.peeking_never_consumes_a_write_boundary(queue):
+  peek_writer(L.only_dials(queue))
+
+def keep_writer(quiet: Bool) -> {L.is_kept(L.writer(quiet, True{})) == True{} : Bool}:
+  match quiet:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_final_write_gets_one_turn_past_dials(count, takes):
+  match count:
+    case 0n: {==}
+    case 1n+n: L.a_final_write_gets_one_turn_past_dials(n, takes)
+
+def L.delivery_delay_cannot_spend_the_writers_turn(elapsed, takes, queue):
+  match elapsed:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_drain_cannot_spend_the_writers_turn(takes, queue): {==}
+
+def L.a_missing_writer_cannot_block_an_ending(takes, count):
+  dials_settle_an_ending(count, L.EndOffered{})
+
 def L.no_session_ends_ahead_of_a_queued_effect(ending, takes, count, rest):
   match ending takes:
     case L.NoEnding{} _: {==}
+    case L.Delivered{} _: {==}
+    case L.WriterTurn{} _: {==}
     case L.EndOwed{} True{}: {==}
     case L.EndOwed{} False{}: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOwed{})
     case L.EndOffered{} _: an_effect_behind_dials_keeps_the_ending(count, rest, L.EndOffered{})
+    case L.Writing{} _: keep_writer(L.only_dials(L.then_queued(L.dials(count), L.EffectQueued{} <> rest)))
 
 def L.nothing_owed_ends_no_session(takes, queue):
   {==}
@@ -358,3 +408,22 @@ def L.a_take_that_stays_refused_runs_out(mark, first, before, after):
 
 def L.a_take_that_is_served_ends_its_wait(mark):
   {==}
+
+def L.an_empty_take_ends_its_wait(mark): {==}
+
+law effect_first:
+  for +found: Bool
+  {L.checked(found, False{}) == False{} : Bool}
+
+def effect_first(found):
+  match found:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.any_hint_agrees_with_a_full_scan(queue, slot):
+  match queue slot:
+    case Nil{} _: {==}
+    case L.DialQueued{} <> rest 0n: {==}
+    case L.EffectQueued{} <> rest 0n: {==}
+    case L.DialQueued{} <> rest 1n+more: L.any_hint_agrees_with_a_full_scan(rest, more)
+    case L.EffectQueued{} <> rest 1n+more: effect_first(L.hinted(rest, more))

@@ -295,9 +295,13 @@ custody costs.
   pointer to the referencing link for each of its two memberships. A deferred
   answer's resolver id fits beside its peer in the forwarded destination.
   Close walks the session's own rows without allocating a separate index.
-  - The shared custody and reply tag keeps the 64-bit sizes at 536 bytes per
-    session and 256 per vow row. Both stay in their existing SMP allocator
-    size classes. Custom allocators receive 16 more bytes per object.
+  - The shared custody and reply tag keeps a 64-bit vow row at 256 bytes.
+- **Host memory waits**: The 64-bit session shell holds 528 bytes, including
+  one word for the encoded prefix left from the start of a wait. Each take
+  subtracts from it until empty. The 128-byte partner abort uses a byte
+  for its length. A counting Host reserves one retry bit per session
+  table slot as the table grows. Input and output share that bit. No
+  allocation, release or callback is needed to enroll a retry.
 - **Session finishes** (ADR-0030). `Host.session_finishes` gives each
   finishing session one map row: its place in the order the finishes began,
   the Node action it waits for, and the seat of its deadline. A finite finish

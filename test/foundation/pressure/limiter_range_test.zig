@@ -25,62 +25,7 @@ const holding = @import("holding.zig").holding;
 const values = [_]u64{ 0, 1, 2, top - 2, top - 1, top };
 const purposes = [_]Purpose{ .new, .grow, .remove };
 
-/// The limiter's rules written with sums in a wider integer.
-const Model = struct {
-    soft: u128,
-    hard: u128,
-    remove_limit: u128,
-    capacity: u128,
-    kept: u128 = 0,
-    collecting: u128 = 0,
-
-    fn ordered(soft: u128, hard: u128, remove_limit: u128, capacity: u128) bool {
-        return 1 <= soft and soft + 1 <= hard and hard <= remove_limit and remove_limit <= capacity;
-    }
-
-    fn of(marks: Marks) Model {
-        return .{ .soft = marks.soft, .hard = marks.hard, .remove_limit = marks.remove_limit, .capacity = marks.capacity };
-    }
-
-    fn admit(self: *Model, purpose: Purpose, bytes: u128) Answer {
-        if (purpose == .new and self.kept >= self.soft) return .{ .wait = @intCast(self.kept + 1 - self.soft) };
-        if (bytes == 0) return .yes;
-        const limit = if (purpose == .remove) self.remove_limit else self.hard;
-        if (bytes > limit) return .never;
-        if (self.kept + bytes > limit) return .{ .wait = @intCast(self.kept + bytes - limit) };
-        self.kept += bytes;
-        return .yes;
-    }
-
-    fn admitCollecting(self: *Model, bytes: u128) Answer {
-        const room = self.capacity - self.remove_limit;
-        if (bytes > room) return .never;
-        if (self.collecting + bytes > room) return .{ .wait = @intCast(self.collecting + bytes - room) };
-        self.collecting += bytes;
-        return .yes;
-    }
-
-    fn setMarks(self: *Model, marks: Marks) bool {
-        if (self.kept > marks.remove_limit) return false;
-        if (self.collecting + marks.remove_limit > marks.capacity) return false;
-        const counts = self.*;
-        self.* = .of(marks);
-        self.kept = counts.kept;
-        self.collecting = counts.collecting;
-        return true;
-    }
-
-    fn agrees(self: Model, limiter: Limiter) !void {
-        try expectEqual(self.soft, limiter.marks.soft);
-        try expectEqual(self.hard, limiter.marks.hard);
-        try expectEqual(self.remove_limit, limiter.marks.remove_limit);
-        try expectEqual(self.capacity, limiter.marks.capacity);
-        try expectEqual(self.kept, limiter.kept);
-        try expectEqual(self.collecting, limiter.collecting);
-        try expectEqual(self.kept >= self.soft, limiter.refusing());
-        try expectEqual(self.kept + self.collecting, limiter.total());
-    }
-};
+const Model = @import("limiter_model.zig").Model;
 
 /// Every call with every request, from one state.
 fn sweepCalls(all_marks: []const Marks, from: Limiter, model: Model, calls: *u64) !void {
@@ -96,13 +41,7 @@ fn sweepCalls(all_marks: []const Marks, from: Limiter, model: Model, calls: *u64
         for (values) |cap| for (purposes) |purpose| {
             var limited = from;
             var expected = model;
-            const answer: Answer = if (bytes > cap)
-                .never
-            else if (bytes != 0 and model.kept + bytes > cap)
-                .{ .wait = @intCast(model.kept + bytes - cap) }
-            else
-                expected.admit(purpose, bytes);
-            try expectEqual(answer, limited.admitUnder(purpose, bytes, cap));
+            try expectEqual(expected.admitUnder(purpose, bytes, cap), limited.admitUnder(purpose, bytes, cap));
             try expected.agrees(limited);
         };
         var limiter = from;

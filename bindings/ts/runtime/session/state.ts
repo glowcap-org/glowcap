@@ -49,6 +49,7 @@ import type { Channel, LoopChannel } from "./channel.ts";
 import { traceDrainHost } from "../trace.ts";
 import { type BehaviorEntry, type HostingHandle, insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
+import { SessionEnd } from "./end.ts";
 import { hostGc } from "../host/state.ts";
 import type { Argument, Ref, SessionProfile } from "../value.ts";
 import { readSessionProfile, readSessionTransportName } from "./metadata.ts";
@@ -89,7 +90,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	// Armed by `startCloseDeadline`, and cleared when the close settles.
 	#closeTimer: ReturnType<typeof setTimeout> | null = null;
 	// Rejects when that timer fires, and resolves at the release.
-	readonly #ended = Promise.withResolvers<void>();
+	readonly #ended = new SessionEnd();
 	// Fired synchronously at the transport-retirement boundary. Applications
 	// that own connection-indexed state use this instead of discovering a dead
 	// session through a later failed send.
@@ -112,8 +113,6 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#transport = transport;
 		this.#session = session;
 		this.#outbound = new Outbound(this);
-		// tolerant: the timer records this failure whether or not work waits.
-		void settled(this.#ended.promise);
 	}
 
 	get ptr(): Ptr {
@@ -172,8 +171,10 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	tryActions(): Promise<void> {
 		return this.#host.tryActions();
 	}
-	waitForMemory(): Promise<void> {
-		return this.withinCloseDeadline(this.#host.retryTick());
+	waitForMemory(operation: "feed" | "take"): Promise<void> {
+		this.#host.measureMemoryWait();
+		const tick = this.#host.retryTick();
+		return this.withinCloseDeadline(operation === "take" ? this.#outbound.retryTake(tick) : tick);
 	}
 	signalCloseActivity(): void {
 		this.#host.signalCloseActivity();
@@ -317,7 +318,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				: "the session did not write what it queued";
 			const failure = new GlowcapError(TIMEOUT, `${late} before its deadline`);
 			this.#host.recordRetirementFailure(failure);
-			this.#ended.reject(failure);
+			this.#ended.finish(failure);
 			void settled(this.closeTransport(TRANSPORT_WRITE_FAILED, failure));
 			// No writer settles an explicit close whose CLOSE was never delivered.
 			if (!this.closeDelivered) this.finishClose(TIMEOUT, failure);
@@ -331,7 +332,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 
 	/** Wait for `work` until the release, or reject at the close deadline. */
 	withinCloseDeadline(work: Promise<void>): Promise<void> {
-		return Promise.race([work, this.#ended.promise]);
+		return this.#ended.until(work);
 	}
 
 	closeAfterFlush(result: number): void {
@@ -564,7 +565,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		this.#closing = true;
 		this.#outbound.stop();
 		this.#released = true;
-		this.#ended.resolve();
+		this.#ended.finish();
 		this.#releasePending = false;
 		const ptr = this.#ptr;
 		this.#ptr = NULL;
@@ -621,7 +622,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 				throw error;
 			}
 			this.#released = true;
-			this.#ended.resolve();
+			this.#ended.finish();
 			this.#releasePending = false;
 			this.#host.unregisterSession(ptr, this.#session);
 			this.#ptr = NULL;

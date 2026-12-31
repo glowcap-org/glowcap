@@ -29,6 +29,38 @@ drift during the run lands on both. Read the ratio beside the pairs: a ratio
 inside the spread of the pairs is noise, and a ratio outside it is the claim.
 The base is extracted once under `zig-out/scratch/ab/<rev>` and reused.
 
+## Memory pressure
+
+Run `zig build bench-memory-limit -Doptimize=fast -- --pressure` to see
+how much work a Host does when one read runs out of memory. The same
+read waits among 128, 1,024, 4,096 and 16,384 idle sessions. Each has
+completed its handshake with an in-process partner.
+
+To measure one population, pass `--pressure=65536` in place of `--pressure`. Each
+partner has a separate Host. Budget memory for both sides of every
+session. This measures the core with partner verification disabled,
+without sockets or application state.
+
+The first two times cover starting the wait and checking it at expiry.
+The benchmark advances the clock without sleeping. The last time covers
+the next action, including choosing a session and starting its close.
+It excludes transport and the caller's eventual release of the session.
+
+The writer tests put the only waiting writer in the last session slot.
+Each uses a fresh Host so a previous measurement can't warm its tables.
+The `retried` row times the next action after the writer gets its buffer.
+The `blocked` row times it when the writer still needs memory. Both
+exclude the wait itself.
+
+To count instructions on the smallest case, run
+`zig build profile-memory-limit -- --pressure`. Profiling and
+`--smoke` always use the smallest population.
+
+In the `mixed` case every session waits. Half need a write buffer and
+the rest need a read buffer. The offer ends when the first flush comes
+out. The drain ends when the caller has taken the rest and the Host
+yields. Nobody gets a buffer, so the last time includes a close.
+
 ## Session cleanup under load
 
 `zig build callgrind-check` runs in CI alongside Memcheck. One client

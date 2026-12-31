@@ -278,6 +278,30 @@ pub const SealedChannel = struct {
         return self.staged.buf.len + self.plain.len;
     }
 
+    /// Return spare receive storage under pressure. A partial record
+    /// and an outstanding plaintext borrow survive independently.
+    pub fn trimInbound(self: *SealedChannel, gpa: std.mem.Allocator) bool {
+        const before = self.heldBytes();
+        if (!self.staged.isActive()) self.staged.deinit(gpa);
+        if (self.pending_plain_len == 0) self.freePlain(gpa);
+        return self.heldBytes() < before;
+    }
+
+    /// The owner has abandoned all input and given up any borrow.
+    /// Keep the send state intact for the final outbound records.
+    pub fn discardInbound(self: *SealedChannel, gpa: std.mem.Allocator) void {
+        self.staged.deinit(gpa);
+        self.pending_plain_len = 0;
+        self.freePlain(gpa);
+    }
+
+    fn freePlain(self: *SealedChannel, gpa: std.mem.Allocator) void {
+        std.crypto.secureZero(u8, self.plain);
+        self.plain_used = 0;
+        gpa.free(self.plain);
+        self.plain = &.{};
+    }
+
     /// Whether inbound wire bytes or opened plaintext are parked and the
     /// byte-fed owner may still move them without reading from the transport.
     pub fn hasStagedInbound(self: *const SealedChannel) bool {
@@ -439,9 +463,7 @@ pub const SealedChannel = struct {
     pub fn deinit(self: *SealedChannel, gpa: std.mem.Allocator) void {
         self.fail();
         if (self.handshake) |hs| hs.destroy(gpa);
-        self.staged.deinit(gpa);
-        std.crypto.secureZero(u8, self.plain);
-        gpa.free(self.plain);
+        self.discardInbound(gpa);
         self.* = undefined;
     }
 };

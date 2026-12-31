@@ -257,25 +257,9 @@ test "a store at the bytes its engine holds back always has room for the next de
 
 test "a disk that shrinks under a running collection never lends the same pages twice" {
     for (0..collection_room + 1) |borrowed| {
-        const used = limits.soft - 1 + borrowed;
         for (0..collection_room + 1) |extra| {
-            const wall = used + extra;
             for ([_]u64{ 0, 4, 16, 32 }) |reserve| {
-                var account = try holding(limits.soft - 1);
-                try account.admit(.collects, used);
-                const disk = size.Limits.underReserving(wall, reserve);
-                try account.follow(disk, wall);
-                try std.testing.expectEqual(disk, account.limits);
-                try std.testing.expectEqual(borrowed, account.limiter.collecting);
-                for (std.enums.values(size.Kind)) |kind| {
-                    try std.testing.expectError(error.StorageCapacity, account.admit(kind, wall + 1));
-                    try std.testing.expectEqual(used, account.used());
-                }
-                // The delete can still use a full share or whatever is left.
-                const share = @min(extra, disk.held_back / size.Account.held_back_share);
-                try account.admit(.shrinks, used + share);
-                account.endCollection();
-                try std.testing.expectEqual(used + share, account.used());
+                try @import("fixture.zig").checkShrinkingDisk(limits, borrowed, extra, reserve);
             }
         }
     }
@@ -420,8 +404,8 @@ test "a prepared final collection returns its loan only when the write lands" {
     }
 }
 
-test "the collection floor is the first page count whose reserve covers the loan" {
-    for (1..65) |loan| {
+test "the collection floor is the first valid page count whose reserve covers the loan" {
+    for (0..65) |loan| {
         var account = try size.Account.init(.under(1024));
         try account.admit(.collects, account.limits.soft - 1 + loan);
         for ([_]usize{ 0, 8, 32, 1024 }) |reserve| {
@@ -430,7 +414,7 @@ test "the collection floor is the first page count whose reserve covers the loan
                 try std.testing.expectEqual(0, floor % page);
                 try account.takes(.underReserving(floor, reserve));
                 const below = size.Limits.underReserving(floor - page, reserve);
-                try std.testing.expect(below.limit - below.removal < loan);
+                try std.testing.expect(below.soft == below.hard or below.limit - below.removal < loan);
             }
         }
     }

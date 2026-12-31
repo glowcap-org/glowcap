@@ -21,7 +21,7 @@ test "Node action extraction preserves the inline Node footprint" {
     // promised to actions the Host has parked off the queue (ADR-0017). The
     // root of the sessions' wire-hash secrets adds one word (ADR-0037). The
     // peer table is a handle table: its rows are an array list, and a free
-    // chain head and two counts replace the monotonic handle counter
+    // chain head and a live count replace the monotonic handle counter
     // (ADR-0038). The two promise-proxy tables
     // each carry the Node's table multiplier, one word apiece, so a peer's
     // wire positions hash under a secret there too. One more word counts the
@@ -35,7 +35,7 @@ test "Node action extraction preserves the inline Node footprint" {
     // the queue, so a finishing session's row can name the one it waits for.
     // `visits`, the driver's session worklist, is one FIFO of 40 bytes.
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
-    try std.testing.expectEqual(@as(usize, 1072), @sizeOf(Node));
+    try std.testing.expectEqual(@as(usize, 1064), @sizeOf(Node));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Node));
 }
 
