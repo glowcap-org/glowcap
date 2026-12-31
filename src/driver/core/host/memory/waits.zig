@@ -246,10 +246,17 @@ pub fn stopWait(session: *HostSession) void {
     finishSample(session, session.room.after(.stopped));
 }
 
-/// Keep only refusals that began during the interval.
-pub fn restart(session: *HostSession) void {
-    if (session.room.wait.isIdle() or !session.canServeInput()) return stopWait(session);
-    finishSample(session, session.room.after(.restarted));
+/// Return whether a new refusal still needs the next interval. Only a
+/// surviving wait needs to check whether this session can still serve it.
+pub fn restart(session: *HostSession) bool {
+    const remaining = session.room.after(.restarted);
+    const waiting = !remaining.wait.isIdle();
+    if (waiting and !session.canServeInput()) {
+        stopWait(session);
+        return false;
+    }
+    finishSample(session, remaining);
+    return waiting;
 }
 
 fn finishSample(session: *HostSession, remaining: Room) void {

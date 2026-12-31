@@ -41,7 +41,7 @@ pub fn checkRuntimeAdoption(self: *const Host) RuntimeAdoptionError!void {
     try admission.checkOwnerIfClaimed(self);
     if (self.callback_latch.isHeld()) return error.ReenteredHost;
     if (self.lifecyclePhase() != .active) return error.HostClosing;
-    if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action or
+    if (self.sessions.count() != 0 or self.borrowed_action != .empty or
         self.node.hasInFlightDialEffect())
         return error.HostNotQuiescent;
 }
@@ -180,7 +180,10 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     var transport_it = self.transport_profiles.keyIterator();
     while (transport_it.next()) |transport| self.allocator.free(@constCast(transport.*));
     self.transport_profiles.deinit(self.allocator);
-    if (self.last_action) |last| action.freeStorage(self.allocator, last);
+    switch (self.borrowed_action) {
+        .empty => {},
+        .delivered, .retry => |last| action.freeStorage(self.allocator, last),
+    }
     for (self.actions.unpopped()) |queued| action.freeStorage(self.allocator, queued);
     self.actions.deinit(self.allocator);
     // Far rows retired through the break above. Local rows remain after the

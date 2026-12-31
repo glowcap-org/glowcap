@@ -127,6 +127,15 @@ pub const HostAction = union(enum) {
     resume_work,
 };
 
+/// The Host owns a borrowed action until the next borrowed pop. A refused
+/// effect stays live for either kind of pop. Dials go back into the FIFO
+/// instead so the Host can give memory relief priority over a retry.
+pub const Borrow = union(enum) {
+    empty,
+    delivered: HostAction,
+    retry: HostAction,
+};
+
 /// A drained completion moves to its public vow row, which keeps it for the
 /// vow's remaining life (ADR-0068) and names its capabilities without
 /// retaining them: the embedder that drained it took its retains, or wants
@@ -170,71 +179,42 @@ pub fn freeStorage(allocator: std.mem.Allocator, action: HostAction) void {
 /// Refused inside a callback because the caller may still hold byte views
 /// from the previous action.
 pub fn nextAction(self: *Host) HostError!?HostAction {
-    try self.refuseReentry();
-    if (self.retry_last_action) {
-        self.retry_last_action = false;
-        const action = self.last_action orelse unreachable;
-        if (beginEffect(self, action)) return action;
-        self.last_action = null;
-    }
-    // The last payload goes first, so the work resumed below has its room.
-    if (self.last_action) |last| {
-        self.last_action = null;
-        freePayload(self, last);
-    }
-    const action = try readyAction(self, .take) orelse park: {
-        // Only an idle borrowed drain is a park. Give the next message
-        // every opportunity to carry these releases first (ADR-0060).
-        if (self.held_releases.count() == 0 or !try self.flushHeldReleases()) return null;
-        break :park try readyAction(self, .take) orelse return null;
-    };
-    self.last_action = action;
+    const action = try readyAction(self, .borrow) orelse return null;
+    self.borrowed_action = .{ .delivered = action };
     return action;
 }
 
 /// Whether another turn can run now. Always drain before parking, even
 /// when this returns false. Answer releases wait for that final drain.
-/// Parked vows and outstanding
-/// network replies alone are not runnable work, and neither is work the
-/// embedding runtime gated behind its memory retry deadline
-/// (`Host.memory_retry_due_ms`): the runtime's wait wakes when that deadline
-/// is due. Querying never drives a turn.
+/// Parked vows and outstanding replies alone cannot run a turn. When
+/// the runtime defers work for memory, its retry deadline wakes the loop.
 pub fn hasRunnableWork(self: *const Host) bool {
     if (self.memory_retry_due_ms != null) return false;
-    return self.retry_last_action or self.actions.peek() != null or self.memory_state.ending() or host_memory.heldCanResume(self) or
+    return self.borrowed_action == .retry or self.actions.peek() != null or
+        self.memory_state.ending() or host_memory.heldCanResume(self) or
         (!self.resume_pump_refused and host_pump.hasInternalWork(self));
 }
 
-/// Preserve the current borrowed pop for the next `nextAction` call. This is
-/// the transactional refusal path for the C convenience pump: a non-OK arm
-/// means it committed no externally visible effect. Restore a dial to
-/// the FIFO so a final pressure drain can put relief ahead of it.
+/// Return a borrowed action for retry only if the caller committed no
+/// effect. The next pop can borrow it again or take ownership. Dials
+/// return to the queue so memory relief can run ahead of them.
 pub fn retryBorrowedAction(self: *Host) bool {
-    if (self.last_action == null or self.retry_last_action) return false;
-    if (self.last_action.? == .dial) {
-        const action = self.last_action.?;
+    if (self.borrowed_action != .delivered) return false;
+    const action = self.borrowed_action.delivered;
+    if (action == .dial) {
         self.node.rollbackDialEffect(action.dial.ticket, action.dial.route_index);
-        self.last_action = null;
+        self.borrowed_action = .empty;
         self.actions.restoreReserved(action);
-        return true;
+    } else {
+        self.borrowed_action = .{ .retry = action };
     }
-    self.retry_last_action = true;
     return true;
 }
 
-/// Borrow the next owned-pop action without consuming it. This is the
-/// preflight seam for fallible external preparation: an embedder may acquire
-/// entropy or another resource first, then call `takeAction` only once that
-/// preparation succeeds. The view follows the queue's lifetime and is invalid
-/// after any Host mutation.
+/// Inspect the next action without consuming it. The caller can prepare
+/// resources such as entropy before calling `takeAction`. Any Host
+/// mutation invalidates the view.
 pub fn peekAction(self: *Host) HostError!?HostAction {
-    try self.refuseReentry();
-    if (self.retry_last_action) {
-        const action = self.last_action orelse unreachable;
-        if (actionLive(self, action)) return action;
-        self.retry_last_action = false;
-        self.last_action = null;
-    }
     return readyAction(self, .peek);
 }
 
@@ -304,35 +284,46 @@ fn beginEffect(self: *Host, action: HostAction) bool {
     };
 }
 
-/// Pop the next embedder action, owned: the caller adopts the payload and frees
-/// it with `freeAction` or moves it into a durable owner first, which is how an
-/// embedder parks a completion with zero copies. Leaves the `nextAction` borrow
-/// untouched, so the two pops compose. Like `peekAction`, this leaves
-/// deferred answer releases for the embedder to send at its next park
-/// with `flushHeldReleases`. Refused under the latch like `nextAction`.
+/// Take ownership of the next action. Move its payload or call `freeAction`
+/// when done. A prior borrow stays valid unless it was returned for retry.
+/// Before waiting for input, call `flushHeldReleases` and drain again.
 pub fn takeAction(self: *Host) HostError!?HostAction {
-    try self.refuseReentry();
-    if (self.retry_last_action) {
-        self.retry_last_action = false;
-        const action = self.last_action orelse unreachable;
-        self.last_action = null;
-        if (beginEffect(self, action)) return action;
-    }
     return readyAction(self, .take);
 }
 
-fn readyAction(self: *Host, comptime mode: enum { peek, take }) HostError!?HostAction {
-    if (host_memory.yieldBeforeClose(self, mode == .take)) return .resume_work;
+/// Only a borrowed pop ends the previous borrow. A refused effect
+/// belongs to whichever pop consumes it, and a peek leaves it in place.
+fn readyAction(self: *Host, comptime mode: enum { peek, take, borrow }) HostError!?HostAction {
+    try self.refuseReentry();
+    switch (self.borrowed_action) {
+        .empty => {},
+        .delivered => |last| if (mode == .borrow) {
+            self.borrowed_action = .empty;
+            freePayload(self, last);
+        },
+        .retry => |action| {
+            const live = if (mode == .peek) actionLive(self, action) else beginEffect(self, action);
+            if (!live or mode != .peek) self.borrowed_action = .empty;
+            if (live) return action;
+        },
+    }
+    if (host_memory.yieldBeforeClose(self, mode != .peek)) return .resume_work;
     // A live effect already wakes the embedder. Consume or peek it directly
-    // before admitting any more core work. Both verbs drop a dead prefix.
-    const next = if (mode == .take) popAction else liveHead;
+    // before admitting any more core work. Both skip retired actions.
+    const next = if (mode == .peek) liveHead else popAction;
     host_memory.wakeHeld(self);
     if (next(self)) |action| return action;
     // A refused pump can post a flush that cannot drain a closing connection.
     // Retry only on a new drain pass or when the embedder takes outbound bytes.
-    if (self.resume_pump_refused) return null;
-    try resumeWorkForActionDrain(self);
-    return next(self);
+    if (!self.resume_pump_refused) {
+        try resumeWorkForActionDrain(self);
+        if (next(self)) |action| return action;
+    }
+    // At idle a borrowed drain parks. A successful flush has already
+    // queued the writer's notice, so take it without another pump turn.
+    if (mode == .borrow and self.held_releases.count() != 0 and try self.flushHeldReleases())
+        return popAction(self);
+    return null;
 }
 
 /// Free an action `takeAction` transferred, once its payload is consumed
@@ -409,6 +400,6 @@ pub fn reserveActions(self: *Host, extra: usize) !void {
         self.pendingVowCount() + self.pending_enliven_count + self.notices.owed(self.sessions.count()) +
             self.node.pendingDialCancellationCapacity() + self.retry_slots + extra +
             // A hook can run other verbs before refusing its borrowed dial.
-            @intFromBool(self.last_action != null and self.last_action.? == .dial),
+            @intFromBool(self.borrowed_action == .delivered and self.borrowed_action.delivered == .dial),
     );
 }

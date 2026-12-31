@@ -175,13 +175,7 @@ pub const Host = struct {
     notices: @import("host/notifications.zig").Notices = .{},
     /// Owned actions out with a drain executor that may still refuse.
     retry_slots: usize = 0,
-    /// The most recently popped action. Its byte views stay valid until the
-    /// next `nextAction`, which frees them.
-    last_action: ?HostAction = null,
-    /// A C pump hook refused before committing its effect. Its payload
-    /// stays borrowed until retry. Dials return to the FIFO instead so
-    /// they cannot block memory relief.
-    retry_last_action: bool = false,
+    borrowed_action: host_action.Borrow = .empty,
     /// Rows in `vows` whose producer can still settle. Kept at the row
     /// lifecycle boundary so action reservation and close admission stay O(1)
     /// even when an embedder retains many completed public handles. `u32`

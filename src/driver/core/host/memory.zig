@@ -318,8 +318,7 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     var all = host.sessions.valueIterator();
     var marked = all.marked(state.observed());
     while (marked.next()) |session| {
-        waits.restart(session.*);
-        later_waits = later_waits or !session.*.room.wait.isIdle();
+        if (waits.restart(session.*)) later_waits = true;
     }
     state.wait = if (later_waits) .pending else .idle;
     const selected = winner orelse return;

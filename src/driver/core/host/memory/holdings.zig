@@ -62,14 +62,12 @@ const Candidate = struct {
 // One reduction for both the raw size and the size weighted by how long
 // bytes stayed queued. Ties keep the first session in the scan.
 const Largest = struct {
-    candidate: ?Candidate = null,
+    session: ?*HostSession = null,
     bytes: u64 = 0,
 
     fn consider(self: *Largest, session: *HostSession, bytes: u64) void {
-        if (self.candidate == null or bytes > self.bytes) self.* = .{
-            .candidate = .{ .session = session, .waited = session.room.waiting() },
-            .bytes = bytes,
-        };
+        // Even an empty session holds its shell, so zero always loses.
+        if (bytes > self.bytes) self.* = .{ .session = session, .bytes = bytes };
     }
 };
 
@@ -113,7 +111,8 @@ pub fn select(host: *const Host, refusal: Refusal) ?Candidate {
     var selection = Selection.init(refusal, host.opts.memory_session_floor_bytes, host.memory_state.recovery);
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| selection.consider(session.*);
-    return selection.winner();
+    const winner = selection.winner() orelse return null;
+    return .{ .session = winner, .waited = winner.room.waiting() };
 }
 
 const Selection = struct {
@@ -160,17 +159,17 @@ const Selection = struct {
         self.quiet.consider(session, held);
     }
 
-    fn winner(self: *const Selection) ?Candidate {
-        const largest = self.largest.candidate orelse return null;
-        if (!largest.session.canServeInput()) return null;
-        if (self.retained.bytes > self.largest.bytes) return self.retained.candidate;
+    fn winner(self: *const Selection) ?*HostSession {
+        const largest = self.largest.session orelse return null;
+        if (!largest.canServeInput()) return null;
+        if (self.retained.bytes > self.largest.bytes) return self.retained.session;
         // Spare pending operations only at a cost below one shortage.
         // Both alternatives must hold more than half the largest share.
-        if (self.quiet.candidate) |quiet| {
+        if (self.quiet.session) |quiet| {
             if (self.largest.bytes - self.quiet.bytes < self.gap_limit and
-                largest.session.sessionOpen() and hasCommitment(largest.session) and
+                largest.sessionOpen() and hasCommitment(largest) and
                 // Check shared and parked actions only for the finalist.
-                !quiet.session.owesOutput()) return quiet;
+                !quiet.owesOutput()) return quiet;
         }
         return largest;
     }
