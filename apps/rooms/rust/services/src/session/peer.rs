@@ -320,7 +320,7 @@ async fn assemble(
 	let prepared = custody.prepare()?;
 	let mut listener_keys = rooms_platform::serving::onion::KeyFile(Some(prepared.directory().clone()));
 	let host = Host::from_seed_with_options(prepared.seed(), rooms_glowcap::host_options())?;
-	rooms_glowcap::limit_memory(&host, rooms_glowcap::Service::Session)?;
+	config.memory.start(&host, rooms_glowcap::Service::Session)?;
 	let needs = Needs::configured(
 		&config.dial_transports,
 		config.relay_url.clone(),

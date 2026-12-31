@@ -90,11 +90,13 @@ A review or an external requirement can still block a small change.
     ([plan to plan](planning/plan-to-plan.md)).
 10. **Stay within memory and storage.** A Host takes one memory limit, and
     a store keeps part of its size so it can still delete, revoke and
-    collect when it is full. What is left starts with a run in a small
-    container, then the rules as laws and settings pages for Rooms. See the [pressure plan](planning/resource-pressure.md).
+    collect when it is full. The [limits guide](limits.md) includes the
+    small-container run. The [pressure plan](planning/resource-pressure.md)
+    tracks browser flow control, stream shutdown and live Rooms settings.
 11. **A browser store without Rust.** Loam in a browser links through the
     Rust binding, which holds the IndexedDB transaction driver, the rows a
-    suspended batch waits on, the Web Lock and the quota policy. Move those
+    suspended batch waits on and the Web Lock. Loam already decides when
+    to measure storage again. Move the remaining driver responsibilities
     behind the Loam C surface as a store companion for WebAssembly whose I/O
     is one JavaScript module, as LMDB and SQLite have companions. Require
     the TypeScript browser binding to open a store through it and the Rust

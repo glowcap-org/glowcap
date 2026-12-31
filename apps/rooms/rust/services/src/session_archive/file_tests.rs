@@ -124,6 +124,7 @@ async fn scenario() {
 	let (ready, link) = oneshot::channel();
 	let service = tokio::task::spawn_local(run(
 		Config {
+			memory: Default::default(),
 			state: peer_path,
 			transport: Transport::Tcp {
 				profile: rooms_platform::serving::TcpProfile::Plain,

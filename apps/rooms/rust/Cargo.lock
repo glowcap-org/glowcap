@@ -943,6 +943,7 @@ dependencies = [
  "rooms-application",
  "serde",
  "serde_json",
+ "tokio",
 ]
 
 [[package]]

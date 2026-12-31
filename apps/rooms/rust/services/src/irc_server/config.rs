@@ -2,8 +2,9 @@ use crate::session::Dial;
 use glowcap::Locator;
 use rooms_application::host::{loopback, wildcard};
 use std::{collections::BTreeMap, path::PathBuf};
-pub const HELP: &str = "rooms-irc-server --directory=<the address rooms-server printed> [--bind=127.0.0.1] [--port=6667]\n  --server-name=rooms.local --tls-cert=PATH --tls-key=PATH\n  --dm-transport=noise-tcp|iroh|tcp --dm-bind=127.0.0.1 --dm-announce-host=HOST --dm-port=0  (tcp is cleartext and binds loopback only)\n  --dial-transports=<name>[,<name>...]  also dial members on noise-tcp, iroh, keyed-tcp, tcp (tcp and keyed-tcp are cleartext)\n";
+pub const HELP: &str = "rooms-irc-server --directory=<the address rooms-server printed> [--bind=127.0.0.1] [--port=6667]\n  --memory-ceiling=<bytes>  maximum Host memory for this run (default: IRC share)\n  --server-name=rooms.local --tls-cert=PATH --tls-key=PATH\n  --dm-transport=noise-tcp|iroh|tcp --dm-bind=127.0.0.1 --dm-announce-host=HOST --dm-port=0  (tcp is cleartext and binds loopback only)\n  --dial-transports=<name>[,<name>...]  also dial members on noise-tcp, iroh, keyed-tcp, tcp (tcp and keyed-tcp are cleartext)\n";
 pub struct Config {
+	pub(super) memory: rooms_glowcap::MemoryCeiling,
 	pub(super) directory_text: String,
 	pub(super) directory: Locator,
 	pub(super) bind: String,
@@ -66,6 +67,7 @@ impl Config {
 	}
 	/// Every option `parse` reads.
 	pub const OPTIONS: &'static [&'static str] = &[
+		"memory-ceiling",
 		"directory",
 		"bind",
 		"port",
@@ -159,6 +161,7 @@ impl Config {
 			None => Vec::new(),
 		};
 		Ok(Some(Self {
+			memory: rooms_glowcap::MemoryCeiling::parse(supplied.get("memory-ceiling").map(String::as_str))?,
 			directory_text,
 			directory,
 			bind,

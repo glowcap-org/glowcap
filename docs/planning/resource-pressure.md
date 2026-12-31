@@ -6,13 +6,12 @@ Delete this plan when its last step lands and its
 
 ## What this is for
 
-A program built on glowcap should not crash because it used more memory than
-its machine has, and it should not stop working because its store filled up.
+An application can budget for a Host and its stores independently. These
+are the goals within those budgets. Process memory, browser storage and
+the space left on a shared disk have [separate limits](#known-limits).
 
-This plan gives glowcap two guarantees.
-
-- **Memory.** A Host is given one number. glowcap never uses more than that
-  number and never crashes because of it.
+- **Memory.** A Host is given one number. Allocations through the Host
+  stay within that number. Refusals must leave the Host usable.
 - **Storage.** A store is given one size. It is hard to fill by accident. When
   it is full, the writer responsible is told how to free room, and reading,
   deleting, revoking and collecting all keep working.
@@ -22,7 +21,8 @@ This plan gives glowcap two guarantees.
 Every limit has two marks, a soft limit and a hard limit, and the same rule
 applies to memory and to storage.
 
-1. **Below the soft limit** nothing is refused.
+1. **Below the soft limit** new work can start if the next allocation fits.
+   A single large allocation can still exceed the available space.
 2. **At the soft limit** glowcap gives room back, cheapest loss first:
    garbage, then cached copies. A log that declared a window never grows
    past it, because the write that adds the newest entry drops the oldest.
@@ -122,8 +122,7 @@ container run in the limits guide measure that.
 
 ## What is built
 
-Both guarantees hold for the parts below. [The limits guide](../limits.md)
-is the page for someone using them.
+See [the limits guide](../limits.md) for the public settings and measurements.
 
 **Memory.**
 
@@ -185,51 +184,53 @@ is the page for someone using them.
 
 ## What is left
 
-glowcap is a library. An application gives it two numbers, one for memory
-and one for each store, and glowcap does the rest. Each step is proved by
-a Zig test, through C and each binding, and by a program in `examples/`.
-An application's own behavior is never the proof. The steps are in
-priority order and land on one pull request, except the Rooms settings
-pages, which are a Rooms feature of their own.
+The [limits guide](../limits.md) records the small-container run. The
+browser quota decision now lives in Loam. The RTC proof starts two Rooms
+Hosts in Chromium, lowers the receiving Host to its least accepted limit,
+and holds 64 calls of 4 KiB each. A session floor lets every call finish
+under that same limit. The proof measures Host allocations. It cannot
+establish a bound on the whole tab.
 
-1. **A page that can make its sender wait.** A browser gives a page no
-   way to stop a WebSocket or a data channel, so a page that stops
-   reading ends its connection at 1 MiB where every other netlayer makes
-   the sender wait. Slowing that sender needs the relay and data channel
-   netlayers to carry how much the page will take. The small container
-   run says whether a page reaches that bound in practice, which decides
-   whether this is built.
-2. **Rooms uses it.** Each Rooms service limits its Host to a share of
-   its container at start. Rooms keeps its lists inside the pages of one
-   content graph and trims them itself, so they need no move. A Rooms
-   test fills a session's store and then makes twice the changes the
-   session keeps, each in the full store. What is left is a start
-   setting for each service's ceiling, and settings pages that
-   move the limits under it while the service runs, show where it
-   stands, and show the reason a refusal carries.
+### Browser flow control
 
-3. **Watch the Rooms tab's limit.** The tab limits its Host to a share of
-   its address space. No proof runs a tab to that limit.
-4. **The browser store's size policy moves to Zig.** When the store reads
-   its origin's quota again is decided in the Rust binding. It moves with
-   the rest of the browser store's driver, which is
-   [its own roadmap item](../roadmap.md#what-starts-next).
-5. **The ending side closes without a reset.** The Host sends a session
-   it ends an abort that names the reason, and then closes the connection.
-   A connection closed with input still unread is reset. A glowcap partner
-   whose write fails still reads what arrived first, and Linux keeps those
-   bytes, so `zig build bench-memory-pressure` counts every ended session as
-   told why. A partner on a system that drops received bytes at a reset still
-   misses the abort. A stream transport's close ends its writes first and
-   reads to the end of its partner's stream, within the time a close has,
-   as its own change to the transports.
+A browser keeps delivering messages even when a page stops reading.
+The Rust adapter ends the connection when the next message will not fit.
+The RTC proof covers a burst below the queue limit. Measure the queued
+bytes and messages while a page is busy in both the relay and data channel
+paths. If normal use exhausts the queue, let the receiver advertise how
+much it can accept at the transport layer. Keep the hard bounds even if a
+sender ignores that signal.
 
-In this run a quiet session held about 8 KB, even after 240 calls that
-wanted no answer. After 240 answered calls it held about 110 KB. The Host
-can return an empty stream buffer on its own. It must keep answers until
-the partner releases them or the session ends.
+### Live Rooms settings
+
+The directory, session, archive and IRC services accept an explicit Host
+ceiling at startup. Live settings are a separate Rooms feature. Show the
+startup ceiling, current use, active limit and the Host's reason for
+refusing a change. A lower limit can stop the Host from accepting the call
+that would raise it again. Provide a way to recover outside the limited
+Host. The read-only diagnostics link must stay read-only.
+
+### Stream shutdown
+
+A Host that ends a session for memory tries to send an abort. Closing a
+socket with unread input can reset the connection before the partner
+reads that abort. The loopback benchmark on Linux received the reasons.
+That result does not establish delivery on systems that discard bytes on
+reset.
+
+Carry the decision from the operation that queued the terminal frame.
+A previous error can still be visible on a clean close. After flushing the
+frame, end writes and let the existing reader discard bytes until EOF or
+the original close deadline. Verify the drain with unread input, a pending
+read, and a partner that never ends its writes. Normal closes should incur
+no extra wait.
 
 ## How the built parts work
+
+In the container run a quiet session held about 8 KB, even after 240 calls
+that wanted no answer. After 240 answered calls it held about 110 KB. The
+Host can return an empty stream buffer on its own. It must keep answers
+until the partner releases them or the session ends.
 
 - A Host can be given its limit byte-fed or inside the runtime that owns
   sockets. The runtime's own buffers are in the count. A frame C has

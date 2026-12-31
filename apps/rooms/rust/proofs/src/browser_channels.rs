@@ -62,7 +62,7 @@ pub async fn rooms_browser_websocket_contract(location: String) {
 }
 
 #[wasm_bindgen]
-pub async fn rooms_browser_rtc_contract(left: RtcDataChannel, right: RtcDataChannel) {
+pub async fn rooms_browser_rtc_contract(left: RtcDataChannel, right: RtcDataChannel) -> String {
 	super::install_panic_hook();
 	tokio::task::LocalSet::new()
 		.run_until(async move {
@@ -74,12 +74,19 @@ pub async fn rooms_browser_rtc_contract(left: RtcDataChannel, right: RtcDataChan
 				browser::data_channel(left),
 				browser::data_channel(right),
 			)
-			.await;
+			.await
 		})
-		.await;
+		.await
 }
 
-async fn rtc_sessions(caller: Host, server: Host, left: glowcap::Channel, right: glowcap::Channel) {
+async fn rtc_sessions(caller: Host, server: Host, left: glowcap::Channel, right: glowcap::Channel) -> String {
+	// The same profile and initial memory policy as the shipped attached Host.
+	rooms_glowcap::MemoryCeiling::default()
+		.start(&caller, rooms_glowcap::Service::Browser)
+		.unwrap();
+	rooms_glowcap::MemoryCeiling::default()
+		.start(&server, rooms_glowcap::Service::Browser)
+		.unwrap();
 	server
 		.publish("echo", || Box::new(|_, args| Ok(Argument::List(args.to_vec()))))
 		.unwrap();
@@ -115,6 +122,7 @@ async fn rtc_sessions(caller: Host, server: Host, left: glowcap::Channel, right:
 			Argument::List(payload)
 		);
 	}
+	let memory = super::browser_memory::exercise(&server, &dialed, &accepted, &echo).await;
 	let refusal = dialed.fetch("refuse").await.unwrap();
 	for text in [
 		"unknown swissnum",
@@ -135,6 +143,7 @@ async fn rtc_sessions(caller: Host, server: Host, left: glowcap::Channel, right:
 	let (left, right) = tokio::join!(caller.close(PendingWork::Cancel), server.close(PendingWork::Cancel));
 	left.unwrap();
 	right.unwrap();
+	memory
 }
 
 #[wasm_bindgen]

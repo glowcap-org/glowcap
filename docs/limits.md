@@ -52,11 +52,24 @@ application and the binding. In particular, the C wrapper allocates its own
 space to translate arguments and replies. A large nested reply can need
 both representations at once.
 
+For example, `rooms-server --memory-ceiling=67108864` gives the directory
+Host 64 MiB. The session, archive, IRC server and IRC bridge take the same
+option. Without it, each process takes a share of the memory it sees.
+A second session service in the same container sees the same total as
+the first. Budget for both processes and their stores. Startup fails if
+the requested limit leaves too little room for the configured frame size.
+
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport. If the session resumes, the Host reads them in
 order. A release, an answer or an abort already at the front of a session's
 stream can still free memory. On a sealed connection even a release
 can wait if other sessions hold the space needed to open its record.
+
+A browser can keep delivering messages after the Host stops reading.
+The Rust adapter bounds the queue for each WebSocket and data channel.
+If the next message would exceed the byte or message limit, the adapter
+closes the connection. A Host limit alone
+cannot slow that sender or bound the browser process.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |

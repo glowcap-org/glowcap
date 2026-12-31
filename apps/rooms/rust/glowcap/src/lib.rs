@@ -6,7 +6,9 @@ mod arguments;
 pub mod client;
 pub mod live;
 pub mod policy;
+mod resources;
 pub mod routes;
+pub use resources::{MemoryCeiling, Service};
 
 pub use arguments::Arguments;
 use glowcap::{Argument, Ref};
@@ -24,47 +26,6 @@ pub fn host_options() -> glowcap::HostOptions {
 		features: glowcap::FeatureSet::FULL,
 		..glowcap::HostOptions::with_profile(glowcap::HostProfile::Glowcap)
 	}
-}
-
-/// A Rooms program that owns a Host. Each service runs alone in its process,
-/// so each takes its own share of the machine or container. A browser tab
-/// takes a share of the memory its WebAssembly module can grow to.
-#[derive(Clone, Copy, Debug)]
-pub enum Service {
-	Server,
-	Session,
-	Archive,
-	Irc,
-	Browser,
-}
-
-impl Service {
-	/// The hundredths of the machine's memory this service's Host may hold.
-	/// The services' shares sum to sixty, so every service on one machine
-	/// leaves room for the stores' caches and what the services allocate
-	/// themselves. A tab is alone in its module and leaves the rest to the
-	/// application.
-	const fn memory_percent(self) -> u32 {
-		match self {
-			Self::Server => 25,
-			Self::Session => 15,
-			Self::Archive => 10,
-			Self::Irc => 10,
-			Self::Browser => 25,
-		}
-	}
-}
-
-/// Limit `host` to its service's share of the machine or container, and
-/// return the bytes. `None` means the system does not say how much memory it
-/// has, and the Host runs without a limit. A share too small for the Host is
-/// the Host's refusal, returned as it is.
-pub fn limit_memory(host: &glowcap::Host, service: Service) -> glowcap::Result<Option<u64>> {
-	let Some(bytes) = glowcap::machine_memory_share(service.memory_percent())? else {
-		return Ok(None);
-	};
-	host.set_memory_limit(core::num::NonZeroU64::new(bytes))?;
-	Ok(Some(bytes))
 }
 
 /// A view keeps custody with the binding's original delivered argument. Only

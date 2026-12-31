@@ -423,7 +423,7 @@ async fn assemble(
 		);
 	}
 	let host = Host::from_seed_with_options(*server.authority.identity_seed(), rooms_glowcap::host_options())?;
-	rooms_glowcap::limit_memory(&host, rooms_glowcap::Service::Server)?;
+	config.memory.start(&host, rooms_glowcap::Service::Server)?;
 	owners.host = Some(host.clone());
 	// Durable room numbering works even when the operator keeps no lines.
 	let (numbering, index, history) = match config.history_directory() {

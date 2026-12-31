@@ -12,6 +12,7 @@ use std::{
 };
 
 pub struct Config {
+	pub memory: rooms_glowcap::MemoryCeiling,
 	pub admission: rooms_application::admission::Settings,
 	/// Where the server document, its history, and its lock live. Without
 	/// one the server is process-local: a fresh identity each start, and
@@ -46,6 +47,7 @@ pub const HELP: &str = "rooms-server [--state=<directory>] [--transport=<transpo
   --listen=<transport>[,<name>=<value>...]  also listen over tcp, keyed-tcp, noise-tcp, iroh, keyed-relay, noise-relay, or onion; repeatable, one per transport
       tcp, keyed-tcp, noise-tcp take bind, port, advertise; keyed-relay, noise-relay take relay (or GLOWCAP_ROOMS_RELAY_URL)
   --history  keep the last lines of each room
+  --memory-ceiling=<bytes>  maximum Host memory for this run (default: service share of machine/container)
   --admission-scale=<1..100>  scale default work allowances (default: 1)
   --admission-rates=<class=burst/per-minute,...>  absolute per-class overrides
   --admission-rows=<1..65536>  retained subject row cap (default: 8192)
@@ -69,6 +71,7 @@ rooms-web --print-capabilities reads the kept capabilities again as complete lin
 
 /// The options beyond the transport's own that take a value.
 const KEYS: &[&str] = &[
+	"memory-ceiling",
 	"state",
 	"capabilities",
 	"trace-bind",
@@ -186,6 +189,7 @@ impl Config {
 			trace_connect.clone(),
 		)?;
 		Ok(Some(Self {
+			memory: rooms_glowcap::MemoryCeiling::parse(value("memory-ceiling").as_deref()).map_err(Error::refused)?,
 			admission: rooms_application::admission::Settings::parse_from(
 				|key| {
 					value(key).map(|v| {

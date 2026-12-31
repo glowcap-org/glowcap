@@ -16,3 +16,6 @@ serde_json = { workspace = true, features = ["std"] }
 rooms-application = { path = "../application" }
 glowcap = { workspace = true, features = ["loam"] }
 futures-util = { workspace = true, features = ["alloc"] }
+
+[dev-dependencies]
+tokio.workspace = true

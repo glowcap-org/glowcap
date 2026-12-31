@@ -94,6 +94,7 @@ fn config(
 	admission: rooms_application::admission::Settings,
 ) -> Config {
 	Config {
+		memory: Default::default(),
 		admission,
 		state: Some(state),
 		transport,
