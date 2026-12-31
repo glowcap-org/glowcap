@@ -82,18 +82,7 @@ impl Dispatch {
 				)
 			}
 			Selection::Direct(id) => {
-				let direct = intent
-					.conversations
-					.as_slice()
-					.iter()
-					.find_map(|row| match row {
-						workspace::Conversation::Direct(row) if row.id.text().as_str() == Some(id) && !row.closed => {
-							Some(row)
-						}
-						_ => None,
-					})
-					.ok_or(Refusal)?;
-				let key = direct.access.ok_or(Refusal)?;
+				let key = Self::direct(intent, id)?.access.ok_or(Refusal)?;
 				(custody::Role::DirectAccess, key.slot(), key.generation())
 			}
 			Selection::Publication(id, expected) => {

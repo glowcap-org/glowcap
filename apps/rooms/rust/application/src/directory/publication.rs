@@ -1,7 +1,8 @@
 //! Room publications and registered members carried by directory discovery.
 use crate::{
 	fields::{Nullable, SafeInteger, Text},
-	room::policy::MembershipKind,
+	room::{inbox::MAX_NICK, policy::MembershipKind},
+	server::document::MAX_ROOM,
 	text::DocumentText,
 };
 use serde::{Deserialize, Serialize};
@@ -50,7 +51,7 @@ pub const MAX_ORIGIN: usize = 256;
 #[serde(deny_unknown_fields)]
 pub struct RoomInfo {
 	pub id: Text<MAX_PUBLICATION_ID, true>,
-	pub name: Text<32, true>,
+	pub name: Text<MAX_ROOM, true>,
 	pub kind: PublicationKind,
 	pub count: Nullable<SafeInteger>,
 	pub origin: Text<MAX_ORIGIN>,
@@ -60,7 +61,7 @@ pub struct RoomInfo {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Member {
-	pub name: Text<32, true>,
+	pub name: Text<MAX_NICK, true>,
 	pub registration_id: DocumentText,
 }
 impl RoomInfo {

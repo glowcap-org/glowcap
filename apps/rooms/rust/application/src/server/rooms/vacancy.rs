@@ -14,7 +14,6 @@ use super::{
 	state::{Member, Room, RoomKey},
 };
 use crate::{
-	directory::creation::RecoveryKey,
 	room::{inbox::same_nick, policy::RoomPolicy},
 	server::links::Authority,
 };
@@ -148,16 +147,6 @@ impl<C> Vacancies<C> {
 	}
 }
 
-/// The policy an empty room is held under. The document says a managed room's,
-/// and the name of any other says which side it is on.
-fn policy_of(name: &str, authority: &Authority) -> RoomPolicy {
-	match authority.managed_room(name) {
-		Some(managed) => managed.policy,
-		None if RecoveryKey::accepts(name) => RoomPolicy::Private,
-		None => RoomPolicy::Open,
-	}
-}
-
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Hold one seat of `room`, which is about to end without its member giving
 	/// it up.
@@ -228,7 +217,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 	/// Start the whole wait over for a room that could not be deleted.
 	pub fn wait_again(&mut self, room: &RoomKey, authority: &Authority, now: u64) {
-		let held_ms = seat_held_ms(policy_of(room.durable_name(), authority));
+		let held_ms = seat_held_ms(authority.recorded(room.durable_name()).1);
 		self.vacant.wait_until(room, now + held_ms);
 	}
 	/// The server let the kept lines of `room` go to make space. An empty room
@@ -261,7 +250,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			if let Some(vacancy) = self.vacant.rooms.get_mut(key) {
 				vacancy.owned = is_owned;
 			} else if self.rooms.get(key).is_none_or(|room| room.members.is_empty()) {
-				let until = now + seat_held_ms(policy_of(key.durable_name(), authority));
+				let until = now + seat_held_ms(authority.recorded(key.durable_name()).1);
 				self.vacant.insert(
 					key.clone(),
 					Vacancy {

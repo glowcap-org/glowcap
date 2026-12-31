@@ -130,11 +130,7 @@ mod tests {
 	fn a_command_intent_is_local_exactly_when_admission_routes_it_as_a_workspace_gesture() {
 		let mut seen = 0;
 		for (name, route) in routes() {
-			// `linkRoom` parses to no route, because the session exposes
-			// `ensureRoomLink` for it.
-			if Route::parse(&name) != Some(route) {
-				continue;
-			}
+			assert_eq!(Route::parse(&name), Some(route));
 			let canonical = Request::<String>::from_parts("op", 7, &name, &[])
 				.unwrap()
 				.canonical()

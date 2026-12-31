@@ -63,7 +63,7 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 	let tag = item(row, offset)?;
 	let standing = match (tag.text(), count) {
 		(Some("standing"), 8) => true,
-		(Some("line"), 14..=17) => false,
+		(Some("line"), 15..=17) => false,
 		_ => return Err(Error::Record),
 	};
 	let coordinates = Coordinates {
@@ -84,7 +84,7 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 		let state = item(row, offset + 12)?;
 		let state = LineState::parse(state.text().ok_or(Error::Record)?).ok_or(Error::Record)?;
 		let line_text = document(row, offset + 8, crate::room::line::MAX_LINE_BYTES, true)?;
-		let previews = if count >= 15 {
+		let previews = {
 			let values = item(row, offset + 14)?;
 			let count = values
 				.list_len()
@@ -105,8 +105,6 @@ fn record_at<A: ListArgument>(row: &A, offset: usize) -> Result<Record, Error> {
 				)
 				.map_err(|_| Error::Record)?
 			}
-		} else {
-			crate::open_graph::Selection::default()
 		};
 		// The links slot is null when the line has none and a filing follows.
 		let links = if count >= 16 && !item(row, offset + 15)?.is_null() {

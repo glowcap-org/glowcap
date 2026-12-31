@@ -15,7 +15,6 @@ Deno.test("session content metadata keeps workspace, custody and target powers s
 	) {
 		fail("custody preset acquired participation");
 	}
-	if (SESSION_COMMAND_REQUIREMENTS.linkRoom !== null) fail("plan builder became a callable command");
 	for (const name of ["selectArchive", "dropRoomManager", "dropRoomModerator"] as const) {
 		if (!SESSION_COMMAND_REQUIREMENTS[name].workspace.some((permission) => permission === "manageCustody")) {
 			fail(`${name} lost custody requirement`);

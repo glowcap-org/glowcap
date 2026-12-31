@@ -113,8 +113,8 @@ impl Metadata {
 			&& self.images.iter().all(|image| {
 				canonical_url(&image.url)
 					&& valid_text(&image.media_type, MAX_TYPE_BYTES)
-					&& image.width.is_none_or(|value| value > 0 && value <= 100_000)
-					&& image.height.is_none_or(|value| value > 0 && value <= 100_000)
+					&& image.width.is_none_or(valid_dimension)
+					&& image.height.is_none_or(valid_dimension)
 					&& valid_text(&image.alt, MAX_IMAGE_ALT_BYTES)
 			})
 	}
@@ -171,8 +171,8 @@ impl Metadata {
 				vec![Image {
 					url,
 					media_type: None,
-					width: valid_dimension(input.thumbnail_width),
-					height: valid_dimension(input.thumbnail_height),
+					width: input.thumbnail_width.filter(|value| valid_dimension(*value)),
+					height: input.thumbnail_height.filter(|value| valid_dimension(*value)),
 					alt: None,
 				}]
 			})
@@ -189,8 +189,8 @@ impl Metadata {
 	}
 }
 
-fn valid_dimension(value: Option<u32>) -> Option<u32> {
-	value.filter(|value| *value > 0 && *value <= 100_000)
+const fn valid_dimension(value: u32) -> bool {
+	value > 0 && value <= 100_000
 }
 
 fn canonical_url(value: &str) -> bool {
@@ -306,9 +306,5 @@ fn images(properties: &[Property], base: &str) -> Vec<Image> {
 }
 
 fn dimension(value: &str) -> Option<u32> {
-	value
-		.trim()
-		.parse()
-		.ok()
-		.filter(|value| *value > 0 && *value <= 100_000)
+	value.trim().parse().ok().filter(|value| valid_dimension(*value))
 }

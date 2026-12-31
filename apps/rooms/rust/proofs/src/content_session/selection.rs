@@ -16,7 +16,6 @@ fn apply(
 	assert!(local::recognizes(request.route()));
 	assert!(
 		requirements::command(request.route())
-			.unwrap()
 			.workspace
 			.contains(&ManageCustody)
 	);

@@ -3,8 +3,8 @@
 //! observer seat may watch but not speak. Neither may a seat with no name,
 //! because every word in a room is somebody's.
 use super::{
-	Effects, HISTORY_ANSWERED, InvitationKey, LineKey, MAX_AWAY, MAX_ROOM_INVITATIONS, MembershipKey, Refusal, RoomKey,
-	Rooms, UploadKey,
+	Effects, HISTORY_ANSWERED, InvitationKey, LineKey, MAX_ROOM_INVITATIONS, MembershipKey, Refusal, RoomKey, Rooms,
+	UploadKey,
 	entrance::{Entrance, Gate},
 	notice::Notice,
 	seating::Departure,
@@ -16,7 +16,7 @@ use crate::{
 	room::{
 		carries::Carried,
 		line::{MAX_LINE_BYTES, Posted},
-		membership::{TYPING_CLEAR_MS, TYPING_REPEAT_MS},
+		membership::{TYPING_CLEAR_MS, TYPING_REPEAT_MS, away_refusal},
 		message::{ChangeKind, LineId},
 		place::{Place, ThreadWord},
 		policy::MembershipKind,
@@ -439,17 +439,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	pub fn away_needed(&self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<bool, Refusal> {
 		let (member, _) = speaker(&self.rooms, room, membership)?;
-		if why.encode_utf16().count() > MAX_AWAY {
-			return Err(Refusal::plain("away reason exceeds its limit"));
+		if let Some(refusal) = away_refusal(why) {
+			return Err(Refusal::plain(refusal));
 		}
 		Ok(member.away != why)
 	}
 	pub fn away(&mut self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<Effects<C, R>, Refusal> {
 		let nick = String::from(speaker(&self.rooms, room, membership)?.1);
-		if why.encode_utf16().count() > MAX_AWAY {
-			return Err(Refusal::plain(format!(
-				"an away reason may be at most {MAX_AWAY} characters"
-			)));
+		if let Some(refusal) = away_refusal(why) {
+			return Err(Refusal::plain(refusal));
 		}
 		let held = live(&mut self.rooms, room)?;
 		let member = held.member_mut(membership).ok_or_else(ended)?;

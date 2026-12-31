@@ -406,26 +406,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some(room) = self.rooms.get(&entrance.room) {
 			return room.name.clone();
 		}
-		let Some(durable) = &entrance.durable else {
-			return String::new();
-		};
-		match authority.managed_room(durable) {
-			Some(managed) => managed.name.clone(),
-			None if RecoveryKey::accepts(durable) => String::new(),
-			None => durable.clone(),
-		}
+		(entrance.durable.as_deref()).map_or_else(String::new, |durable| authority.recorded(durable).0.into())
 	}
 	pub fn policy(&self, entrance: &Entrance, authority: &Authority) -> RoomPolicy {
 		if let Some(room) = self.rooms.get(&entrance.room) {
 			return room.policy;
 		}
-		let Some(durable) = &entrance.durable else {
-			return RoomPolicy::Open;
-		};
-		match authority.managed_room(durable) {
-			Some(managed) => managed.policy,
-			None if RecoveryKey::accepts(durable) => RoomPolicy::Private,
-			None => RoomPolicy::Open,
-		}
+		(entrance.durable.as_deref()).map_or(RoomPolicy::Open, |durable| authority.recorded(durable).1)
 	}
 }

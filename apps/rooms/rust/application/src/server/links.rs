@@ -363,6 +363,16 @@ impl Authority {
 	pub fn managed_room(&self, id: &str) -> Option<&Managed> {
 		self.managed.get(&fold(id))
 	}
+	/// What the room filed under `durable` is called, and its policy: a
+	/// managed room's own, private with no name left for any other recovery
+	/// key, and otherwise open under the name itself.
+	pub fn recorded<'a>(&'a self, durable: &'a str) -> (&'a str, RoomPolicy) {
+		match self.managed_room(durable) {
+			Some(managed) => (&managed.name, managed.policy),
+			None if RecoveryKey::accepts(durable) => ("", RoomPolicy::Private),
+			None => (durable, RoomPolicy::Open),
+		}
+	}
 	/// Every name this server holds something under: a published room link,
 	/// a revoked one that still keeps its place, an issued moderator or
 	/// manager link, a managed room record, or a remembered subject. The

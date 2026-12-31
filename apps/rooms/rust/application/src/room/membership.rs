@@ -137,3 +137,9 @@ impl<C> Membership<C> {
 
 /// Maximum UTF-16 length of a member's away reason across room adapters.
 pub const MAX_AWAY: usize = 120;
+
+/// Why `why` may not be an away reason, or none when it may.
+pub fn away_refusal(why: &str) -> Option<alloc::string::String> {
+	(why.encode_utf16().count() > MAX_AWAY)
+		.then(|| alloc::format!("an away reason may be at most {MAX_AWAY} characters"))
+}

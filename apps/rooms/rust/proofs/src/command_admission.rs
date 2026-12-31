@@ -86,10 +86,8 @@ pub fn run() {
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
 		assert!(matches!(Request::parse(&args).unwrap().route(), Route::Effect(_)));
 	}
-	for name in ["linkRoom", "unknown"] {
-		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];
-		assert!(matches!(Request::parse(&args), Err(Refusal::Unknown)));
-	}
+	let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text("unknown".into())];
+	assert!(matches!(Request::parse(&args), Err(Refusal::Unknown)));
 	let drops = std::rc::Rc::new(std::cell::Cell::new(0));
 	let args = [
 		Arg::Text("op".into()),

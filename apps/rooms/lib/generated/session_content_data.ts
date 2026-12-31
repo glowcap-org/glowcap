@@ -349,7 +349,6 @@ export const SESSION_COMMAND_REQUIREMENTS = {
 		"targets": ["exactRoomIssue"],
 		"workspace": ["interactWorkspace", "manageCustody"],
 	},
-	"linkRoom": null,
 	"takeRoomModerator": {
 		"conditional": [],
 		"targets": ["savedRoomRole"],

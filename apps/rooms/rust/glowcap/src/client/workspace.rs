@@ -4,7 +4,7 @@ use super::{Client, Deadline, Error};
 use glowcap::{Argument, Ref, loam};
 use rooms_application::{
 	content::session::{
-		custody, requirements,
+		custody,
 		workspace::{self, Intent},
 	},
 	session::command::Request,
@@ -367,9 +367,6 @@ impl<D: Deadline + Clone> Workspace<D> {
 	) -> Result<Command<D>, Error> {
 		let request =
 			Request::from_parts(operation, base, name, arguments).map_err(|error| loam::refusal(error.to_string()))?;
-		if requirements::command(request.route()).is_none() {
-			return Err(loam::refusal("retired session command").into());
-		}
 		let canonical = request
 			.canonical()
 			.map_err(|_| loam::refusal("invalid canonical session command"))?;

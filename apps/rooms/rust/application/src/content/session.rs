@@ -107,15 +107,6 @@ impl Group {
 			Self::Custody => "Running the workspace",
 		}
 	}
-	pub fn matching(self, terms: &Terms) -> Option<Preset> {
-		Preset::ALL.iter().copied().find(|p| {
-			p.group() == self
-				&& self
-					.fields()
-					.iter()
-					.all(|field| terms.permissions().contains(field) == p.values().contains(field))
-		})
-	}
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]

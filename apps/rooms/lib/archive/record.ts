@@ -193,7 +193,7 @@ export function parseArchiveRecord(raw: unknown): ArchiveRecord {
 		};
 	}
 	if (raw[0] === "line") {
-		if (raw.length < 14 || raw.length > 17) throw new Error("an archive line row has the wrong shape");
+		if (raw.length < 15 || raw.length > 17) throw new Error("an archive line row has the wrong shape");
 		const conversationKind = raw[4];
 		if (conversationKind !== "room" && conversationKind !== "direct") {
 			throw new Error("an archive line needs a conversation kind");
@@ -206,7 +206,7 @@ export function parseArchiveRecord(raw: unknown): ArchiveRecord {
 		if (state === "withdrawn" && text !== "") throw new Error("a withdrawn archive line must erase its text");
 		if (typeof raw[9] !== "boolean") throw new Error("an archive line needs its local direction");
 		const attachments = parseArchivedAttachments(raw[13]);
-		const previewUrls = raw.length >= 15 ? parseArchivePreviewUrls(raw[14]) : [];
+		const previewUrls = parseArchivePreviewUrls(raw[14]);
 		// The links slot is null when only the filing follows it.
 		if (raw.length === 16 && raw[15] === null) {
 			throw new Error("an archive line row writes null links only before a filing");

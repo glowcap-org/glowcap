@@ -87,9 +87,8 @@ pub const fn room_profile(kind: MemberKind) -> Permission {
 	}
 }
 
-/// Exhaustive over the same enums used by Route::parse. LinkRoom is a plan
-/// builder operation and is absent from the dispatched grammar.
-pub const fn command(route: Route) -> Option<Requirements> {
+/// Exhaustive over the same enums used by Route::parse.
+pub const fn command(route: Route) -> Requirements {
 	use Target::*;
 	let (workspace, targets, conditional): (&'static [Permission], &'static [Target], &'static [Conditional]) =
 		match route {
@@ -141,7 +140,6 @@ pub const fn command(route: Route) -> Option<Requirements> {
 				| results::Command::TakeRoomManager => (&[InteractWorkspace, ManageCustody], &[SavedRoomRole], &[]),
 				results::Command::EnsureRoomLink => (&[InteractWorkspace, ManageCustody], &[ExactRoomIssue], &[]),
 				results::Command::OpenManagedRoom => (&[InteractWorkspace, ManageCustody], &[DirectoryCreation], &[]),
-				results::Command::LinkRoom => return None,
 			},
 			Route::Effect(effect) => match effect {
 				Effect::EnterRoom => (&[InteractWorkspace], &[DirectoryAdmission], &[]),
@@ -176,5 +174,5 @@ pub const fn command(route: Route) -> Option<Requirements> {
 				Effect::Operator | Effect::Operations => (&[InteractWorkspace, UseOperations], &[Operator], &[]),
 			},
 		};
-	Some(required(workspace, targets, conditional))
+	required(workspace, targets, conditional)
 }

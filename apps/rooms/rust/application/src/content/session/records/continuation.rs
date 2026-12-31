@@ -196,19 +196,6 @@ impl Custody {
 			.collect()
 	}
 
-	pub fn insert(
-		&mut self,
-		key: Key,
-		peer: Peer,
-		route: Route,
-		conversation: Id,
-		current: Credential,
-		now: u64,
-	) -> Result<(), Refusal> {
-		self.insert_if_new(key, peer, route, conversation, current, now)
-			.map(|_| ())
-	}
-
 	/// An exact replay has already committed and needs no graph replacement.
 	pub fn insert_if_new(
 		&mut self,

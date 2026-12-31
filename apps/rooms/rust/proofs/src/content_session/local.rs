@@ -19,10 +19,7 @@ fn gesture(
 	wire.extend(args.iter().map(|s| Arg::Text((*s).into())));
 	let request = Request::parse(&wire).unwrap();
 	assert!(gestures::recognizes(request.route()));
-	assert_eq!(
-		requirements::command(request.route()).unwrap().targets.is_empty(),
-		!targeted
-	);
+	assert_eq!(requirements::command(request.route()).targets.is_empty(), !targeted);
 	let mut candidate = current.clone();
 	gestures::apply(&request, &mut candidate, &mut custody::Custody::<References>::default())?;
 	Ok(candidate)

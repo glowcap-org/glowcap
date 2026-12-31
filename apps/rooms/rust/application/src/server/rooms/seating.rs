@@ -7,13 +7,9 @@ use super::{
 	state::Member,
 };
 use crate::{
-	directory::{Event, RoomChange, creation::RecoveryKey},
+	directory::{Event, RoomChange},
 	failure::FailureCode,
-	room::{
-		carries::Carries,
-		inbox::requested_nick,
-		policy::{MembershipKind, RoomPolicy},
-	},
+	room::{carries::Carries, inbox::requested_nick, policy::MembershipKind},
 	server::{directory::Directory, links::Authority},
 };
 use alloc::{format, string::String};
@@ -75,16 +71,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			let Some(fresh) = fresh else {
 				return Err(refuse(Refusal::plain("a durable room needs a fresh identity")));
 			};
-			let managed = authority.managed_room(durable);
-			let opaque = RecoveryKey::accepts(durable);
-			let (name, policy) = match managed {
-				Some(managed) => (managed.name.clone(), managed.policy),
-				None if opaque => (String::new(), RoomPolicy::Private),
-				None => (durable.into(), RoomPolicy::Open),
-			};
+			let (name, policy) = authority.recorded(durable);
 			let subject = authority.subject(durable).cloned().unwrap_or_default();
 			let room = match self.make_room(
-				&name,
+				name,
 				entrance.room.clone(),
 				policy,
 				connection,

@@ -146,11 +146,9 @@ fn wire_previews() {
 	unrelated[14] = Arg::List(vec![Arg::Text("https://other.example/".into())]);
 	assert!(protocol::record(&&Arg::List(unrelated)).is_err());
 
-	let mut prior_shape = output::record::<Args>(&selected);
-	prior_shape.pop();
-	let prior_shape = Arg::List(prior_shape);
-	let restored = protocol::record(&&prior_shape).unwrap();
-	assert!(matches!(restored.body(), Body::Line { previews, .. } if previews.is_empty()));
+	let mut short = output::record::<Args>(&selected);
+	short.pop();
+	assert!(protocol::record(&&Arg::List(short)).is_err());
 }
 fn wire_links() {
 	let links = crate::line_links();

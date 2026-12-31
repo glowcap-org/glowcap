@@ -26,9 +26,12 @@ fn tuple(text: &mut String, name: &str, words: impl IntoIterator<Item = impl AsR
 /// The words the operator's lists are filtered by, and what marks a room chosen
 /// only while nobody is in it.
 fn operator_words(text: &mut String) {
-	use server::operations::operator::{ONLY_EMPTY, REFERENCE_KINDS, ReferenceKind, filter};
-	tuple(text, "OPERATOR_VISIBILITIES", filter::VISIBILITIES);
-	tuple(text, "OPERATOR_ROOM_KINDS", filter::ROOM_KINDS);
+	use server::operations::{
+		faces::Visibility,
+		operator::{ONLY_EMPTY, REFERENCE_KINDS, ReferenceKind, filter, rows::RoomKind},
+	};
+	tuple(text, "OPERATOR_VISIBILITIES", Visibility::ALL.map(Visibility::name));
+	tuple(text, "OPERATOR_ROOM_KINDS", RoomKind::ALL.map(RoomKind::name));
 	tuple(text, "OPERATOR_OCCUPANCY", filter::OCCUPANCY);
 	tuple(
 		text,

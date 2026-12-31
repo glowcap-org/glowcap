@@ -294,7 +294,7 @@ impl Trace {
 		}
 		if let Err(cause) = self.trace_host.close(glowcap::PendingWork::Cancel).await {
 			self.feed.borrow().report.clone()(Notice::Trouble {
-				source: "closing the trace trace host".into(),
+				source: "closing the trace host".into(),
 				reason: cause.to_string(),
 			});
 		}

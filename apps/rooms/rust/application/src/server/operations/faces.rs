@@ -5,7 +5,6 @@
 //! so one page cannot call a room `design` while the other calls it by its
 //! durable key.
 use crate::{
-	directory::creation::RecoveryKey,
 	room::authority::Kind,
 	server::{
 		links::Authority,
@@ -25,11 +24,18 @@ pub enum Visibility {
 	Private,
 }
 impl Visibility {
+	pub const ALL: [Self; 2] = [Self::Listed, Self::Private];
+	pub fn parse(name: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|visibility| visibility.name() == name)
+	}
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Listed => "listed",
 			Self::Private => "private",
 		}
+	}
+	const fn of(listed: bool) -> Self {
+		if listed { Self::Listed } else { Self::Private }
 	}
 }
 
@@ -41,25 +47,24 @@ pub struct LinkFace {
 	pub visibility: Visibility,
 }
 
+/// What the room filed under `name` is called and whether it is listed, as it
+/// runs now or as the server document records it.
+fn face<'a>(live: Option<&RoomFace<'a>>, authority: &'a Authority, name: &'a str) -> (&'a str, bool) {
+	live.map_or_else(
+		|| {
+			let (label, policy) = authority.recorded(name);
+			(label, policy.is_listed())
+		},
+		|room| (room.name, room.listed),
+	)
+}
+
 pub fn link_face<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Authority, name: &str) -> LinkFace {
-	let live = live_room(rooms, name);
-	let managed = authority.managed_room(name);
-	let private = match (&live, managed) {
-		(Some(live), _) => !live.listed,
-		(None, Some(managed)) => !managed.policy.is_listed(),
-		(None, None) => RecoveryKey::accepts(name),
-	};
+	let (label, listed) = face(live_room(rooms, name).as_ref(), authority, name);
 	LinkFace {
 		name: name.into(),
-		label: live
-			.map(|live| live.name.to_string())
-			.or_else(|| managed.map(|managed| managed.name.clone()))
-			.unwrap_or_else(|| if private { String::new() } else { name.into() }),
-		visibility: if private {
-			Visibility::Private
-		} else {
-			Visibility::Listed
-		},
+		label: label.into(),
+		visibility: Visibility::of(listed),
 	}
 }
 
@@ -194,31 +199,11 @@ fn row_of(
 	name: &str,
 	expires_in: Option<u64>,
 ) -> StewardshipRow {
-	let managed = authority.managed_room(name);
-	let (label, visibility) = match (live, managed) {
-		(Some(room), _) => (
-			room.name.to_string(),
-			if room.listed {
-				Visibility::Listed
-			} else {
-				Visibility::Private
-			},
-		),
-		(None, Some(managed)) => (
-			managed.name.clone(),
-			if managed.policy.is_listed() {
-				Visibility::Listed
-			} else {
-				Visibility::Private
-			},
-		),
-		(None, None) if RecoveryKey::accepts(name) => (String::new(), Visibility::Private),
-		(None, None) => (name.into(), Visibility::Listed),
-	};
+	let (label, listed) = face(live, authority, name);
 	StewardshipRow {
 		name: name.into(),
-		label,
-		visibility,
+		label: label.into(),
+		visibility: Visibility::of(listed),
 		version: version_of(live, authority, name),
 		steward: if authority.has_steward(name) {
 			link(Kind::Steward, name)

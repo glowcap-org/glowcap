@@ -9,7 +9,7 @@ pub(in crate::session::managed) fn values(args: &[Argument]) -> Vec<Value<'_>> {
 pub(super) fn command_requirement(args: &[Argument], additional: &[Permission]) -> Result<Requirement> {
 	let values = values(args);
 	let request = Request::parse(&values).map_err(|error| loam::refusal(error.to_string()))?;
-	let required = requirements::command(request.route()).ok_or_else(|| refuse("retired session command"))?;
+	let required = requirements::command(request.route());
 	let mut permissions: Vec<_> = required.workspace.iter().map(|permission| permission.key()).collect();
 	for permission in required
 		.conditional

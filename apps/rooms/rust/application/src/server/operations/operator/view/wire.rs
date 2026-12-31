@@ -48,11 +48,7 @@ fn revision(value: &impl ListArgument) -> Result<Revision, Refusal> {
 	)
 }
 fn visibility(value: &impl ListArgument) -> Result<Visibility, Refusal> {
-	match value.text() {
-		Some("listed") => Ok(Visibility::Listed),
-		Some("private") => Ok(Visibility::Private),
-		_ => Err(Refusal::Kind),
-	}
+	value.text().and_then(Visibility::parse).ok_or(Refusal::Kind)
 }
 pub(crate) fn list<A: ListArgument, T, const N: usize>(
 	value: &A,
@@ -108,14 +104,7 @@ fn room<A: ListArgument>(value: &A) -> Result<Room, Refusal> {
 	}
 	Ok(Room {
 		id: text(&id)?,
-		kind: match kind.text() {
-			Some("local") => RoomKind::Local,
-			Some("private") => RoomKind::Private,
-			Some("peered") => RoomKind::Peered,
-			Some("pending-peered") => RoomKind::PendingPeered,
-			Some("irc") => RoomKind::Irc,
-			_ => return Err(Refusal::Kind),
-		},
+		kind: kind.text().and_then(RoomKind::parse).ok_or(Refusal::Kind)?,
 		name: text(&name)?,
 		origin: text(&origin)?,
 		proof: match proof.text() {

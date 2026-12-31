@@ -4,7 +4,7 @@
 //! the history restored from disk, the listeners restored from the operator's
 //! kept intent, and the loop that serves partners, runs the work the verbs
 //! queued, changes durable authority one job at a time, and keeps the clocks
-//! that expire signaling exchanges, quiet uploads and empty private rooms.
+//! that expire signaling exchanges, quiet uploads and empty rooms.
 use super::{
 	authority, behavior,
 	config::Config,

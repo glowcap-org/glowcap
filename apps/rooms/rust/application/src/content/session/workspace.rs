@@ -38,6 +38,7 @@ pub use direct::{
 };
 pub use inbox::InboxSelection;
 pub use nickname::RoomNickname;
+pub(super) use rows::entrance;
 pub use rows::{Directory, PostedLine, PublicEntry, Room, WayIn};
 pub use thread_drafts::{Full as ThreadDraftsFull, ThreadDraft, ThreadDrafts};
 

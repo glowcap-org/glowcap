@@ -14,7 +14,7 @@ fn apply(
 	wire.extend(args.iter().map(|s| Arg::Text((*s).into())));
 	let request = Request::parse(&wire).unwrap();
 	assert!(local::recognizes(request.route()));
-	assert!(requirements::command(request.route()).unwrap().targets.is_empty());
+	assert!(requirements::command(request.route()).targets.is_empty());
 	local::apply(&request, intent, custody)
 }
 fn populate(intent: &workspace::Intent) -> custody::Custody<References> {

@@ -50,6 +50,12 @@ const presets: readonly PresetChoice[] = Object.entries(SESSION_CONTENT.presets)
 	description: preset.description,
 	values: preset.values,
 }));
+/** The preset a group's permissions amount to, if they are exactly one. */
+const presetOf = (group: Group, values: readonly RoomsPermission[]): PresetChoice | undefined =>
+	presets.find((preset) =>
+		preset.group === group &&
+		fieldsOf(group).every((field) => values.includes(field) === preset.values.includes(field))
+	);
 /** The group's question lays out one row per answer, plus the custom one. */
 type QuestionStyle = CSSProperties & Record<"--answers" | "--rows", number>;
 
@@ -61,10 +67,7 @@ export function permissionSummary(values: readonly RoomsPermission[]): string[] 
 	for (const group of groups) {
 		const held = fieldsOf(group).filter((field) => values.includes(field));
 		if (held.length === 0) continue;
-		const preset = presets.find((candidate) =>
-			candidate.group === group && candidate.values.length === held.length &&
-			held.every((field) => candidate.values.includes(field))
-		);
+		const preset = presetOf(group, values);
 		if (preset != null) said.push(preset.label);
 		else said.push(...held.map(nameOf));
 	}
@@ -119,11 +122,8 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 		<>
 			<div className="permission-groups">
 				{groups.map((group) => {
-					const fields = fieldsOf(group);
 					const candidates = presets.filter((preset) => preset.group === group);
-					const match = candidates.find((preset) =>
-						fields.every((field) => value.includes(field) === preset.values.includes(field))
-					);
+					const match = presetOf(group, value);
 					const style: QuestionStyle = {
 						"--answers": candidates.length + 1,
 						"--rows": candidates.length + 2,
@@ -154,7 +154,9 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 												onChange={() => {
 													setCustom((prior) => ({ ...prior, [group]: false }));
 													onChange([
-														...value.filter((permission) => !fields.includes(permission)),
+														...value.filter((permission) =>
+															!fieldsOf(group).includes(permission)
+														),
 														...values,
 													]);
 												}}
@@ -188,7 +190,7 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 									</Choice>
 									{customizing && (
 										<div className="permission-picks" data-arrival="rise">
-											{fields.map(checkRow)}
+											{fieldsOf(group).map(checkRow)}
 										</div>
 									)}
 								</div>

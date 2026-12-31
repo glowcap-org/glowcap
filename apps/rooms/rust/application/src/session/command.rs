@@ -98,11 +98,7 @@ impl Route {
 			return Some(Self::Workspace(command));
 		}
 		if let Some(command) = parse(name) {
-			// The shared plan builder also accepts linkRoom; the session command
-			// dispatcher exposes ensureRoomLink for this operation.
-			if command != results::Command::LinkRoom {
-				return Some(Self::Result(command));
-			}
+			return Some(Self::Result(command));
 		}
 		parse(name).map(Self::Effect)
 	}

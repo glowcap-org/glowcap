@@ -204,9 +204,7 @@ fn command_class(route: Route) -> Option<Class> {
 			| Effect::Operations => None,
 		},
 		Route::Result(command) => match command {
-			results::Command::OpenManagedRoom | results::Command::EnsureRoomLink | results::Command::LinkRoom => {
-				Some(Class::Create)
-			}
+			results::Command::OpenManagedRoom | results::Command::EnsureRoomLink => Some(Class::Create),
 			results::Command::TakeRoomLink
 			| results::Command::TakeRoomModerator
 			| results::Command::TakeRoomManager => Some(Class::Read),

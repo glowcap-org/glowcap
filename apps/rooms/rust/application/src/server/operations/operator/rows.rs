@@ -61,6 +61,10 @@ pub enum RoomKind {
 }
 
 impl RoomKind {
+	pub const ALL: [Self; 5] = [Self::Local, Self::Private, Self::Peered, Self::PendingPeered, Self::Irc];
+	pub fn parse(name: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|kind| kind.name() == name)
+	}
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Local => "local",
