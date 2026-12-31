@@ -97,12 +97,16 @@ export function parkActions(host: ActionHost): Parked {
 		} catch (error) {
 			return { actions: parked, yielded: false, failure: { error } };
 		}
-		let action: HostAction;
+		// Once popped, a record cannot be retried. Decoding it and
+		// resolving its original session belong to that one action.
 		try {
-			action = decodeHostAction(record);
+			const action = decodeHostAction(record);
+			if (action.kind === HOST_ACTION_RESUME) return { actions: parked, yielded: true };
+			parked.push(
+				"session" in action ? Object.assign(action, { target: host.getSession(action.session) }) : action,
+			);
 		} catch (error) {
-			// The pop consumed this record. A settlement that cannot be read
-			// still owes its promise an outcome, and that is this refusal.
+			// An unreadable settlement still owes its promise this refusal.
 			const kind = record.getUint32(L.HOST_ACTION_KIND_OFF, true);
 			if (kind === HOST_ACTION_SETTLE || kind === HOST_ACTION_FAIL) {
 				host.settleVow(record.getBigUint64(L.HOST_ACTION_TICKET_OFF, true), {
@@ -110,12 +114,7 @@ export function parkActions(host: ActionHost): Parked {
 				});
 			}
 			host.recordCallerlessBindingFailure("host.action", error);
-			continue;
 		}
-		if (action.kind === HOST_ACTION_RESUME) {
-			return { actions: parked, yielded: true };
-		}
-		parked.push("session" in action ? Object.assign(action, { target: host.getSession(action.session) }) : action);
 	}
 }
 
