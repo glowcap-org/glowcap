@@ -34,6 +34,8 @@ import tomllib
 import zipfile
 from pathlib import Path
 
+from loopback_http import LoopbackHTTPServer
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "ci"))
 from github_release import verify_binding_files  # noqa: E402
@@ -347,7 +349,7 @@ def typescript_http_consumer(work, env):
         def log_message(self, *_):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(packages)))
+    server = LoopbackHTTPServer(functools.partial(Handler, directory=str(packages)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:

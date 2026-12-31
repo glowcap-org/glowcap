@@ -27,6 +27,7 @@ import tomllib
 from pathlib import Path
 
 from binding_packages import ROOT, verify_license
+from loopback_http import LoopbackHTTPServer
 
 TARGET = "wasm32-freestanding"
 RUST_TARGET = "wasm32-unknown-unknown"
@@ -143,7 +144,7 @@ def prove(directory, work):
         def log_message(self, *_):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(mirror)))
+    server = LoopbackHTTPServer(functools.partial(Handler, directory=str(mirror)))
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     cache = work / "cache"

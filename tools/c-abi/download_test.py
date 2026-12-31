@@ -17,10 +17,12 @@ import tempfile
 import threading
 import time
 import unittest
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools/check"))
+from loopback_http import LoopbackHTTPServer  # noqa: E402
 
 
 def direct_downloaders(case, work, env, url, destination, *, stall_seconds):
@@ -174,7 +176,7 @@ Deno.FsFile.prototype.tryLockSync = function(exclusive) {
 };
 console.log(libPath("glowcap_ocapn"));
 """
-        with tempfile.TemporaryDirectory() as temporary, ThreadingHTTPServer(("127.0.0.1", 0), Mirror) as server:
+        with tempfile.TemporaryDirectory() as temporary, LoopbackHTTPServer(Mirror) as server:
             cache = Path(temporary)
             env = dict(
                 os.environ,
@@ -248,7 +250,7 @@ console.log(libPath("glowcap_ocapn"));
             def log_message(self, *_):
                 pass
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Mirror)
+        server = LoopbackHTTPServer(Mirror)
         thread = threading.Thread(target=functools.partial(server.serve_forever, poll_interval=0.01))
         thread.start()
         try:
@@ -335,7 +337,7 @@ console.log(libPath("glowcap_ocapn"));
             def log_message(self, *_):
                 pass
 
-        server = ThreadingHTTPServer(("127.0.0.1", 0), Silent)
+        server = LoopbackHTTPServer(Silent)
         server.daemon_threads = True
         thread = threading.Thread(target=functools.partial(server.serve_forever, poll_interval=0.01))
         thread.start()
