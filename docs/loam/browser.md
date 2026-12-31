@@ -4,6 +4,7 @@ description: How Rust stores Loam resources in the browser with IndexedDB so the
 audience: human
 sources:
   - resource: /bindings/rust/src/loam/
+  - resource: /src/c_abi/loam/supplied_size.zig
   - resource: /apps/rooms/rust/browser/src/storage/
 ---
 

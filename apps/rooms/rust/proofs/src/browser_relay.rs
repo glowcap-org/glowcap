@@ -1,5 +1,5 @@
 //! Rust relay profiles over the actual Rooms web server's rendezvous service.
-use glowcap::{Argument, HintValue, Host, Locator, PendingWork, browser::relay};
+use glowcap::{Argument, HintValue, Locator, PendingWork, browser::relay};
 use rooms_browser::{ice, platform::Platform, transport};
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
@@ -53,12 +53,12 @@ pub async fn rooms_browser_relay_contract(
 	register: String,
 	profile: String,
 	registered: js_sys::Promise,
-) {
+) -> String {
 	super::install_panic_hook();
 	tokio::task::LocalSet::new()
 		.run_until(async move {
-			let caller = Host::with_options(rooms_glowcap::host_options()).unwrap();
-			let receiver = Host::with_options(rooms_glowcap::host_options()).unwrap();
+			let caller = super::browser_memory::host();
+			let receiver = super::browser_memory::host();
 			let ice = ice::Source::new("/ice");
 			let runtime = transport::open_for_proof::<Platform, _>(
 				&caller,
@@ -106,6 +106,7 @@ pub async fn rooms_browser_relay_contract(
 				session.send(&echo, "echo", &payload).await.unwrap(),
 				Argument::List(payload)
 			);
+			let memory = super::browser_memory::exercise(&receiver, &session, &accepted, &echo).await;
 			let callback = accepted.fetch("callback").await.unwrap();
 			assert_eq!(accepted.send(&callback, "call", &[]).await.unwrap(), true.into());
 			drop((echo, callback, accepted, session));
@@ -113,6 +114,7 @@ pub async fn rooms_browser_relay_contract(
 			a.unwrap();
 			b.unwrap();
 			ice.close().await.unwrap();
+			memory
 		})
-		.await;
+		.await
 }

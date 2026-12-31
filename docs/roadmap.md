@@ -92,7 +92,7 @@ A review or an external requirement can still block a small change.
     a store keeps part of its size so it can still delete, revoke and
     collect when it is full. The [limits guide](limits.md) includes the
     small-container run. The [pressure plan](planning/resource-pressure.md)
-    tracks browser flow control, stream shutdown and live Rooms settings.
+    tracks stream shutdown and live Rooms settings.
 11. **A browser store without Rust.** Loam in a browser links through the
     Rust binding, which holds the IndexedDB transaction driver, the rows a
     suspended batch waits on and the Web Lock. Loam already decides when

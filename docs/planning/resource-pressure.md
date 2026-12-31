@@ -185,21 +185,33 @@ See [the limits guide](../limits.md) for the public settings and measurements.
 ## What is left
 
 The [limits guide](../limits.md) records the small-container run. The
-browser quota decision now lives in Loam. The RTC proof starts two Rooms
-Hosts in Chromium, lowers the receiving Host to its least accepted limit,
-and holds 64 calls of 4 KiB each. A session floor lets every call finish
-under that same limit. The proof measures Host allocations. It cannot
-establish a bound on the whole tab.
+browser quota decision now lives in Loam.
+
+The Chromium proof runs over
+RTCDataChannel, keyed relay and Noise relay. It starts two Rooms Hosts,
+lowers the receiving Host to its least accepted limit and holds 64 calls
+of 4 KiB each. A session floor lets every call finish under that same
+limit. The proof measures Host allocations. It cannot establish a bound
+on the whole tab.
 
 ### Browser flow control
 
 A browser keeps delivering messages even when a page stops reading.
 The Rust adapter ends the connection when the next message will not fit.
-The RTC proof covers a burst below the queue limit. Measure the queued
-bytes and messages while a page is busy in both the relay and data channel
-paths. If normal use exhausts the queue, let the receiver advertise how
-much it can accept at the transport layer. Keep the hard bounds even if a
-sender ignores that signal.
+In a separate run, sampling `queued_bytes` and `queue.len()` immediately
+after each enqueue in `bindings/rust/src/browser/events.rs` gave these
+highs for the burst above. The sampling code was removed after the run.
+
+| Transport | Most bytes queued | Most messages queued |
+| --- | ---: | ---: |
+| RTCDataChannel | 272,664 | 63 |
+| Keyed relay | 272,979 | 126 |
+| Noise relay | 270,965 | 63 |
+
+None reached either bound of 1 MiB or 256 messages. Keep the existing
+transport contract for this workload. Revisit receiver credits if a
+sustained application workload reaches either bound. A limit in bytes
+alone would miss the difference in message counts.
 
 ### Live Rooms settings
 

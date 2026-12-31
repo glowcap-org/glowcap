@@ -66,8 +66,8 @@ pub async fn rooms_browser_rtc_contract(left: RtcDataChannel, right: RtcDataChan
 	super::install_panic_hook();
 	tokio::task::LocalSet::new()
 		.run_until(async move {
-			let caller = Host::with_options(rooms_glowcap::host_options()).unwrap();
-			let server = Host::with_options(rooms_glowcap::host_options()).unwrap();
+			let caller = super::browser_memory::host();
+			let server = super::browser_memory::host();
 			rtc_sessions(
 				caller,
 				server,
@@ -80,13 +80,6 @@ pub async fn rooms_browser_rtc_contract(left: RtcDataChannel, right: RtcDataChan
 }
 
 async fn rtc_sessions(caller: Host, server: Host, left: glowcap::Channel, right: glowcap::Channel) -> String {
-	// The same profile and initial memory policy as the shipped attached Host.
-	rooms_glowcap::MemoryCeiling::default()
-		.start(&caller, rooms_glowcap::Service::Browser)
-		.unwrap();
-	rooms_glowcap::MemoryCeiling::default()
-		.start(&server, rooms_glowcap::Service::Browser)
-		.unwrap();
 	server
 		.publish("echo", || Box::new(|_, args| Ok(Argument::List(args.to_vec()))))
 		.unwrap();
@@ -151,8 +144,8 @@ pub async fn rooms_browser_rtc_peer_contract() {
 	super::install_panic_hook();
 	tokio::task::LocalSet::new()
 		.run_until(async {
-			let caller = Host::with_options(rooms_glowcap::host_options()).unwrap();
-			let server = Host::with_options(rooms_glowcap::host_options()).unwrap();
+			let caller = super::browser_memory::host();
+			let server = super::browser_memory::host();
 			let config = web_sys::RtcConfiguration::new();
 			let left = browser::RtcPeer::new(&caller, browser::RtcRole::Offerer, &config).unwrap();
 			let right = browser::RtcPeer::new(&server, browser::RtcRole::Answerer, &config).unwrap();

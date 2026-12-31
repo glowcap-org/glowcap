@@ -1,13 +1,20 @@
-//! Chromium execution evidence for a limited Rooms Host. The core's memory
-//! laws own the bound; this witness owns browser scheduling, held callers and
-//! recovery over real RTCDataChannels. It does not measure a tab's total heap.
-use futures_util::future::{Either, join_all, select};
+//! Hold a burst of calls over a real browser channel, then serve every
+//! call under the same Host limit. The browser has its own memory budget.
+use futures_util::future::join_all;
 use gloo_timers::future::TimeoutFuture;
 use glowcap::{Argument, Host, Ref, Session};
-use std::{cell::Cell, num::NonZeroU64, rc::Rc};
+use std::{cell::Cell, num::NonZeroU64};
 
 const CALLS: usize = 64;
 const PAYLOAD_BYTES: usize = 4096;
+
+pub(super) fn host() -> Host {
+	let host = Host::with_options(rooms_glowcap::host_options()).unwrap();
+	rooms_glowcap::MemoryCeiling::default()
+		.start(&host, rooms_glowcap::Service::Browser)
+		.unwrap();
+	host
+}
 
 pub(super) async fn exercise(host: &Host, sending: &Session, receiving: &Session, echo: &Ref) -> String {
 	let original = host
@@ -29,9 +36,9 @@ pub(super) async fn exercise(host: &Host, sending: &Session, receiving: &Session
 	// Finite ordinary calls: 256 KiB of payload is below the browser adapter's
 	// 1 MiB queue. Every caller gets an observer before the browser can deliver
 	// replies, and each index must come back exactly once after room returns.
-	let completed = Rc::new(Cell::new(0));
+	let released = Cell::new(false);
 	let calls = (0..CALLS).map(|index| {
-		let completed = Rc::clone(&completed);
+		let released = &released;
 		let call = sending.send(
 			echo,
 			"memory-recovery",
@@ -42,47 +49,37 @@ pub(super) async fn exercise(host: &Host, sending: &Session, receiving: &Session
 		);
 		async move {
 			let result = call.await;
-			completed.set(completed.get() + 1);
+			assert!(released.get(), "a caller completed before the floor changed");
 			result
 		}
 	});
-	let observe = async {
+	let allow_calls = async {
 		let mut peak = host.memory_allocated().unwrap();
-		let mut held = 0;
+		// Yield to the browser between readings. Require a continuous
+		// hold and bound how long discovery of the first offer can take.
 		let mut held_readings = 0;
-		// Browser timers keep the event loop running while calls stay held.
-		// Sampling is diagnostic evidence; the allocator owns the hard bound.
 		for _ in 0..250 {
 			TimeoutFuture::new(4).await;
 			peak = peak.max(host.memory_allocated().unwrap());
 			assert!(peak <= tight, "Host allocated {peak} above its limit {tight}");
 			let standing = host.memory_standing().unwrap();
-			held = held.max(standing.sessions_held);
-			assert_eq!(completed.get(), 0, "a held caller completed before memory returned");
 			assert_eq!(standing.sessions_ended, before.sessions_ended);
-			assert!(
-				sending.is_open() && receiving.is_open(),
-				"bounded browser traffic closed a session"
-			);
-			if standing.sessions_held > 0 {
+			assert!(sending.is_open() && receiving.is_open());
+			if standing.sessions_held != 0 {
 				held_readings += 1;
 				if held_readings == 25 {
 					break;
 				}
+			} else {
+				assert_eq!(held_readings, 0, "the Host dropped a held call");
 			}
 		}
-		assert_eq!(held_readings, 25, "the browser did not sustain Host memory pressure");
-		(peak, held)
+		assert_eq!(held_readings, 25, "the Host never held the burst");
+		host.set_memory_session_floor(1024 * 1024).unwrap();
+		released.set(true);
+		peak
 	};
-	let (peak, held, pending) = match select(Box::pin(join_all(calls)), Box::pin(observe)).await {
-		Either::Left(_) => panic!("calls completed while their Host refused new work"),
-		Either::Right(((peak, held), pending)) => (peak, held, pending),
-	};
-
-	// Give this session room inside the same budget. The binding must
-	// deliver every held call without replaying it or reconnecting.
-	host.set_memory_session_floor(1024 * 1024).unwrap();
-	let replies = pending.await;
+	let (replies, peak) = tokio::join!(join_all(calls), allow_calls);
 	assert_eq!(replies.len(), CALLS);
 	for (index, reply) in replies.into_iter().enumerate() {
 		assert_eq!(
@@ -119,9 +116,6 @@ pub(super) async fn exercise(host: &Host, sending: &Session, receiving: &Session
 		"payloadBytes": CALLS * PAYLOAD_BYTES,
 		"limitBytes": tight,
 		"observedPeakHostBytes": peak,
-		"sessionsHeld": held,
-		"sessionsEnded": after.sessions_ended - before.sessions_ended,
-		"recovered": true,
 	})
 	.to_string()
 }

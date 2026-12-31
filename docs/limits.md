@@ -1,6 +1,6 @@
 ---
 type: static
-description: The two numbers that keep a glowcap program inside its memory and its disk, and what each refusal means.
+description: How to size a Host and a store, what each limit covers, and how to handle a refusal.
 audience: human
 sources:
   - resource: /src/driver/core/host/memory/limits.zig
@@ -12,6 +12,8 @@ sources:
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
   - resource: /src/c_abi/loam/supplied_size.zig
+  - resource: /apps/rooms/rust/glowcap/src/resources.rs
+  - resource: /bindings/rust/src/browser/events.rs
   - resource: /examples/zig/08_two_limits.zig
   - resource: /examples/zig/09_log_window.zig
   - resource: /bench/memory_limit_bench.zig
@@ -68,8 +70,8 @@ can wait if other sessions hold the space needed to open its record.
 A browser can keep delivering messages after the Host stops reading.
 The Rust adapter bounds the queue for each WebSocket and data channel.
 If the next message would exceed the byte or message limit, the adapter
-closes the connection. A Host limit alone
-cannot slow that sender or bound the browser process.
+closes the connection. A Host limit alone cannot slow that sender or
+bound the browser process.
 
 | What happens | What the program sees | What to do |
 | --- | --- | --- |

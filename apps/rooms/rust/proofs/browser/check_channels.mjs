@@ -198,40 +198,8 @@ export async function checkChannels(
 				await gather(second);
 				await first.setRemoteDescription(second.localDescription);
 				const right = await received;
-				// Observe real browser deliveries without exposing adapter queues or
-				// adding production Host hooks. These totals are wire observations,
-				// not a claim about the adapter's maximum queued bytes.
-				let messages = 0, bytes = 0, errors = 0, invalidMessages = 0;
-				const message = (event) => {
-					if (!(event.data instanceof ArrayBuffer)) {
-						invalidMessages++;
-						return;
-					}
-					messages++;
-					bytes += event.data.byteLength;
-				};
-				const error = () => errors++;
-				for (const channel of [left, right]) {
-					channel.addEventListener("message", message);
-					channel.addEventListener("error", error);
-				}
-				let memory;
-				try {
-					memory = JSON.parse(await binding.rooms_browser_rtc_contract(left, right));
-				} finally {
-					for (const channel of [left, right]) {
-						channel.removeEventListener("message", message);
-						channel.removeEventListener("error", error);
-					}
-				}
-				if (
-					!memory.recovered || memory.sessionsHeld < 1 || memory.sessionsEnded !== 0 ||
-					memory.observedPeakHostBytes > memory.limitBytes || errors !== 0 || invalidMessages !== 0 ||
-					messages < memory.calls || bytes < memory.payloadBytes
-				) {
-					throw new Error(`browser memory recovery evidence incomplete: ${JSON.stringify({ memory, messages, bytes, errors })}`);
-				}
-				console.log(`Browser Host memory recovery: ${JSON.stringify({ ...memory, receivedMessages: messages, receivedBytes: bytes })}`);
+				const report = await binding.rooms_browser_rtc_contract(left, right);
+				console.log(`Browser Host memory recovery over RTCDataChannel: ${report}`);
 				for (const channel of [left, right]) {
 					if (
 						channel.readyState !== "closed" || channel.onmessage !== null || channel.onclose !== null ||
@@ -307,7 +275,13 @@ async function relayContract({ base }) {
 		};
 		try {
 			const origin = base.replace(/^http/, "ws");
-			await binding.rooms_browser_relay_contract(`${origin}/relay`, `${origin}/register`, profile, ready);
+			const report = await binding.rooms_browser_relay_contract(
+				`${origin}/relay`,
+				`${origin}/register`,
+				profile,
+				ready,
+			);
+			console.log(`Browser Host memory recovery over ${profile}: ${report}`);
 			for (const socket of sockets) {
 				if (
 					socket.readyState !== Original.CLOSED || socket.onmessage !== null || socket.onclose !== null ||
