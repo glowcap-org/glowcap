@@ -99,8 +99,12 @@ async fn a_failed_action_is_recorded_once_and_stops_no_other_work() {
 					Ok(crate::Argument::Void)
 				})
 				.unwrap();
-			let cancels =
-				[1, 2].map(|ticket| Ok(crate::host_action_gen::HostAction::CancelDial { ticket, route_index: 0 }));
+			let cancels = [1, 2].map(|ticket| {
+				crate::action::Parked::planted(crate::host_action_gen::HostAction::CancelDial {
+					ticket,
+					route_index: 0,
+				})
+			});
 			shared.kicks.planted.borrow_mut().extend(cancels);
 			// Leaves neither action a task to run in.
 			let owned = shared.owned_tasks.replace(usize::MAX);
@@ -169,11 +173,9 @@ async fn a_yielded_drain_observes_a_retry_owed_by_another_drain() {
 		.run_until(async {
 			let host = Host::new_host();
 			let shared = host.shared();
-			shared
-				.kicks
-				.planted
-				.borrow_mut()
-				.push(Ok(crate::host_action_gen::HostAction::Resume));
+			shared.kicks.planted.borrow_mut().push(crate::action::Parked::planted(
+				crate::host_action_gen::HostAction::Resume,
+			));
 			let (first, ()) = tokio::join!(biased; shared.drain(), async {
 				shared.kicks.starved.set(true);
 				assert!(!shared.drain().await.unwrap());

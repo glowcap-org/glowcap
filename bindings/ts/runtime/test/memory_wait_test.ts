@@ -2,6 +2,7 @@
 // input has stayed refused for memory.
 import {
 	DESIGNATOR_SCHEME_KEY,
+	HOST_ACTION_CLOSE,
 	HOST_ACTION_FLUSH,
 	HOST_ACTION_RESUME,
 	HOST_MEMORY_RETRY_MS,
@@ -217,20 +218,26 @@ Deno.test("overlapping drains share one retry after a refused pop", async () => 
 
 Deno.test("the writer clock starts between batches even when the next drain is busy or fails", async () => {
 	const { givenMs, calls } = memoryClock();
+	const ptr = 41n;
 	class BatchHost extends BusyHost {
 		readonly batch = [HOST_ACTION_FLUSH, HOST_ACTION_FLUSH, HOST_ACTION_RESUME];
 		readonly readingsAtFlush: number[] = [];
+		readonly writer = {
+			raw: ptr,
+			requestFlush: () => this.readingsAtFlush.push(givenMs.length),
+		} as unknown as Session;
 
 		override nextAction(out: Uint8Array): number {
 			const kind = this.batch.shift();
 			if (kind == null) return super.nextAction(out);
-			new DataView(out.buffer, out.byteOffset).setUint32(L.HOST_ACTION_KIND_OFF, kind, true);
+			const record = new DataView(out.buffer, out.byteOffset);
+			record.setUint32(L.HOST_ACTION_KIND_OFF, kind, true);
+			L.setPtr(record, L.HOST_ACTION_SESSION_OFF, ptr);
 			return OK;
 		}
 
-		override getSession(ptr: Ptr): Session | undefined {
-			this.readingsAtFlush.push(givenMs.length);
-			return super.getSession(ptr);
+		override getSession(address: Ptr): Session | undefined {
+			return address === ptr ? this.writer : super.getSession(address);
 		}
 	}
 	for (const next of ["busy", "overlap", "failed"]) {
@@ -288,4 +295,59 @@ Deno.test("a take with no memory for a sealed frame is made again, and the sessi
 			await within(Promise.all(served), 2_000, "serve");
 		});
 	});
+});
+
+Deno.test("parked FLUSH and CLOSE stay with their original session when an address is reused", async () => {
+	const ptr = 41n;
+	const host = new class extends Host {
+		readonly batch: number[] = [];
+
+		override nextAction(out: Uint8Array): number {
+			const kind = this.batch.shift();
+			if (kind === undefined) return super.nextAction(out);
+			const record = new DataView(out.buffer);
+			record.setUint32(L.HOST_ACTION_KIND_OFF, kind, true);
+			L.setPtr(record, L.HOST_ACTION_SESSION_OFF, ptr);
+			return OK;
+		}
+	}();
+	const effects: string[] = [];
+	const replacement = {
+		raw: ptr,
+		requestFlush() {
+			effects.push("new flush");
+			return 1;
+		},
+		closeAfterFlush: () => effects.push("new close"),
+	} as unknown as Session;
+	let retired = false;
+	const original = {
+		get raw() {
+			return retired ? 0n : ptr;
+		},
+		requestFlush() {
+			effects.push("old flush");
+			queueMicrotask(() => {
+				retired = true;
+				host.unregisterSession(ptr, original);
+				host.registerSession(ptr, replacement);
+			});
+			return 1;
+		},
+		closeAfterFlush: () => effects.push("old close"),
+	} as unknown as Session;
+	try {
+		host.registerSession(ptr, original);
+		host.batch.push(HOST_ACTION_FLUSH, HOST_ACTION_FLUSH, HOST_ACTION_CLOSE);
+		await host.tryActions();
+		assertDeepEquals(effects, ["old flush"]);
+
+		host.batch.push(HOST_ACTION_FLUSH, HOST_ACTION_CLOSE);
+		await host.tryActions();
+		assertDeepEquals(effects, ["old flush", "new flush", "new close"]);
+	} finally {
+		host.unregisterSession(ptr, original);
+		host.unregisterSession(ptr, replacement);
+		await host.close();
+	}
 });

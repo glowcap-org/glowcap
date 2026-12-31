@@ -72,6 +72,7 @@ Deno.test("a record that cannot be read costs only its own action", () => {
 	const exhausted = new Error("out of memory");
 	let pops = 0;
 	const parked = parkActions({
+		getSession: () => undefined,
 		settleVow: (vow, outcome) => settled.push([vow, "err" in outcome ? outcome.err : null]),
 		recordCallerlessBindingFailure: (_operation, error) => recorded.push(error),
 		nextAction: (out) => {
