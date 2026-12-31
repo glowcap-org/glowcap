@@ -47,6 +47,11 @@ pub fn tableBytes(self: *const Session) usize {
 
 pub fn rowBytes(self: *const Session) usize {
     var total = self.key_arena.queryCapacity() + self.recv_scratch.queryCapacity();
+    // Empty tables can still have large retained backing after a burst.
+    // tableBytes already charged it. No row owns anything in that case.
+    if (self.imported_promises.count() == 0 and self.inbound_answers.len() == 0 and
+        self.detached_inbound_answers == null and self.outbound_answers.len() == 0) return total;
+
     var promises = self.imported_promises.iterator();
     while (promises.next()) |entry| total += listBytes(entry.value_ptr.settling_followers);
 

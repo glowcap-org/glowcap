@@ -440,3 +440,22 @@ law nothing_owed_ends_no_session:
   for +takes: Bool
   for +queue: List<&2, Queued>
   {drain(NoEnding{}, takes, queue) == Kept{NoEnding{}} : Drained}
+
+# A saved slot may now be past the end or name an entirely different
+# action. Only a live effect at that slot can settle the question early.
+def hinted(+queue: List<&2, Queued>, +slot: Nat) -> Bool:
+  match queue slot:
+    case Nil{} _: False{}
+    case DialQueued{} <> _ 0n: False{}
+    case EffectQueued{} <> _ 0n: True{}
+    case _ <> rest 1n+more: hinted(rest, more)
+
+def checked(+found: Bool, fallback: Bool) -> Bool:
+  match found:
+    case True{}: False{}
+    case False{}: fallback
+
+law any_hint_agrees_with_a_full_scan:
+  for +queue: List<&2, Queued>
+  for +slot: Nat
+  {checked(hinted(queue, slot), only_dials(queue)) == only_dials(queue) : Bool}

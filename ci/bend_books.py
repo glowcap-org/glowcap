@@ -168,6 +168,7 @@ INPUTS = (
     "src/c_abi/loam/supplied_size.zig",
     "src/driver/core/crossed_hellos.zig",
     "src/driver/core/dial_plan.zig",
+    "src/driver/core/host/action.zig",
     "src/driver/core/host/frame_room.zig",
     "src/driver/core/host/holdings.zig",
     "src/driver/core/host/memory.zig",

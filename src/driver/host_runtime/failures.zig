@@ -31,7 +31,7 @@ fn latchTerminal(self: *HostRuntime, failure: OperationFailure) void {
     foundation.latchFailure(&self.terminal_failure, failure);
     Internal.clearMemoryDebt(self);
     // The Host is given the time only while the runtime is operational.
-    if (self.core.memory_state.wait == .measuring) self.core.memory_state.wait = .pending;
+    self.core.memory_state.disarm();
     self.resident_retry_due_ms = null;
 }
 

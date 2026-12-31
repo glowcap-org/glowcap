@@ -240,11 +240,23 @@ pub fn liveHead(self: *Host) ?HostAction {
 /// Whether every action still queued is a dial. A dial frees no memory and
 /// a Host that refuses new work refuses it, so it is the one queued action
 /// that cannot be why memory is still held.
-pub fn onlyDialsQueued(self: *const Host) bool {
-    for (self.actions.unpopped()) |action| {
-        if (action != .dial and actionLive(self, action)) return false;
+pub fn onlyDialsQueued(self: *const Host, slot: *usize) bool {
+    // Draining a long dial prefix must not search it once per pop.
+    // Compaction, removal or cancellation can invalidate the hint.
+    // Only a live effect proves we can skip the search.
+    const queued = self.actions.unpopped();
+    const offset = slot.* -| self.actions.head;
+    if (offset < queued.len and blocksEnding(self, &queued[offset])) return false;
+    for (queued, self.actions.head..) |*action, index| {
+        if (!blocksEnding(self, action)) continue;
+        slot.* = index;
+        return false;
     }
     return true;
+}
+
+fn blocksEnding(self: *const Host, action: *const HostAction) bool {
+    return action.* != .dial and actionLive(self, action.*);
 }
 
 /// Whether a queued action still has work behind it. A gift request whose

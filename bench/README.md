@@ -29,6 +29,20 @@ drift during the run lands on both. Read the ratio beside the pairs: a ratio
 inside the spread of the pairs is noise, and a ratio outside it is the claim.
 The base is extracted once under `zig-out/scratch/ab/<rev>` and reused.
 
+## Memory pressure
+
+Run `zig build bench-memory-limit -Doptimize=fast -- --pressure` to see
+how much work a Host does when one read runs out of memory. The same
+read waits among 128, 1,024, 4,096 and 16,384 idle sessions. Each has
+completed its handshake with an in-process partner.
+
+The first two times cover starting the wait and checking it at expiry.
+The benchmark advances the clock without sleeping. The last time covers
+the next action, including choosing a session and starting its close.
+It excludes transport and the caller's eventual release of the session.
+Use `zig build profile-memory-limit -- --pressure` for the instruction
+counts on the smallest case.
+
 ## Session cleanup under load
 
 `zig build callgrind-check` runs in CI alongside Memcheck. One client

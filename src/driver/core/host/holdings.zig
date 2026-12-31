@@ -44,9 +44,10 @@ pub fn underFloor(session: *const HostSession) bool {
 
 /// Only output the Host can release and could put on the wire is evidence.
 pub fn queuedOutput(session: *const HostSession) usize {
-    if (!session.flow.owns_peer or !session.wireLive()) return 0;
+    if (!session.flow.owns_peer) return 0;
     if (session.room.output or session.room.wait.mark(.write_buffer) != .none) return 0;
-    return session.served.port.peer.encodedOutboundBytes();
+    const bytes = session.served.port.peer.encodedOutboundBytes();
+    return if (bytes != 0 and session.wireLive()) bytes else 0;
 }
 
 // One reduction for both the raw size and the size weighted by how long
@@ -121,13 +122,13 @@ pub const Selection = struct {
         };
     }
 
-    pub fn consider(self: *Selection, session: *HostSession, live: bool) void {
+    pub fn consider(self: *Selection, session: *HostSession) void {
         if (self.needed == 0) return;
         const held = sessionHeldBytes(session);
         self.largest.consider(session, held);
-        if (self.gap_limit == 0 or !live) return;
+        if (self.gap_limit == 0) return;
         const old = session.undrained_bytes;
-        if (self.weigh_output and old >= self.needed) {
+        if (self.weigh_output and old >= self.needed and session.canServeInput()) {
             // The prefix is already part of the Peer's outbound charge.
             std.debug.assert(old <= held);
             self.retained.consider(session, @as(u64, held) +| old);

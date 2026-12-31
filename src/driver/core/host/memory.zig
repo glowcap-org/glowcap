@@ -220,7 +220,9 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
 fn endWaitMs(host: *Host, now_ms: i64) i64 {
     const state = &host.memory_state;
     if (state.wait == .idle) {
-        // No session waits for an allocation the limit refused.
+        // After an ending, a retry can still be owed without a new
+        // refusal. Only that retry can start another measurement.
+        if (state.held != 0) return if (refusing(host) == null) 0 else -1;
         if (host.memory) |memory| memory.forgetUnmet();
         return -1;
     }
@@ -231,12 +233,11 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         if (state.ending()) return 0;
         if (state.wait == .writer_sent) {
             // Time spent delivering the batch is not a writer turn.
-            state.wait = .writing;
-            state.wait_since_ms = now_ms;
+            state.wait = .{ .writing = now_ms };
         }
         if (decisionDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
         if (state.wait == .writing) {
-            state.wait = .offered;
+            state.wait = .{ .offered = 0 };
             return 0;
         }
     }
@@ -246,7 +247,6 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     const reclaim = still and !host.withinCallback();
     var relieved = false;
     var waits = false;
-    var held = false;
     var due = false;
     var write_due = false;
     var sessions = host.sessions.valueIterator();
@@ -259,9 +259,13 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
             const trimmed = if (s.sealed) |channel| channel.trimInbound(host.allocator) else false;
             if (spare or trimmed) relieved = refusing(host) == null;
         }
-        const live = s.canServeInput();
-        held = held or (live and s.room.held());
-        if (!still or !live) {
+        // An unmarked session can contribute output to a new sample,
+        // but cannot affect expiry. Never dirty its shell at expiry.
+        if (still and s.room.wait.isIdle()) {
+            if (starting and !relieved) s.undrained_bytes = holdings.queuedOutput(s);
+            continue;
+        }
+        if (!still or !s.canServeInput()) {
             stopWait(s);
             continue;
         }
@@ -269,7 +273,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         // A previous retry may already have handed a flush to the
         // embedder. The wait, not the retry slot, owns the deadline.
         write_due = write_due or s.room.wait.mark(.write_buffer) == .through;
-        waits = waits or !s.room.wait.isIdle();
+        waits = true;
         // No prior sample is needed on the first refusal. Take this one
         // here so the common case visits each session just once.
         if (starting) measureWait(s);
@@ -283,19 +287,18 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         }
     }
     if (relieved or !waits) {
-        state.wait = if (held) .pending else .idle;
-        return if (held and (relieved or !still)) 0 else -1;
+        state.wait = .idle;
+        return if (state.held != 0 and (relieved or !still)) 0 else -1;
     }
     if (due) {
         if (write_due) {
             // Offer every due writer one last, shared retry interval.
-            state.wait = .flushing;
+            state.wait = .{ .flushing = 0 };
             if (state.held != 0) state.offer = .due;
-        } else state.wait = .due;
+        } else state.wait = .{ .due = 0 };
         return 0;
     }
-    state.wait = .measuring;
-    state.wait_since_ms = now_ms;
+    state.wait = .{ .measuring = now_ms };
     if (state.recovery == .returning) state.recovery.returning = host.memory.?.inUse();
     return host.opts.memory_patience_ms;
 }
@@ -315,8 +318,8 @@ fn measureWait(session: *host_mod.HostSession) void {
 fn decisionDueMs(host: *const Host) ?i64 {
     const state = &host.memory_state;
     return switch (state.wait) {
-        .measuring => state.wait_since_ms +| host.opts.memory_patience_ms,
-        .writing => state.wait_since_ms +| vocab.memory_retry_ms,
+        .measuring => |since| since +| host.opts.memory_patience_ms,
+        .writing => |since| since +| vocab.memory_retry_ms,
         else => null,
     };
 }
@@ -326,14 +329,17 @@ fn decisionDueMs(host: *const Host) ?i64 {
 /// after the final write offer. A peek never spends this boundary.
 pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
     const state = &host.memory_state;
-    if (!state.ending()) return false;
+    const slot = switch (state.wait) {
+        inline .due, .flushing, .offered => |*index| index,
+        else => return false,
+    };
     // Let older effects make room before the final offer. A dial
     // waits on the same memory. No held-set walk per queued action.
-    if (!host_action.onlyDialsQueued(host)) return false;
+    if (!host_action.onlyDialsQueued(host, slot)) return false;
     if (state.wait == .due and state.held != 0 and refusing(host) != null) {
         state.offer = .due;
         if (offerHeld(host)) {
-            state.wait = .offered;
+            state.wait = .{ .offered = 0 };
             return false;
         }
     }
@@ -363,9 +369,6 @@ fn endSessionIfDue(host: *Host) void {
         holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, host.memory_state.recovery)
     else
         holdings.Selection{};
-    // Input the Host holds itself still waits when this ends, and
-    // `progressMemory` starts its next wait.
-    var holds_work = false;
     // The wait that ran out ended if the last offer read its input.
     var still_waits = false;
     // Input refused during that wait keeps its place in the next one.
@@ -373,16 +376,16 @@ fn endSessionIfDue(host: *Host) void {
     var sessions = host.sessions.valueIterator();
     while (sessions.next()) |session| {
         const s = session.*;
-        const live = s.canServeInput();
+        selection.consider(s);
+        if (s.undrained_bytes != 0) s.undrained_bytes = 0;
         const wait = s.room.wait;
+        if (wait.isIdle()) continue;
+        const live = s.canServeInput();
         still_waits = still_waits or (live and wait.isDue());
-        selection.consider(s, live);
-        s.room.wait = wait.after(.restarted);
-        later_waits = later_waits or (live and !s.room.wait.isIdle());
-        holds_work = holds_work or (live and s.room.held());
-        s.undrained_bytes = 0;
+        s.room.wait = if (live) wait.after(.restarted) else .idle;
+        later_waits = later_waits or !s.room.wait.isIdle();
     }
-    host.memory_state.wait = if (holds_work or later_waits) .pending else .idle;
+    host.memory_state.wait = if (later_waits) .pending else .idle;
     if (!still_waits) return;
     const session = selection.winner() orelse return;
     const limit = memory orelse return;
@@ -424,13 +427,29 @@ pub const State = struct {
     /// The table row where the next offer of held input starts, so
     /// they take turns (`wakeHeld`).
     turn: u32 = 0,
-    /// The clock bounds both the original wait and the last writer turn.
-    wait: enum { idle, pending, measuring, due, flushing, writer_sent, writing, offered } = .idle,
-    wait_since_ms: i64 = 0,
+    /// Only timed phases carry an origin. A retry (offer) can be
+    /// outstanding independently of a wait for continuous refusal.
+    wait: union(enum) {
+        idle,
+        pending,
+        measuring: i64,
+        // An ending uses the clock's slot for a hint into the FIFO.
+        due: usize,
+        flushing: usize,
+        writer_sent,
+        writing: i64,
+        offered: usize,
+    } = .idle,
     /// Whether a previous close has given lasting relief.
     recovery: holdings.Recovery = .ready,
     /// What the limit has cost since the Host began (`standing`).
     counts: Counts = .{},
+
+    /// A terminal driver no longer advances either operational clock.
+    pub fn disarm(self: *State) void {
+        self.wait = .idle;
+        self.offer = .untimed;
+    }
 
     pub fn ending(self: *const State) bool {
         return switch (self.wait) {

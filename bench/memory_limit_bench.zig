@@ -9,6 +9,8 @@
 //! The last rows open sessions under each of several limits until the Host
 //! refuses one, and print how many fit, the bytes each holds, and the limit
 //! that many sessions need.
+//! `--pressure` isolates one expiry at increasing session counts. It
+//! measures the first action separately from the two clock readings.
 //! Two heap rows follow. The first allocates and frees a session's worth of
 //! blocks on `std.heap.smp_allocator` and on the heap, with no Host around
 //! them. The second leaves one small block in every pool and then asks for
@@ -208,7 +210,7 @@ fn measureHeld(io: std.Io, gpa: std.mem.Allocator, count: usize, comptime mode: 
 
 /// Open handshaken sessions on a Host under `limit` until it refuses one.
 /// Each partner is its own uncounted Host, as a remote machine would be.
-fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
+fn measureSessions(io: std.Io, gpa: std.mem.Allocator, limit: u64, most: usize, mode: enum { fit, pressure }) !void {
     const heap: *glowcap.foundation.pressure.Heap = try .create(gpa, .one_thread);
     defer heap.destroy();
     var memory: Allocator = .counting(heap.allocator());
@@ -256,10 +258,37 @@ fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
             break;
         };
     }
+    if (mode == .pressure) {
+        if (refused) return error.SessionRefused;
+        return measurePressure(io, &measured, memory.inUse(), most);
+    }
     const sessions = partners.items.len - @intFromBool(refused);
     const each = if (sessions == 0) 0 else (memory.inUse() - empty) / sessions;
     const band = Host.memoryBandFor(measured.opts.limits.max_frame_bytes);
     std.debug.print("memory_limit sessions limit_mib={d} fit={d} refused={} bytes_each={d} empty_host_bytes={d} limit_for_500000_mib={d}\n", .{ limit >> 20, sessions, refused, each, empty, (empty + 500_000 * each + 2 * band) >> 20 });
+}
+
+/// One refused read, no competing actions. Advance logical time without
+/// sleeping. The last interval includes selection and starting the close.
+fn measurePressure(io: std.Io, host: *Host, used: u64, sessions: usize) !void {
+    while (try host.nextAction()) |_| {}
+    const band = Host.memoryBandFor(host.opts.limits.max_frame_bytes);
+    try host.setMemoryLimits(.{ .soft = used / 2, .hard = used + band, .limit = used + 2 * band });
+    try host.setMemoryPatience(10);
+    var iter = host.sessions.valueIterator();
+    const first = iter.next().?.*;
+    first.bufferRefused(.read_buffer);
+    profile.begin();
+    const start = nowNs(io);
+    if (host.progressMemory(0) != 10) return error.NotMeasuring;
+    const armed = nowNs(io);
+    if (host.progressMemory(10) != 0) return error.NotDue;
+    const due = nowNs(io);
+    const action = try host.nextAction();
+    const decided = nowNs(io);
+    profile.end("pressure");
+    if (action == null or host.memoryStanding().counts.sessions_ended != 1) return error.NotClosed;
+    std.debug.print("memory_limit pressure sessions={d} start_ns={d} expire_ns={d} first_action_ns={d}\n", .{ sessions, armed - start, due - armed, decided - due });
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -269,9 +298,17 @@ pub fn main(init: std.process.Init) !void {
     _ = args.next();
     var smoke = profile.active();
     var gate = false;
+    var pressure = false;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
+        if (std.mem.eql(u8, arg, "--pressure")) pressure = true;
         if (std.mem.eql(u8, arg, "--gate")) gate = true;
+    }
+    if (pressure and gate) return error.IncompatibleModes;
+    if (pressure) {
+        const sizes: []const usize = if (smoke) &.{128} else &.{ 128, 1024, 4096, 16384 };
+        for (sizes) |n| try measureSessions(io, gpa, 1 << 30, n, .pressure);
+        return;
     }
     const count: usize = if (smoke) 64 else 20_000;
     var best: [std.enums.values(Mode).len]f64 = @splat(std.math.floatMax(f64));
@@ -300,7 +337,7 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("heap squeeze ceiling={?d} pinned_asked={d} pinned_held={d} asked={d} held={d}\n", .{ ceiling, squeezed.pinned_asked, squeezed.pinned_held, squeezed.asked, squeezed.held });
         }
         const limits: []const u64 = if (smoke) &.{16 << 20} else &.{ 16 << 20, 64 << 20, 256 << 20 };
-        for (limits) |limit| try measureSessions(gpa, limit, if (smoke) 64 else 200_000);
+        for (limits) |limit| try measureSessions(io, gpa, limit, if (smoke) 64 else 200_000, .fit);
         return;
     }
     const uncounted = best[@backingInt(Mode.uncounted)];
@@ -311,4 +348,8 @@ pub fn main(init: std.process.Init) !void {
     const failed = @max(limited, heap_ratio) > gate_limited_ratio_ceiling or @max(held, over_floor) > gate_held_ceiling_ns or store_ratio > gate_store_refused_ratio_ceiling;
     std.debug.print("perf_gate {s} memory_limit ratio={d:.2} heap_ratio={d:.2} ceiling={d:.2} held_ns={d:.1} over_floor_ns={d:.1} ceiling_ns={d:.1} (bench/memory_limit_bench.zig)\n", .{ if (failed) "FAIL" else "ok", limited, heap_ratio, gate_limited_ratio_ceiling, held, over_floor, gate_held_ceiling_ns });
     if (failed) std.process.exit(1);
+
+    // Exercise the decision on the gate too. A single cold action is
+    // too sensitive to scheduling for a portable time ceiling.
+    try measureSessions(io, gpa, 1 << 30, 128, .pressure);
 }

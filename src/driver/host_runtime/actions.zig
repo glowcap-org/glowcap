@@ -227,7 +227,7 @@ pub fn attemptWith(
     if (gated and self.core.memory != null) _ = self.core.progressMemory(self.nowMs());
     // A refusal inside this drain starts its wait here, so the step that
     // follows has the time to come back for it.
-    defer if (gated and self.core.memory != null) {
+    defer if (gated and self.terminal_failure == null and self.core.memory != null) {
         _ = self.core.progressMemory(self.nowMs());
     };
     // Resident debt has its own deadline and runs before the core gate, so a

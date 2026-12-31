@@ -399,3 +399,20 @@ def L.a_take_that_stays_refused_runs_out(mark, first, before, after):
 
 def L.a_take_that_is_served_ends_its_wait(mark):
   {==}
+
+law effect_first:
+  for +found: Bool
+  {L.checked(found, False{}) == False{} : Bool}
+
+def effect_first(found):
+  match found:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.any_hint_agrees_with_a_full_scan(queue, slot):
+  match queue slot:
+    case Nil{} _: {==}
+    case L.DialQueued{} <> rest 0n: {==}
+    case L.EffectQueued{} <> rest 0n: {==}
+    case L.DialQueued{} <> rest 1n+more: L.any_hint_agrees_with_a_full_scan(rest, more)
+    case L.EffectQueued{} <> rest 1n+more: effect_first(L.hinted(rest, more))
