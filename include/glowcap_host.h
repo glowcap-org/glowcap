@@ -528,7 +528,7 @@ int32_t glowcap_host_set_session_limits(GlowcapHost *host, const GlowcapSessionL
    another session. A byte-fed embedder that never calls
    glowcap_host_memory_progress has no session ended this way. It closes with an OutOfMemory last-abort, and the rest carry
    on. No other session is ended this way until the ended one is released, so
-   release it on its CLOSE. 
+   release it on its CLOSE.
 
    The count covers what the Host's protocol state and its sessions allocate.
    It leaves out the Host handle, the values and scratch a call converts for its

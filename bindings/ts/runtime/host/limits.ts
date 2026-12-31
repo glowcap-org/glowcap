@@ -19,13 +19,12 @@ export interface SessionLimitOptions {
 	readonly maxSessions?: bigint | number;
 }
 
-/** The bytes that `percent` hundredths of this machine's memory is. On Linux a
- * control group limit smaller than the machine counts in its place, so a
- * container reads its own limit. Pass the result to `Host.setMemoryLimit`
- * once, when the Host starts. A store's record cache and what the application
- * allocates are outside a Host's count, so choose a share that leaves them
- * room. A browser does not say how much memory it allows, so the call throws
- * there. */
+/** Return a percentage of the machine's memory in bytes. On Linux a
+ * smaller control group limit takes precedence. In WebAssembly the share
+ * is of the module's address space. A browser may allow less.
+ *
+ * Pass a budget to `Host.setMemoryLimit` at startup. Leave room for the
+ * application and the store's record cache. */
 export function machineMemoryShare(percent: number): number {
 	if (!Number.isInteger(percent) || percent < 1 || percent > 100) {
 		throw new GlowcapError(INVALID_ARGUMENT, "a memory share is a whole number from 1 to 100");

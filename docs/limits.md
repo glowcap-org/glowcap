@@ -30,14 +30,14 @@ Set it once, when the Host starts. It is a byte count, and
 share is of the container's limit when that is smaller than the machine. In
 WebAssembly it is of the module's address space.
 
-| Language | Set the limit | A share of the machine |
-| --- | --- | --- |
-| Zig | `Host.setMemoryLimit` | `driver.machineMemoryShare` |
-| C | `glowcap_host_set_memory_limit` | `glowcap_host_machine_memory_share` |
-| Rust | `Host::set_memory_limit` | `machine_memory_share` |
-| Python | `Host.set_memory_limit` | `machine_memory_share` |
-| TypeScript | `Host.setMemoryLimit` | `machineMemoryShare` |
-| Racket | `host-set-memory-limit!` | `machine-memory-share` |
+| Language | Set the limit | A share of the machine | Smallest limit |
+| --- | --- | --- | --- |
+| Zig | `Host.setMemoryLimit` | `driver.machineMemoryShare` | `Host.leastMemoryLimit` |
+| C | `glowcap_host_set_memory_limit` | `glowcap_host_machine_memory_share` | Third output of `glowcap_host_memory` |
+| Rust | `Host::set_memory_limit` | `machine_memory_share` | `Host::least_memory_limit` |
+| Python | `Host.set_memory_limit` | `machine_memory_share` | `Host.least_memory_limit` |
+| TypeScript | `Host.setMemoryLimit` | `machineMemoryShare` | `Host.leastMemoryLimit` |
+| Racket | `host-set-memory-limit!` | `machine-memory-share` | `host-least-memory-limit` |
 
 The number covers what the Host and its sessions allocate. A store's record
 cache has its own fixed size, and your own allocations are yours, so choose a
@@ -234,9 +234,7 @@ store takes.
 A disk store's least size follows its file, which shrinks only when it is
 compacted.
 `leastCapacity` on a Zig engine, `glowcap_loam_sqlite_least_capacity` and its
-siblings, and `Store::least_capacity` read that size. A Host's least memory
-limit is `Host.leastMemoryLimit`, the third number `glowcap_host_memory`
-reads, and `least_memory_limit` in each binding.
+siblings, and `Store::least_capacity` read that size.
 
 A store in a browser has no file of its own. The
 [browser store](loam/browser.md) reads how much the browser allows its site
