@@ -206,7 +206,7 @@ for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.conne
 		const timers = new Set<symbol>();
 		const run = new PresentationRun(() => changes++, {
 			now: () => now,
-			later: (callback) => {
+			after: (_ms, callback) => {
 				const token = Symbol();
 				timers.add(token);
 				callbacks.push(() => {
@@ -242,7 +242,7 @@ for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.conne
 
 Deno.test("a wait that a sleeping tab outlasted shows on its return and clears on close", () => {
 	let now = 0;
-	const run = new PresentationRun(() => {}, { now: () => now, later: () => () => {} });
+	const run = new PresentationRun(() => {}, { now: () => now, after: () => () => {} });
 	run.start("sleeping", PRESENTATION.busy);
 	now = 10_000;
 	assertEquals(run.visible("sleeping", PRESENTATION.busy), true);

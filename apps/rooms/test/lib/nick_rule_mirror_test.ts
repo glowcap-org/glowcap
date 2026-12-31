@@ -5,7 +5,7 @@
 
 import { assertEquals } from "@std/assert";
 import { nickRefusal, sameName } from "../../lib/limits.ts";
-import { nickRefusal as applicationRefusal } from "../../web/ui/rust/nickname.ts";
+import { nickRefusal as applicationRefusal } from "../../web/ui/rust/application.ts";
 import { distinctNames } from "../../lib/live/thread.ts";
 import { initializeApplication } from "../support/application.ts";
 

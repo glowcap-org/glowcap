@@ -1,6 +1,7 @@
 // A direct session watch is read from the currently installed reciprocal
 // inbox. Keep one read in flight for the displayed route.
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { realTimers } from "../browser/after_clock.ts";
 import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { noSubscription, useRoomsState, useRoomsStore } from "../state/use_state.ts";
@@ -10,7 +11,6 @@ import { useFollowed, useSessionOrNull } from "../session/context.tsx";
 import { type DirectRoute, observeDirectRoute } from "../session/rooms/direct_route.ts";
 import { coordinate } from "../session/model.ts";
 import type { Wanted } from "../session/following.ts";
-import { later } from "../session/following.ts";
 import { pollDirectThread } from "./direct_poll.ts";
 import {
 	directRecovery,
@@ -52,7 +52,7 @@ export function useDirectSession(conversation: string | undefined): {
 					return result as DirectRecoveryRead;
 				}),
 			selected,
-			later,
+			realTimers,
 			(phase, result) => setContinued((prior) => updateDirectRecovery(prior, key, recovery.retry, phase, result)),
 			(error) => noteTrouble(store, sessionNotices.directSession, refusalText(error)),
 		);
@@ -76,7 +76,7 @@ export function useDirectSession(conversation: string | undefined): {
 		};
 		const stop = pollDirectThread(
 			load,
-			later,
+			realTimers,
 			(error) => {
 				if (selected()) noteTrouble(store, sessionNotices.directSession, refusalText(error));
 			},

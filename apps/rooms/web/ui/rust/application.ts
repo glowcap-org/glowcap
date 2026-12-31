@@ -144,6 +144,11 @@ export function nicknameAvailability(
 	);
 }
 
+/** Why no room will grant `nick`, in the application's words, or null. */
+export function nickRefusal(nick: string): string | null {
+	return applicationModule().nicknameRefusal(nick) ?? null;
+}
+
 export function suggestedNickname(nick: string): string {
 	return applicationModule().suggestedNickname(nick);
 }
