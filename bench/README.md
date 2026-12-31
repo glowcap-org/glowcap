@@ -40,8 +40,13 @@ The first two times cover starting the wait and checking it at expiry.
 The benchmark advances the clock without sleeping. The last time covers
 the next action, including choosing a session and starting its close.
 It excludes transport and the caller's eventual release of the session.
-Use `zig build profile-memory-limit -- --pressure` for the instruction
-counts on the smallest case.
+
+The writer tests put the only waiting writer in the last session slot.
+Each uses a fresh Host so a previous measurement can't warm its tables.
+The `retried` row times the next action after the writer gets its buffer.
+The `blocked` row times it when the writer still needs memory. Both
+exclude the wait itself. To count instructions on the smallest case,
+run `zig build profile-memory-limit -- --pressure`.
 
 ## Session cleanup under load
 
