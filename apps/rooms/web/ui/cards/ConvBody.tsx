@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../controls/Menu.tsx";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, Suspense, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { AdministeredBridge } from "../state/operations/capabilities.ts";
@@ -22,9 +22,11 @@ import { Button } from "../controls/Button.tsx";
 import { StandingMenu } from "../rooms/Standing.tsx";
 import { ConvFacts } from "./ConvFacts.tsx";
 import { RoomCapabilities } from "./RoomCapabilities.tsx";
-import { RoomModeration } from "./RoomModeration.tsx";
 import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
 import { roomCalled } from "../content/text.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
 import { Said } from "../controls/Said.tsx";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
@@ -45,7 +47,13 @@ import {
 	watchInsteadBusy,
 } from "../../../lib/text/conversation_card.ts";
 import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
-import { roomAboutTab, roomBridgeName, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
+import {
+	roomAboutTab,
+	roomBridgeName,
+	roomLinksTab,
+	roomModerationTab,
+	roomModerationTitle,
+} from "../../../lib/text/room_authority.ts";
 
 function leaveAsk(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
@@ -60,6 +68,13 @@ function leaveSaid(conv: SessionConv): string {
 	if (conv.held) return leavePrivateRoomSay(conv.id);
 	return leaveRoomSay(roomCalled(conv.id, false));
 }
+
+/** What a moderator can do here. Its panel is drawn with the card, so it is
+ * here by the time a moderator turns to it, and nobody else downloads it. */
+const RoomModeration = arriving(
+	kept(() => import("./RoomModeration.tsx")),
+	(module) => module.RoomModeration,
+);
 
 type RoomPane = "about" | "bridge" | "capabilities" | "moderation";
 
@@ -270,12 +285,16 @@ function RoomCardBody(
 			)}
 			{canModerate && (
 				<Panel tab={MODERATION_TAB} pane={pane} onShow={setChosen}>
-					<RoomModeration
-						conv={conv}
-						you={dir?.nick ?? ""}
-						available={roomAvailable}
-						administeredBridge={administeredBridge}
-					/>
+					<ErrorBoundary part={roomModerationTitle}>
+						<Suspense fallback={<LoadingSurface what={roomModerationTitle} layout="pane" />}>
+							<RoomModeration
+								conv={conv}
+								you={dir?.nick ?? ""}
+								available={roomAvailable}
+								administeredBridge={administeredBridge}
+							/>
+						</Suspense>
+					</ErrorBoundary>
 				</Panel>
 			)}
 		</>
