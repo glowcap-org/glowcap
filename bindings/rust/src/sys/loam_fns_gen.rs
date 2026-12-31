@@ -182,7 +182,12 @@ unsafe extern "C" {
 		out_refused: *mut u64,
 	) -> c_int;
 	pub fn glowcap_loam_store_least_capacity(raw: *mut GlowcapLoamStore, out_bytes: *mut u64) -> c_int;
-	pub fn glowcap_loam_store_report_size(raw: *mut GlowcapLoamStore, used_bytes: u64, max_bytes: u64) -> c_int;
+	pub fn glowcap_loam_store_report_size(
+		raw: *mut GlowcapLoamStore,
+		used_bytes: u64,
+		max_bytes: u64,
+		quota_bytes: u64,
+	) -> c_int;
 	pub fn glowcap_loam_work_kind(raw: *mut GlowcapLoamWork, out_kind: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_plan(
 		raw: *mut GlowcapLoamWork,

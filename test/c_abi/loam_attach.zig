@@ -101,7 +101,7 @@ test "a wrong thread or reentrant advance cannot spend the Loam capacity signal"
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_has_pending_work(attachment, &pending));
 
     const store = &(try c.embedding.store(f.store)).value;
-    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(f.store, 0, 1 << 20));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(f.store, 0, 1 << 20, 0));
     for ([_]@FieldType(Foreign, "verb"){ .pending, .advance }) |verb| {
         var foreign: Foreign = .{ .attachment = attachment, .verb = verb };
         const thread = try std.Thread.spawn(.{}, Foreign.run, .{&foreign});

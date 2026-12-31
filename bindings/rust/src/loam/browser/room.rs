@@ -31,12 +31,14 @@ impl Storage {
 	/// origin's quota and the application's capacity. With neither known the
 	/// store keeps no size limit.
 	fn report(&self, store: *mut ffi::GlowcapLoamStore, used: u64) -> Result<()> {
-		let max = self.room.quota.get().min(self.room.capacity.get());
+		let quota = self.room.quota.get();
+		let max = quota.min(self.room.capacity.get());
 		if max == u64::MAX {
 			return Ok(());
 		}
+		let storage = if quota == u64::MAX { 0 } else { quota };
 		// SAFETY: The caller holds the live portable Store this storage serves.
-		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max) })?;
+		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max, storage) })?;
 		self.room.reported.set(used);
 		Ok(())
 	}

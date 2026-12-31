@@ -19,6 +19,8 @@ pub const SuppliedSize = @This();
 guard: std.atomic.Mutex = .unlocked,
 /// Null until the embedding reports a size. A store with none has no limit.
 account: ?core.size.Account = null,
+/// The medium can have more room than the application allows the store.
+quota: u64 = 0,
 /// The worker can have a confirmed receipt while the Host still has the
 /// previous metadata. An origin estimate cannot undo that receipt.
 record_bytes: u64 = 0,
@@ -43,13 +45,11 @@ fn lock(self: *SuppliedSize) void {
     while (!self.guard.tryLock()) std.Thread.yield() catch std.atomic.spinLoopHint();
 }
 
-/// The storage holds `used_bytes` and allows `max_bytes`. The embedding is
-/// the authority for both, so a store that holds more than the limits allow
-/// takes them and refuses adds until it has freed enough. Limits out of
-/// order refuse `error.InvalidLimits`, and a collection that has borrowed
-/// more than they give one refuses `error.Busy`. Neither changes anything.
-/// Returns whether the storage has more room for a collection step.
-pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64) error{ InvalidLimits, Busy }!bool {
+/// Set the store limit within the storage quota. A store already over
+/// its limit refuses adds until it has freed enough. Invalid limits or
+/// a collection loan that no longer fits leave the account unchanged.
+/// Return true when a collection step has more room to run.
+pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64, quota_bytes: u64) error{ InvalidLimits, Busy }!bool {
     self.lock();
     defer self.guard.unlock();
     const used_bytes = @max(measured, self.record_bytes);
@@ -58,16 +58,25 @@ pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64) error{ Invalid
     // A store over its limits has room above what it holds and above what
     // a collection borrows, and a quarter of the range for each figure
     // keeps every such sum one the account can count.
-    if (used_bytes > most_bytes or max_bytes > most_bytes) return error.InvalidLimits;
+    const quota = if (quota_bytes == 0) max_bytes else quota_bytes;
+    if (used_bytes > most_bytes or max_bytes > quota or quota > most_bytes) return error.InvalidLimits;
     if (self.account) |*account| {
+        // A transaction can fit the reserve and still hit the medium's
+        // quota. Above soft, freeing space on the medium need not change
+        // the reserve. Either kind of relief merits one more attempt.
+        const used = account.used();
+        const previous_quota = self.quota;
         const before = account.collectionRoom();
         try account.resize(limits);
         account.observe(used_bytes);
-        return account.collectionRoom() > before;
+        self.quota = quota;
+        // Compare signed headroom even when usage exceeds the quota.
+        return account.collectionRoom() > before or quota + used > previous_quota + account.used();
     }
     var account: core.size.Account = try .init(limits);
     account.observe(used_bytes);
     self.account = account;
+    self.quota = quota;
     return true;
 }
 

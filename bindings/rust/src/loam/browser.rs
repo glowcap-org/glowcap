@@ -356,8 +356,8 @@ impl Store {
 			.copied()
 			.ok_or_else(|| invalid("there is no retained creation result"))?;
 		let inner = Rc::clone(&self.inner);
-		let result = if let Some(code) = inner.creation_outcome.get() {
-			check(code)
+		let result = if let Some(outcome) = inner.creation_outcome.take() {
+			outcome
 		} else {
 			inner.creation_active.set(true);
 			retained(async move { startup(&inner, true).await }).await
@@ -410,24 +410,24 @@ pub(super) async fn startup(inner: &Rc<StoreInner>, recovery: bool) -> Result<()
 		check(unsafe { ffi::glowcap_loam_store_abort(store) })?;
 		rc = ffi::GLOWCAP_LOAM_ERR_UNCHANGED;
 	}
-	if rc == crate::sys::OK || rc == ffi::GLOWCAP_LOAM_ERR_UNCHANGED {
-		inner.creation_outcome.set(Some(rc));
+	// The next storage call can replace the diagnostic slot. Recovery
+	// needs the same rollback cause even if the first observer cancels.
+	let full = terminal.full();
+	let result = match (check(rc), terminal.failure) {
+		(Err(error), Some(physical)) => Err(error.with_secondary(physical)),
+		(Ok(()), Some(error)) => Err(error),
+		(completion, None) => completion,
+	};
+	if rc == crate::sys::OK {
+		// A committed resource remains recoverable even if cleanup failed.
+		inner.creation_outcome.set(Some(Ok(())));
+	} else if rc == ffi::GLOWCAP_LOAM_ERR_UNCHANGED {
+		inner.creation_outcome.set(Some(result.clone()));
 	}
-	let completion = check(rc);
 	if !recovery {
-		inner.backend.measure_after_write(store, terminal.full()).await;
+		inner.backend.measure_after_write(store, full).await;
 	}
-	if let Err(error) = completion {
-		return Err(if let Some(physical) = terminal.failure {
-			error.with_secondary(physical)
-		} else {
-			error
-		});
-	}
-	if let Some(error) = terminal.failure {
-		return Err(error);
-	}
-	Ok(())
+	result
 }
 impl Attachment {
 	pub async fn restore(&self, resource: Resource) -> Result<(Ref, Ref)> {

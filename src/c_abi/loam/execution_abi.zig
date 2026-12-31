@@ -129,11 +129,11 @@ pub fn glowcap_loam_store_least_capacity(raw: ?*c.GlowcapLoamStore, out_bytes: ?
     return shared.GLOWCAP_OK;
 }
 /// Report the bytes the embedding's storage holds and the most it allows.
-pub fn glowcap_loam_store_report_size(raw: ?*c.GlowcapLoamStore, used_bytes: u64, max_bytes: u64) callconv(.c) i32 {
+pub fn glowcap_loam_store_report_size(raw: ?*c.GlowcapLoamStore, used_bytes: u64, max_bytes: u64, quota_bytes: u64) callconv(.c) i32 {
     shared.lastErrorClear();
     const owner = owners.store(raw) catch |err| return refusal.code(err);
     if (owner.backend_owned) return refusal.code(error.BackendOwned);
-    const more_room = owner.size.report(used_bytes, max_bytes) catch |err| return refusal.code(err);
+    const more_room = owner.size.report(used_bytes, max_bytes, quota_bytes) catch |err| return refusal.code(err);
     if (more_room) owner.capacityChanged();
     return shared.GLOWCAP_OK;
 }

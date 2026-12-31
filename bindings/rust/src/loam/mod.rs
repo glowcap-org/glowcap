@@ -182,7 +182,7 @@ pub(super) struct StoreInner {
 	#[cfg(target_arch = "wasm32")]
 	backend: browser::Storage,
 	#[cfg(target_arch = "wasm32")]
-	creation_outcome: Cell<Option<i32>>,
+	creation_outcome: Cell<Option<Result<()>>>,
 	#[cfg(target_arch = "wasm32")]
 	creation_active: Cell<bool>,
 	#[cfg(target_arch = "wasm32")]

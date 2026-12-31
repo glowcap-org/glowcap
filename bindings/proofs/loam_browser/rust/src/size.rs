@@ -37,20 +37,20 @@ pub async fn size() -> Result<(), JsValue> {
 	let full = store.size().map_err(message)?.expect("the capacity is the limit");
 	assert_eq!(full.limit, least as u64);
 	assert!(full.adds_refused());
+	let Err(refusal) = store.create_resource(&policy(), SCHEMA, 1, b"refused", 2).await else {
+		panic!("a full Store accepted a creation");
+	};
+	assert_eq!(refusal.code(), UNCHANGED);
 	assert!(
-		store
-			.create_resource(&policy(), SCHEMA, 1, b"refused", 2)
-			.await
-			.is_err(),
-		"a full Store refuses a creation"
+		refusal
+			.secondary_errors()
+			.iter()
+			.any(|error| error.code() == glowcap::loam::FULL)
 	);
-	assert!(
-		store
-			.recover_creation()
-			.await
-			.is_err_and(|error| error.code() == UNCHANGED),
-		"the refused creation wrote nothing"
-	);
+	// The last-error slot belongs to the next operation. Recovery
+	// must still report the cause of this particular rollback.
+	assert!(store.resize(least - 1).is_err());
+	assert!(store.recover_creation().await.is_err_and(|error| error == refusal));
 	let refused = store.size().map_err(message)?.expect("the capacity is the limit");
 	assert_eq!(refused.writes_refused, 1);
 	assert!(
