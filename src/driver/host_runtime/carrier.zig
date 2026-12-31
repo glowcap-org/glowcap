@@ -213,15 +213,22 @@ pub fn forceClosingCarriers(self: *HostRuntime, cause: OperationFailure) void {
 /// Consuming teardown and fail-stop cannot park. Ask once for any result
 /// already available, leaving any unfinished no-wait close with its provider.
 pub fn releaseClosingClaims(self: *HostRuntime) void {
-    if (self.closing_claims.count() == 0) return;
-    var keys = self.closing_claims.keyIterator();
-    while (keys.next()) |key| {
-        const resident = self.residents.items[key.resident].resident;
-        const outcome = resident.connAbortOutcome(key.conn, .no_wait) orelse
-            resident.connCloseOutcome(key.conn, .no_wait);
-        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
+    const claims = &self.closing_claims;
+    if (claims.first) |key| {
+        claims.first = null;
+        releaseClosingClaim(self, key);
     }
-    self.closing_claims.clearRetainingCapacity();
+    if (claims.more.count() == 0) return;
+    var keys = claims.more.keyIterator();
+    while (keys.next()) |key| releaseClosingClaim(self, key.*);
+    claims.more.clearRetainingCapacity();
+}
+
+fn releaseClosingClaim(self: *HostRuntime, key: @import("resident.zig").ConnectionKey) void {
+    const resident = self.residents.items[key.resident].resident;
+    const outcome = resident.connAbortOutcome(key.conn, .no_wait) orelse
+        resident.connCloseOutcome(key.conn, .no_wait);
+    if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
 }
 
 pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {

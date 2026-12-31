@@ -1,7 +1,7 @@
 //! Staged session opens across dial, external adoption, and listener accept.
 //!
-//! One admission lease and one heap-pinned row own each operation until its
-//! transport connect and CapTP handshake publish exactly one outcome. Every
+//! Each open holds an admission lease. Only work that survives the initial
+//! call needs a pinned row to carry it through the handshake. Every
 //! unwind retires the transport, Session, observer seat, and cleanup chain at
 //! the same boundary.
 
@@ -94,33 +94,20 @@ pub fn startAdoptExternal(
     const resident_index = provider.resident;
     const runtime = self.residents.items[resident_index].resident;
     const claimer = runtime.externalClaimer() orelse return Error.UnknownTransport;
-    const row = try admission.reserveRow();
-    errdefer self.allocator.destroy(row);
     try observer.reserve(observer.ctx, tag);
+    errdefer observer.release(observer.ctx, tag);
 
-    // Calling the provider commits the operation. Even a connection we
-    // cannot use has changed hands, so the result belongs to this tag.
-    const failure: OperationFailure = switch (claimer.claimExternal(subject)) {
-        // A claim has no dial retry policy. Report the provider's own cause.
-        .failed => |refusal| .fromReport(.{
-            .chain = refusal.chain,
-            .phase = refusal.carrier_phase,
-            .detail = refusal.carrier_detail,
-        }),
-        .claimed => |connection| failed: {
-            var claimed = connection;
-            const session = Internal.adoptExternalSession(self, transport, role, resident_index, &claimed) catch |err| {
-                const cause = self.operationFailure(err);
-                Internal.retireClaim(self, resident_index, &claimed);
-                break :failed cause;
-            };
-            row.startHandshake(admission, session, .{ .operation = .{ .observer = observer, .tag = tag } });
-            return;
+    // The reservation callback may have closed the Host or failed a nested open.
+    try Internal.admitApplicationOperation(self);
+    switch (try Internal.claimExternal(admission, transport, role, resident_index, claimer, subject)) {
+        .failed => |failure| {
+            admission.release();
+            observer.failed(observer.ctx, tag, failure);
         },
-    };
-    self.allocator.destroy(row);
-    admission.release();
-    observer.failed(observer.ctx, tag, failure);
+        .ready => |ready| ready.row.startHandshake(admission, ready.session, .{
+            .operation = .{ .observer = observer, .tag = tag },
+        }),
+    }
 }
 
 /// Everything `stageDial` proves before a row owns the dial. Each field is

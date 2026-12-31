@@ -69,6 +69,7 @@ pub const ExternalAdoptionResident = struct {
     close_failure: ?net.carrier_failure.Report = null,
     conn: usize = conn_id,
     key_seed: u8 = 0x5d,
+    missing_key: bool = false,
     /// A resident that declares `conn_abort`. An abort records its mode.
     abortable: bool = false,
     abort_calls: usize = 0,
@@ -285,6 +286,7 @@ pub const ExternalAdoptionResident = struct {
     fn connRemoteKey(ctx: *anyopaque, conn: usize) net.multiplexed_resident.ContractError!?glowcap.crypto.PeerKey {
         const self = of(ctx);
         std.debug.assert(conn == self.conn);
+        if (self.missing_key) return null;
         return glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(self.key_seed))).publicKey();
     }
 };

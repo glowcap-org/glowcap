@@ -1,5 +1,6 @@
 //! Stable identities and retained state for multiplexed transport runtimes.
 
+const std = @import("std");
 const net = @import("net");
 const lifecycle = @import("lifecycle.zig");
 
@@ -32,4 +33,57 @@ pub const Listener = struct {
     listener: net.MultiplexedResident.Listener,
     transport: []const u8,
     observation: lifecycle.SessionAcceptObservation,
+};
+
+/// A failed adoption may have to remember a pending close even when the
+/// allocator just refused the handshake. Keep the first key inline. Only
+/// overlapping claims or closes need the table.
+pub const ClosingClaims = struct {
+    first: ?ConnectionKey = null,
+    more: std.AutoHashMapUnmanaged(ConnectionKey, void) = .empty,
+    reserved: u32 = 0,
+
+    pub fn deinit(self: *ClosingClaims, allocator: std.mem.Allocator) void {
+        std.debug.assert(self.reserved == 0 and self.count() == 0);
+        self.more.deinit(allocator);
+    }
+
+    pub fn count(self: *const ClosingClaims) usize {
+        return @as(usize, self.more.count()) + @intFromBool(self.first != null);
+    }
+
+    /// A provider or observer can reenter before we know the connection id.
+    pub fn reserve(self: *ClosingClaims, allocator: std.mem.Allocator) !void {
+        const spill = self.reserved + @as(u32, @intFromBool(self.first != null));
+        if (spill != 0) try self.more.ensureUnusedCapacity(allocator, spill);
+        self.reserved += 1;
+    }
+
+    pub fn release(self: *ClosingClaims) void {
+        std.debug.assert(self.reserved != 0);
+        self.reserved -= 1;
+    }
+
+    pub fn remember(self: *ClosingClaims, key: ConnectionKey) void {
+        std.debug.assert(self.reserved != 0);
+        if (self.contains(key)) return;
+        if (self.first == null) {
+            self.first = key;
+        } else {
+            self.more.putAssumeCapacity(key, {});
+        }
+    }
+
+    pub fn contains(self: *const ClosingClaims, key: ConnectionKey) bool {
+        if (self.first) |first| if (std.meta.eql(first, key)) return true;
+        return self.more.contains(key);
+    }
+
+    pub fn remove(self: *ClosingClaims, key: ConnectionKey) void {
+        if (self.first) |first| if (std.meta.eql(first, key)) {
+            self.first = null;
+            return;
+        };
+        std.debug.assert(self.more.remove(key));
+    }
 };

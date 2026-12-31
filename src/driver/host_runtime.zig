@@ -182,8 +182,8 @@ pub const HostRuntime = struct {
     /// subject. The runtime owns readiness. Each row owns one profile's
     /// listener handle and observation independently.
     resident_listeners: std.AutoHashMapUnmanaged(ResidentListenerKey, ResidentListener) = .empty,
-    /// Only refusals whose close outlived the claim allocate an entry.
-    closing_claims: std.AutoHashMapUnmanaged(ResidentConnKey, void) = .empty,
+    /// Unadopted connections whose provider still owes a close result.
+    closing_claims: resident_state.ClosingClaims = .{},
     /// Live resident connections routed by drained ready records.
     resident_wires: std.AutoHashMapUnmanaged(ResidentConnKey, *Wire) = .empty,
     /// The one buffer every resident wire reads into. A read feeds the core
@@ -643,7 +643,7 @@ pub const Internal = struct {
     pub const releaseListenerProfile = HostRuntime.releaseListenerProfile;
     pub const bindWire = runtime_connections.bindWire;
     pub const retireClaim = runtime_connections.retireClaim;
-    pub const adoptExternalSession = runtime_connections.adoptExternalSession;
+    pub const claimExternal = runtime_connections.claimExternal;
     pub const adoptResidentConn = runtime_connections.adoptResidentConn;
     pub const startAdoptedWire = runtime_connections.startAdoptedWire;
 };

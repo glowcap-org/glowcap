@@ -8,6 +8,7 @@ const driver_core = @import("driver_core");
 
 const carrier = @import("carrier.zig");
 const descriptor_wait = @import("descriptor_wait.zig");
+const pending = @import("pending.zig");
 const pump = @import("pump.zig");
 const resident_pump = @import("resident_pump.zig");
 const step = @import("step.zig");
@@ -126,27 +127,70 @@ fn awaitResidentConnect(
 /// A successful adoption took the claim. For a refusal, keep only the
 /// resident identity until the provider has actually finished closing.
 pub fn retireClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_resident.ClaimedConnection) void {
-    const id = claim.borrow() orelse return;
+    const key = closeClaim(self, index, claim) orelse return;
+    self.closing_claims.reserve(self.allocator) catch |err| return self.noteTerminalFailure(err);
+    defer self.closing_claims.release();
+    self.closing_claims.remember(key);
+}
+
+fn closeClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_resident.ClaimedConnection) ?resident_state.ConnectionKey {
+    const id = claim.borrow() orelse return null;
     switch (claim.deinit()) {
         .complete => {},
         .failed => |failure| @import("failures.zig").reportResidentTeardown(self, failure),
-        .pending => self.closing_claims.put(self.allocator, .{ .resident = index, .conn = id }, {}) catch |err|
-            self.noteTerminalFailure(err),
+        .pending => return .{ .resident = index, .conn = id },
     }
+    return null;
+}
+
+const Handshake = struct { row: *pending.Open, session: *driver_core.HostSession };
+const ClaimOutcome = union(enum) { ready: Handshake, failed: @import("../operation_failure.zig").OperationFailure };
+
+/// Calling the provider commits the outcome. Only a usable connection needs
+/// a handshake row, but even an unusable one may close later.
+pub fn claimExternal(
+    admission: pending.OpenAdmission,
+    transport: []const u8,
+    role: HostRuntime.ExternalAdoptionRole,
+    index: usize,
+    claimer: net.MultiplexedResident.ExternalClaimer,
+    subject: usize,
+) !ClaimOutcome {
+    const self = admission.runtime;
+    try self.closing_claims.reserve(self.allocator);
+    defer self.closing_claims.release();
+    var claim = switch (claimer.claimExternal(subject)) {
+        .failed => |refusal| return .{ .failed = .fromReport(.{
+            .chain = refusal.chain,
+            .phase = refusal.carrier_phase,
+            .detail = refusal.carrier_detail,
+        }) },
+        .claimed => |connection| connection,
+    };
+    const ready = prepareHandshake(admission, transport, role, index, &claim) catch |err| {
+        // Closing can latch its own failure. Preserve the original verdict.
+        const cause = self.operationFailure(err);
+        if (closeClaim(self, index, &claim)) |key| self.closing_claims.remember(key);
+        return .{ .failed = cause };
+    };
+    return .{ .ready = ready };
 }
 
 /// External dials name the provider's verified peer. An accepted session
 /// uses our advertised location. Only a bound wire takes the claim.
-pub fn adoptExternalSession(
-    self: *HostRuntime,
+fn prepareHandshake(
+    admission: pending.OpenAdmission,
     transport: []const u8,
     role: HostRuntime.ExternalAdoptionRole,
     resident_index: usize,
     claimed: *net.multiplexed_resident.ClaimedConnection,
-) !*driver_core.HostSession {
+) !Handshake {
+    const self = admission.runtime;
     const conn_id = claimed.borrow() orelse return error.ProviderContract;
     const key = try claimed.resident.connRemoteKey(conn_id) orelse return error.InvalidAddress;
 
+    const row = try admission.reserveRow();
+    errdefer self.allocator.destroy(row);
     const session = switch (role) {
         .dialed => blk: {
             const designator = key.toDesignator();
@@ -157,7 +201,7 @@ pub fn adoptExternalSession(
     errdefer Internal.abandonFreshSession(self, session);
     session.served.port.peer.bindVerifiedChannelKey(key);
     try adoptResidentConn(self, session, resident_index, claimed);
-    return session;
+    return .{ .row = row, .session = session };
 }
 
 pub fn adoptResidentConn(

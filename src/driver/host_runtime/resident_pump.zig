@@ -183,7 +183,7 @@ fn handleResidentEvent(
         if (event.events & er.ev_closed == 0 or !self.closing_claims.contains(key)) return 0;
         const outcome = self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait);
         if (outcome == .pending) return 0;
-        std.debug.assert(self.closing_claims.remove(key));
+        self.closing_claims.remove(key);
         if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
         return 0;
     };
