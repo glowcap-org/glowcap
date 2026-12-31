@@ -13,7 +13,7 @@ import {
 } from "react";
 import { controlInProgress } from "../../../lib/text/controls.ts";
 
-const BUSY_DELAY_MS = 400;
+export const BUSY_DELAY_MS = 400;
 const SENDING_DELAY_MS = 1000;
 /** How long each kind of wait runs before the page says so. The pressed control
  * fades at once, so these are about saying more than that it was pressed. */

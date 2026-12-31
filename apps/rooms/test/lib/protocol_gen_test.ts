@@ -87,6 +87,7 @@ Deno.test("the client verbs and tags are the application's generated vocabulary"
 	assertEquals(gen.MEMBERSHIP_VERBS.map((verb) => verb.name), [
 		spec.POST,
 		spec.LEAVE,
+		spec.STEP_OUT,
 		spec.TYPING,
 		spec.AWAY,
 		spec.SET_PROFILE,

@@ -530,6 +530,7 @@ export async function managedRooms({ location, moduleUrl = "/rooms_contract_proo
 			name: initiatingDirectory.name,
 			callback: initiatingDirectory.inbox,
 			registration,
+			nick: initiatingDirectory.assignedNick ?? initiatingDirectory.nick,
 			opening: "opening",
 		};
 		const introduce = await workspace.prepareCommand(

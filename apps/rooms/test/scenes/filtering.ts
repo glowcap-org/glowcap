@@ -18,7 +18,7 @@
 import type { Page } from "playwright";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
-import { waitForPostedLine } from "./harness.ts";
+import { confirmRoomDeletion, waitForPostedLine } from "./harness.ts";
 import { run as filterFormRun } from "./filter_form.ts";
 
 /** What the rail is drawing, and what the filter says about it. */
@@ -115,11 +115,13 @@ async function makeRoom(tab: Page, name: string, privateRoom: boolean): Promise<
 	).catch(() => fail(`naming ${JSON.stringify(name)} in the rail did not put a row for it in the list`));
 }
 
-/** Leave a room from its own row. */
-async function leaveRoom(tab: Page, name: string): Promise<void> {
+/** Leave a room from its own row. A private room this tab is alone in goes
+ * with it, so its card `asks` first. */
+async function leaveRoom(tab: Page, name: string, asks = false): Promise<void> {
 	const row = namedRoomRow(tab, name);
 	await row.hover();
 	await row.locator(".room-leave").click();
+	if (asks) await confirmRoomDeletion(tab, name);
 	await tab.waitForFunction(
 		(room) => ![...document.querySelectorAll("#roomList .rname")].some((el) => el.textContent?.trim() === room),
 		name,
@@ -454,6 +456,6 @@ export async function run(
 	await tab.click('.room-open:has-text("lobby")');
 	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the lobby did not come back after the filter scene"));
-	await leaveRoom(tab, "orchard");
+	await leaveRoom(tab, "orchard", true);
 	await leaveRoom(tab, "council");
 }

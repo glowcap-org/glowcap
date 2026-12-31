@@ -27,7 +27,7 @@ export { TYPING } from "./generated/protocol_data.ts";
  * members offline. A room carrying presence moments sends blank text for the
  * roster snapshot at arrival and display text for a live disconnect. */
 export { OFFLINE } from "./generated/protocol_data.ts";
-export { LEAVE } from "./generated/protocol_data.ts";
+export { LEAVE, STEP_OUT } from "./generated/protocol_data.ts";
 
 /** Both the verb and the tag, like `leave`. `away(reason)` says this
  * membership has stepped away and `away("")` says it is back, and the room
