@@ -77,6 +77,16 @@ pub fn owner(held: std.mem.Allocator) ?*Heap {
     return @ptrCast(@alignCast(held.ptr));
 }
 
+/// Install the header once the child has granted a pool. Both kinds
+/// enter the same list and get the same ownership check on release.
+pub fn linkPool(self: *Heap, memory: [*]u8, len: usize, alignment: usize) *Pool {
+    const pool: *Pool = @ptrCast(@alignCast(memory));
+    pool.* = .{ .next = self.pools, .prev = null, .len = len, .tag = self.tagOf(pool), .alignment = alignment };
+    if (self.pools) |next| next.prev = pool;
+    self.pools = pool;
+    return pool;
+}
+
 pub const Heap = struct {
     /// The empty pools a heap keeps whatever it has in use.
     pub const keep_least: usize = 16 * pool_unit;
@@ -490,14 +500,6 @@ pub const Heap = struct {
         return if (pool.prev) |prev| prev.next == pool else self.pools == pool;
     }
 
-    pub fn link(self: *Heap, pool: *Pool) void {
-        pool.tag = self.tagOf(pool);
-        pool.prev = null;
-        pool.next = self.pools;
-        if (self.pools) |next| next.prev = pool;
-        self.pools = pool;
-    }
-
     fn unlink(self: *Heap, pool: *Pool) *Pool {
         if (!self.listsPool(pool)) corrupt();
         if (pool.prev) |prev| prev.next = pool.next else self.pools = pool.next;
@@ -515,10 +517,7 @@ pub const Heap = struct {
             const memory = self.child.rawAlloc(pool_len, layout.poolAlignment(self.child, pool_unit).?, @returnAddress()) orelse return false;
             self.held += pool_unit;
             self.empty_bytes += pool_unit;
-            const fresh: *Pool = @ptrCast(@alignCast(memory));
-            fresh.* = .{ .next = null, .prev = null, .len = pool_len, .tag = 0, .alignment = pool_unit };
-            self.link(fresh);
-            break :taken fresh;
+            break :taken linkPool(self, memory, pool_len, pool_unit);
         };
         self.listEmpty(pool);
         const block = pool.first();

@@ -1,18 +1,9 @@
 //! The Host's memory bands and the simultaneous allocations a frame needs.
-const std = @import("std");
 const foundation = @import("foundation");
-const model = @import("model");
-const engine = @import("engine");
+const Head = @import("engine").events.Head;
 const Host = @import("../../host.zig").Host;
 const admission = @import("../admission.zig");
 const Allocator = foundation.pressure.Allocator;
-
-/// Use the same layout as ownedFrameFromView. The word shape includes
-/// any padding a byte frame can omit.
-fn copyLen(bytes: usize) usize {
-    const events = engine.events;
-    return foundation.Frame.headedBlockLen(events.Head, model.view.Argument, events.headViewsFor(bytes), bytes, .word) catch std.math.maxInt(usize);
-}
 
 /// The least room a memory limit keeps between its soft and hard limits, and
 /// again above its hard limit, for a Host whose frames are at most
@@ -30,12 +21,12 @@ fn copyLen(bytes: usize) usize {
 /// and for a frame too large for a pool, the pool it has to itself.
 pub fn memoryBandFor(max_frame_bytes: usize) u64 {
     const pool = foundation.pressure.heap_pool_unit;
-    const head = engine.events.inbound_head_budget_bytes + engine.events.head_views_cap * model.view.argument_view_budget_bytes;
+    const head = Head.budget_bytes;
     const frame: u64 = foundation.pressure.heap_cost(max_frame_bytes, .of(usize));
     // Gathering the frame and serving it can place the head separately
     // or in the copy. On wasm one extra byte can double a large pool.
     const together = 2 *| foundation.pressure.heap_sure_room(max_frame_bytes) +| foundation.pressure.heap_sure_room(head);
-    const copy = copyLen(max_frame_bytes);
+    const copy = Head.copyLen(max_frame_bytes);
     const pair = foundation.pressure.heap_sure_room(max_frame_bytes) +| foundation.pressure.heap_sure_room(copy);
     if (@max(together, pair) <= foundation.pressure.heap_pool_room) return pool;
     const each = @max(frame, pool);
@@ -46,7 +37,7 @@ pub fn memoryBandFor(max_frame_bytes: usize) u64 {
 /// `frame_bytes` and hold that copy beside a reply as large as a frame.
 pub fn servingRoomFor(max_frame_bytes: usize, frame_bytes: usize) u64 {
     const cost = foundation.pressure.heap_cost;
-    return memoryBandFor(max_frame_bytes) -| cost(copyLen(max_frame_bytes), .of(usize)) +| cost(copyLen(frame_bytes), .of(usize));
+    return memoryBandFor(max_frame_bytes) -| cost(Head.copyLen(max_frame_bytes), .of(usize)) +| cost(Head.copyLen(frame_bytes), .of(usize));
 }
 
 /// Whether a Host that holds what `memory` counts can copy a frame of
@@ -56,7 +47,7 @@ pub fn servingRoomFor(max_frame_bytes: usize, frame_bytes: usize) u64 {
 pub fn servingFits(memory: *const Allocator, max_frame_bytes: usize, frame_bytes: usize, frees: usize) bool {
     const limits = memory.limitsNow() orelse return true;
     if ((memory.allocated() -| frees) +| servingRoomFor(max_frame_bytes, frame_bytes) > limits.hard) return false;
-    return memory.placesBoth(copyLen(frame_bytes), max_frame_bytes);
+    return memory.placesBoth(Head.copyLen(frame_bytes), max_frame_bytes);
 }
 
 /// The limits for a Host that may never allocate more than `limit` bytes,

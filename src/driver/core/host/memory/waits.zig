@@ -148,8 +148,10 @@ fn observe(session: *HostSession) void {
 }
 
 pub fn forgetSession(session: *HostSession) void {
-    cancelRetry(session);
-    if (session.host.memory != null) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+    if (session.host.memory == null) return;
+    if (session.room.held()) dropRetry(session);
+    session.undrained_bytes = 0;
+    retire(session, .{});
 }
 
 fn hold(session: *HostSession) void {
@@ -160,40 +162,51 @@ fn hold(session: *HostSession) void {
     state.held += 1;
 }
 
-/// Retire the retry before its row can be reused. Offering the session
-/// hands both directions to a single flush.
-pub fn cancelRetry(session: *HostSession) void {
-    if (!session.room.held()) return;
+/// Remove an enrolled retry from the Host's clock.
+fn dropRetry(session: *HostSession) void {
     const state = &session.host.memory_state;
     state.retries.unset(foundation.handle_table.index(session.peer_handle));
     state.held -= 1;
     if (state.held == 0) state.offer = .untimed;
-    session.room = .{ .wait = session.room.wait };
-    if (session.room.wait.isIdle() and session.undrained_bytes == 0)
-        state.observed.unset(foundation.handle_table.index(session.peer_handle));
 }
 
-/// A frame consumed the held input. A blocked sealed write still needs
-/// its retry even when this read succeeded.
-pub fn frameRead(session: *HostSession) void {
-    session.room.wait = session.room.wait.after(.frame_read);
-    cancelInputRetry(session);
+/// A timer mark or sampled output can still need the observation
+/// after a flush. Forget it when the last reason goes away.
+fn retire(session: *HostSession, remaining: Room) void {
+    session.room = remaining;
+    if (!remaining.waiting() and session.undrained_bytes == 0)
+        session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
+/// One flush offers both directions. Only making the buffer or reading
+/// the frame settles the corresponding wait.
+pub fn offered(session: *HostSession) void {
+    dropRetry(session);
+    retire(session, .{ .wait = session.room.wait });
+}
+
+/// Satisfying one cause leaves the others in place.
+fn completed(session: *HostSession, remaining: Room) void {
+    if (session.room == remaining) return;
+    if (session.room.held() and !remaining.held()) dropRetry(session);
+    retire(session, remaining);
 }
 
 pub fn cancelInputRetry(session: *HostSession) void {
-    if (!session.room.input) return;
-    if (!session.room.output) return cancelRetry(session);
-    session.room.input = false;
+    completed(session, .{ .output = session.room.output, .wait = session.room.wait });
 }
 
-/// The buffer `markRefused` waited for was made, or nothing needs it any
-/// longer, so its wait is over.
+pub fn frameRead(session: *HostSession) void {
+    completed(session, .{ .output = session.room.output, .wait = session.room.wait.after(.frame_read) });
+}
+
 pub fn bufferMade(session: *HostSession, buffer: Wait.Cause) void {
-    session.room.wait = session.room.wait.after(.{ .ended = buffer });
-    if (buffer == .input) cancelInputRetry(session);
-    if (buffer == .write_buffer and session.room.output) {
-        if (session.room.input) session.room.output = false else cancelRetry(session);
-    }
+    const room = session.room;
+    completed(session, .{
+        .input = room.input and buffer != .input,
+        .output = room.output and buffer != .write_buffer,
+        .wait = room.wait.after(.{ .ended = buffer }),
+    });
 }
 
 /// `session` holds input the limit refused, with no
@@ -226,10 +239,8 @@ pub fn restart(session: *HostSession) bool {
 }
 
 fn finishSample(session: *HostSession, remaining: Wait) void {
-    session.room.wait = remaining;
     session.undrained_bytes = 0;
-    if (!session.room.waiting())
-        session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+    retire(session, .{ .input = session.room.input, .output = session.room.output, .wait = remaining });
 }
 
 pub fn sampleOutput(session: *HostSession) void {

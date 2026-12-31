@@ -4,11 +4,9 @@
 //! failures use the fail-closed projection. Deferred allocator and outbound
 //! pressure retain their carriers for retry and do not blame the partner.
 
-const std = @import("std");
 const codec = @import("codec");
 const foundation = @import("foundation");
 
-const model = @import("model");
 const engine = @import("../mod.zig");
 const events = @import("../events.zig");
 const inbound = @import("../inbound.zig");
@@ -156,26 +154,6 @@ pub fn stepToIdle(self: *Peer) !void {
     while ((try step(self)) != .idle) {}
 }
 
-/// Copy borrowed wire bytes into the engine's owned inbound frame: one block
-/// with the shape's required alignment and a head sized for the parse, which
-/// `events.Parse.decode` fills, and for the argument views
-/// the decoder fills, sized by the bytes (`events.headViewsFor`). This is the
-/// single shape-aware materialization used when a surfaced event or
-/// netlayer-owned frame must outlive its borrowed buffer.
-pub fn ownedFrameFromView(
-    allocator: std.mem.Allocator,
-    frame: foundation.FrameView,
-) !foundation.Frame {
-    return foundation.Frame.initHeaded(
-        allocator,
-        events.Head,
-        model.view.Argument,
-        events.headViewsFor(frame.bytes.len),
-        frame.bytes,
-        frame.shape,
-    );
-}
-
 /// Dispatch a borrowed inbound frame. The transient bytes are materialized once
 /// into an owned frame because the surfaced event outlives this call.
 /// An over-cap frame, and any frame for a closed session, is refused before
@@ -193,7 +171,7 @@ pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
         inbound.emitAbortForError(self, err);
         return err;
     };
-    const owned = ownedFrameFromView(self.allocator, frame) catch |err| switch (err) {
+    const owned = events.Head.copyFrame(self.allocator, frame) catch |err| switch (err) {
         error.OutOfMemory => return err,
         // A `word` body whose length is not a whole number of words cannot
         // be one frame of that codec.

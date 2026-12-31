@@ -477,4 +477,4 @@ comptime {
 pub const verifyPartnerStartSession = hello.verifyPartnerStartSession;
 
 /// The one shape-aware borrowed-to-owned frame materialization.
-pub const ownedFrameFromView = peer_drive.ownedFrameFromView;
+pub const ownedFrameFromView = events.Head.copyFrame;

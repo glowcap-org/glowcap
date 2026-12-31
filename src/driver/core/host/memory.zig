@@ -384,7 +384,7 @@ fn offerHeld(host: *Host) bool {
                 waits.markRefused(session, .input);
                 continue;
             }
-            waits.cancelRetry(session);
+            waits.offered(session);
             host_pump.scheduleFeedResume(host, session);
             if (!offered) host.memory_state.turn = @intCast(sessions.at);
             offered = true;

@@ -4,7 +4,8 @@
 //! returned when the block is freed. It grows and shrinks through the child,
 //! so a table that doubles leaves no hole behind it.
 
-const Heap = @import("../heap.zig").Heap;
+const heap_mod = @import("../heap.zig");
+const Heap = heap_mod.Heap;
 const layout = @import("layout.zig");
 
 const Block = layout.Block;
@@ -52,10 +53,7 @@ pub fn alloc(heap: *Heap, size: usize, aligned_to: usize) ?[*]u8 {
     };
     heap.held += charge;
     heap.rose();
-    const pool: *Pool = @ptrCast(@alignCast(memory));
-    pool.* = .{ .next = null, .prev = null, .len = len, .tag = 0, .alignment = alignment };
-    heap.link(pool);
-    return place(pool, offset);
+    return place(heap_mod.linkPool(heap, memory, len, alignment), offset);
 }
 
 /// Write the header of the one block in a large pool.

@@ -167,6 +167,12 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
             for (slots, 0..) |slot, i| if (slot) |s| {
                 if (bit(i) & reads & made != 0) s.bufferMade(.read_buffer);
                 if (bit(i) & writes & sent != 0) s.bufferMade(.write_buffer);
+                // No session in this history queues application output.
+                // After delivery only unfinished causes need observation.
+                if (live & bit(i) != 0) {
+                    const index = glowcap.foundation.handle_table.index(s.peer_handle);
+                    try equal((due | late) & bit(i) != 0, host.memory_state.observed.isSet(index));
+                }
             };
             try drain(&host);
             try equal(ended, host.memoryStanding().counts.sessions_ended);
