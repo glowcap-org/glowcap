@@ -500,6 +500,7 @@ always has a time to be offered again.
 
 The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
 check how much output remains after any sequence of drains and refills.
+They check that replies owed to a partner alone never spare its session.
 They prove that choosing a quiet session leaves the required margin in
 the estimate and neither preference can displace a session twice its size.
 On a quick return to pressure, the smaller close must give up fewer bytes

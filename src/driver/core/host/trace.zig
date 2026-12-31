@@ -74,7 +74,7 @@ fn reportOpen(self: *Host, session: *HostSession, sink: trace.Sink) void {
     emit(self, sink, .{ .session_open = .{
         .session = session.peer_handle,
         .designator = designator,
-        .transport = session.transport,
+        .transport = session.transportName(),
         .provenance = provenance,
         .session_id = session_id,
         .codec = state.codec,

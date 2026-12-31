@@ -100,7 +100,8 @@ when memory use is still high. Once the Host accepts a partial frame,
 the time it spends waiting for the next byte doesn't count.
 
 When a request still needs room, the Host estimates what each session
-would give back. The largest is the default choice. At the hard limit,
+would give back. The largest is the default choice. If that session is
+already ending, the Host waits for its release. At the hard limit,
 or while a failed allocation still waits, the Host sticks with that choice.
 
 Suppose one session holds 10 MiB and another holds 8 MiB. The first keeps
@@ -113,11 +114,17 @@ score has to beat the largest holding outright. If the Host couldn't
 allocate a write buffer, it ignores that session's stalled output.
 A slow network and a partner that stopped reading can look alike.
 
-If the largest session has unfinished operations, a close can break
-promises. When stalled output hasn't decided the choice, the Host looks
-for a quieter session that would free nearly as much. For example, if it
-needs 20 MiB, it can close a quiet session holding 97 MiB to spare a busy
-one holding 100 MiB. Giving up 20 MiB or more would cost too much.
+If the Host is waiting for an answer from the largest session, it can
+sometimes keep that call alive. Say the Host needs 20 MiB and the session
+holds 100 MiB. If stalled output hasn't decided the choice, a quiet
+session holding 97 MiB could close instead. Giving up 20 MiB or more
+would cost too much.
+
+Only work the Host started on a session can spare it. A partner can't
+buy that preference by asking for an answer, pipelining more calls onto
+it or waiting for a gift. When the Host forwards a call, it protects the
+send on the destination session. The reply it owes the caller still
+counts toward finishing the source session.
 
 The Host looks for a session with no pending operations, queued messages,
 held reads or writes, or deferred answers it can see. It checks the final

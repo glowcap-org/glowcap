@@ -32,9 +32,9 @@ pub fn matchSturdyrefPeer(
             return error.PeerIdentityMismatch;
         return matchIdSturdyrefPeer(session, demanded);
     }
-    if (!std.mem.eql(u8, locator.transport, session.transport)) return error.PeerIdentityMismatch;
+    if (!std.mem.eql(u8, locator.transport, session.transportName())) return error.PeerIdentityMismatch;
 
-    const profile = try self.transportProfile(session.transport);
+    const profile = try self.transportProfile(session.transportName());
     if (profile.designator_scheme == .key) {
         const identity = try self.partnerIdentity(session);
         // The sturdyref names a durable key, and only authenticated channel
@@ -64,7 +64,7 @@ pub fn matchSturdyrefPeer(
 /// physical transport.
 pub fn matchSelectedExporter(self: *Host, session: *HostSession, sturdyref: model.SturdyRef) !PeerProvenance {
     const locator = sturdyref.peer;
-    if (std.mem.eql(u8, locator.transport, model.transport.id) or std.mem.eql(u8, locator.transport, session.transport))
+    if (std.mem.eql(u8, locator.transport, model.transport.id) or std.mem.eql(u8, locator.transport, session.transportName()))
         return matchSturdyrefPeer(self, session, sturdyref, .checked);
     const name = (try self.transportProfile(locator.transport)).durableName(locator.designator) orelse
         return error.PeerIdentityMismatch;

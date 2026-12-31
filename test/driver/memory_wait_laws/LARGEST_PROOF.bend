@@ -2,6 +2,17 @@ import Base
 import ./LARGEST.bend as L
 import ../../support/bounded_arithmetic/PROOF.bend as Arithmetic
 
+def L.only_the_hosts_own_work_can_spare_a_session(replies, started, parked):
+  match replies:
+    case 0n: {==}
+    case 1n+n: L.only_the_hosts_own_work_can_spare_a_session(n, started, parked)
+
+def L.a_parked_call_is_not_quiet(replies, started):
+  match replies started:
+    case 0n 0n: {==}
+    case 0n 1n+_: {==}
+    case 1n+_ _: {==}
+
 law lift:
   for +larger: Bool
   for +a: Nat

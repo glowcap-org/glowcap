@@ -247,7 +247,7 @@ pub fn retireRow(self: *Host, row: *VowRow) void {
     session_rows.retire(row);
     if (row.role == .wire_forward) {
         const source = self.sessionForPeer(row.role.wire_forward.source) orelse unreachable;
-        self.finishSessionOperation(source);
+        source.finishWireReply();
     }
     self.allocator.destroy(row);
 }

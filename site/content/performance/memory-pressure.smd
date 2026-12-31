@@ -92,10 +92,11 @@ in the queue. If the Host itself was short of an encryption buffer,
 the old bytes count once. At the hard limit or while an allocation
 is still waiting for memory, the session holding the most closes.
 
-When old output hasn't settled the choice, the Host can spare a
-session with unfinished calls by closing a
+If the Host is still waiting for an answer and old output hasn't
+settled the choice, it can close a
 [quiet session](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#which-session-closes)
-that holds nearly as much. It can only account for work it knows about.
+that holds nearly as much. A partner waiting for an answer gets no
+such preference.
 
 # Memory after a disconnect
 

@@ -329,6 +329,7 @@ pub fn finishSessionOperations(self: *Host, session: *HostSession, count: usize)
     assertOwner(self);
     std.debug.assert(count != 0 and count <= session.pendingOperations());
     session.control.pending_operations -= @intCast(count);
+    std.debug.assert(session.pending_replies <= session.pendingOperations());
     finishOperations(self, count);
     if (session.pendingOperations() == 0 and session.lifecyclePhase() == .finishing)
         host_pump.markDirty(self, session.peer_handle);

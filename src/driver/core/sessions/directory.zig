@@ -312,7 +312,7 @@ pub fn provedNameFor(self: *const Host, session: *const HostSession, transport: 
 /// map borrows its key bytes from the same shell it points to. Unique dials
 /// allocate no links, and unindexing splices the chain before freeing a shell.
 pub fn indexDialedSession(self: *Host, session: *HostSession) void {
-    const dial_target = target(session.transport, session.dialedDesignator().?);
+    const dial_target = target(session.transportName(), session.dialedDesignator().?);
     const entry = self.dial_targets.heads.getOrPutAssumeCapacityContext(dial_target, self.dial_targets.context);
     if (entry.found_existing) self.dial_targets.predecessors.putAssumeCapacityNoClobber(session.peer_handle, entry.value_ptr.*);
     entry.key_ptr.* = dial_target;
@@ -334,7 +334,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
     if (session.served.port.peer.verifiedChannelName()) |name|
         self.durable_peers.removeOwned(name, session.peer_handle);
     if (session.dialedDesignator()) |designator| {
-        const dial_target = target(session.transport, designator);
+        const dial_target = target(session.transportName(), designator);
         const entry = self.dial_targets.heads.getEntryContext(dial_target, self.dial_targets.context) orelse return;
         const peer = session.peer_handle;
         const predecessors = &self.dial_targets.predecessors;
@@ -343,7 +343,7 @@ pub fn unindexSession(self: *Host, session: *HostSession) void {
         if (head == peer) {
             if (self.dial_targets.predecessors.fetchRemove(peer)) |link| {
                 const previous = self.sessions.get(link.value).?;
-                entry.key_ptr.* = target(previous.transport, previous.dialedDesignator().?);
+                entry.key_ptr.* = target(previous.transportName(), previous.dialedDesignator().?);
                 entry.value_ptr.* = link.value;
             } else {
                 self.dial_targets.heads.removeByPtr(entry.key_ptr);

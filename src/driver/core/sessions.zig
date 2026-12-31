@@ -251,7 +251,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
                 identity,
                 remote,
                 &seeds,
-                session.transport,
+                session.transportName(),
             ) catch |err| switch (err) {
                 // A designator whose key is degenerate for Diffie-Hellman
                 // names a peer no handshake can reach: an undialable address.
@@ -264,7 +264,7 @@ fn attachSealedChannel(self: *Host, session: *HostSession, role: enum { initiato
             self.allocator,
             identity,
             &seeds,
-            session.transport,
+            session.transportName(),
         ) catch |err| switch (err) {
             error.OutOfMemory => return error.OutOfMemory,
             else => return error.SealedChannelFailed,
@@ -362,7 +362,7 @@ fn helloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLoca
 /// eager hello, and every other transport says hello at accept as
 /// the dial side does.
 fn acceptedHelloAndEnroll(self: *Host, session: *HostSession, advertised: model.PeerLocator) !*HostSession {
-    if (std.mem.eql(u8, session.transport, model.transport.onion) and
+    if (std.mem.eql(u8, session.transportName(), model.transport.onion) and
         session.served.port.peer.session_state.statesUpgradedProfile())
     {
         errdefer failOpen(self, session);
@@ -520,7 +520,8 @@ fn mintShell(self: *Host, source: PeerSource, peer_handle: engine.PeerHandle, sp
         .peer_handle = peer_handle,
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
-        .transport = identity[0..transport.len],
+        .identity = identity.ptr,
+        .transport_len = @intCast(transport.len),
         .identity_len = identity_len,
         .flow = .{ .dialed = spec == .dialed, .owns_peer = source == .mint },
         .wire = .{ .framing = profile.wire_framing },
@@ -551,7 +552,7 @@ fn resolveTransportProfile(ctx: ?*anyopaque, transport: []const u8) ?model.trans
 fn resolveSessionTransport(ctx: ?*anyopaque, peer_handle: engine.PeerHandle) ?[]const u8 {
     const self: *Host = @ptrCast(@alignCast(ctx.?));
     const session = self.sessions.get(peer_handle) orelse return null;
-    return session.transport;
+    return session.transportName();
 }
 
 const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
@@ -619,7 +620,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
         self.allocator.destroy(channel);
         session.sealed = null;
     }
-    self.allocator.free(session.transport.ptr[0..session.identity_len]);
+    self.allocator.free(session.identity[0..session.identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
     // A session that ended is use that fell for good.

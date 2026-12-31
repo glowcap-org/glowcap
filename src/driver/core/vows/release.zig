@@ -230,8 +230,7 @@ pub fn dropSessionRows(self: *Host, session: *HostSession, reason: []const u8) v
             };
             // The break reaches the deferred answer's listeners, never this row.
             std.debug.assert(session.vow_rows.held == row);
-            resolvers.retireSettled(self, row, held.resolver);
-            self.finishSessionOperation(session);
+            _ = resolvers.retireSettled(self, row, held.resolver);
         },
         .wire_forward => |forward| {
             std.debug.assert(forward.source == peer_handle);

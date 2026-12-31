@@ -416,7 +416,7 @@ test "memory selection spares pending work only when another close leaves room t
     for (std.enums.values(Relief)) |mode| try expectRelief(mode);
 }
 
-const Relief = enum { enough, gap, floor, hard, retry, early, refill, falling, even, raised, unobserved };
+const Relief = enum { pipeline, reply, enough, gap, floor, hard, retry, early, refill, falling, even, raised, unobserved };
 
 fn expectRelief(mode: Relief) !void {
     const allocator = std.testing.allocator;
@@ -438,14 +438,33 @@ fn expectRelief(mode: Relief) !void {
     const quiet = b.pair.b;
     try retainAnswers(&first, &server, a);
     try retainAnswers(&second, &server, b);
-    // Both peers retain answers. Only the first has an unresolved fetch
-    // from the Host. Its request has already left the output queue.
-    _ = try a.pair.a.served.publish(&first.vat, "pending", harness.Widget, .{});
     var result = harness.CapturedRef{};
-    try server.vowOn(try server.fetch(busy, "pending"), .{ .ctx = &result, .func = harness.CapturedRef.record });
-    try std.testing.expect(try harness.shuttle(a.pair));
-    while (try server.nextAction()) |_| {}
-    try std.testing.expect(busy.pendingOperations() != 0 and quiet.pendingOperations() == 0);
+    if (mode == .pipeline or mode == .reply) {
+        // The partner parked its call on an unanswered question. The
+        // Host has made no request of its own on this session.
+        const state = &busy.served.port.peer.session_state;
+        try state.recordRecv(.{ .deliver = .{
+            .target = .{ .near = model.NearRef.object(0) },
+            .args = &.{},
+            .answer = .from(101),
+            .resolve_me_desc = .{ .far = model.FarRef.object(101) },
+        } });
+        try state.enqueuePipelinedCall(.from(101), .{ .deliver = .{
+            .target = .{ .promise = .{ .answer_position = .from(101) } },
+            .args = &.{},
+        } });
+        try std.testing.expect(state.queued_call_bytes != 0 and busy.pendingOperations() == 0);
+        if (mode == .reply) busy.beginWireReply();
+    } else {
+        // The Host sent a fetch. Its request has left the output queue.
+        _ = try a.pair.a.served.publish(&first.vat, "pending", harness.Widget, .{});
+        try server.vowOn(try server.fetch(busy, "pending"), .{ .ctx = &result, .func = harness.CapturedRef.record });
+        try std.testing.expect(try harness.shuttle(a.pair));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(busy.pendingOperations() != 0);
+    }
+    defer if (mode == .reply) busy.finishWireReply();
+    try std.testing.expectEqual(0, quiet.pendingOperations());
     const held = Host.sessionHeldBytes(quiet);
     const gap = Host.sessionHeldBytes(busy) - held;
     try std.testing.expect(gap > 0 and gap + 1 <= held / 2);
@@ -463,7 +482,7 @@ fn expectRelief(mode: Relief) !void {
     try std.testing.expectEqual(patience_ms, server.progressMemory(0));
     try expireWait(&server, 0);
     const spare = switch (mode) {
-        .gap, .floor, .hard => false,
+        .pipeline, .reply, .gap, .floor, .hard => false,
         .enough, .retry, .early, .refill, .falling, .even, .raised, .unobserved => true,
     };
     try std.testing.expectEqual(spare, quiet.sessionClosed());

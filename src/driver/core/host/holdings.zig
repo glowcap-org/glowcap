@@ -167,19 +167,18 @@ pub const Selection = struct {
     }
 };
 
-/// Only count work already admitted here. The peer can have other calls
-/// in transit. Retaining a settled answer alone is not unfinished work.
+/// A forward protects the Host's send on the destination session.
+/// The source holds only a reply, as for a deferred fetch or resolver.
 fn hasCommitment(session: *const HostSession) bool {
-    const peer = session.served.port.peer;
-    return session.pendingOperations() != 0 or peer.pendingWithdrawCount() != 0 or
-        peer.session_state.hasDeferredAnswerWork();
+    return session.pendingOperations() > session.pending_replies;
 }
 
 /// Local evidence only. The partner can still have work we cannot see.
 fn quietSession(session: *const HostSession) bool {
     const peer = session.served.port.peer;
     if (!session.flow.owns_peer or !session.sessionOpen() or session.lifecyclePhase() != .active) return false;
-    if (hasCommitment(session) or session.promise_head != 0 or session.room.waiting()) return false;
+    if (session.pendingOperations() != 0 or session.promise_head != 0 or session.room.waiting()) return false;
+    if (peer.pendingWithdrawCount() != 0 or peer.session_state.hasDeferredAnswerWork()) return false;
     if (peer.hasEvent() or peer.queuedOutboundBytes() != 0) return false;
     if (session.sealed) |channel| if (channel.hasStagedInbound()) return false;
     return session.transport_held_bytes == 0 and session.transport_input_bytes == 0 and !session.feed_tail.isActive();

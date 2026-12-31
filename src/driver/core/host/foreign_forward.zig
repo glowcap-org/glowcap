@@ -214,6 +214,6 @@ pub fn beginWire(host: *host_mod.Host, source: *host_mod.HostSession, destinatio
     }, proof);
     const row = host.vows.get(id).?;
     @import("../vows/session_rows.zig").holdWireForward(row, source);
-    host.beginSessionOperation(source);
+    source.beginWireReply();
     answer.commit(turn);
 }

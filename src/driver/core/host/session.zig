@@ -43,11 +43,10 @@ pub const HostSession = struct {
     host: *Host,
     peer_handle: engine.PeerHandle,
     served: Served,
-    /// The actual netlayer name this session was opened through. Owned by
-    /// the shell. Sturdyref peer equality includes it and never infers it from
-    /// a partner's signed claim.
-    transport: []const u8,
-    /// The dial target follows the transport in the same allocation.
+    /// The dial target follows the transport in one allocation. Both
+    /// offsets fit the checked allocation length, including on 64-bit.
+    identity: [*]const u8,
+    transport_len: u32,
     identity_len: u32,
     /// The adapter reports a u32 count of unwritten frames. They are the
     /// newest takes, so only a longer suffix than this includes owed output.
@@ -69,6 +68,8 @@ pub const HostSession = struct {
     /// Compact accounting, lifecycle, and intrusive queue membership for this
     /// shell. See `ControlWord`. This is operational storage, not CapTP state.
     control: ControlWord = .{},
+    /// The part of pending_operations owed to callers on this wire.
+    pending_replies: u24 = 0,
     /// The 32-byte seed of the key this session signs with: its keyed hello,
     /// and every handoff record naming this session (ADR-0028). Held per
     /// session because session identity and durable node identity are different
@@ -147,9 +148,15 @@ pub const HostSession = struct {
         dialed: bool = false,
     } = .{},
 
+    /// Sturdyref peer equality uses the actual netlayer name, never
+    /// one inferred from a partner's signed claim.
+    pub fn transportName(self: *const HostSession) []const u8 {
+        return self.identity[0..self.transport_len];
+    }
+
     pub fn dialedDesignator(self: *const HostSession) ?[]const u8 {
         if (!self.flow.dialed) return null;
-        return self.transport.ptr[self.transport.len..self.identity_len];
+        return self.identity[self.transport_len..self.identity_len];
     }
 
     pub const Ended = @import("session/ended.zig").Ended;
@@ -201,6 +208,16 @@ pub const HostSession = struct {
 
     pub fn pendingOperations(self: *const HostSession) u24 {
         return self.control.pending_operations;
+    }
+
+    pub fn beginWireReply(self: *HostSession) void {
+        self.host.beginSessionOperation(self);
+        self.pending_replies += 1;
+    }
+
+    pub fn finishWireReply(self: *HostSession) void {
+        self.pending_replies -= 1;
+        self.host.finishSessionOperation(self);
     }
 
     pub fn isTerminating(self: *const HostSession) bool {

@@ -106,6 +106,34 @@ law checking_the_floor_in_parts_preserves_admission:
   for +floor: Nat
   {Bool.and(Nat.is_le(first, floor), Nat.is_le(rest, Nat.sub(floor, first))) == Nat.is_le(Nat.add(first, rest), floor) : Bool}
 
+# Split the Host's operation ledger by origin. A deferred answer or
+# withdrawal can also be parked in the Peer without a Host operation.
+type Work is Data:
+  Work{pending: Nat, replies: Nat, parked: Bool}
+
+def work(+replies: Nat, started: Nat, parked: Bool) -> Work:
+  Work{Nat.add(replies, started), replies, parked}
+
+def protect(+w: Work) -> Bool:
+  match w:
+    case Work{pending, replies, _}: Nat.is_lt(replies, pending)
+
+def quiet(+w: Work) -> Bool:
+  match w:
+    case Work{0n, _, parked}: Bool.not(parked)
+    case Work{1n+_, _, _}: False{}
+
+law only_the_hosts_own_work_can_spare_a_session:
+  for +replies: Nat
+  for +started: Nat
+  for +parked: Bool
+  {protect(work(replies, started, parked)) == Nat.is_lt(0n, started) : Bool}
+
+law a_parked_call_is_not_quiet:
+  for +replies: Nat
+  for +started: Nat
+  {quiet(work(replies, started, True{})) == False{} : Bool}
+
 # A quiet session must leave a reserve after covering the shortage. The
 # Host sets the reserve to max(need, floor), so it is always positive.
 def spare(held: Nat, gap: Nat, +need: Nat, reserve: Nat) -> Bool:
