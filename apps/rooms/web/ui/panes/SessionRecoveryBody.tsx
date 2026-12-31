@@ -1,6 +1,6 @@
 // What the card of unfinished changes says: where the read stands, what became
 // of the changes acted on, and the rows still open.
-import { useEffect } from "react";
+import { useEffect, useEffectEvent } from "react";
 import { useProgress } from "../behavior/presentation.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { Said } from "../controls/Said.tsx";
@@ -25,8 +25,9 @@ export function SessionRecoveryBody({ open, read, acts, onLeft }: {
 	const slow = useProgress(open && rows == null && unread === "");
 	// The last row went and what became of it is still said, so the card stays.
 	const spent = open && rows != null && items.length === 0;
+	const left = useEffectEvent(onLeft);
 	useEffect(() => {
-		if (spent && focusUnplaced()) onLeft();
+		if (spent && focusUnplaced()) left();
 	}, [spent]);
 	return (
 		<>
