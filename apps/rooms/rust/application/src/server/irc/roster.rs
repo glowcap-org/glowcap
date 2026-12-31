@@ -8,26 +8,32 @@
 //! outlives it. Every change answers with what happened and the room says
 //! it, because a line about somebody joining is the room's voice.
 use super::{protocol::fold, seat::PREFIX};
-use crate::room::inbox::{MAX_NICK, nick_refusal};
-use alloc::{
-	collections::BTreeMap,
-	string::{String, ToString},
-	vec::Vec,
-};
+use crate::room::inbox::nick_refusal;
+use alloc::{collections::BTreeMap, string::String, vec::Vec};
 
-/// How many IRC names one bridged room will carry. A larger channel is not
-/// refused. Its roster is, because a roster crosses the wire whole.
+/// How many IRC names one bridged room lists. A larger channel is bridged all
+/// the same and its other names go unlisted, because a roster crosses the wire
+/// whole.
 pub(crate) const ROSTER_LIMIT: usize = 256;
 
 /// How an IRC nick is written as a name in the room's own namespace. A name
-/// that will not fit is refused rather than shortened, because shortening
-/// merges identities.
-pub fn display_nick(nick: &str) -> Result<String, Invalid> {
+/// Rooms cannot hold answers `None` rather than a shorter one, because
+/// shortening merges identities.
+pub fn display_nick(nick: &str) -> Option<String> {
 	let display = alloc::format!("{PREFIX}{nick}");
-	if display.encode_utf16().count() > MAX_NICK || nick_refusal(&display).is_some() {
-		return Err(Invalid::NickUnrepresentable { nick: nick.into() });
-	}
-	Ok(display)
+	nick_refusal(&display).is_none().then_some(display)
+}
+
+/// What became of a name the channel holds.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Added {
+	/// It is listed now, under this name.
+	Listed(String),
+	/// It was listed already.
+	Held,
+	/// It is on the channel and not listed: Rooms cannot hold the name, or the
+	/// roster is full.
+	Unlisted,
 }
 
 #[derive(Debug, Default)]
@@ -46,44 +52,33 @@ impl Roster {
 	pub fn names(&self) -> impl Iterator<Item = &str> {
 		self.nicks.values().map(String::as_str)
 	}
-	/// Take one name. Answers the name as shown when it was not already
-	/// here, `None` when it was, so a caller announces an arrival once.
-	pub fn add(&mut self, nick: &str) -> Result<Option<String>, Invalid> {
-		let display = display_nick(nick)?;
+	/// Take one name.
+	pub fn add(&mut self, nick: &str) -> Added {
+		let Some(display) = display_nick(nick) else {
+			return Added::Unlisted;
+		};
 		let folded = fold(&display);
 		if self.nicks.contains_key(&folded) {
-			return Ok(None);
+			return Added::Held;
 		}
 		if self.nicks.len() >= ROSTER_LIMIT {
-			return Err(Invalid::RosterFull);
+			return Added::Unlisted;
 		}
 		self.nicks.insert(folded, display.clone());
-		Ok(Some(display))
+		Added::Listed(display)
 	}
 	/// Drop one name, answering it as it was shown, or `None` when this
 	/// roster never had it.
 	pub fn remove(&mut self, nick: &str) -> Option<String> {
-		let display = display_nick(nick).ok()?;
+		let display = display_nick(nick)?;
 		self.nicks.remove(&fold(&display))
 	}
 	/// One name becoming another: both halves, so the room can say a rename
 	/// as the departure and arrival every client draws. `None` when this
 	/// roster does not hold the old name.
-	pub fn rename(&mut self, from: &str, to: &str) -> Result<Option<(String, String)>, Invalid> {
-		let Some(was) = display_nick(from)
-			.ok()
-			.and_then(|display| self.nicks.remove(&fold(&display)))
-		else {
-			return Ok(None);
-		};
-		let now = display_nick(to)?;
-		self.nicks.insert(fold(&now), now.clone());
-		Ok(Some((was, now)))
-	}
-	/// Take a whole roster in place of this one: what a NAMES reply is, a
-	/// statement of everybody rather than a change to anybody.
-	pub fn replace(&mut self, next: BTreeMap<String, String>) {
-		self.nicks = next;
+	pub fn rename(&mut self, from: &str, to: &str) -> Option<(String, Added)> {
+		let was = self.remove(from)?;
+		Some((was, self.add(to)))
 	}
 	/// Forget everybody. Answers whether there was anybody, so a connection
 	/// ending twice does not announce an empty roster twice.
@@ -94,17 +89,6 @@ impl Roster {
 		self.nicks.clear();
 		true
 	}
-	/// A NAMES reply under assembly: names folded to their display form,
-	/// refused past the roster limit.
-	pub fn assemble(pending: &mut BTreeMap<String, String>, nick: &str) -> Result<(), Invalid> {
-		let display = display_nick(nick)?;
-		let folded = fold(&display);
-		if !pending.contains_key(&folded) && pending.len() >= ROSTER_LIMIT {
-			return Err(Invalid::RosterFull);
-		}
-		pending.insert(folded, display);
-		Ok(())
-	}
 	pub fn sorted_names(&self) -> Vec<String> {
 		let mut names: Vec<String> = self.names().map(String::from).collect();
 		names.sort();
@@ -112,77 +96,41 @@ impl Roster {
 	}
 }
 
-/// Why a nick or roster change is refused. `Display` is the exact line the
-/// room reports.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Invalid {
-	/// The nick cannot be written as a Rooms name.
-	NickUnrepresentable { nick: String },
-	/// The roster is at its limit.
-	RosterFull,
-}
-
-impl core::fmt::Display for Invalid {
-	fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-		match self {
-			Self::NickUnrepresentable { nick } => {
-				write!(f, "IRC nickname cannot be represented safely in Rooms: {nick:?}")
-			}
-			Self::RosterFull => write!(f, "IRC roster exceeds {ROSTER_LIMIT} names"),
-		}
-	}
-}
-
-impl core::error::Error for Invalid {}
-
-/// A roster line is plain text to the peer: no failure code applies.
-impl From<Invalid> for crate::server::Refusal {
-	fn from(invalid: Invalid) -> Self {
-		Self::plain(invalid)
-	}
-}
-impl From<Invalid> for String {
-	fn from(invalid: Invalid) -> Self {
-		invalid.to_string()
-	}
-}
-
 #[cfg(test)]
 mod tests {
 	use super::*;
-
-	#[test]
-	fn every_invalid_variant_displays_its_operator_line() {
-		assert_eq!(
-			Invalid::NickUnrepresentable { nick: "a b".into() }.to_string(),
-			"IRC nickname cannot be represented safely in Rooms: \"a b\""
-		);
-		assert_eq!(Invalid::RosterFull.to_string(), "IRC roster exceeds 256 names");
-	}
+	use crate::room::inbox::MAX_NICK;
 
 	#[test]
 	fn names_are_prefixed_folded_and_bounded() {
 		let mut roster = Roster::default();
-		assert_eq!(roster.add("Alice").unwrap().as_deref(), Some("irc/Alice"));
-		assert_eq!(roster.add("alice").unwrap(), None);
+		assert_eq!(roster.add("Alice"), Added::Listed("irc/Alice".into()));
+		assert_eq!(roster.add("alice"), Added::Held);
 		assert_eq!(
-			roster.rename("ALICE", "bob").unwrap(),
-			Some(("irc/Alice".into(), "irc/bob".into()))
+			roster.rename("ALICE", "bob"),
+			Some(("irc/Alice".into(), Added::Listed("irc/bob".into())))
 		);
 		assert_eq!(roster.remove("Bob").as_deref(), Some("irc/bob"));
 		assert!(roster.remove("nobody").is_none());
-		assert!(display_nick(&"x".repeat(MAX_NICK)).is_err());
+		assert_eq!(roster.add(&"x".repeat(MAX_NICK)), Added::Unlisted);
 		assert!(!roster.clear());
-		roster.add("c").unwrap();
+		roster.add("c");
+		assert_eq!(
+			roster.rename("c", &"x".repeat(MAX_NICK)),
+			Some(("irc/c".into(), Added::Unlisted))
+		);
+		assert!(roster.is_empty(), "the old name left with the rename");
+		roster.add("c");
 		assert!(roster.clear());
 	}
 
 	#[test]
-	fn the_roster_refuses_growth_past_its_limit() {
+	fn the_roster_lists_no_name_past_its_limit() {
 		let mut roster = Roster::default();
 		for at in 0..ROSTER_LIMIT {
-			roster.add(&alloc::format!("n{at}")).unwrap();
+			roster.add(&alloc::format!("n{at}"));
 		}
-		assert!(roster.add("one-more").is_err());
+		assert_eq!(roster.add("one-more"), Added::Unlisted);
+		assert_eq!(roster.add("n0"), Added::Held);
 	}
 }

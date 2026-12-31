@@ -35,10 +35,7 @@ impl Handle {
 	pub fn stop(&self) {
 		self.slots.close();
 	}
-	pub fn post(&self, session: &Session, post: Post<u64>, channel: &str, line_bytes: u64) -> Result<Argument, String> {
-		if post.text.len() as u64 > line_bytes {
-			return Err(format!("a bridged IRC line may be at most {line_bytes} bytes"));
-		}
+	pub fn post(&self, session: &Session, post: Post<u64>, channel: &str) -> Result<Argument, String> {
 		let bytes = protocol::encode("PRIVMSG", &[channel, &format!("<{}> {}", post.from, post.text)])
 			.map_err(|e| e.to_string())?;
 		let slot = self
