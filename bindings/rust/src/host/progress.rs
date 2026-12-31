@@ -559,7 +559,7 @@ impl HostShared {
 				self.memory_drain_due();
 				// A FLUSH may have just woken a writer. A cooperative
 				// budget check can complete without giving it a turn.
-				tokio::task::yield_now().await;
+				crate::execution::yield_now().await;
 			}
 		}
 	}

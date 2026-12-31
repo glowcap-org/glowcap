@@ -253,11 +253,11 @@ async def _refused(session, rc: int, *, take: bool = False) -> tuple[GlowcapErro
         return refusal, error
     if abort is None:
         if rc == _abi.ERR_INTERNAL:
-            session.host._measure_memory_wait()
             if take:
                 await session.retry_take()
             else:
                 closed = session.close_delivered
+                session.host._measure_memory_wait()
                 await session.host.wait_for_retry(lambda: session.released or session.close_delivered != closed)
             return None
         if rc in (_abi.ERR_INVALID_ARGUMENT, _abi.ERR_NULL_POINTER):

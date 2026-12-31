@@ -360,6 +360,9 @@ class _ProgressMixin(HostMixinBase):
         self._arm_retry_timer()
         self._waiting_writers.add(wake)
         try:
+            # An eager drain can deliver FLUSH inside the clock call.
+            # Both the writer and the retry timer must already be armed.
+            self._measure_memory_wait()
             await wake
         finally:
             self._waiting_writers.discard(wake)

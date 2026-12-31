@@ -1,15 +1,15 @@
-"""A session the Host ends because input stayed held for memory."""
+"""How memory waits end on a writer wake, admission or a deadline."""
 
 from __future__ import annotations
 
 import asyncio
 from unittest.mock import patch
 
-from glowcap import GlowcapError, Host, machine_memory_share
+from glowcap import GlowcapError, Host, _pump, machine_memory_share
 from glowcap import _constants as _abi
 from held_channel import accept, dial, held_pair, retire, turns
 
-from .transport_ends import raised
+from .transport_ends import raised, with_pair
 
 
 def _least_limit(server: Host) -> int:
@@ -53,9 +53,29 @@ async def run_floor() -> None:
     print("python test OK: a floor set while a call waits lets the Host read it")
 
 
+async def _a_flush_can_arrive_while_measuring_a_refused_take() -> None:
+    async def body(session, _dialed, _end) -> None:
+        # An eager task factory can run the clock's drain before the
+        # measurement returns. Only that FLUSH can wake the refused pass.
+        def measure() -> None:
+            session.request_flush()
+
+        with (
+            patch.object(session.host, "_measure_memory_wait", measure),
+            patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000),
+        ):
+            async with asyncio.timeout(1):
+                refusal = await _pump._refused(session, _abi.ERR_INTERNAL, take=True)
+            assert refusal is None
+            assert not session.host._waiting_writers
+
+    await with_pair(body)
+
+
 async def run() -> None:
     """Under a limit with no room left a call is held, and the Host ends its
     session when the wait it was given runs out."""
+    await _a_flush_can_arrive_while_measuring_a_refused_take()
     server, client = Host(), Host()
     server.publish("echo", lambda _verb, args: args[0])
     ends = held_pair()
