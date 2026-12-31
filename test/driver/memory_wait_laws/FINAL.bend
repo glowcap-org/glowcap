@@ -133,16 +133,34 @@ law a_successful_take_cannot_mask_an_expired_reader:
   for +bytes: Nat
   {retry(W.Waits{W.Through{}, W.Clear{}, mark}, W.taken(W.BufferMade{}), before, after, W.dials(dials), R.Holding{bytes, True{}}) == True{} : Bool}
 
+# A release can use the removal band and still fail to allocate.
+# Only a frame the Host actually read ends an input wait.
+def outcome(+action: I.Action, +allocated: Bool) -> W.Happening:
+  match action allocated:
+    case I.Hold{} _: W.Refused{W.Input{}}
+    case I.Retry{} _: W.Refused{W.Input{}}
+    case _ False{}: W.Refused{W.Input{}}
+    case _ True{}: W.FrameRead{}
+
+def on_retry(+input: W.Mark) -> W.Mark:
+  match input:
+    case W.Clear{}: W.Since{}
+    case _: input
+
+law a_crowded_reply_starts_or_keeps_the_same_input_wait:
+  for +input: W.Mark
+  for +floor: Bool
+  {W.follow(input, W.Input{}, outcome(I.sort(True{}, I.NewCall{}, floor, False{}), True{})) == on_retry(input) : W.Mark}
+
+law a_release_that_cannot_fit_keeps_waiting:
+  for +input: W.Mark
+  for +floor: Bool
+  {W.follow(input, W.Input{}, outcome(I.sort(True{}, I.Release{}, floor, False{}), False{})) == on_retry(input) : W.Mark}
+
 # A queued effect can change whether the retained call fits, without
 # taking the Host below soft. One live input has run out of patience.
 # The first drain still has the effect. The second sees the resulting
 # floor and placement, with only dials left in the queue.
-def outcome(+action: I.Action) -> W.Happening:
-  match action:
-    case I.Hold{}: W.Refused{W.Input{}}
-    case I.FailOwner{}: W.Stopped{}
-    case _: W.FrameRead{}
-
 type Decision is Data:
   Premature{}
   RetryResult{closed: Bool}
@@ -152,7 +170,7 @@ def resume(+first: W.Drained, floor: Bool, fits: Bool, before: Nat, after: Nat, 
     case W.EndedOne{}: Premature{}
     case W.Kept{_}:
       +wait = W.step(W.Waits{W.Since{}, W.Clear{}, W.Clear{}}, W.Measured{})
-      +event = outcome(I.sort(False{}, I.NewCall{}, floor, fits))
+      +event = outcome(I.sort(False{}, I.NewCall{}, floor, fits), True{})
       RetryResult{retry(wait, event, before, after, W.dials(dials), R.Holding{bytes, True{}})}
 
 law queued_relief_precedes_the_last_read_and_the_close:

@@ -520,10 +520,10 @@ than the Host has already recovered during this wait.
 The same book proves that checking the floor in parts admits exactly the
 sessions that fit when counted in full.
 
-The [input laws](driver/memory_wait_laws/INPUT.bend) distinguish a
-refused open, a frame the Host can retry and a call it has accepted.
-A held record keeps its place. A failed call after acceptance cannot
-return to the queue.
+The [input laws](driver/memory_wait_laws/INPUT.bend) cover refused opens
+and frame admission. Reserving the rest of a read can leave too little
+room to answer its first call. The caller can retry with the same bytes
+in order. A release needs no room for a reply.
 
 The [wait laws](driver/memory_wait_laws/LAWS.bend) cover the retry order.
 The [final decision](driver/memory_wait_laws/FINAL.bend) depends on which

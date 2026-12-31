@@ -37,21 +37,29 @@ type Action is Data:
   Hold{}
   Apply{}
   Freeing{}
-  FailOwner{}
+  Retry{}
 
 def available(+room: Bool) -> Action:
   match room:
     case True{}: Apply{}
     case False{}: Hold{}
 
+# Room is measured before reserving the suffix. Fits includes that
+# reservation. A reply can lose its place even when there was room.
+def place(+fits: Bool) -> Action:
+  match fits:
+    case True{}: Apply{}
+    case False{}: Retry{}
+
 def sort(+room: Bool, +frame: Frame, +floor: Bool, +fits: Bool) -> Action:
   match room frame:
-    case True{} _: Apply{}
-    case False{} Release{}: Freeing{}
-    case False{} Started{}:
+    case True{} Release{}:
       match fits:
         case True{}: Apply{}
-        case False{}: FailOwner{}
+        case False{}: Freeing{}
+    case True{} _: place(fits)
+    case False{} Release{}: Freeing{}
+    case False{} Started{}: place(fits)
     case False{} NewCall{}: available(Bool.and(floor, fits))
 
 def allowed(+fits: Bool, +floor: Bool) -> Action:
@@ -74,12 +82,11 @@ law a_release_never_queues_behind_the_soft_limit:
 type Stream is Data:
   Pending{front: Nat, tail: List<&2, Nat>}
   Served{front: Nat, tail: List<&2, Nat>}
-  Failed{front: Nat}
 
 def apply(+stream: Stream, +action: Action) -> Stream:
   match stream action:
     case Pending{_, _} Hold{}: stream
-    case Pending{front, _} FailOwner{}: Failed{front}
+    case Pending{_, _} Retry{}: stream
     case Pending{front, tail} _: Served{front, tail}
     case _ _: stream
 
@@ -104,8 +111,7 @@ law the_first_success_consumes_only_the_front:
   for +front: Nat
   for +tail: List<&2, Nat>
   for +floor: Bool
-  for +fits: Bool
-  {run(held(n, [sort(True{}, NewCall{}, floor, fits)]), Pending{front, tail}) == Served{front, tail} : Stream}
+  {run(held(n, [sort(True{}, NewCall{}, floor, True{})]), Pending{front, tail}) == Served{front, tail} : Stream}
 
 law an_accepted_call_never_waits_for_a_floor:
   for +front: Nat
@@ -113,12 +119,21 @@ law an_accepted_call_never_waits_for_a_floor:
   for +floor: Bool
   {apply(Pending{front, tail}, sort(False{}, Started{}, floor, True{})) == Served{front, tail} : Stream}
 
-law failure_after_acceptance_leaves_no_retry:
+law a_started_frame_waits_intact_for_placement:
+  for +room: Bool
   for +front: Nat
   for +tail: List<&2, Nat>
   for +floor: Bool
-  for +later: List<&2, Action>
-  {run(sort(False{}, Started{}, floor, False{}) <> later, Pending{front, tail}) == Failed{front} : Stream}
+  {apply(Pending{front, tail}, sort(room, Started{}, floor, False{})) == Pending{front, tail} : Stream}
+
+law a_suffix_can_force_a_retry_even_below_soft:
+  for +floor: Bool
+  {sort(True{}, NewCall{}, floor, False{}) == Retry{} : Action}
+
+law a_release_does_not_need_room_for_a_reply:
+  for +room: Bool
+  for +floor: Bool
+  {sort(room, Release{}, floor, False{}) == Freeing{} : Action}
 
 # At EOF a memory retry cannot renew the transport's close deadline.
 # Each attempt here is before the deadline with input still refused.

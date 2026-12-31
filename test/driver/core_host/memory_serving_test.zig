@@ -34,6 +34,7 @@ const Rig = struct {
     server: Host,
     dials: std.ArrayList(harness.ParkedDial) = .empty,
     pair: harness.Pair = undefined,
+    target: model.Reference = undefined,
     /// The call's frame as the stream carries it, behind its length.
     stream: std.ArrayList(u8) = .empty,
     answer: harness.CapturedString = .{},
@@ -53,14 +54,30 @@ const Rig = struct {
         try harness.pumpToQuiescence(allocator, &.{ &self.client, &self.server }, &.{self.pair}, &self.dials);
 
         const large: [call_bytes]u8 = @splat('c');
-        const vow = try self.client.send(self.pair.a, try fetched.require(), .{ .verb = "shout", .args = &.{.{ .bytes = &large }} });
+        self.target = try fetched.require();
+        const vow = try self.client.send(self.pair.a, self.target, .{ .verb = "shout", .args = &.{.{ .bytes = &large }} });
         try self.client.vowOn(vow, .{ .ctx = &self.answer, .func = harness.CapturedString.record });
         var call = (try self.pair.a.takeOutbound()) orelse return error.MissingFrame;
         defer call.deinit();
         try std.testing.expect(call.bytes().len > call_bytes);
+        try self.append(call.bytes());
+    }
+
+    fn append(self: *Rig, bytes: []const u8) !void {
         var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
-        try self.stream.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, call.bytes().len));
-        try self.stream.appendSlice(allocator, call.bytes());
+        try self.stream.appendSlice(std.testing.allocator, stream_framing.renderPrefix(&prefix_buffer, bytes.len));
+        try self.stream.appendSlice(std.testing.allocator, bytes);
+    }
+
+    fn queueLargeCall(self: *Rig) !void {
+        const large: [frame_cap - 512]u8 = @splat('c');
+        _ = try self.client.send(self.pair.a, self.target, .{ .verb = "shout", .args = &.{.{ .bytes = &large }} });
+    }
+
+    fn appendNext(self: *Rig) !void {
+        var next = (try self.pair.a.takeOutbound()) orelse return error.MissingFrame;
+        defer next.deinit();
+        try self.append(next.bytes());
     }
 
     fn settle(self: *Rig) !void {
@@ -117,6 +134,82 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         try std.testing.expectEqual(before - idle, limit.allocated());
         try std.testing.expect(!limit.refusesNew() and session.room.wait.isIdle());
         try std.testing.expect(session.sessionOpen());
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a borrowed suffix that crowds out a reply starts one memory wait even below soft" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var rig: Rig = undefined;
+        try rig.open(&limit, 0xb1, frame_cap - 512);
+        defer rig.close();
+        const session = rig.pair.b;
+        const answers = &session.served.port.peer.session_state.inbound_answers;
+        const before = answers.len();
+        // The next frame has arrived except for its last byte.
+        try rig.queueLargeCall();
+        try rig.appendNext();
+        _ = rig.stream.pop();
+        const held = limit.allocated();
+        try rig.server.setMemoryLimits(fixture.refusingFrom(held + 1));
+        for (0..2) |attempt| {
+            try std.testing.expectError(error.OutOfMemory, rig.server.feedBytes(session, rig.stream.items));
+            try std.testing.expectEqual(held, limit.allocated());
+            try std.testing.expectEqual(before, answers.len());
+            const elapsed: i64 = @intCast(attempt);
+            try std.testing.expectEqual(@as(i64, rig.server.opts.memory_patience_ms) - elapsed, rig.server.progressMemory(elapsed));
+        }
+        try rig.server.setMemoryLimits(fixture.roomy);
+        try rig.server.feedBytes(session, rig.stream.items);
+        try rig.settle();
+        try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+        try std.testing.expectEqual(-1, rig.server.progressMemory(2));
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a borrowed suffix crossing hard does not strand a release offered below soft" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var rig: Rig = undefined;
+        try rig.open(&limit, 0xb4, 256);
+        defer rig.close();
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items);
+        try rig.settle();
+        const answers = &rig.pair.b.served.port.peer.session_state.inbound_answers;
+        const rows = answers.len();
+        // The first new send flushes the release of the previous answer.
+        rig.stream.clearRetainingCapacity();
+        try rig.queueLargeCall();
+        try rig.appendNext();
+        const start = rig.stream.items.len;
+        try rig.appendNext();
+        while (rig.stream.items.len - start <= fixture.band + 1) {
+            try rig.queueLargeCall();
+            try rig.appendNext();
+        }
+        const end = rig.stream.items.len;
+        while (rig.stream.items.len - start <= 2 * fixture.band + 1) {
+            try rig.queueLargeCall();
+            try rig.appendNext();
+        }
+        // Even the removal band cannot hold this entire read. Nothing
+        // was consumed, and the Host must still measure the refusal.
+        const limits = fixture.refusingFrom(limit.allocated() + 1);
+        try rig.server.setMemoryLimits(limits);
+        try std.testing.expectError(error.OutOfMemory, rig.server.feedBytes(rig.pair.b, rig.stream.items));
+        try std.testing.expectEqual(rows, answers.len());
+        try std.testing.expect(rig.server.progressMemory(0) > 0);
+
+        // Start below soft again and lend only as much as the removal band holds.
+        try rig.server.setMemoryLimits(limits);
+        try std.testing.expectEqual(-1, rig.server.progressMemory(1));
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items[0..end]);
+        try std.testing.expectEqual(rows - 1, answers.len());
+        try std.testing.expectEqualSlices(u8, rig.stream.items[start..end], rig.pair.b.feed_tail.bytes());
+        try rig.server.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

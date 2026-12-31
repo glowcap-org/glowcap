@@ -25,17 +25,24 @@ def I.refused_records_stay_whole_and_in_order(n, front, tail):
     case 0n: {==}
     case 1n+m: I.refused_records_stay_whole_and_in_order(m, front, tail)
 
-def I.the_first_success_consumes_only_the_front(n, front, tail, floor, fits):
+def I.the_first_success_consumes_only_the_front(n, front, tail, floor):
   match n:
     case 0n: {==}
-    case 1n+m: I.the_first_success_consumes_only_the_front(m, front, tail, floor, fits)
+    case 1n+m: I.the_first_success_consumes_only_the_front(m, front, tail, floor)
 
 def I.an_accepted_call_never_waits_for_a_floor(front, tail, floor): {==}
 
-def I.failure_after_acceptance_leaves_no_retry(front, tail, floor, later):
-  match later:
-    case Nil{}: {==}
-    case _ <> rest: I.failure_after_acceptance_leaves_no_retry(front, tail, floor, rest)
+def I.a_started_frame_waits_intact_for_placement(room, front, tail, floor):
+  match room:
+    case True{}: {==}
+    case False{}: {==}
+
+def I.a_suffix_can_force_a_retry_even_below_soft(floor): {==}
+
+def I.a_release_does_not_need_room_for_a_reply(room, floor):
+  match room:
+    case True{}: {==}
+    case False{}: {==}
 
 def I.memory_retries_preserve_the_close_deadline(n, deadline):
   match n:

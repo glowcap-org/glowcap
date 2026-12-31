@@ -99,6 +99,18 @@ def no_room(+before: Nat, +after: Nat, +dials: Nat, +bytes: Nat) ->
     F.retry(W.Waits{W.Through{}, W.Clear{}, W.Clear{}}, W.Refused{W.Input{}}, before, after, W.dials(dials), R.Holding{bytes, True{}}), True{},
     F.a_refused_last_read_still_reaches_a_live_winner(W.Clear{}, W.Clear{}, before, after, dials, bytes))
 
+def F.a_crowded_reply_starts_or_keeps_the_same_input_wait(input, floor):
+  match input:
+    case W.Clear{}: {==}
+    case W.Since{}: {==}
+    case W.Through{}: {==}
+
+def F.a_release_that_cannot_fit_keeps_waiting(input, floor):
+  match input:
+    case W.Clear{}: {==}
+    case W.Since{}: {==}
+    case W.Through{}: {==}
+
 def F.queued_relief_precedes_the_last_read_and_the_close(ahead, rest, floor, fits, before, after, dials, bytes):
   match ahead:
     case 1n+n: F.queued_relief_precedes_the_last_read_and_the_close(n, rest, floor, fits, before, after, dials, bytes)
