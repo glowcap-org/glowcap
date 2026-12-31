@@ -56,10 +56,13 @@ both representations at once.
 
 For example, `rooms-server --memory-ceiling=67108864` gives the directory
 Host 64 MiB. The session, archive, IRC server and IRC bridge take the same
-option. Without it, each process takes a share of the memory it sees.
-A second session service in the same container sees the same total as
-the first. Budget for both processes and their stores. Startup fails if
-the requested limit leaves too little room for the configured frame size.
+option. Startup fails if that limit leaves too little room for the
+configured frame size.
+
+By default each service takes a share of the memory it can measure.
+Two session services in one container both see the same total, so budget
+for both processes and their stores. If the system reports no memory size,
+the Host runs without a limit unless you set one explicitly.
 
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport. If the session resumes, the Host reads them in
