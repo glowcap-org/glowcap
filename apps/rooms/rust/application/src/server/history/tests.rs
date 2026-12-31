@@ -1,7 +1,10 @@
 //! Retention as values: the tail per room, the global edges, the exact-row
 //! edits, and the durable row and file forms.
 use super::*;
-use crate::room::{place::Place, threads::Threads};
+use crate::{
+	room::{place::Place, threads::Threads},
+	server::rooms::{MAX_ROOM, RoomKey},
+};
 use alloc::{format, vec};
 
 /// The line said at `at`, which takes the id after `at`, so a test's lines
@@ -384,25 +387,31 @@ fn a_key_too_long_for_the_percent_form_takes_the_hex_form_and_round_trips() {
 
 #[test]
 fn every_key_the_index_admits_names_a_file_that_fits() {
-	// A key is at most MAX_DURABLE_ROOM UTF-16 units. Every character costs
-	// at most three UTF-8 bytes per unit, so its hex form is the longest name.
+	// A public key folds a name of MAX_ROOM units, and folding a character
+	// may lengthen it. Its hex form is the longest name.
 	let per_unit = (0..=char::MAX as u32)
 		.filter_map(char::from_u32)
-		.map(|c| c.len_utf8().div_ceil(c.len_utf16()))
+		.map(|c| {
+			c.to_lowercase()
+				.map(char::len_utf8)
+				.sum::<usize>()
+				.div_ceil(c.len_utf16())
+		})
 		.max()
 		.unwrap();
 	assert_eq!(per_unit, 3);
-	let longest = 1 + 2 * per_unit * MAX_DURABLE_ROOM + ".jsonl".len();
+	assert_eq!(1 + per_unit * MAX_ROOM, MAX_HISTORY_KEY_BYTES);
+	let longest = 1 + 2 * MAX_HISTORY_KEY_BYTES + ".jsonl".len();
 	assert!(
 		longest + STAGED_NAME_BYTES <= FILE_NAME_BYTES,
 		"a {longest}-byte name with its staged suffix passes {FILE_NAME_BYTES}"
 	);
-	// A public key folds a name of MAX_ROOM units, and folding a character
-	// may lengthen it: the index refuses a key past MAX_DURABLE_ROOM units.
-	let widest = "\u{4e00}".repeat(MAX_DURABLE_ROOM);
-	assert_eq!(file_name(&widest).len(), longest);
-	assert!(validate_room(&widest).is_ok());
-	assert!(validate_room(&format!("{widest}a")).is_err());
+	for wide in ["\u{4e00}", "\u{130}"] {
+		let key = RoomKey::public(&wide.repeat(MAX_ROOM));
+		assert_eq!(file_name(key.as_str()).len(), longest, "{wide}");
+		assert!(validate_room(key.as_str()).is_ok(), "{wide}");
+		assert!(validate_room(&format!("{}a", key.as_str())).is_err(), "{wide}");
+	}
 }
 
 #[test]

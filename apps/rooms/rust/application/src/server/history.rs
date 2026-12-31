@@ -16,7 +16,7 @@ use crate::{
 		place::{Place, ThreadWord},
 		threads::Threads,
 	},
-	server::document::MAX_DURABLE_ROOM,
+	server::document::{MAX_DURABLE_ROOM, MAX_HISTORY_KEY_BYTES},
 };
 use alloc::{
 	collections::{BTreeMap, btree_map::Entry},
@@ -141,15 +141,15 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
-/// Whether `room` is a name a room's history can be kept under: 1 to
-/// [MAX_DURABLE_ROOM] UTF-16 units, the bound every durable name meets.
+/// Whether `room` is 1 to [MAX_DURABLE_ROOM] UTF-16 units, the bound every
+/// durable name meets.
 #[must_use]
 pub fn admits_room(room: &str) -> bool {
 	(1..=MAX_DURABLE_ROOM).contains(&room.encode_utf16().take(MAX_DURABLE_ROOM + 1).count())
 }
 
 fn validate_room(room: &str) -> Result<(), Error> {
-	if admits_room(room) {
+	if (1..=MAX_HISTORY_KEY_BYTES).contains(&room.len()) {
 		Ok(())
 	} else {
 		Err(Error::RoomName)

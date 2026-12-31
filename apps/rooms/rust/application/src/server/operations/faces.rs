@@ -240,19 +240,11 @@ fn row_of(
 	}
 }
 
-/// What a reader sees a row called.
-pub fn shown(row: &StewardshipRow) -> &str {
-	shown_name(&row.name, &row.label)
-}
-
 /// Shared ordering for Rooms and bridged stewardship rows. Compute each
 /// Unicode-folded key once, rather than allocating during every comparison.
 pub fn stewardship_order(name: &str, label: &str) -> (String, String) {
-	(shown_name(name, label).to_lowercase(), name.into())
-}
-
-fn shown_name<'a>(name: &'a str, label: &'a str) -> &'a str {
-	if label.is_empty() { name } else { label }
+	let shown = if label.is_empty() { name } else { label };
+	(shown.to_lowercase(), name.into())
 }
 
 #[cfg(test)]

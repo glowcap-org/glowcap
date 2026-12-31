@@ -153,18 +153,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.filter(|member| member.nick.as_deref() != nick)
 			.and_then(|member| member.nick.clone());
 		let previous = previous.map(|member| (member.key, member.connection));
+		// The voucher that lets this claim past another holder of the name.
+		let mut spends = None;
 		if let Some(nick) = nick {
-			// A voucher is spent only where a holder stands in the way, and once.
-			let mut entitlement: Option<bool> = None;
-			let mut entitled = |directory: &mut Directory<C, R>| -> bool {
-				*entitlement
-					.get_or_insert_with(|| voucher.is_some_and(|voucher| directory.redeem_voucher(nick, &voucher)))
-			};
-			if let Some((_, holder)) = previous
-				&& holder != connection
-				&& !same_claimant(holder, connection)
-				&& !entitled(directory)
-			{
+			let honored = voucher.filter(|voucher| directory.honors_voucher(nick, voucher));
+			let taken = previous.is_some_and(|(_, holder)| !same_claimant(holder, connection));
+			if taken && honored.is_none() {
 				return Err(refuse(Refusal::coded(
 					FailureCode::NickTaken,
 					format!("name \"{nick}\" is already claimed"),
@@ -173,12 +167,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			// The room is not the only holder of a name: someone who left this
 			// room but stayed connected still answers to theirs for direct
 			// messages, so granting it here would put one name on two people.
-			if directory.registered_by_another(connection, nick, same_claimant) && !entitled(directory) {
+			let registered = directory.registered_by_another(connection, nick, same_claimant);
+			if registered && honored.is_none() {
 				return Err(refuse(Refusal::coded(
 					FailureCode::NickTaken,
 					format!("name \"{nick}\" is held for direct messages by a member who is still connected"),
 				)));
 			}
+			spends = honored.filter(|_| taken || registered).map(|voucher| (nick, voucher));
 		}
 		let already = room
 			.member_of(connection)
@@ -201,6 +197,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Ok(files) => files,
 			Err(error) => return Err(refuse(Refusal::plain(error))),
 		};
+		if let Some((nick, voucher)) = spends {
+			directory.redeem_voucher(nick, &voucher);
+		}
 		let admitted = match &entrance.gate {
 			Gate::Invitation(key) => Some(*key),
 			_ => None,

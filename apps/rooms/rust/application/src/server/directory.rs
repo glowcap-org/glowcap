@@ -274,6 +274,10 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 			.holder_of(nick)
 			.is_some_and(|holder| holder != connection && !same_claimant(holder, connection))
 	}
+	/// Whether `voucher` would be redeemed for `nick`, spending nothing.
+	pub fn honors_voucher(&self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
+		self.registry.honors(nick, voucher)
+	}
 	/// Spend one voucher for `nick`, true exactly once per minted voucher.
 	pub fn redeem_voucher(&mut self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
 		self.registry.redeem(nick, voucher)

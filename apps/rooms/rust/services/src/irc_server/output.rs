@@ -67,6 +67,12 @@ impl Output {
 			.await
 			.map_err(|e| e.reason)
 	}
+	/// Say the server took this client out of `channel`, and why.
+	pub async fn removed(&self, channel: &str, reason: &str) -> Result<(), String> {
+		let bytes =
+			clients::explanation("KICK", &[channel, &self.nick], &self.server, reason).map_err(|e| e.to_string())?;
+		self.enqueue(bytes)?.wait().await.map_err(|e| e.reason)
+	}
 	pub fn chat_bytes(&self, from: &str, text: &str, target: &str) -> Result<Vec<u8>, String> {
 		let projected = self.project(from)?;
 		match protocol::encode_message(

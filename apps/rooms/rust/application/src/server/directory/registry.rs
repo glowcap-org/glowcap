@@ -222,6 +222,12 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 	pub fn holder_of(&self, nick: &str) -> Option<C> {
 		self.rows.get(&fold(nick)).map(|row| row.connection)
 	}
+	/// Whether `voucher` would be redeemed for `nick`, spending nothing.
+	pub fn honors(&self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
+		self.rows
+			.get(&fold(nick))
+			.is_some_and(|row| row.vouchers.contains(voucher))
+	}
 	/// Spend one voucher for `nick`: true exactly once per minted voucher,
 	/// and only while the registration that minted it stands.
 	pub fn redeem(&mut self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {

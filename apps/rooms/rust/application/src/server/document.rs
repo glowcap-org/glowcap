@@ -20,6 +20,9 @@ pub const MAX_ROOM_LINKS: usize = 4096;
 /// A durable room name: a public name, or a managed room's opaque key.
 pub const MAX_DURABLE_ROOM: usize = 33;
 pub const MAX_ROOM: usize = 32;
+/// The longest key history files a room under: a mark, then a folded name.
+/// Folding may lengthen a character, and never past three bytes a unit.
+pub const MAX_HISTORY_KEY_BYTES: usize = 1 + 3 * MAX_ROOM;
 /// The line every refusal of a room name's characters says.
 pub const NAME_CHARACTERS: &str = "a room name may not contain control or text-direction characters";
 
@@ -134,7 +137,7 @@ impl core::error::Error for Error {}
 fn invalid_history_key(key: &str) -> bool {
 	if let Some(public) = key.strip_prefix('#') {
 		public.is_empty()
-			|| public.encode_utf16().take(MAX_ROOM * 3 + 1).count() > MAX_ROOM * 3
+			|| key.len() > MAX_HISTORY_KEY_BYTES
 			|| crate::text::carries_control_or_direction(public)
 			|| public != public.to_lowercase()
 	} else {

@@ -11,7 +11,7 @@ use super::super::{
 use super::document::Store;
 use glowcap::Argument;
 use rooms_application::server::operations::listeners::{self, Ask, Environment, Refusal, Seats, Transport};
-use rooms_platform::serving::{self, Listener};
+use rooms_platform::serving::{self, CONNECTION_LIMIT, Listener, PartnerNotice, Retry, accept_ended};
 use std::rc::Rc;
 
 const LIST: &str = "list";
@@ -260,32 +260,32 @@ fn reselect(shared: &Shared) {
 /// Serve a runtime listener's partners the way the boot listener's are
 /// served, until it closes.
 async fn admit(shared: Shared, listener: Rc<Listener>) {
+	let report = shared.borrow().reporter();
+	let ended = |served: Result<(), tokio::task::JoinError>| {
+		if let Err(join) = served {
+			report(Notice::Partner(PartnerNotice::TaskFailed(join)));
+		}
+	};
 	let mut served = tokio::task::JoinSet::new();
+	let mut retry = Retry::default();
 	loop {
-		match listener.accept().await {
-			Ok(session) => {
-				let report = shared.borrow().reporter();
-				served.spawn_local(super::super::peer::served(shared.clone(), session, report));
-			}
-			Err(error) if rooms_platform::serving::accept_ended(&error) => break,
-			Err(error) => {
-				shared
-					.borrow()
-					.report(Notice::Partner(rooms_platform::serving::PartnerNotice::AcceptRefused(
-						error,
-					)));
-				tokio::time::sleep(rooms_platform::serving::ACCEPT_RETRY).await;
-			}
+		tokio::select! {
+			accepted = listener.accept(), if served.len() < CONNECTION_LIMIT && retry.ready() => match accepted {
+				Ok(session) => {
+					served.spawn_local(super::super::peer::served(shared.clone(), session, report.clone()));
+				}
+				Err(error) if accept_ended(&error) => break,
+				Err(error) => {
+					report(Notice::Partner(PartnerNotice::AcceptRefused(error)));
+					retry.refused();
+				}
+			},
+			_ = retry.wait() => {}
+			Some(joined) = served.join_next(), if !served.is_empty() => ended(joined),
 		}
 	}
-	while let Some(ended) = served.join_next().await {
-		if let Err(join) = ended {
-			shared
-				.borrow()
-				.report(Notice::Partner(rooms_platform::serving::PartnerNotice::TaskFailed(
-					join,
-				)));
-		}
+	while let Some(joined) = served.join_next().await {
+		ended(joined);
 	}
 }
 

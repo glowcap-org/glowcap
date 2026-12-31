@@ -17,9 +17,11 @@ use tokio::{sync::watch, task::JoinHandle};
 struct View {
 	roster: BTreeMap<String, String>,
 	topic: Option<String>,
+	/// The room ended this seat, and the client has been told.
+	removed: bool,
 }
 pub(super) struct Channel {
-	pub room: Room<HostPlatform>,
+	pub room: Rc<Room<HostPlatform>>,
 	pub channel: String,
 	view: Rc<RefCell<View>>,
 	stop: watch::Sender<bool>,
@@ -42,6 +44,8 @@ impl Channel {
 		.await?;
 		let view = Rc::new(RefCell::new(View::default()));
 		let (stop, stopping) = watch::channel(false);
+		let room = Rc::new(room);
+		let seat = room.clone();
 		let mut held = Self {
 			room,
 			channel: channel.into(),
@@ -61,7 +65,7 @@ impl Channel {
 		}
 		let channel = channel.to_owned();
 		held.pump = Some(tokio::task::spawn_local(async move {
-			let result = pump(messages, &output, &channel, view, stopping).await;
+			let result = pump(messages, &output, &channel, view, &seat, stopping).await;
 			if let Err(reason) = &result {
 				output.writer.fail(reason.clone());
 			}
@@ -71,6 +75,9 @@ impl Channel {
 	}
 	pub async fn names(&self, output: &Output) -> Result<(), String> {
 		names(output, &self.channel, &self.view).await
+	}
+	pub fn removed(&self) -> bool {
+		self.view.borrow().removed
 	}
 	pub fn topic(&self) -> Option<String> {
 		self.view.borrow().topic.clone()
@@ -128,6 +135,7 @@ async fn pump(
 	output: &Output,
 	channel: &str,
 	view: Rc<RefCell<View>>,
+	seat: &Room<HostPlatform>,
 	mut stop: watch::Receiver<bool>,
 ) -> Result<(), String> {
 	loop {
@@ -135,7 +143,16 @@ async fn pump(
 			_ = stop.changed() => return Ok(()),
 			item = messages.next() => item.map_err(|e|e.to_string())?,
 		};
-		let Some(mut message) = item else { return Ok(()) };
+		let Some(mut message) = item else {
+			if *stop.borrow() {
+				return Ok(());
+			}
+			let Some(reason) = seat.ended_reason() else {
+				return Err("the Rooms server connection ended".into());
+			};
+			view.borrow_mut().removed = true;
+			return output.removed(channel, &reason).await;
+		};
 		let attachments = message.attachments.len();
 		message.attachments = Default::default();
 		let (presence, facts) = match message.metadata.take() {
