@@ -15,7 +15,7 @@
 import { Component, type ErrorInfo, type ReactNode, useEffect, useRef } from "react";
 import { coveringReload, handOffNow } from "../browser/opening_screen.ts";
 import { Button } from "./Button.tsx";
-import { forgetFailedLoads, lostLoad, watchForgotten } from "../behavior/lazy.ts";
+import { forgetFailedLoads, forgetLostLoad, lostLoad, watchForgotten } from "../behavior/lazy.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { Said } from "./Said.tsx";
 import { crashPartTitle, partNotLoaded, partSessionKept, partTryAgain, partWentWrong } from "../../../lib/text/page.ts";
@@ -97,6 +97,7 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 
 	override componentWillUnmount() {
 		this.unwatch();
+		if (this.state.failed !== null) forgetLostLoad(this.state.failed);
 	}
 
 	static getDerivedStateFromError(failed: Error): Pick<Boundary, "failed"> {

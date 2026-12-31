@@ -82,7 +82,7 @@ execution costs.
   snapshots cannot renew advice or clear a newer gesture's feedback. Only
   changed failures enter the journal. Directory projection uses its existing
   map directly. Both maps retire with the page's membership observer.
-- **Sidebar refused-target lookup**: `JoinRefusal` builds one temporary scalar
+- **Sidebar refused-target lookup**: the sidebar's refused joins build one temporary scalar
   set of joined targets per conversation/refusal-map change. It borrows stored
   refusal objects and avoids a conversation scan per retained refusal. The
   page's existing conversation and feedback limits bound the projection.
