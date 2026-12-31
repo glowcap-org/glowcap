@@ -6,6 +6,7 @@ import { Suspense, useEffect, useRef } from "react";
 import { Button } from "../Button.tsx";
 import { focusUnplaced } from "../focus.ts";
 import { ModalHead } from "../ModalHead.tsx";
+import { Refusal } from "../Refusal.tsx";
 import { Said } from "../Said.tsx";
 import { useHeldModal, useModalDialog } from "../modal.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
@@ -100,18 +101,16 @@ export function SessionRecoveryModal(
 						</ErrorBoundary>
 					)}
 					{session.updatesFailure != null && (
-						<>
-							<Said kind="warning">{recoveryUpdatesStopped(refusalText(session.updatesFailure))}</Said>
-							<div className="actions">
-								<Button
-									variant="quiet"
-									busy={session.updatesRetrying}
-									onClick={() => session.retryUpdates()}
-								>
-									{recoveryRetryUpdates}
-								</Button>
-							</div>
-						</>
+						<Refusal kind="warning" said={recoveryUpdatesStopped(refusalText(session.updatesFailure))}>
+							<Button
+								variant="quiet"
+								busy={session.updatesRetrying}
+								onClick={() =>
+									session.retryUpdates()}
+							>
+								{recoveryRetryUpdates}
+							</Button>
+						</Refusal>
 					)}
 				</div>
 			</ModalCard>

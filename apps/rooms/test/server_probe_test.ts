@@ -11,32 +11,50 @@ import {
 import type { LocalNetworkPermission } from "../web/ui/local_network.ts";
 import { initializeApplication } from "./support/application.ts";
 
-Deno.test("the Rust locator reads once with same-origin credentials", async () => {
+/** What each kind of read meets: the anonymous one, the one with the login,
+ * and the one that only learns whether anything answers. */
+type Reads = Partial<Record<"anonymous" | "signedIn" | "blind", Response>>;
+
+Deno.test("the Rust locator tells apart why a server could not be read", async () => {
 	await initializeApplication();
 	const saved = globalThis.fetch;
 	const savedTimeout = AbortSignal.timeout;
 	const base = "https://rooms.example/app/";
-	const cases: [Response | Error, ServerLocatorReply][] = [
-		[new Response("ocapn://dir.iroh\n"), { kind: "answers", directory: "ocapn://dir.iroh" }],
-		[new Response("\n"), { kind: "elsewhere" }],
-		[new Response("<title>Rooms</title>"), { kind: "elsewhere" }],
-		[new Response("", { status: 404 }), { kind: "elsewhere" }],
-		[new Response("", { status: 503 }), { kind: "elsewhere" }],
-		[new Response("", { status: 403 }), { kind: "unavailable" }],
-		[new TypeError("browser blocked read"), { kind: "unavailable" }],
+	const answers: ServerLocatorReply = { kind: "answers", directory: "ocapn://dir.iroh" };
+	const redirect = Object.defineProperty(new Response(null), "type", { value: "opaqueredirect" });
+	const cases: [Reads, ServerLocatorReply, string][] = [
+		[{ anonymous: new Response("ocapn://dir.iroh\n") }, answers, "anonymous"],
+		[{ anonymous: new Response("\n") }, { kind: "elsewhere" }, "anonymous"],
+		[{ anonymous: new Response("<title>Rooms</title>") }, { kind: "elsewhere" }, "anonymous"],
+		[{ anonymous: new Response("", { status: 404 }) }, { kind: "elsewhere" }, "anonymous"],
+		[{ anonymous: new Response("", { status: 503 }) }, { kind: "refused", status: 503 }, "anonymous"],
+		[{ anonymous: new Response("", { status: 403 }) }, { kind: "refused", status: 403 }, "anonymous signedIn"],
+		[
+			{ anonymous: new Response("", { status: 401 }), signedIn: new Response("ocapn://dir.iroh\n") },
+			answers,
+			"anonymous signedIn",
+		],
+		[{ signedIn: new Response("ocapn://dir.iroh\n") }, answers, "anonymous signedIn"],
+		[{ signedIn: redirect }, { kind: "redirected" }, "anonymous signedIn"],
+		[{ blind: new Response("") }, { kind: "hidden" }, "anonymous signedIn blind"],
+		[{}, { kind: "unreachable" }, "anonymous signedIn blind"],
 	];
 	try {
-		for (const [response, expected] of cases) {
-			let calls = 0;
+		for (const [reads, expected, order] of cases) {
+			const asked: string[] = [];
 			globalThis.fetch = (address, options) => {
-				calls++;
 				assertEquals(address, base + "locator");
-				assertEquals(options?.credentials, "same-origin");
-				assertEquals(options?.redirect, "error");
-				return response instanceof Error ? Promise.reject(response) : Promise.resolve(response);
+				const read = options?.mode === "no-cors"
+					? "blind"
+					: options?.credentials === "include"
+					? "signedIn"
+					: "anonymous";
+				asked.push(read);
+				const response = reads[read];
+				return response == null ? Promise.reject(new TypeError("Failed to fetch")) : Promise.resolve(response);
 			};
 			assertEquals(await locateRoomsServer(base), expected);
-			assertEquals(calls, 1);
+			assertEquals(asked.join(" "), order);
 		}
 
 		const controller = new AbortController();
@@ -63,14 +81,29 @@ Deno.test("the Rust locator reads once with same-origin credentials", async () =
 
 Deno.test("a locator failure checks browser permission for a local server", async () => {
 	const base = "http://127.0.0.1:8080/rooms/";
-	const unavailable = (): Promise<ServerLocatorReply> => Promise.resolve({ kind: "unavailable" });
+	const unreachable = (): Promise<ServerLocatorReply> => Promise.resolve({ kind: "unreachable" });
 	const asks = () => Promise.resolve<LocalNetworkPermission>("prompt");
-	assertEquals(await probeServer(base, unavailable, asks), { kind: "blocked", permission: "prompt" });
+	assertEquals(await probeServer(base, unreachable, asks), { kind: "blocked", permission: "prompt" });
 	const allowed = () => Promise.resolve<LocalNetworkPermission>("granted");
-	assertEquals(await probeServer(base, unavailable, allowed), { kind: "unavailable" });
+	assertEquals(await probeServer(base, unreachable, allowed), { kind: "unreachable" });
 	const answers = (): Promise<ServerLocatorReply> =>
 		Promise.resolve({ kind: "answers", directory: "ocapn://dir.iroh" });
 	assertEquals(await probeServer(base, answers, asks), { kind: "answers", directory: "ocapn://dir.iroh" });
+});
+
+Deno.test("a secure page names an insecure address only for a server the browser never lets it reach", async () => {
+	const unreachable = (): Promise<ServerLocatorReply> => Promise.resolve({ kind: "unreachable" });
+	const granted = () => Promise.resolve<LocalNetworkPermission>("granted");
+	const probe = async (base: string, page: string) => (await probeServer(base, unreachable, granted, page)).kind;
+	assertEquals(await probe("http://rooms.example/", "https:"), "insecure");
+	assertEquals(await probe("https://rooms.example/", "https:"), "unreachable");
+	assertEquals(await probe("http://rooms.example/", "http:"), "unreachable");
+	assertEquals(await probe("http://127.0.0.1:8080/", "https:"), "unreachable");
+	// A browser with no local network permission to give refuses the network too.
+	const never = () => Promise.resolve<LocalNetworkPermission>(null);
+	assertEquals(await probe("http://192.168.1.4/", "https:"), "unreachable");
+	assertEquals((await probeServer("http://192.168.1.4/", unreachable, never, "https:")).kind, "insecure");
+	assertEquals((await probeServer("http://127.0.0.1:8080/", unreachable, never, "https:")).kind, "unreachable");
 });
 
 Deno.test("a timed-out server check still checks local-network permission", async () => {

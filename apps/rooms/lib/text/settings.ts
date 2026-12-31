@@ -3,32 +3,14 @@
 // `settings_panels.ts` holds what the tabs and their cards say, which loads
 // with them.
 
-import { browserBlocks } from "./failure.ts";
-
-/** The server field's hint. A page from a static host has no server of its
- * own to fall back to, so a blank field means none. What a server must allow
- * is said where it matters: by Test, and by the card while it refuses. */
-export const settingsServerHint = (served: boolean) =>
-	served
-		? "Paste another Rooms server’s address, or leave it blank to use the server this page came from."
-		: "As you would open it in a browser.";
-export const settingsServerExample = "https://rooms.example/";
 /** The trouble row's source for a link's server offer the page could not read. */
 export const settingsServerOffer = "Server offer";
 export const settingsServerRefused =
-	"A Rooms server address starts with http:// or https://, ends with /, and has no ? or # in it.";
+	"Enter a whole address, starting with https:// or http://. If it has a path, end it with /, and leave out any ? or #.";
 /** What the link field takes: the whole link the server prints, not just
  * the secret name inside it. */
 export const capabilityUriLabel = "Link";
-export const serverReplyUnavailable = (origin: string) =>
-	`Couldn’t read the server’s reply. If it requires sign-in, open the server address directly. For a public server, check that it allows ${origin}.`;
-export const serverReplyTimedOut = "The server check timed out. Try again.";
-export const serverTestBlocked = (permission: "prompt" | "denied") => `${browserBlocks(permission)}, then test again.`;
 export const serverAddressName = "Address";
-export const serverTest = "Test";
-export const serverTestAnswers = "It answers, and hosts a directory.";
-export const serverTestElsewhere =
-	"The reply contained no Rooms directory. Check the address, or try again if the server is starting.";
 export const operationsTitle = "Operations";
 export const settingsTitle = "Settings";
 export const operationsLoadingNoun = "operations";

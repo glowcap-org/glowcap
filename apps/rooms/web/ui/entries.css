@@ -49,7 +49,8 @@
 }
 /* Under the head that names their subject, the acts keep the distance they
    keep from each other. */
-.launch + .entries[data-acts] {
+.launch + .entries[data-acts],
+.refusal + .entries[data-acts] {
 	padding-top: 9px;
 }
 .entry-head {

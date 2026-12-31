@@ -69,7 +69,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 				aria-labelledby="convcardRecoveryTitle"
 				onSubmit={(event) => {
 					event.preventDefault();
-					if (!pending && !(again && wait.holds())) void recover.run();
+					if (!pending && !away && !(again && wait.holds())) void recover.run();
 				}}
 			>
 				<p className="hint">
@@ -107,23 +107,25 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 						)}
 					</Field>
 				)}
-				<div className="actions">
-					<Button
-						id="convcardRecoverRoom"
-						type="submit"
-						busy={pending}
-						aria-disabled={again && wait.seconds > 0 || undefined}
-						disabled={blocked || away || (again && way === "access" && !byName)}
-					>
-						{pending
-							? ROOM_PRESS.joining
-							: !again || (way === "access" && !byName)
-							? recoveryUseCurrent
-							: named
-							? recoveryRejoinByName
-							: ROOM_PRESS[way ?? "join"]}
-					</Button>
-				</div>
+				{way !== "away" && (
+					<div className="actions">
+						<Button
+							id="convcardRecoverRoom"
+							type="submit"
+							busy={pending}
+							aria-disabled={again && wait.seconds > 0 || undefined}
+							disabled={blocked || (again && way === "access" && !byName)}
+						>
+							{pending
+								? ROOM_PRESS.joining
+								: !again || (way === "access" && !byName)
+								? recoveryUseCurrent
+								: named
+								? recoveryRejoinByName
+								: ROOM_PRESS[way ?? "join"]}
+						</Button>
+					</div>
+				)}
 				{again && !pending && wait.said}
 				{!linked && said !== "" && <Said kind="failure">{said}</Said>}
 			</form>

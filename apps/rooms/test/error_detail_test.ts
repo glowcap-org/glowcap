@@ -242,8 +242,8 @@ Deno.test("a reach through the browser's own relay door names the relay, and kee
 	assertEquals(broke.endsWith("(glowcap error -12: glowcap error -8: browser channel error)"), true);
 	// The dial reported another door's refusal, so there is no break to quote.
 	assertEquals(doorUnreachable("directory", "127.0.0.1:8080", "").endsWith("isn’t answering."), true);
-	assertEquals(doorBlocked("prompt", "x").includes("Allow it when the browser asks, then connect again."), true);
-	assertEquals(doorBlocked("denied", "x").includes("site settings, then connect again."), true);
+	assertEquals(doorBlocked("prompt", "x").includes("Allow it when the browser asks. Then connect again."), true);
+	assertEquals(doorBlocked("denied", "x").includes("site settings. Then connect again."), true);
 });
 
 Deno.test("a session act that broke on the way names the server this browser goes through", async () => {

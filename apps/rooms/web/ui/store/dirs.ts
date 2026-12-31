@@ -13,14 +13,22 @@ import { layerOf, layersAfter } from "./layers.ts";
 
 /** Replace one directory's view, leaving every other directory alone. A patch
  * that changes no field writes nothing, so a snapshot that restates what the
- * store holds does not hand every subscriber a fresh map. */
+ * store holds does not hand every subscriber a fresh map. Connecting ends the
+ * wait the page was saying. A name lost with its connection is still asked
+ * for, so the page goes on saying it (`watchDrops`). */
 export function patchDir(projection: PageProjection, dir: DirId, fields: Partial<DirView>): void {
 	const current = projection.get().dirs;
 	const held = current.get(dir);
 	if (held === undefined) return;
 	if ((Object.keys(fields) as (keyof DirView)[]).every((field) => held[field] === fields[field])) return;
 	const dirs = new Map(current);
-	dirs.set(dir, { ...held, ...fields });
+	const next = { ...held, ...fields };
+	const connected = next.session === "connected";
+	dirs.set(dir, {
+		...next,
+		overdue: !connected && next.overdue,
+		saidNick: next.nick !== "" || next.requestedNick !== held.requestedNick ? next.nick : next.saidNick,
+	});
 	projection.set({ dirs });
 }
 
@@ -50,10 +58,12 @@ export function openDir(projection: PageProjection, dir: DirId, address: string)
 		requestedNick: "",
 		requestedAllocation: "exact",
 		nick: "",
+		saidNick: "",
 		liveRooms: new Map(),
 		dmablePeers: new Map(),
 		listsAll: true,
 		session: "connecting",
+		overdue: false,
 		// Empty is settled: the foot derives its resting words, and the net
 		// layer writes a sentence here only while an act or failure needs one.
 		statusText: "",

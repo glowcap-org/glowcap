@@ -42,7 +42,7 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	const [publications, publishSessions] = useState<ConversationPublications | null>(null);
 	const column = useMemo(() => ({ Log, Composer, publications, publishSessions }), [publications]);
 	const dir = useConversationDirectory(conv);
-	const nick = dir?.nick ?? "";
+	const nick = dir?.saidNick ?? "";
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
 	const writable = useRoomsState((state) => conv != null && mayWrite(state, conv));

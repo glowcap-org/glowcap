@@ -31,18 +31,29 @@ export function serverBase(typed: string): { base: string | null } | { refused: 
 	return plain ? { base: url.href } : { refused: true };
 }
 
-/** The server this browser chose, as a page base, or null for the page's own
- * server. A stored value that does not read as one counts as no choice. */
-export function chosenServer(storage: PageStorage = localArea): string | null {
-	const read = serverBase(storage.read(SERVER_KEY) ?? "");
-	return "base" in read ? read.base : null;
+/** The Rooms server that sent this page, as a page base. Null when a static
+ * host sent it. */
+export function ownServer(): string | null {
+	return servedByRooms() ? pageBase().href : null;
 }
 
-/** Keep `base` as this browser's server, or forget the choice for null. Null
- * once kept. Otherwise the browser's refusal, and the kept choice is
- * unchanged. */
-export function chooseServer(base: string | null, storage: PageStorage = localArea): LocalRefusal | null {
-	return base == null ? storage.remove(SERVER_KEY) : storage.write(SERVER_KEY, base);
+/** The server this browser chose, as a page base, or null for the page's own
+ * server. A stored value that does not read as one, or that names the page's
+ * own server, counts as no choice. */
+export function chosenServer(storage: PageStorage = localArea, own: string | null = ownServer()): string | null {
+	const read = serverBase(storage.read(SERVER_KEY) ?? "");
+	return "base" in read && read.base !== own ? read.base : null;
+}
+
+/** Keep `base` as this browser's server, or forget the choice for null or the
+ * page's own server, which needs no choice. Null once kept. Otherwise the
+ * browser's refusal, and the kept choice is unchanged. */
+export function chooseServer(
+	base: string | null,
+	storage: PageStorage = localArea,
+	own: string | null = ownServer(),
+): LocalRefusal | null {
+	return base == null || base === own ? storage.remove(SERVER_KEY) : storage.write(SERVER_KEY, base);
 }
 
 /** The parameter a link uses to offer this browser a server, such as the link a
@@ -51,13 +62,13 @@ const SERVER_OFFER = "server";
 
 /** A server a link offers, read from `page` and taken out of it: `rest` is the
  * address without the offer, so a reload or a shared link does not repeat it.
- * `base` is null when the offer is not a server address or is already the
- * choice, so there is nothing to ask, and `unreadable` is the offer that was
+ * `base` is null when the offer is not a server address or is already in
+ * use, so there is nothing to ask, and `unreadable` is the offer that was
  * not a server address, so the dropped offer is never silent. Null when the
  * link offers nothing. */
 export function serverOffer(
 	page: URL,
-	chosen: string | null = chosenServer(),
+	inUse: string | null = serverInUse()?.base ?? null,
 ): { base: string | null; unreadable: string | null; rest: URL } | null {
 	const offered = page.searchParams.get(SERVER_OFFER);
 	if (offered == null) return null;
@@ -65,7 +76,7 @@ export function serverOffer(
 	rest.searchParams.delete(SERVER_OFFER);
 	const read = serverBase(offered);
 	if (!("base" in read)) return { base: null, unreadable: offered, rest };
-	return { base: read.base !== chosen ? read.base : null, unreadable: null, rest };
+	return { base: read.base !== inUse ? read.base : null, unreadable: null, rest };
 }
 
 /** A Rooms server as a page base, and whether this device chose it. */
@@ -78,9 +89,8 @@ export interface ServerInUse {
  * host sent the page, which is no Rooms server. */
 export function serverInUse(
 	chosen: string | null = chosenServer(),
-	page: URL = pageBase(),
-	served: boolean = servedByRooms(),
+	own: string | null = ownServer(),
 ): ServerInUse | null {
 	if (chosen != null) return { base: chosen, chosen: true };
-	return served ? { base: page.href, chosen: false } : null;
+	return own != null ? { base: own, chosen: false } : null;
 }

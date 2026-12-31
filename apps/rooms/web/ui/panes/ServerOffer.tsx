@@ -11,7 +11,7 @@ import {
 	serverOfferKeep,
 	serverOfferSay,
 	serverOfferTitle,
-} from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/server_choice.ts";
 
 /** `local` says the server is on the person's own computer or network while
  * this page is not, so the browser may ask before the page reaches it. */

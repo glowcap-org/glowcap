@@ -41,7 +41,6 @@ import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.t
 import { publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
 import {
-	memberProfileText,
 	messageDiscard,
 	messageMayRepeat,
 	messageNotSent,
@@ -50,6 +49,7 @@ import {
 	rowTakeInvitation,
 	standingWhyLabel,
 } from "../../lib/text/conversation.ts";
+import { memberProfileText } from "../../lib/text/member_card.ts";
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";

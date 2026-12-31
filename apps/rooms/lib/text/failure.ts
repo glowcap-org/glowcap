@@ -218,8 +218,14 @@ export const relayUnreachable = (host: string, detail: string) =>
  * computer or network, asking once or refusing until they allow it. */
 export const browserBlocks = (permission: "prompt" | "denied") =>
 	permission === "denied"
-		? "This browser blocks this page from reaching servers on your computer or network. Allow local network access for this site in the browser’s site settings"
-		: "This browser asks before this page reaches a server on your computer or network. Allow it when the browser asks";
+		? {
+			said: "This browser blocks this page from reaching servers on your computer or network.",
+			next: "Allow local network access for this site in the browser’s site settings.",
+		}
+		: {
+			said: "This browser asks before this page reaches a server on your computer or network.",
+			next: "Allow it when the browser asks.",
+		};
 
 /** A reach through a server that did not get through: the page's Rooms
  * server, or with none the relay door a directory's address or a session's
@@ -233,8 +239,10 @@ export const doorUnreachable = (subject: "directory" | "session", relayHost: str
 	}`;
 /** The same reach while this browser stands between the page and a relay on
  * the person's own computer or network. */
-export const doorBlocked = (permission: "prompt" | "denied", detail: string) =>
-	`${browserBlocks(permission)}, then connect again. (${detail})`;
+export const doorBlocked = (permission: "prompt" | "denied", detail: string) => {
+	const { said, next } = browserBlocks(permission);
+	return `${said} ${next} Then connect again. (${detail})`;
+};
 
 /** An unexplained failure to reach a directory while the relay answers. A
  * browser sees only a closed socket, so the two causes it cannot tell apart are

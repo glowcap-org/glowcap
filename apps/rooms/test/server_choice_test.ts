@@ -12,6 +12,16 @@ import {
 import { pageStorage } from "../web/ui/page_storage.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
 
+/** Browser storage over a map the test can read. */
+const keeping = (kept: Map<string, string>) =>
+	pageStorage(() => ({
+		getItem: (key) => kept.get(key) ?? null,
+		setItem: (key, value) => void kept.set(key, value),
+		removeItem: (key) => void kept.delete(key),
+		key: () => null,
+		length: 0,
+	}));
+
 Deno.test("a typed server address reads as a page base or is refused whole", () => {
 	assertEquals(serverBase(""), { base: null });
 	assertEquals(serverBase("  "), { base: null });
@@ -37,19 +47,24 @@ Deno.test("a typed server address reads as a page base or is refused whole", () 
 
 Deno.test("the kept server is the choice, and a damaged one is no choice", () => {
 	const kept = new Map<string, string>();
-	const storage = pageStorage(() => ({
-		getItem: (key: string) => kept.get(key) ?? null,
-		setItem: (key: string, value: string) => void kept.set(key, value),
-		removeItem: (key: string) => void kept.delete(key),
-		key: () => null,
-		length: 0,
-	}));
-	assertEquals(chosenServer(storage), null);
-	assertEquals(chooseServer("https://rooms.example/", storage), null);
-	assertEquals(chosenServer(storage), "https://rooms.example/");
+	const storage = keeping(kept);
+	assertEquals(chosenServer(storage, null), null);
+	assertEquals(chooseServer("https://rooms.example/", storage, null), null);
+	assertEquals(chosenServer(storage, null), "https://rooms.example/");
 	kept.set(SERVER_KEY, "not a url");
-	assertEquals(chosenServer(storage), null);
-	assertEquals(chooseServer(null, storage), null);
+	assertEquals(chosenServer(storage, null), null);
+	assertEquals(chooseServer(null, storage, null), null);
+	assertEquals(kept.has(SERVER_KEY), false);
+});
+
+Deno.test("the page's own server is never kept as a choice", () => {
+	const own = "https://rooms.example/";
+	const kept = new Map<string, string>([[SERVER_KEY, own]]);
+	const storage = keeping(kept);
+	assertEquals(chosenServer(storage, own), null);
+	assertEquals(chooseServer("https://other.example/", storage, own), null);
+	assertEquals(chosenServer(storage, own), "https://other.example/");
+	assertEquals(chooseServer(own, storage, own), null);
 	assertEquals(kept.has(SERVER_KEY), false);
 });
 
@@ -57,19 +72,19 @@ Deno.test("a browser that blocks storage has chosen no server and refuses a new 
 	const blocked = pageStorage(() => {
 		throw new DOMException("The operation is insecure.", "SecurityError");
 	});
-	assertEquals(chosenServer(blocked), null);
-	assertEquals(chooseServer("https://rooms.example/", blocked) instanceof LocalRefusal, true);
-	assertEquals(chooseServer(null, blocked) instanceof LocalRefusal, true);
+	assertEquals(chosenServer(blocked, null), null);
+	assertEquals(chooseServer("https://rooms.example/", blocked, null) instanceof LocalRefusal, true);
+	assertEquals(chooseServer(null, blocked, null) instanceof LocalRefusal, true);
 });
 
 Deno.test("the server in use is the chosen one, else the page's own, and a static page has none", () => {
-	const page = new URL("https://pages.example/rooms/");
-	assertEquals(serverInUse("http://127.0.0.1:36173/", page, false), {
+	const own = "https://pages.example/rooms/";
+	assertEquals(serverInUse("http://127.0.0.1:36173/", null), {
 		base: "http://127.0.0.1:36173/",
 		chosen: true,
 	});
-	assertEquals(serverInUse(null, page, true), { base: "https://pages.example/rooms/", chosen: false });
-	assertEquals(serverInUse(null, page, false), null);
+	assertEquals(serverInUse(null, own), { base: own, chosen: false });
+	assertEquals(serverInUse(null, null), null);
 });
 
 Deno.test("a link's server offer is asked once and leaves the address either way", () => {

@@ -89,14 +89,14 @@ export const MemberCard = memo(function MemberCard() {
 		// and the first that granted a name otherwise. The same answer the foot
 		// itself draws, so the card and the lockup that opened it agree.
 		const grants = [...dirs.values()]
-			.filter((held) => held.nick !== "")
-			.map((held) => ({ id: held.id, nick: held.nick, where: directoryName(held.id, homeDirectory) }));
-		const home = [...dirs.values()].find((held) => held.id === homeDirectory && held.nick !== "") ??
-			[...dirs.values()].find((held) => held.nick !== "") ?? null;
+			.filter((held) => held.saidNick !== "")
+			.map((held) => ({ id: held.id, nick: held.saidNick, where: directoryName(held.id, homeDirectory) }));
+		const home = [...dirs.values()].find((held) => held.id === homeDirectory && held.saidNick !== "") ??
+			[...dirs.values()].find((held) => held.saidNick !== "") ?? null;
 		const on = dir ?? home;
 		const standing = members.get(about.name) ?? { online: false, away: "" };
 		const identity = memberIdentity(about.name, standing, conv?.type === "room" ? conv.bridge : undefined);
-		const you = about.conv === null || (dir !== null && dir.nick !== "" && about.name === dir.nick);
+		const you = about.conv === null || (dir !== null && dir.saidNick !== "" && about.name === dir.saidNick);
 		return {
 			key: about.name,
 			name: identity.name,

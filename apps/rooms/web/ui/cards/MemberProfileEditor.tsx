@@ -3,7 +3,7 @@
 
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { MemberProfile, ProfileKind } from "../../../lib/room/presence.ts";
-import { memberProfileText } from "../../../lib/text/conversation.ts";
+import { memberProfileText } from "../../../lib/text/member_card.ts";
 import { Button } from "../Button.tsx";
 import { arriving, loadIntroductionForm } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";

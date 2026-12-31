@@ -79,7 +79,7 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	assert!(gateway.seat(&one, 99).is_none());
 	assert!(gateway.identity(99, "net").is_none());
 	gateway.seat_reader(&one, 7, 7, None);
-	assert_eq!(gateway.seat(&one, 7).unwrap().phase, Phase::Connecting);
+	assert_eq!(gateway.seat(&one, 7).unwrap().phase, Phase::Rooms);
 	gateway.seat_reader(&two, 7, 8, None);
 	let identity = gateway.identity(7, "net").unwrap();
 	assert_eq!(identity.incarnation, 7);
@@ -131,6 +131,8 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 	stand(&mut gateway);
 	arrive(&mut gateway, 1, Some("key"));
 	let held = gateway.identity_mut(1, "net").unwrap();
+	assert!(!held.enabled, "nobody is linked before they ask");
+	held.enabled = true;
 	held.irc_nick = "chosen".into();
 	held.sasl = Some(SaslPlain {
 		account: "alice".into(),
@@ -142,10 +144,11 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 	assert_eq!(returned.irc_nick, "chosen");
 	assert_eq!(returned.live_nick, "chosen");
 	assert!(returned.sasl.is_some() && returned.enabled);
+	assert_eq!(gateway.seat(&one, 2).unwrap().phase, Phase::Connecting);
 	for (connection, stranger) in [(3, Some("other")), (4, None)] {
 		let new = arrive(&mut gateway, connection, stranger);
 		assert_eq!(new.irc_nick, alloc::format!("alice{connection}"));
-		assert!(new.sasl.is_none());
+		assert!(new.sasl.is_none() && !new.enabled);
 	}
 	// A member who disconnected stays off IRC when they return.
 	gateway.identity_mut(2, "net").unwrap().enabled = false;
@@ -154,10 +157,14 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 	assert!(!arrive(&mut gateway, 5, Some("key")).enabled);
 	assert_eq!(gateway.seat(&one, 5).unwrap().phase, Phase::Rooms);
 	// The same network name opened again may be another host.
+	gateway.identity_mut(5, "net").unwrap().enabled = true;
+	gateway.keep_identity(5, "net", "key");
 	gateway.close_network("net").unwrap();
 	gateway.part_bridge(&one);
 	stand(&mut gateway);
-	assert_eq!(arrive(&mut gateway, 6, Some("key")).irc_nick, "alice6");
+	let new = arrive(&mut gateway, 6, Some("key"));
+	assert_eq!(new.irc_nick, "alice6");
+	assert!(new.sasl.is_none() && !new.enabled);
 }
 
 #[test]
@@ -165,7 +172,6 @@ fn the_oldest_kept_choice_makes_room_for_a_new_one() {
 	let mut kept = Kept::default();
 	let choice = Choice {
 		irc_nick: "nick".into(),
-		enabled: true,
 		sasl: None,
 	};
 	for at in 0..=kept::MAX_KEPT {

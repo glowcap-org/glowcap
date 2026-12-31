@@ -7,6 +7,7 @@ import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../joi
 import {
 	joinAddressHintFor,
 	joinChangeHome,
+	joinCheckServer,
 	joinChooseDirectory,
 	joinHideDirectories,
 	joinHomeAway,
@@ -15,6 +16,7 @@ import {
 import { Button } from "../Button.tsx";
 import { directoryName } from "../text.ts";
 import { useOpenModal } from "../modal.ts";
+import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
@@ -101,6 +103,7 @@ export function JoinAddressHint(
 	const browser = useRoomsBrowser();
 	const openModalFrom = useOpenModal();
 	const { home, served, serverAway } = context;
+	const hasServer = useRoomsState((state) => state.server != null);
 	const settings = (label: string) => (
 		<Button
 			variant="link"
@@ -132,6 +135,6 @@ export function JoinAddressHint(
 		);
 	}
 	const hint = joinAddressHintFor(home == null ? null : directoryName(home, null), context.defaultDirectory != null);
-	if (typeof hint === "string") return hint;
+	if (typeof hint === "string") return hasServer ? <>{hint} {settings(joinCheckServer)}</> : hint;
 	return <>{hint.start}{settings(hint.setting)}{hint.end}</>;
 }

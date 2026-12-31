@@ -98,7 +98,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		}).click();
 		const editor = owner.locator(".session-grant-edit-modal");
 		await editor.getByRole("button", { name: text.revokeAsk, exact: true }).waitFor();
-		if (await editor.getByText(text.forgetManagement, { exact: true }).count()) {
+		if (await editor.getByText(text.yourManagement, { exact: true }).count()) {
 			fail("the issuer can forget its live revocation control");
 		}
 		await owner.fill("#sessionGrantLabel", "Page reviewer");
@@ -128,7 +128,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		// A shared control is a narrower one of its own; this one may also
 		// change permissions, which a label edit needs.
 		await editor.getByRole("checkbox", { name: text.shareEdit }).check();
-		if (await editor.getByText(text.forgetManagement, { exact: true }).count()) {
+		if (await editor.getByText(text.yourManagement, { exact: true }).count()) {
 			fail("reloading lost the protection for the issuer’s revocation control");
 		}
 		await editor.getByRole("button", { name: text.prepareControl, exact: true }).click();

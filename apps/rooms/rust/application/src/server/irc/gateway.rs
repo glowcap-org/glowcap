@@ -325,10 +325,10 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	}
 	/// Seat one reader who just subscribed, and state the phase the room shows
 	/// now. When the connection holds no identity for the network, it takes the
-	/// one its proved `member` last chose, else one under the Rooms name.
-	/// An enabled seat is linking from the start, because Rooms only is what a
-	/// member who disconnected is. A reader who cannot speak holds no seat on
-	/// the network.
+	/// one its proved `member` is linked as, and is linking from the start.
+	/// Anyone else is Rooms only until they ask to link, with their Rooms name
+	/// as the nick to link under. A reader who cannot speak holds no seat on the
+	/// network.
 	pub fn seat_reader(&mut self, key: &str, connection: C, incarnation: u64, member: Option<&str>) {
 		let Some(bridge) = self.bridges.get(key) else { return };
 		let Ok(nick) = bridge.room.speaker(connection) else {
@@ -345,16 +345,16 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 			.or_default()
 			.entry(network)
 			.or_insert_with(|| {
+				let enabled = kept.is_some();
 				let choice = kept.cloned().unwrap_or_else(|| Choice {
 					irc_nick: automatic_nick(nick),
-					enabled: true,
 					sasl: None,
 				});
 				Identity {
 					incarnation,
 					live_nick: choice.irc_nick.clone(),
 					irc_nick: choice.irc_nick,
-					enabled: choice.enabled,
+					enabled,
 					sasl: choice.sasl,
 					seats: BTreeSet::new(),
 				}
@@ -370,15 +370,19 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 			},
 		);
 	}
-	/// Keep the identity this connection now holds for the proved `member`'s
-	/// next one. Called once a change they asked for has taken effect.
+	/// Keep the identity this connection is linked as for the proved `member`'s
+	/// next one, or forget the last when they left IRC. Called once a change
+	/// they asked for has taken effect.
 	pub fn keep_identity(&mut self, connection: C, network: &str, member: &str) {
 		let Some(identity) = self.identity(connection, network) else {
 			return;
 		};
+		if !identity.enabled {
+			self.kept.forget(member, network);
+			return;
+		}
 		let choice = Choice {
 			irc_nick: identity.irc_nick.clone(),
-			enabled: identity.enabled,
 			sasl: identity.sasl.clone(),
 		};
 		self.kept.put(member, network, choice);

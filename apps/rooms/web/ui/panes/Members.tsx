@@ -17,6 +17,7 @@ import {
 	type Standing,
 	watchingHere,
 } from "../conversation.ts";
+import { saidSession } from "../directory.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
 import { arrive, fillIn } from "../motion.ts";
 import { useTextArrival } from "../text_arrival.ts";
@@ -214,8 +215,8 @@ function MembersPane(
 	// Each fact of the directory by itself, so a room listed there or a line
 	// counted elsewhere does not redraw the roster.
 	const directory = (state: Readonly<State>) => conv == null ? undefined : state.dirs.get(conv.dir);
-	const nick = useRoomsState((state) => directory(state)?.nick ?? "");
-	const away = useRoomsState((state) => directory(state)?.session === "disconnected");
+	const nick = useRoomsState((state) => directory(state)?.saidNick ?? "");
+	const away = useRoomsState((state) => conv != null && saidSession(directory(state)) === "disconnected");
 	const dmable = useRoomsState((state) => directory(state)?.dmablePeers);
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);

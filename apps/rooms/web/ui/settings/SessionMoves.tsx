@@ -12,14 +12,6 @@
 
 import { useState } from "react";
 import {
-	sessionCapabilityLabel,
-	sessionContinueLocally,
-	sessionGoLocalSay,
-	sessionLeaveLabel,
-	sessionLocalCopyLabel,
-	sessionStayAttached,
-} from "../../../lib/text/settings_panels.ts";
-import {
 	sessionAttachAnotherTitle,
 	sessionAttachAsk,
 	sessionAttachCommit,
@@ -28,16 +20,22 @@ import {
 	sessionAttachSharedHint,
 	sessionAttachSharedLead,
 	sessionAttachTitle,
+	sessionCapabilityLabel,
+	sessionContinueLocally,
 	sessionContinueLocallyAsk,
 	sessionDetachAsk,
 	sessionDetachBrowser,
+	sessionGoLocalSay,
 	sessionLeaveKeep,
+	sessionLeaveLabel,
 	sessionLeaveSharedSay,
+	sessionLocalCopyLabel,
 	sessionMoveAnother,
 	sessionMoveRefused,
 	sessionMovesTitle,
 	sessionMoveThis,
 	sessionMoveThisBrowser,
+	sessionStayAttached,
 } from "../../../lib/text/session_settings.ts";
 import { SESSION_ATTACH_GROUP } from "./change_groups.ts";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";

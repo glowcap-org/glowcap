@@ -418,8 +418,9 @@ with `--allow-origin` or `GLOWCAP_RELAY_ALLOW_ORIGINS` (comma-separated, for
 example `--allow-origin=https://rooms.example,http://127.0.0.1:8093`), which
 replaces the default, and an empty value lists none.
 
-A listed origin may also read `locator`, `ice`, and link previews. A page uses
-one Rooms server for its relay, its registration, its link previews, and the
+A listed origin may also read `locator`, `ice`, and link previews. The page
+asks without the browser's login first, and with it only when refused. A page
+uses one Rooms server for its relay, its registration, its link previews, and the
 directory a blank address means. It is the server that sent the page unless
 the browser chose another under **Settings**, **Connection**, or accepted a
 link carrying `?server=<address>`.

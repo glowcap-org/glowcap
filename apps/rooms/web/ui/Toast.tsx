@@ -26,11 +26,12 @@ import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "./toast
 import { useRoomsBrowser } from "./controller/browser.ts";
 import { useRoomsProjection, useRoomsState } from "./hooks.ts";
 import { useOpenModal, useTopModalLayer } from "./modal.ts";
+import { move, still, TRAVEL } from "./motion.ts";
 import { errorDetailTitle, needsErrorDetail } from "../../lib/text/failure.ts";
 import { noticesLabel, toastDismiss, toastShow } from "../../lib/text/controls.ts";
 
-// Covers the exit fade and stack collapse when their transition event is lost.
-const TOAST_EXIT_FALLBACK_MS = 450;
+// Covers the exit fade when its transition event is lost.
+const TOAST_EXIT_FALLBACK_MS = 300;
 
 const kindIcon: Record<ToastKind, IconName> = {
 	success: "check",
@@ -188,8 +189,8 @@ function ToastSlot(
 	const projection = useRoomsProjection();
 	const slot = useRef<HTMLDivElement>(null);
 	const focusOrigin = useRef<HTMLElement | null>(null);
-	// Whether it began to leave. One raised again on its way out grows back from
-	// the height it had reached.
+	// Whether it began to leave. One raised again on its way out takes its room
+	// back and does not enter again.
 	const [returned, setReturned] = useState(false);
 	const [entered, setEntered] = useState(false);
 
@@ -253,6 +254,20 @@ function ToastSlot(
 		};
 	}, [leaving, notice.id, notice.kind, notice.text, notice.raised, onDismiss]);
 
+	// A leaving notice gives its room up at once and fades where it stands, while
+	// the ones under it travel into the gap. One raised again takes the room back.
+	// Only the drawing moves.
+	const given = useRef(0);
+	useLayoutEffect(() => {
+		const node = slot.current;
+		if (node == null || leaving === (given.current > 0)) return;
+		const by = leaving ? node.offsetHeight : -given.current;
+		given.current = leaving ? by : 0;
+		node.style.marginBottom = leaving ? `${-by}px` : "";
+		if (still()) return;
+		for (let next = node.nextElementSibling; next != null; next = next.nextElementSibling) move(next, by, TRAVEL);
+	}, [leaving]);
+
 	useEffect(() => {
 		if (!leaving) return;
 		setReturned(true);
@@ -281,9 +296,8 @@ function ToastSlot(
 				? "toast-slot"
 				: "toast-slot is-entering"}
 			onTransitionEnd={(event) => {
-				if (event.target !== slot.current) return;
-				if (event.propertyName !== "grid-template-rows") return;
-				if (leaving) onGone(notice.id, notice.raised);
+				if (!(event.target instanceof Element) || !event.target.matches(".toast")) return;
+				if (event.propertyName === "opacity" && leaving) onGone(notice.id, notice.raised);
 			}}
 		>
 			<div className="toast-clip">

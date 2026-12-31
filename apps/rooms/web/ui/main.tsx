@@ -70,6 +70,7 @@ import { failureView, LocalRefusal, refusalText, renderFailure } from "../../lib
 import * as store from "./store.ts";
 import { bindViewPreferences } from "./view_preferences.ts";
 import { bindGroundToConnections } from "./mycelium/link.ts";
+import { watchDrops } from "./directory_drops.ts";
 import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "./build_reload.ts";
 import { servedPageBuild } from "./served_build.ts";
 import { pagePath, pathOffer, reloadPage } from "./page_base.ts";
@@ -93,6 +94,7 @@ function report(source: string, error: unknown): void {
 // The threads under the page dim while every connection is lost and grow
 // back in when one returns. The binding lives as long as the page.
 bindGroundToConnections(page.projection);
+watchDrops(page.projection);
 // A page whose server has moved to a new build reloads into it.
 const build = servedPageBuild(document);
 const reload: BuildReload | null = build == null

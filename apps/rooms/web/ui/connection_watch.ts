@@ -2,7 +2,7 @@
 // The mycelium dims from this, and the page checks its build from it.
 
 import type { PageProjection } from "./store/projection.ts";
-import type { DirId, DirView } from "./directory.ts";
+import { type DirId, type DirView, saidSession } from "./directory.ts";
 
 /** The page's connections after one change to its directories. A directory
  * counts once it has been seen connected, because the arrival already grew the
@@ -15,26 +15,30 @@ interface Connections {
 	readonly seen: number;
 	/** How many of those are connected now. */
 	readonly connected: number;
+	/** How many the page says are connected, which a short drop leaves alone. */
+	readonly said: number;
 }
 
 /** Call `onChange` with the page's connections now, then after every change to
  * its directories. Returns the unsubscribe. */
 export function watchConnections(projection: PageProjection, onChange: (connections: Connections) => void): () => void {
-	// Each directory seen connected, and whether it is connected now.
-	const seen = new Map<DirId, boolean>();
+	const seen = new Set<DirId>();
 	let dirs: ReadonlyMap<DirId, DirView> | null = null;
 	const look = () => {
 		const next = projection.get().dirs;
 		if (next === dirs) return;
 		dirs = next;
-		for (const id of seen.keys()) if (!next.has(id)) seen.delete(id);
-		for (const [id, dir] of next) {
-			const connected = dir.session === "connected";
-			if (connected || seen.has(id)) seen.set(id, connected);
-		}
+		for (const id of seen) if (!next.has(id)) seen.delete(id);
 		let connected = 0;
-		for (const now of seen.values()) if (now) connected += 1;
-		onChange({ total: next.size, seen: seen.size, connected });
+		let said = 0;
+		for (const [id, dir] of next) {
+			if (dir.session === "connected") {
+				seen.add(id);
+				connected += 1;
+			}
+			if (seen.has(id) && saidSession(dir) === "connected") said += 1;
+		}
+		onChange({ total: next.size, seen: seen.size, connected, said });
 	};
 	look();
 	return projection.subscribe(look);

@@ -72,25 +72,21 @@ needs the peer that issued it to be reachable.
 
 ## Bridge passwords
 
-A browser's local session forgets a bridge password on reload, and a session
-adopted into a shared session arrives without it, so the member answers the
-bridge once more. Secrets stay private and never enter ordinary
-views or exports, as
+A bridge password never enters ordinary views or exports, as
 [the managed sessions decision](../../docs/decisions/adr/ADR-0045-managed-rooms-sessions.md)
 records, and [Operating Rooms](operating.md#the-session-service) says where
 the password is stored.
 
-In a bridged room, the directory's server holds the IRC nickname and login each
-member chose in memory, so a reloaded page returns as the same person on IRC.
-It never writes them to disk. Disconnecting from IRC forgets the login, and the
-server remembers that the member stays off.
+In a bridged room, nobody is on IRC until they link. The directory's server
+holds the nickname and login they linked with in memory, so a reloaded page
+returns as the same person on IRC. It never writes them to disk.
 
-Restarting the server or closing the network forgets all of it. The server
-keeps the <!-- value rust/application/src/server/irc/gateway/kept.rs MAX_KEPT -->256<!-- /value --> choices used most recently.
-A member whose choice is gone is linked again under their Rooms name, even one
-who had disconnected.
-A connection that proves no key, such as plain TCP, has nothing kept and starts
-again under its Rooms name.
+Disconnecting from IRC, cancelling while a reloaded page links again,
+restarting the server or closing the network forgets them, and the member stays
+off IRC until they link again. The server keeps the
+<!-- value rust/application/src/server/irc/gateway/kept.rs MAX_KEPT -->256<!-- /value -->
+identities used most recently.
+A connection that proves no key, such as plain TCP, has nothing kept.
 
 ## Attachments and shares
 

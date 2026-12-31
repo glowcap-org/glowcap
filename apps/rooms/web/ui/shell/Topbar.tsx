@@ -44,8 +44,9 @@ import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOpenModal } from "../modal.ts";
 import { useLayerOpen } from "../use_layer.ts";
-import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { standingFor } from "../store.ts";
+import { useWriting } from "../panes/writing.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { peerHere } from "../store/writing.ts";
 import { directoryName, roomCalled } from "../text.ts";
@@ -139,7 +140,7 @@ function TopbarPane(
 			</span>
 		</span>
 	);
-	const place = useRoomPlace(conv);
+	const { place } = useWriting(conv);
 	const aboutOpen = useLayerOpen(conv?.type === "directory" ? "directory" : "conversation");
 	if (ops) {
 		return (
@@ -282,10 +283,11 @@ function TopbarPane(
 			    to the reader, which is why it is the only one drawn in a header.
 			    Not on a phone, where the header holds a back mark, a name, and two
 			    controls already. The other two levels are reachable there, from the
-			    foot of the rail and from a directory's card. Somebody watching is
-			    on no roster to say it on. */
+			    foot of the rail and from a directory's card. It is said on the
+			    room's roster, so it stands while the reader is on it and can speak
+			    there, and through a short drop. */
 			}
-			{isRoom && place !== "watching" && (
+			{isRoom && (
 				<GoesWithPage value>
 					<StandingMenu
 						// Each room's own, so a refusal or a reason typed for one is
@@ -299,7 +301,7 @@ function TopbarPane(
 						onSay={(said) => session.setRoomStanding(conv.key, said)}
 						pending={conv.standingPending}
 						disabled={!canInteract}
-						undrawn={mobile}
+						undrawn={mobile || (place !== "posts" && place !== "unlinked")}
 					/>
 				</GoesWithPage>
 			)}

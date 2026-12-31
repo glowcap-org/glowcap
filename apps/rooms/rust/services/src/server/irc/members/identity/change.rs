@@ -1,7 +1,7 @@
 //! An admitted identity change belongs to one network incarnation, not to
 //! whichever channel happened to receive the form. One that fails is answered
-//! at once, and the prior identity then links again as it does when a member
-//! arrives. The member can stop a link they are still waiting for.
+//! at once, and the prior identity then links again as it does when a linked
+//! member returns. The member can stop a link they are still waiting for.
 use super::*;
 use rooms_application::server::irc::{gateway::Identity as Claimed, registration::SaslPlain};
 use tokio::sync::oneshot;
@@ -18,9 +18,9 @@ struct Change<'a> {
 pub(in crate::server::irc::members) enum Asked {
 	/// Link as this identity.
 	Link(seat::Identity),
-	/// Stop the link being made. A change puts back the identity it replaced,
-	/// and a link that began by itself waits to be asked for. Nothing the
-	/// member chose is forgotten, and a link already made stays.
+	/// Stop the link being made. A change puts back the identity it replaced.
+	/// A link a returning member's page began leaves them off IRC until they
+	/// link again. A link already made stays.
 	Cancel,
 	/// Leave IRC until the member links again, and forget the login.
 	Disconnect,
@@ -71,20 +71,22 @@ impl Change<'_> {
 	}
 	/// Take the member off IRC as `held`, which links again when they ask. The
 	/// room says so before the connection closes, so its end is no news to it.
-	/// Answers the connection to close.
-	fn leave(&self, state: &mut State, held: Claimed) -> Result<Option<Rc<Identity>>, String> {
-		let nick = held.irc_nick;
-		self.hold(state, &nick, held.sasl, false)?;
-		let old = detach(state, self.connection, &self.network);
-		show_all(state, self.connection, &self.network, Phase::Rooms, Some(&nick));
-		Ok(old)
-	}
+	/// It is kept before then too, because the member may be gone by the time
+	/// it has closed.
 	async fn rest(&self, held: Claimed) -> Result<(), String> {
-		let old = self.leave(&mut self.shared.borrow_mut(), held)?;
+		let old = {
+			let mut state = self.shared.borrow_mut();
+			let nick = held.irc_nick;
+			self.hold(&state, &nick, held.sasl, false)?;
+			let old = detach(&mut state, self.connection, &self.network);
+			show_all(&state, self.connection, &self.network, Phase::Rooms, Some(&nick));
+			self.keep(&state);
+			old
+		};
 		self.close(old, "closing the prior IRC identity").await;
 		Ok(())
 	}
-	/// Link again as `prior`, the way a member who arrives is linked. That says
+	/// Link again as `prior`, the way a linked member who returns is. That says
 	/// in the room why it failed, and can be cancelled on its own.
 	async fn restore(&self, prior: Claimed) {
 		self.close(self.detach(), "closing the failed IRC identity").await;
@@ -198,18 +200,7 @@ pub(in crate::server::irc::members) async fn change(
 				Some(Status::Ended(_)) | None => Ok(()),
 			};
 		}
-		Asked::Disconnect => {
-			// Kept before the connection closes, because the member may be gone
-			// by the time it has.
-			let old = {
-				let mut state = shared.borrow_mut();
-				let old = change.leave(&mut state, Claimed { sasl: None, ..prior })?;
-				change.keep(&state);
-				old
-			};
-			change.close(old, "closing the prior IRC identity").await;
-			return Ok(());
-		}
+		Asked::Disconnect => return change.rest(Claimed { sasl: None, ..prior }).await,
 	};
 	let stopped = change.stoppable(&mut shared.borrow_mut());
 	change.close(change.detach(), "closing the prior IRC identity").await;

@@ -6,25 +6,8 @@
 // about being open stay two subjects rather than one file.
 
 import { type ReactNode, useRef } from "react";
-import { arrive, fillIn } from "../motion.ts";
 import { AddButton, type AddField, NamePanel } from "./NamePanel.tsx";
-
-/** Bring in each row `list` gains. One that only changes its place is not new,
- * and the first rows of an empty list have nothing to come in among. */
-function rowsArrive(list: HTMLUListElement | null) {
-	if (list == null) return;
-	const changes = new MutationObserver((records) => {
-		const left = new Set(records.flatMap((record) => [...record.removedNodes]));
-		const added = new Set(records.flatMap((record) => [...record.addedNodes]));
-		const come = [...added].filter((row): row is Element =>
-			row instanceof Element && row.isConnected && !left.has(row) && row.getAnimations().length === 0
-		);
-		const bring = come.length < list.children.length ? arrive : fillIn;
-		for (const row of come) bring(row);
-	});
-	changes.observe(list, { childList: true });
-	return () => changes.disconnect();
-}
+import { loadRowHeights, useArrived } from "../chunks.ts";
 
 /** One section of the rail.
  *
@@ -50,6 +33,7 @@ export function RailSection(
 	},
 ) {
 	const head = useRef<HTMLDivElement>(null);
+	const motion = useArrived(loadRowHeights);
 	return (
 		<div className={className ? "section " + className : "section"}>
 			<div className="section-head overline" ref={head}>
@@ -67,7 +51,7 @@ export function RailSection(
 					<NamePanel {...field} />
 				</div>
 			</div>
-			<ul id={listId} ref={rowsArrive}>{children}</ul>
+			<ul id={listId} ref={motion?.animateRowHeights}>{children}</ul>
 		</div>
 	);
 }

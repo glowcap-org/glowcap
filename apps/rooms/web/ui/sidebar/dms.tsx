@@ -6,7 +6,6 @@
 // says it in words. Its sibling rooms.tsx holds the same for the rooms section,
 // and the rail itself only decides which sections there are.
 
-import { PRESENTATION, useProgress } from "../presentation.ts";
 import { useShallow } from "zustand/react/shallow";
 import { closeDmRefused, dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
@@ -39,7 +38,7 @@ import { Icon } from "../icons.tsx";
 import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere } from "../text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
-import { directPeer, type DirId, dirId, type DirView, type SessionPhase } from "../directory.ts";
+import { directPeer, type DirId, dirId, type DirView, saidSession, type SessionPhase } from "../directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../async_action.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
@@ -86,8 +85,7 @@ function DmRow(
 	// How the directory that introduced this line is doing, and empty while it is
 	// connected. A line reached through a directory that is not connected is a
 	// line this reader cannot use, which is a fact about this row.
-	const progress = useProgress(phase === "connecting" || phase === "reconnecting", PRESENTATION.connection, phase);
-	const standing = phase === "disconnected" || progress ? dirStanding(phase) : "";
+	const standing = dirStanding(phase);
 	// Every trailing mark hangs off one group, because the close button takes the
 	// whole group's slot rather than a slot of its own.
 	//
@@ -304,7 +302,7 @@ function DmRows(
 			peer={directPeer(dirs.get(conv.dir), conv.id, conv.peerRegistrationId)}
 			where={dirWhere(conv.dir, home, dirs)}
 			home={home}
-			phase={dirs.get(conv.dir)?.session ?? "disconnected"}
+			phase={saidSession(dirs.get(conv.dir))}
 			here={conv.key === activeKey}
 			stopOpening={conv === drawn && conv.line.state !== "live" ? browser.cancelConversationOpening : null}
 			onOpen={onOpen}
@@ -349,7 +347,7 @@ function dmNameOffers(
 		if (dir === undefined) continue;
 		for (const name of (members.get(conv.key) ?? NO_MEMBERS).keys()) {
 			const key = name.toLowerCase();
-			if (key === dir.nick.toLowerCase()) continue;
+			if (key === dir.saidNick.toLowerCase()) continue;
 			if (!dir.dmablePeers.has(key)) continue;
 			names.set(key, name);
 		}

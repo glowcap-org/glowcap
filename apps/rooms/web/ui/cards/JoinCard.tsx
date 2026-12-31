@@ -15,6 +15,7 @@ import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
+import { saidSession } from "../directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -23,6 +24,7 @@ import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hook
 import { useCardHeight } from "../card_height.ts";
 import { useSuggest } from "../Suggest.tsx";
 import { Avatar } from "../Avatar.tsx";
+import { readTrouble } from "../server_probe.ts";
 import { Button } from "../Button.tsx";
 import { TextLine } from "../TextLine.tsx";
 import { useTextArrival } from "../text_arrival.ts";
@@ -64,6 +66,8 @@ import {
 	joinLeadReadOnly,
 	joinLinkLabel,
 	joinNeedsAddress,
+	joinNeedsAddressNoDirectory,
+	joinNeedsAddressServerAsked,
 	joinNeedsAddressServerQuiet,
 	joinNeedsName,
 	joinNickAside,
@@ -126,7 +130,8 @@ export const JoinCard = memo(function JoinCard() {
 	// A blank address means the home directory, or the page's own when there is
 	// no home. With neither, the address is the one answer that names anything.
 	const addressRequired = defaultDirectoryAddress == null;
-	const homeAway = homeDirectory != null && dirs.get(homeDirectory)?.session === "disconnected";
+	const home = homeDirectory == null ? undefined : dirs.get(homeDirectory);
+	const homeAway = home != null && saidSession(home) === "disconnected";
 	const served = directoryContext.served;
 	const asLink = typedRoomLink(address, room) !== null;
 	// What the world says about what has been asked for. Resolved on every
@@ -184,7 +189,13 @@ export const JoinCard = memo(function JoinCard() {
 				// fills, so the refusal stands on it rather than asking for a server.
 				return {
 					field: "address",
-					text: server == null ? joinNeedsAddress : joinNeedsAddressServerQuiet(new URL(server.base).host),
+					text: server == null
+						? joinNeedsAddress
+						: server.read == null
+						? joinNeedsAddressServerAsked
+						: readTrouble(server.read) == null
+						? joinNeedsAddressNoDirectory
+						: joinNeedsAddressServerQuiet,
 				};
 			}
 			// What was typed is judged here, where it entered, before any act.

@@ -71,12 +71,14 @@ impl Pipeline {
 		Ok(result)
 	}
 	/// Run the bridge to its ending. `Ok(None)` means it had already ended.
+	/// A submit the bridge refused, or whose answer was lost, ends unknown with
+	/// its reason (`Ending::Unknown`), which the member reads beside the form.
 	/// Storing the credentials or combining the answers can fail after the
-	/// credentials may have been taken, and a submit's answer can be unknown or
-	/// unreadable. None of them can run again, so each ends unresolved
-	/// (`Ending::Unresolved`) and the executor reports it. An observation that
-	/// misses its deadline is an error instead, which pauses the job for its
-	/// source to resume.
+	/// credentials may have been taken, and an acknowledgment can be unreadable.
+	/// None of them can run again, so each ends unresolved
+	/// (`Ending::Unresolved`). The executor reports either cause. An observation
+	/// that misses its deadline is an error instead, which pauses the job for
+	/// its source to resume.
 	pub async fn advance(&mut self) -> Result<Option<Ending>> {
 		loop {
 			match &mut self.phase {
@@ -151,7 +153,7 @@ impl Pipeline {
 							Err(cause) => Ok(Some(Ending::Unresolved(cause))),
 						},
 						EffectResult::Unsent(error) => Ok(Some(Ending::Settled(Settlement::refused(&error)))),
-						EffectResult::Unknown(error) => Ok(Some(Ending::Unresolved(error))),
+						EffectResult::Unknown(error) => Ok(Some(Ending::Unknown(error))),
 						EffectResult::Pending => unreachable!("completed bridge observation"),
 					};
 				}

@@ -57,7 +57,6 @@ import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
-import { useWriting } from "./writing.ts";
 
 export function Composer(
 	{
@@ -88,7 +87,6 @@ export function Composer(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const { open: enabled, why: closedWhy } = useWriting(conv);
 	const mobile = useRoomsState((state) => state.mobile);
 	const dir = useConversationDirectory(conv);
 	const browser = useRoomsBrowser();
@@ -121,6 +119,8 @@ export function Composer(
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);
+	const join = useComposerReconnect(conv, field);
+	const { open: enabled, tall } = join.writing;
 	const [sessions, setSessions] = useState<HTMLElement | null>(null);
 	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
@@ -178,7 +178,6 @@ export function Composer(
 	// device there is no Shift, so Return inserts a newline and sending is the
 	// button's job.
 	const coarse = useCoarsePointer();
-	const join = useComposerReconnect(conv, field);
 
 	// Rooms and direct lines both carry an ephemeral typing level. Sending,
 	// blurring, and switching away each stop it by this one condition going
@@ -283,12 +282,11 @@ export function Composer(
 		} else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
-	const unavailable = join.why || closedWhy;
+	const unavailable = join.why || join.writing.why;
 	const placeholder = enabled ? addressee : "";
 	// An empty field gives its row up, and its send, while there is nothing to
-	// write here. A connection Rooms restores by itself keeps both, so a drop
-	// moves nothing.
-	const folded = !enabled && !interrupts && draft === "" && join.closed;
+	// write here (`writingLook`).
+	const folded = !tall && !interrupts && draft === "";
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 
 	return (

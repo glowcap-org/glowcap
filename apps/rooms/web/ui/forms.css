@@ -125,6 +125,9 @@
    whole list so the fields line up down it. */
 .field-stack {
 	display: grid;
+	/* A text field's own default width would otherwise be the least this column
+	   takes, and in a narrow card the field would pass its edge. */
+	grid-template-columns: minmax(0, 1fr);
 	gap: var(--gap-tight);
 	min-width: 0;
 }
@@ -416,6 +419,30 @@
 	color: var(--ink);
 	line-height: 1.45;
 	text-wrap: pretty;
+}
+
+/* What went wrong, what to do about it, and the acts that do it, behind one
+   rule in the tone of what happened (`Refusal.tsx`). */
+.refusal {
+	display: grid;
+	gap: var(--gap-tight);
+	min-width: 0;
+	padding: 2px 0 2px 12px;
+	border-inline-start: 2px solid color-mix(in srgb, var(--danger) 65%, var(--rule));
+}
+.refusal[data-kind="warning"] {
+	border-inline-start-color: color-mix(in srgb, var(--warn) 65%, var(--rule));
+}
+.refusal-next {
+	margin: 0;
+	font-size: var(--type-caption);
+	color: var(--ink);
+	line-height: 1.45;
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+.refusal > .actions {
+	margin-top: 4px;
 }
 
 /* ── Small marks ────────────────────────────────────────────────────────── */

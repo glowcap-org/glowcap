@@ -1,6 +1,6 @@
 //! A bridged channel listed in another directory: a member there takes a seat
 //! at the room's own server and speaks on IRC through it.
-use super::{cap, member, peer};
+use super::{cap, link, member, peer};
 use crate::server::{Asked, tests::*};
 use glowcap::{Argument, ConnectOptions, PendingWork};
 use rooms_application::room::authority::{MANAGED_IDENTITY, ROOM_IDENTITY, room_identity};
@@ -70,6 +70,7 @@ async fn a_member_of_another_directory_joins_a_bridged_room_listed_there() {
 			visiting.send(&seat, ROOM_IDENTITY, &[]).await.unwrap().as_str(),
 			Some(room_identity(token).unwrap().as_str())
 		);
+		link(&visiting, &seat, "carol").await;
 		visiting
 			.send(&seat, "post", &["hello from elsewhere".into()])
 			.await

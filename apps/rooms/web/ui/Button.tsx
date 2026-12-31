@@ -40,7 +40,7 @@ import { useTextArrival } from "./text_arrival.ts";
 // a copy, and copies of a look drift until two of the same control look
 // different.
 
-import type { ComponentPropsWithRef } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 
 /** Commitment, the commitment that takes away, the quiet way out, a step
  * sideways, or the line under a name. */
@@ -99,5 +99,23 @@ export function Button({
 			</button>
 			<ControlProgress active={progress} label={button["aria-label"] ?? children} />
 		</>
+	);
+}
+
+/** A boxed act that opens another site's page, in a tab of its own. */
+export function ButtonLink(
+	{ href, children }: { href: string; children: ReactNode },
+) {
+	return (
+		<a
+			className="button"
+			data-variant="quiet"
+			data-size="normal"
+			href={href}
+			target="_blank"
+			rel="noreferrer"
+		>
+			{children}
+		</a>
 	);
 }

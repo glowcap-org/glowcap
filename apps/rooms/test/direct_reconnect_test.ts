@@ -79,7 +79,7 @@ function page(session: RoomsSessionController) {
 		direct = { ...current, line };
 		put(projection, direct);
 	};
-	const setDirectory = (session: SessionPhase) => patchDir(projection, home, { session });
+	const setDirectory = (session: SessionPhase, overdue = false) => patchDir(projection, home, { session, overdue });
 	return { draw, held, setLine, setDirectory, close: () => projection.dispose() };
 }
 
@@ -115,6 +115,13 @@ Deno.test("a closed line whose directory dropped says so, and not that the perso
 	const shown = page(fakeHandle<RoomsSessionController>({}));
 	try {
 		shown.setDirectory("reconnecting");
+		const dropped = shown.draw();
+		assert(
+			/<button[^>]*id="dmReconnect"[^>]*aria-disabled="true"/.test(dropped),
+			`the press still works: ${dropped}`,
+		);
+		assert(!dropped.includes(directDirectoryAway), `a drop was described before it lasted: ${dropped}`);
+		shown.setDirectory("reconnecting", true);
 		const away = shown.draw();
 		assert(!away.includes("dmReconnect"), `a dropped directory still offered the press: ${away}`);
 		assert(away.includes(directDirectoryAway) && !away.includes(directPeerUnavailable), away);
@@ -149,11 +156,8 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 });
 
 Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
-	const { ComposerPress, followStartedJoin, joinPressShown } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { ComposerPress, followStartedJoin } = await import("../web/ui/panes/ComposerReconnect.tsx");
 	const { composerJoining } = await import("../lib/text/controls.ts");
-	// A join this composer did not start waits for its progress to show.
-	assert(!joinPressShown(true, false, false), "a join started elsewhere does not flash a press");
-	assert(joinPressShown(true, false, true), "a join pressed here keeps its press");
 	// The press is held until its join is seen to run and to end.
 	const pressed = { room: "#general", issue: "ended", seen: false };
 	assertEquals(followStartedJoin(pressed, "#general", false, false, "ended"), pressed);
@@ -172,25 +176,19 @@ Deno.test("a room's join pressed in the composer stays there, busy, until the jo
 	);
 	// A room that joins before its join is seen under way leaves no press behind.
 	assertEquals(followStartedJoin(pressed, "#general", false, true, "ended"), null, "a joined room drops the press");
-	const press = (busy: boolean, disabled: boolean) =>
+	const press = (busy: boolean) =>
 		renderToStaticMarkup(
 			h(ComposerPress, {
 				id: "roomReconnect",
 				busy,
-				disabled,
 				field: { current: null },
 				onPress: () => {},
 				children: composerJoining,
 			}),
 		);
-	const waiting = press(true, false);
+	const waiting = press(true);
 	assertEquals(attributes(waiting, "roomReconnect").get("type"), "button", waiting);
 	assertEquals(pressState(waiting, "roomReconnect"), "busy", `the press waits for its join: ${waiting}`);
 	assert(waiting.includes(composerJoining), waiting);
-	assertEquals(
-		pressState(press(false, true), "roomReconnect"),
-		"disabled",
-		"a directory away leaves nothing to press",
-	);
-	assertEquals(pressState(press(false, false), "roomReconnect"), "offered", "a press at rest is offered");
+	assertEquals(pressState(press(false), "roomReconnect"), "offered", "a press at rest is offered");
 });

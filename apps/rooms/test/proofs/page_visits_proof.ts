@@ -18,7 +18,7 @@ import { proveFocusKeepsMobileViewport } from "../page/mobile_controls.ts";
 import { proveSessionOpenFailure, proveSlowRuntimeRecovers, proveUnavailablePage } from "../page/opening_failures.ts";
 import { proveOpeningWithoutMotion } from "../page/opening_motion.ts";
 import * as phoneCover from "../page/phone_cover.ts";
-import { proveProxySignIn } from "../page/proxy_sign_in.ts";
+import { proveProxySignIn, proveSignInFromAnotherPage } from "../page/proxy_sign_in.ts";
 import { proveServerConnection, proveServerOffers } from "../page/server_selection.ts";
 import { proveSessionOffer } from "../page/session_establishment.ts";
 import * as settingsForms from "../page/settings_forms.ts";
@@ -55,6 +55,7 @@ try {
 	await phase("phone cover", () => phoneCover.run(visitor, httpPort));
 	await phase("touch targets", () => touchTargets.run(visitor, httpPort));
 	await phase("sign-in", () => proveProxySignIn(visitor, httpPort));
+	await phase("sign-in elsewhere", () => proveSignInFromAnotherPage(visitor, httpPort));
 	console.log(`rooms-web-visits OK: ${finished()}`);
 } finally {
 	end();

@@ -3,7 +3,7 @@
 // reaches through a server the page has none of. The lead says why it is open
 // and what saving leads to, and the form is the one the card holds in place.
 
-import { Suspense } from "react";
+import { type ReactNode, Suspense } from "react";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ErrorBoundary } from "../ErrorBoundary.tsx";
 import { LoadingSurface } from "../Loading.tsx";
@@ -15,7 +15,7 @@ import type { RequestServerSave } from "./ServerChoice.tsx";
 const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
 
 export function ServerDialog(
-	{ title, titleId, lead, saveLabel, open, group = SERVER_ADDRESS_GROUP, onClose, onSaved, requestSave }: {
+	{ title, titleId, lead, saveLabel, open, group = SERVER_ADDRESS_GROUP, onClose, onSaved, requestSave, children }: {
 		title: string;
 		titleId: string;
 		lead: string;
@@ -26,6 +26,8 @@ export function ServerDialog(
 		/** Runs once the choice is kept. By default the page reloads under it. */
 		onSaved?: () => void;
 		requestSave?: RequestServerSave;
+		/** What else the dialog offers, under the form. */
+		children?: ReactNode;
 	},
 ) {
 	const close = useCloseForm(group, onClose);
@@ -41,6 +43,7 @@ export function ServerDialog(
 						onSaved={onSaved}
 						requestSave={requestSave}
 					/>
+					{children}
 				</Suspense>
 			</ErrorBoundary>
 		</Submodal>

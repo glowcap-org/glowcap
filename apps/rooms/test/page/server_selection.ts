@@ -1,7 +1,8 @@
 // Choosing, testing, saving, and removing the Rooms server used by this browser.
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
-import { serverReplyUnavailable, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverHidden } from "../../lib/text/server_trouble.ts";
+import { serverTestAnswers } from "../../lib/text/server_choice.ts";
 import { serverConnected, serverNotConnected, settingsRelayAway } from "../../lib/text/settings_panels.ts";
 
 export async function proveServerConnection(browser: Browser, httpPort: number): Promise<void> {
@@ -17,7 +18,7 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 			.catch(() => fail("a refused relay kept this browser's session from opening"));
 		await open.click("#settingsBtn");
 		await open.click("#connectionTab");
-		const said = await open.waitForSelector("#relayAway .said-clamp", { timeout: 30_000 })
+		const said = await open.waitForSelector("#serverTrouble .said-clamp", { timeout: 30_000 })
 			.catch(() => fail("Settings did not say that a refused relay leaves this browser unreachable"));
 		if ((await said.textContent()) !== settingsRelayAway(`127.0.0.1:${httpPort}`)) {
 			fail(
@@ -54,18 +55,18 @@ export async function proveServerConnection(browser: Browser, httpPort: number):
 			fail(`the server card did not show the chosen server: ${JSON.stringify(shown)}`);
 		}
 		// The card and Test report that the browser couldn't read the reply.
-		const refusal = serverReplyUnavailable(`http://127.0.0.1:${httpPort}`);
+		const refusal = serverHidden(`http://127.0.0.1:${httpPort}`).said;
 		await open.waitForFunction(
-			(text) => document.querySelector("#relayAway")?.textContent?.includes(text) ?? false,
+			(text) => document.querySelector("#serverTrouble")?.textContent?.includes(text) ?? false,
 			refusal,
 			{ timeout: 30_000 },
 		).catch(async () =>
-			fail(`the card did not name the refusal: ${JSON.stringify(await open.textContent("#relayAway"))}`)
+			fail(`the card did not name the refusal: ${JSON.stringify(await open.textContent("#serverTrouble"))}`)
 		);
 		if ((await open.textContent("#serverConnection")) !== serverNotConnected) {
 			fail(`the card's chip said ${JSON.stringify(await open.textContent("#serverConnection"))}`);
 		}
-		await open.click("#serverChange");
+		await open.click("#serverManage");
 		if (await open.inputValue("#serverAddress") !== away) {
 			fail("the reloaded page did not keep the server it was sent to");
 		}
@@ -127,12 +128,11 @@ export async function proveServerOffers(browser: Browser, httpPort: number): Pro
 		await open.waitForSelector("#settingsBtn", { timeout: 60_000 });
 		await open.click("#settingsBtn");
 		await open.click("#connectionTab");
-		await open.click("#serverChange");
+		await open.click("#serverManage");
 		const kept = await open.inputValue("#serverAddress");
 		if (kept !== (use ? offered : "")) {
 			fail(`answering ${use ? "use" : "not now"} left the relay at ${JSON.stringify(kept)}`);
 		}
-		await open.keyboard.press("Escape");
 		// Only a server this browser chose can be removed, and removing it
 		// returns the page to the server it came from.
 		if (!use) {
@@ -146,6 +146,8 @@ export async function proveServerOffers(browser: Browser, httpPort: number): Pro
 			await open.click("#connectionTab");
 			const name = await open.textContent("#serverName");
 			if (name !== `127.0.0.1:${httpPort}`) fail(`removing the chosen server left ${JSON.stringify(name)}`);
+			await open.click("#serverManage");
+			await open.waitForSelector("#serverAddress");
 			if (await open.isVisible("#serverRemove")) fail("the page's own server offered to be removed");
 		}
 		await linked.close();

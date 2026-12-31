@@ -212,7 +212,7 @@ They paste it in **Session link**. You can manage the new access from
 its own row. If you share twice from the same row, both entries appear
 under **Created from this access** on the original row.
 
-To let someone else manage an entry, choose **Manage** beside it. Under
+To let someone else manage an entry, choose **Manage…** beside it. Under
 **Let someone else manage it**, select the permissions to pass on and
 choose **Create management link**. The recipient opens **Session access**
 and chooses **Add…** beside **A management link someone gave you**.
@@ -236,10 +236,10 @@ through pauses, disconnects and timeouts. **Revoke** ends the access
 for good and removes the row. If the session reports that it no longer
 holds the control, you can remove the stale entry.
 
-For a management link someone shared with you, **Forget management**
-deletes your saved control. The access keeps working. To add it back,
-paste the management link again. Seeing the entry under **Created from
-this access** tells you it exists. That list can’t restore a lost control.
+For a management link someone shared with you, **Forget…** beside
+**Your management** deletes your saved control. The access keeps working.
+To add it back, paste the management link again. Seeing the entry under
+**Created from this access** tells you it exists. That list can’t restore a lost control.
 
 The editor keeps requests with unknown outcomes and keeps drafts on conflict.
 A finished grant clears its pending form. Separate action keys stop a

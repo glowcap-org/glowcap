@@ -1,6 +1,6 @@
 //! What a member finds when their page reloads: the same proved key on a new
 //! connection, with nothing else carried over.
-use super::{cap, member, peer};
+use super::{cap, link, member, peer};
 use crate::server::{Asked, tests::*};
 use glowcap::{Argument, ConnectOptions, PendingWork, Ref, Session};
 use rooms_platform::serving::{TcpProfile, Transport};
@@ -63,7 +63,7 @@ async fn a_reloaded_page_keeps_the_irc_identity_its_member_chose() {
 		let watched = arrive(&session, "").await;
 		let seat = arrive(&session, "alice").await;
 		session.send(&watched, "leave", &[]).await.unwrap();
-		submit(&session, &seat, "link", r#"{"nick":"bob"}"#).await;
+		link(&session, &seat, "bob").await;
 		let named = [
 			"sent once".into(),
 			"[]".into(),
@@ -97,15 +97,20 @@ async fn a_reloaded_page_keeps_the_irc_identity_its_member_chose() {
 		assert!(refused.to_string().contains("Rooms only"), "{refused}");
 		session.close(PendingWork::Cancel).await.unwrap();
 
-		// A link that began by itself can be cancelled too. That ends this one
-		// attempt, so this other member's next page links again.
+		// The link a returning page begins can be cancelled too, and then the
+		// member's next page begins none.
 		let runtime = self::runtime().await;
-		for _ in 0..2 {
+		let session = runtime.connect(&locator, ConnectOptions::default()).await.unwrap();
+		link(&session, &arrive(&session, "ghost").await, "ghost").await;
+		session.close(PendingWork::Cancel).await.unwrap();
+		for begins in [true, false] {
 			let session = runtime.connect(&locator, ConnectOptions::default()).await.unwrap();
-			let seat = arrive(&session, "taken").await;
-			irc.attempted.recv().await.unwrap();
-			submit(&session, &seat, "cancel", "{}").await;
-			irc.reject.notify_one();
+			let seat = arrive(&session, "ghost").await;
+			if begins {
+				irc.attempted.recv().await.unwrap();
+				submit(&session, &seat, "cancel", "{}").await;
+				irc.reject.notify_one();
+			}
 			let refused = session.send(&seat, "post", &["not to IRC".into()]).await.unwrap_err();
 			assert!(refused.to_string().contains("Rooms only"), "{refused}");
 			session.close(PendingWork::Cancel).await.unwrap();

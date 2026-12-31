@@ -9,7 +9,7 @@ import type { RoomsSessionController } from "./controller/session.ts";
 import { membershipStatus } from "./session/managed/membership_status.ts";
 import { type PageProjection, relayAway } from "./store/projection.ts";
 import { serverInUse } from "./server_choice.ts";
-import { locateRoomsServer } from "./server_probe.ts";
+import { probeOutcome } from "./server_probe.ts";
 
 type Report = (source: string, error: unknown) => void;
 
@@ -25,27 +25,26 @@ export async function showServedDirectory(page: RoomsPage): Promise<string | nul
 	return page.projection.get().server?.directory ?? null;
 }
 
-/** Name the served directory. It is read as the page opens, once a server that
- * was not answering is reached, and when a reader asks again, so a blank
+/** The read asked for last. One that ends after a later one was asked for is out
+ * of date, so only the last is kept. */
+let lastRead = 0;
+
+/** Ask the server which directory it serves, and keep what it said. It is read
+ * as the page opens, once a server that was not answering is reached, while
+ * its card shows it away, and when a reader asks again, so a blank
  * address finds it without a reload. A server reset while the page was open
  * comes back with another. */
 export async function readServedDirectory(projection: PageProjection): Promise<void> {
 	const held = projection.get().server;
 	if (held == null) return;
-	let directory = held.directory;
-	let directoryRead: "answered" | "failed" = "failed";
-	try {
-		const reply = await locateRoomsServer(held.base);
-		if (reply.kind === "answers") directory = reply.directory;
-		if (reply.kind === "answers" || reply.kind === "elsewhere") directoryRead = "answered";
-	} finally {
-		const now = projection.get().server;
-		if (now?.base === held.base) {
-			// Another read may have answered while this one failed.
-			if (directoryRead === "failed") directory = now.directory;
-			projection.set({ server: { ...now, directory, directoryRead } });
-		}
-	}
+	const turn = ++lastRead;
+	const read = await probeOutcome(held.base);
+	const now = projection.get().server;
+	if (turn !== lastRead || now?.base !== held.base) return;
+	const said = read.kind === "said" ? read.said : null;
+	// A read that failed leaves the directory an earlier one named.
+	const directory = said?.kind === "answers" ? said.directory : said?.kind === "elsewhere" ? null : now.directory;
+	projection.set({ server: { ...now, directory, read } });
 }
 
 /** Start a local session's Rooms over the server in use, and return this

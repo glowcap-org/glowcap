@@ -143,6 +143,8 @@ Deno.test("a room waiting on a directory that is not connected is not joining", 
 	assert(room.membership.state === "joining", "a new room was not joining");
 	assertEquals(store.roomPlace(projection.get(), room), "joining");
 	store.patchDir(projection, away, { session: "disconnected" });
+	assertEquals(store.roomPlace(projection.get(), room), "joining", "it may come back at once");
+	store.patchDir(projection, away, { overdue: true });
 	assertEquals(store.roomPlace(projection.get(), room), "away");
 });
 

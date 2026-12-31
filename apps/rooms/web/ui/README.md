@@ -28,9 +28,10 @@ Visual rules:
   sidebar header's teal-to-orange fade never changes, and orange controls stay orange.
 - Wrapped prose never ends with a single word on its last line, and a card heading breaks into even halves.
 - A change moves what it displaces. The rows above a line that lands slide to their new places and the line rises with
-  them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its
-  new figure. Nothing waits for a move: the log is laid out and scrolled at once, and only the drawing follows. A reader
-  who asked for less motion is shown each change where it ends, and so is a page that is out of sight.
+  them, the welcome card grows from the size it had, a member who arrives fades into the list, a sidebar row opens and
+  closes the room it takes, and a count rolls to its new figure. Nothing waits for a move: the log is laid out and
+  scrolled at once, and only the drawing follows. A reader who asked for less motion is shown each change where it ends,
+  and so is a page that is out of sight.
 - What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
   in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
   once.
@@ -164,7 +165,8 @@ control.
 The actions a surface offers sit in an `actions` row at the end of the line they belong to, with the committing action
 last. Only a card's own footer spans the full width. A row holds at most two acts, which fit a card on any screen. A
 well that offers more gives each its own line with `EntryActs`: the subject, then its one act at the column's right
-edge. An act that answers a status, such as **Reconnect**, sits on the line that states it.
+edge. The subject names a thing and the act is the verb: **Server address**, then **Manage…**, whose card holds the
+edits first and the removal last. An act that answers a status, such as **Reconnect**, sits on the line that states it.
 
 When one slot shows different actions by state, each gets its own `key`. Otherwise React reuses the element, and a click
 that changes the state runs its default action on the new one: a **Done** that becomes a submit button submits the form.
@@ -343,6 +345,11 @@ The connection words separate a directory that never answered from one that answ
 - **Not connected**: the directory answered before and is still unreachable. Its card offers **Retry connection**, which
   starts a fresh reconnect window.
 
+Most drops end within a moment, so the page says these words only once one has lasted two seconds (`directory_drops.ts`).
+Whatever a press depends on reads `session` and stops at once. Whatever describes the connection reads `saidSession`, so
+the sidebar, composer, member list and Settings change together. What names the reader reads `saidNick`, which outlives a
+drop. The directory's own card describes it as it is.
+
 When a directory drops, the rooms you already joined stay in the sidebar and show **Not connected**. These words describe a
 directory. The roster lists current room members, and leaving removes that membership while their messages remain.
 Directory registration and a direct line have their own lifetimes, so leaving a room disconnects neither.
@@ -380,6 +387,10 @@ preference:
 5. **A modal**, only when nothing can continue until the reader answers. That means the join card and taking a capability.
 
 Logging to the console a failure the reader should see hides it.
+
+A reason whose control is already beside it is a `Said`. A failure that brings its own way forward is a `Refusal`: what
+happened, what to do next, then the acts. Say the cause the page knows, and name each cause apart where the next step
+differs.
 
 Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
 work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure

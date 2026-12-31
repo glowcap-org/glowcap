@@ -6,7 +6,7 @@ import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
 import { joinRefusalKeys } from "../admission_feedback.ts";
 import { Said } from "../Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
-import type { DirId, DirView, SessionPhase } from "../directory.ts";
+import { type DirId, type DirView, saidSession, type SessionPhase } from "../directory.ts";
 import { type Invitation, peopleHere, type RoomConv } from "../conversation.ts";
 import { type RoomWay, roomWay } from "../store/rooms.ts";
 import { useConversationMembers, useRoomPlace, useSessionPermission } from "../hooks.ts";
@@ -215,8 +215,7 @@ export function RoomRow(
 	// connected. A room you cannot reach is a fact about this row, so it is said
 	// here rather than once for a page that may be holding rooms on a directory
 	// with nothing wrong with it.
-	const progress = useProgress(phase === "connecting" || phase === "reconnecting", PRESENTATION.connection, phase);
-	const standing = phase === "disconnected" || progress ? dirStanding(phase) : "";
+	const standing = dirStanding(phase);
 	const joiningNow = way === "joining";
 	const joining = useProgress(joiningNow, PRESENTATION.connection, conv.key);
 	// The row opens the room and carries a second control beside it to leave.
@@ -242,7 +241,11 @@ export function RoomRow(
 	// The count is free to show because nothing sorts by it. Sorting by it would
 	// let a stranger joining anywhere walk the rows out from under the pointer.
 	// That is a property of the ordering, not of the number.
-	const membership = way == null || way === "away" ? "" : joiningNow ? rowJoining : rowNotJoined;
+	const membership = way == null || way === "away" || (joiningNow && !joining)
+		? ""
+		: joining
+		? rowJoining
+		: rowNotJoined;
 	const bridgeSaid = conv.bridge !== undefined && bridgedFrom !== null
 		? rowBridged(conv.bridge.badge, bridgedFrom)
 		: bridgedFrom !== null
@@ -413,13 +416,9 @@ export function EmptyDirRow(
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const name = directoryName(dir.id, home);
-	const progress = useProgress(
-		dir.session === "connecting" || dir.session === "reconnecting",
-		PRESENTATION.connection,
-		dir.session,
-	);
-	const standing = dir.session === "disconnected" || progress ? dirStanding(dir.session) : "";
-	const said = dirCaptionSaid(name, dir.session);
+	const phase = saidSession(dir);
+	const standing = dirStanding(phase);
+	const said = dirCaptionSaid(name, phase);
 	const leaving = useAsyncAction(
 		async () => await onLeave(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),

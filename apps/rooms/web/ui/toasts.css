@@ -32,20 +32,13 @@
 	grid-template-rows: 1fr;
 	pointer-events: none;
 }
-.toast-slot.is-returned {
-	transition: grid-template-rows var(--motion-travel) var(--ease-travel);
-}
 .toast-slot:not(.is-entering, .is-leaving, .is-returned) {
 	/* The tray can move out of a dialog while this runs. A keyframe keeps the
 	   entrance attached to the notice when the browser recalculates layout. */
 	animation: toast-open var(--motion-travel) var(--ease-travel) backwards;
 }
-.toast-slot.is-entering,
-.toast-slot.is-leaving {
+.toast-slot.is-entering {
 	grid-template-rows: 0fr;
-}
-.toast-slot.is-leaving {
-	transition: grid-template-rows var(--motion-travel) var(--ease-travel) var(--motion-state);
 }
 @keyframes toast-open {
 	from {
@@ -57,8 +50,7 @@
 }
 .toast-clip {
 	min-height: 0;
-	/* Keep the arriving card inside its expanding slot. On exit its shadow
-	   fades with it before the grid closes the gap. */
+	/* Keep the arriving card inside its expanding slot. */
 	overflow: visible;
 	transition: overflow var(--motion-travel) step-end allow-discrete;
 	padding-bottom: 8px;

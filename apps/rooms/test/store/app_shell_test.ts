@@ -35,7 +35,7 @@ Deno.test("the rail foot reads the health of the directory granting its displaye
 	const foreign = dirId("foreign");
 	store.openDir(view, foreign, "foreign-route");
 	store.openDir(view, home, "home-route");
-	store.patchDir(view, home, { nick: "ada", session: "connected" });
+	store.patchDir(view, home, { requestedNick: "ada", nick: "ada", session: "connected" });
 	view.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	store.patchDir(view, foreign, { nick: "bo", session: "reconnecting" });
 	const render = () =>
@@ -54,8 +54,12 @@ Deno.test("the rail foot reads the health of the directory granting its displaye
 		));
 	assert(render().includes('title="here"'), "a foreign outage replaced the home name's standing");
 	store.patchDir(view, home, { session: "reconnecting" });
+	assert(render().includes('title="here"'), "a drop was said before it lasted");
+	store.patchDir(view, home, { overdue: true });
 	store.patchDir(view, foreign, { session: "connected" });
 	assert(render().includes('title="reconnecting…"'), "another directory hid the home name's outage");
 	store.patchDir(view, home, { nick: "" });
+	assert(render().includes('title="reconnecting…"'), "the foot let go of a name still being asked for");
+	store.patchDir(view, home, { requestedNick: "" });
 	assert(render().includes('title="here"'), "the fallback name did not use its own directory's health");
 });

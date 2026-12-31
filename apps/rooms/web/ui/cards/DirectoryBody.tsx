@@ -18,25 +18,27 @@ import { DirectoryFacts } from "./DirectoryFacts.tsx";
 import { Said } from "../Said.tsx";
 import { useAsyncAction } from "../async_action.ts";
 import {
+	directoryLeaveKeep,
+	directoryLeaveLabel,
+	directoryRoomsCount,
+	factCopyAddressFor,
+	leaveDropsUnsent,
+	memberStanding,
+} from "../../../lib/text/conversation.ts";
+import {
 	directoryAnd,
 	directoryDirectCount,
 	directoryGrantedNameNote,
 	directoryLeaveAsk,
 	directoryLeaveCommit,
 	directoryLeaveDoor,
-	directoryLeaveKeep,
-	directoryLeaveLabel,
 	directoryLeaveNameGoesBack,
 	directoryNothingOpen,
 	directoryRetry,
 	directoryRetrying,
 	directoryRetryStop,
-	directoryRoomsCount,
 	directoryThisCloses,
-	factCopyAddressFor,
-	leaveDropsUnsent,
-	memberStanding,
-} from "../../../lib/text/conversation.ts";
+} from "../../../lib/text/directory_card.ts";
 import { useCommitments, useConfirmedAct } from "../commitment.tsx";
 import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 import { standsIn } from "../ops/address.ts";
