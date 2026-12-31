@@ -109,6 +109,23 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     } else if (value.changed and !value.resource_prepared) _ = try value.config.capabilities.stage(value.operation.?, .reachable);
     if (value.content != null) try stageHistory(value);
     if (value.mutation) |mutation| try mutation.stage(store);
+    // A call that only takes content away removes data, though its history
+    // is a record the batch adds. Dropping a reference with no receipt is
+    // declared as a revoke is: what it unlinks is freed by collection, and a
+    // writer has only as many as the content holds. Any other cut is a
+    // removal when the batch leaves no more counted bytes, which the store
+    // counts. A receipt and a history record are tracking records: their
+    // windows bound them and delete what they push out.
+    // A graph that only drops pages is declared the same way, and one that
+    // comes out with no more pages is a removal by the store's count.
+    if (value.creation == null and !(if (value.participants) |*participants| participants.changed() else false)) {
+        const plain = value.mutation == null and value.resource_effect == null;
+        if (value.graph_delta) |delta| {
+            if (try delta.unlinks() and plain) try store.declareRemoval() else if (delta.keepsNoMore()) try store.declareNetRemoval();
+        } else if (value.content_delta) |delta| {
+            if (delta.unlinks and plain) try store.declareRemoval() else if (delta.smaller) try store.declareNetRemoval();
+        }
+    }
 }
 
 /// Journal the call's content and structure through its one staging operation.

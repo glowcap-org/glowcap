@@ -26,6 +26,12 @@ pub fn glowcap_loam_lmdb_commit(raw: ?*GlowcapLoamLmdb) callconv(.c) i32 {
 pub fn glowcap_loam_lmdb_collect(raw: ?*GlowcapLoamLmdb, work_limit: usize) callconv(.c) i32 {
     return (Executor.from(raw) catch |err| return bridge.code(err)).collect(work_limit);
 }
+pub fn glowcap_loam_lmdb_resize(raw: ?*GlowcapLoamLmdb, capacity_bytes: usize) callconv(.c) i32 {
+    return (Executor.from(raw) catch |err| return bridge.code(err)).resize(capacity_bytes);
+}
+pub fn glowcap_loam_lmdb_least_capacity(raw: ?*GlowcapLoamLmdb, out_bytes: ?*usize) callconv(.c) i32 {
+    return (Executor.from(raw) catch |err| return bridge.code(err)).leastCapacity(out_bytes);
+}
 pub fn glowcap_loam_lmdb_last_error(buf: ?[*]u8, len: usize) callconv(.c) usize {
     return shared.lastErrorRead(buf, len);
 }

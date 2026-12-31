@@ -45,6 +45,7 @@ pub const App = struct {
         return .{ .permissions = if (std.mem.eql(u8, input.verb, "get")) &.{h.f.vocabulary.read} else &.{h.f.vocabulary.post} };
     }
     fn retry(_: ?*anyopaque, verb: []const u8, _: []const h.driver.Value) !h.access.RetryMode {
+        if (std.mem.eql(u8, verb, "trim")) return .idempotent;
         return if (std.mem.eql(u8, verb, "get")) .read_only else .receipt;
     }
     fn references(context: ?*anyopaque, arena: std.mem.Allocator, input: h.access.ContentInvocation) ![]const h.loam.hosting.references.Request {
@@ -53,7 +54,7 @@ pub const App = struct {
         for (input.graph.?.pages, 1..) |page, index| {
             for (1..page.view.edge_count) |field| try requests.append(arena, .{ .restore_record = .{ .record = index, .index = field } });
         }
-        if (std.mem.eql(u8, input.verb, "set")) try requests.append(arena, .{ .save = .{ .capability = get(context).held } });
+        if (std.mem.eql(u8, input.verb, "set") or std.mem.eql(u8, input.verb, "slide")) try requests.append(arena, .{ .save = .{ .capability = get(context).held } });
         return requests.items;
     }
     fn invoke(context: ?*anyopaque, call: *h.access.ContentCall, input: h.access.ContentInvocation) !h.driver.Value {
@@ -65,6 +66,22 @@ pub const App = struct {
                 if (!std.mem.eql(u8, page.view.payload, input.content.payload)) return error.InvalidPage;
             }
             return .{ .integer = std.mem.readInt(i64, input.content.payload[0..8], .little) };
+        }
+        // "trim" keeps the newest pages. "slide" drops the oldest page and
+        // writes one after the rest, as a window over a log does.
+        if (std.mem.eql(u8, input.verb, "trim") or std.mem.eql(u8, input.verb, "slide")) {
+            const slides = std.mem.eql(u8, input.verb, "slide");
+            const dropped: usize = if (slides) 1 else @intCast(input.args[0].integer);
+            const kept = snapshot.pages[dropped..];
+            const pages = try call.allocator().alloc(h.access.GraphPage, kept.len + @intFromBool(slides));
+            for (kept, pages[0..kept.len]) |*page, *candidate| candidate.* = .{ .keep = page.handle() };
+            if (slides) {
+                const fields = try call.allocator().alloc(h.access.GraphField, 1);
+                fields[0] = .{ .held = self.held };
+                pages[kept.len] = .{ .write = .{ .schema = .{ .id = 7 }, .payload = input.content.payload, .fields = fields } };
+            }
+            try call.replaceGraph(input.content.payload, pages);
+            return .{ .boolean = true };
         }
         if (!std.mem.eql(u8, input.verb, "set")) return error.NoSuchMethod;
         self.invoked += 1;

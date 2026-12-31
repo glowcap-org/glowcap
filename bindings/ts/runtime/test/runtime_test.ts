@@ -237,6 +237,53 @@ Deno.test("release downloads enforce the shared transport policy", () => {
 	);
 });
 
+Deno.test("a Host keeps the memory limit it is given", async () => {
+	const host = new Host();
+	assert(host.memoryLimit() === null, "a new Host had a memory limit");
+	const before = host.memoryAllocated();
+	host.publish("counted", () => null);
+	assert(host.memoryAllocated() > before, "publishing allocated nothing the Host counts");
+	for (const refused of [1, 0, -1, 1.5]) {
+		let code: number | null = null;
+		try {
+			host.setMemoryLimit(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `a memory limit of ${refused} was accepted`);
+		assert(host.memoryLimit() === null, "a refused memory limit changed the Host");
+	}
+	const least = host.leastMemoryLimit();
+	host.setMemoryLimit(least);
+	assert(host.memoryLimit() === least, "the least limit the Host reports was not taken");
+	const roomy = 64 * 1024 * 1024;
+	host.setMemoryLimit(roomy);
+	assert(host.memoryLimit() === roomy, "the Host did not keep its memory limit");
+	host.setMemoryLimit(null);
+	assert(host.memoryLimit() === null, "the memory limit was not removed");
+	host.setMemoryPatience(250);
+	host.setMemorySessionFloor(16 * 1024);
+	for (const refused of [-1, 1.5, 2 ** 32]) {
+		let code: number | null = null;
+		try {
+			host.setMemorySessionFloor(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `a session floor of ${refused} was accepted`);
+	}
+	for (const refused of [-1, 0, 1.5, 2 ** 32]) {
+		let code: number | null = null;
+		try {
+			host.setMemoryPatience(refused);
+		} catch (error) {
+			if (GlowcapError.is(error)) code = error.code;
+		}
+		assert(code === INVALID_ARGUMENT, `memory patience of ${refused} was accepted`);
+	}
+	await host.close();
+});
+
 Deno.test("Host session limits carry independent transient and durable byte budgets", async () => {
 	const host = new Host();
 	host.setSessionLimits({

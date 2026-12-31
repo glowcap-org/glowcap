@@ -46,6 +46,12 @@ impl Executor for Scripted {
 		self.touch();
 		ffi::GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED
 	}
+	fn resize(&self, _capacity_bytes: usize) -> i32 {
+		self.touch()
+	}
+	fn least_capacity(&self, _out_bytes: &mut usize) -> i32 {
+		self.touch()
+	}
 	fn recover(&self) -> i32 {
 		self.touch();
 		ffi::GLOWCAP_LOAM_ERR_UNCHANGED

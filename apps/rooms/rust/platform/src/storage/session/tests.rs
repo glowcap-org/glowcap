@@ -204,7 +204,7 @@ async fn a_stopped_session_with_unreadable_origins_is_not_clear() {
 
 const CAPACITY: usize = 12 * 1024 * 1024;
 
-/// Leave no room for the first mark batch under the foreground ceiling.
+/// Fill the session's store until it refuses a record a page would hold.
 /// Keep the session's own records and publication intact for the next open.
 fn fill_session_store(prepared: &Prepared) -> u64 {
 	let mut store = prepared.store(limits(), CAPACITY).unwrap();
@@ -224,8 +224,6 @@ fn fill_session_store(prepared: &Prepared) -> u64 {
 			}
 			let full = store.record_bytes().unwrap();
 			assert!(full >= COLLECTION_GROWTH_BYTES);
-			let error = store.collect(prepared.collection_steps).unwrap_err();
-			assert!(error.message().unwrap().contains("StorageCapacity"), "{error}");
 			store.close().unwrap();
 			return full;
 		}
@@ -334,8 +332,8 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 				let snapshot = workspace.snapshot().await.unwrap();
 				assert_eq!(snapshot.intent.standing.text().as_str(), Some("still here"));
 			} else {
-				// Each change past the receipts a session keeps drops the oldest
-				// one, which leaves a record for the startup collection.
+				// Each change past the effects a session keeps drops the oldest
+				// one, and its commit deletes that page.
 				for i in 0..2 * MAX_EFFECTS {
 					let standing = if i % 2 == 0 { "away" } else { "still here" };
 					let snapshot = workspace.snapshot().await.unwrap();
@@ -360,13 +358,26 @@ async fn session_bootstrap_preserves_private_identity_and_content_across_physica
 		}
 		let prepared = Prepared::open(&path).unwrap();
 		let mut collected = prepared.store(limits(), CAPACITY).unwrap();
-		// The filler resources have rooted endpoints. Only the dropped receipts
-		// should disappear during the startup sweep.
+		// The filler resources have rooted endpoints, so the startup sweep
+		// keeps them. The changes left it nothing: they hold less than one
+		// more record.
 		let remaining = collected.record_bytes().unwrap();
 		assert!(
-			(COLLECTION_GROWTH_BYTES..full).contains(&remaining),
+			(COLLECTION_GROWTH_BYTES..full + limits().record_bytes as u64).contains(&remaining),
 			"{remaining} of {full} bytes"
 		);
+		// The store was full for every one of those changes, and still is.
+		let Err(refused) = collected.create_resource(
+			&rooms_glowcap::policy::descriptor().unwrap(),
+			schemas()[0],
+			rooms_application::content::session::KIND,
+			&[0; 4096],
+			0,
+		) else {
+			panic!("the store took a new resource");
+		};
+		assert_eq!(refused.code(), loam::UNCHANGED);
+		assert!(refused.message().unwrap().contains("StorageCapacity"));
 		collected.close().unwrap();
 		drop(prepared);
 		// A startup collection that fails is told, and the session opens on

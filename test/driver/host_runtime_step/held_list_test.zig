@@ -80,6 +80,7 @@ test "the write that drains the waterline lists the held read, and the next step
     rig.resident.write_open = true;
     _ = try rig.step();
     try std.testing.expect(wire.link.pending == null and !rig.session.outboundPressured());
+    try std.testing.expectEqual(@as(u32, 0), rig.session.transport_held_bytes);
     try std.testing.expect(wire.link.read_deferred and rig.resident.inbound.len != 0);
     try std.testing.expect(held.contains(wire));
     // The listed wire is the session a wait would step, so only that wait
@@ -226,6 +227,8 @@ test "a charge released without a write lists the held read, and the next step r
     // step's sweep reads the held fetch.
     _ = try rig.step();
     try std.testing.expect(held.wire.link.pending != null and !rig.resident.write_open);
+    // The frame the shut window keeps is counted for its session.
+    try std.testing.expectEqual(held.wire.link.pending.?.frame.bytes().len, rig.session.transport_held_bytes);
     try std.testing.expect(rig.runtime.held_wires.contains(held.wire));
     try std.testing.expectEqual(@as(i32, 0), testing_hooks.parkBoundMs(&rig.runtime, park_ms, null));
     _ = try rig.step();
@@ -414,13 +417,13 @@ test "a listener's arrival whose opening read left a fetch in the tail is listed
     try std.testing.expect(!held.contains(wire));
 }
 
-test "a wire its own visit closes leaves the list" {
+test "a wire that closes while listed leaves the list" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
     const wire = try rig.holdBehindRefusedWrite();
     // The writable event sends the refused write and leaves the deferred
     // read, so the sweep visits the wire and offers its queue to a window
-    // that fails.
+    // that fails. The wire reads on to its partner's stream end.
     rig.resident.write_open = true;
     _ = try rig.step();
     try std.testing.expect(wire.link.read_deferred and wire.link.pending == null);
@@ -428,6 +431,10 @@ test "a wire its own visit closes leaves the list" {
     rig.resident.write_fails = true;
     try std.testing.expect(rig.runtime.held_wires.contains(wire));
     _ = try rig.stepQuiet();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    rig.endStream();
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
     try std.testing.expect(wire.closed);
     try std.testing.expect(!rig.runtime.held_wires.contains(wire));
 }

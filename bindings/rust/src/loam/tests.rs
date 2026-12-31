@@ -12,6 +12,8 @@ mod continuation;
 mod continuations;
 mod engines;
 #[cfg(feature = "tcp")]
+mod full;
+#[cfg(feature = "tcp")]
 mod held;
 #[cfg(feature = "tcp")]
 mod lifecycle;
@@ -25,6 +27,8 @@ mod start_live;
 mod unserved;
 #[cfg(feature = "tcp")]
 mod volatile;
+#[cfg(feature = "tcp")]
+mod window;
 #[cfg(feature = "tcp")]
 use crate::ListenerIdentity;
 #[cfg(feature = "tcp")]

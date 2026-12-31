@@ -174,6 +174,8 @@ fn takeOutbound(
     const outbound = popped orelse return GLOWCAP_ERR_WOULD_BLOCK;
     @memcpy(prefix[0..outbound.prefix_len], outbound.prefixBytes());
     prefix_len.* = outbound.prefix_len;
-    slot.* = shared.managedFrame(outbound.payload);
+    var payload = outbound.payload;
+    payload.disownFrom(&instOf(session.host).memory);
+    slot.* = shared.managedFrame(payload);
     return GLOWCAP_OK;
 }

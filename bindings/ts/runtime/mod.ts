@@ -84,6 +84,8 @@ export {
 	Host,
 	type HostOptions,
 	type HostProfile,
+	machineMemoryShare,
+	type MemoryStanding,
 	type SessionLimitOptions,
 } from "./host.ts";
 export { type ObservationState, Observer } from "./observer.ts";

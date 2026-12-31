@@ -89,6 +89,15 @@ test {
     _ = @import("core_host/vow/session_close_test.zig");
     _ = @import("core_host/admission_test.zig");
     _ = @import("core_host/session_cap_test.zig");
+    _ = @import("core_host/memory_limit_test.zig");
+    _ = @import("core_host/memory_floor_test.zig");
+    _ = @import("core_host/memory_place_test.zig");
+    _ = @import("core_host/memory_held_test.zig");
+    _ = @import("core_host/memory_serving_test.zig");
+    _ = @import("core_host/memory_storm_test.zig");
+    _ = @import("core_host/memory_turn_test.zig");
+    _ = @import("core_host/memory_wait_test.zig");
+    _ = @import("core_host/memory_limit_sealed_test.zig");
     _ = @import("core_host/range_test.zig");
     _ = @import("core_host/identity_test.zig");
     _ = @import("core_host/identity/provenance_test.zig");

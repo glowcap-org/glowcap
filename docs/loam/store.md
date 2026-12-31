@@ -196,6 +196,51 @@ bytes. Those totals exclude indexes, database pages, cache metadata and
 in-flight writes, so they measure neither the reachable graph nor process
 memory.
 
+## When a store fills
+
+Every engine holds its store to the size you opened it with, and keeps part
+of that size for the work that frees room. Each commit is one of four kinds,
+and each kind has room the kind before it cannot use.
+
+| Kind of commit | It is refused |
+| --- | --- |
+| Adds records or record bytes, or takes a new name | while the store holds three quarters of its size, and when it would pass seven eighths |
+| A declared removal that adds, such as a revoke | when it would pass halfway between seven eighths and fifteen sixteenths |
+| Leaves the store no more records and no more record bytes than it held, and takes no new name: a delete or a smaller replacement | when it would pass fifteen sixteenths |
+| A collection step | when its marks do not fit in the room free below three quarters and the last sixteenth, which is its own, together |
+
+A refused commit fails with `error.StorageCapacity` and changes nothing. So a
+store that adds have filled still revokes, deletes and collects, and it
+takes adds again once it holds less than three quarters.
+
+An engine with a file also reads the room its disk has left before each
+write. While the file plus that room is less than the size you gave, that
+smaller figure is the size these fractions are of.
+
+Loam decides the kind from the record count, the record bytes and the names
+before and after the commit, so
+a caller declares nothing for a delete or a smaller replacement. A record
+written again with the same content is no larger, though the revision it
+carries is.
+
+`Store.declareRemoval` marks the batch being staged as a removal, and managed
+access calls it for a revoke, a resource delete, each maintenance step, and a
+call that only drops references and keeps no receipt. `Store.declareNetRemoval`
+marks a batch that adds a record as a removal only if it leaves no more record
+bytes, and managed access calls it for any other call that only cuts content.
+A call that also creates a resource or changes the participants declares
+nothing.
+Each engine measures its own use: the in-memory
+engine counts key and value bytes, SQLite counts the pages in use, and LMDB
+counts its tree pages and the pages a transaction frees. The file engines
+also keep a few pages outside every limit, because a delete needs pages to
+run.
+
+A store whose records are driven through the C work interface over your own
+key-value storage has no engine to measure it. Give it your measure with
+`glowcap_loam_store_report_size`, and it refuses adds and keeps room the
+same way.
+
 ## What a commit costs
 
 Batch validation reads each changed record, its committed revision, and the
@@ -204,6 +249,11 @@ revision already held was verified when it committed and is not fetched
 again. The batch lists its changes in identity order, so a target inside the
 batch is found by binary search over that list, never by reading the store. A
 strong edge to a record the batch removes refuses the batch.
+
+Each commit measures the store before and after it applies the batch, to
+decide whether the batch may grow it. LMDB reads counters it already holds,
+SQLite asks for its page count and free-page count each time, and the
+in-memory engine walks the batch's entries.
 
 After a commit, unchanged records in the cache stay valid for the new
 revision. Changed and removed records go stale, and `retainOnCommit` can put

@@ -11,6 +11,7 @@ const custody = @import("loam_custody");
 /// The database inside the store directory. Its `-wal` and `-shm` siblings
 /// are SQLite's, and `loam-owner.lock` is the owner lock.
 pub const file_name = "loam.sqlite";
+const log_name = file_name ++ "-wal";
 /// `PRAGMA application_id`, the bytes "LOAM", so a foreign tool can tell the
 /// file is a Loam store.
 pub const application_id: i64 = 0x4C4F414D;
@@ -37,6 +38,10 @@ pub const Sqlite = struct {
     /// closed handles, so failed recovery can retry without a path allocation.
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
+    size: core.size.Account,
+    disk: custody.DiskBound = .{},
+    /// The bytes one transaction may write, read before each (`followDisk`).
+    write_room: usize = 0,
     reader_limit: u32,
     writer: Writer,
     readers: [max_readers_limit]Reader,
@@ -83,9 +88,12 @@ pub const Sqlite = struct {
         const creating = options.opening.mode != .open;
         if (!creating and std.c.access(file_path, std.c.F_OK) != 0) return error.MissingStore;
         try connection.check(c.sqlite3_initialize());
-        var result: Sqlite = .{ .directory = absolute, .capacity_limit_bytes = options.capacity_bytes, .reader_limit = options.max_readers, .writer = undefined, .readers = undefined, .reader_count = 0, .idle_readers = .init(0), .connections_open = false, .lock = lock, .metadata = undefined };
+        var result: Sqlite = .{ .directory = absolute, .capacity_limit_bytes = options.capacity_bytes, .size = core.size.Account.init(sizeLimits(options.capacity_bytes)) catch return error.InvalidLimits, .reader_limit = options.max_readers, .writer = undefined, .readers = undefined, .reader_count = 0, .idle_readers = .init(0), .connections_open = false, .lock = lock, .metadata = undefined };
         try result.openConnections(creating);
         errdefer result.closeConnections() catch {}; // best-effort: opening failure is the report
+        // The claim below is a write, and the disk holds it as it holds any other.
+        try result.followDisk();
+        if (writeCost(core.metadata_key.len + core.Metadata.encoded_size) > result.write_room) return error.StorageCapacity;
         try result.writer.beginTransaction();
         errdefer _ = result.writer.rollBack(); // best-effort: the connections close above, which ends any transaction
         const stored = try result.writer.get(core.metadata_key);
@@ -117,6 +125,10 @@ pub const Sqlite = struct {
 
     pub fn commit(self: *Sqlite, batch: core.Batch) core.Outcome {
         return core.backend.commit(self, batch);
+    }
+
+    pub fn sizeAccount(self: *Sqlite) *core.size.Account {
+        return &self.size;
     }
 
     pub fn lookup(self: *Sqlite, request: core.NameLookup) core.NameResult {
@@ -204,16 +216,36 @@ pub const Sqlite = struct {
         return self.statistics();
     }
 
-    /// Raise the capacity between engine operations, to a larger whole
-    /// number of pages. The new capacity lasts until close, and the next
-    /// open names its own.
-    pub fn grow(self: *Sqlite, capacity_bytes: usize) !void {
+    /// The least capacity `resize` takes now: the file's size and the pages
+    /// a delete or a collection needs to run, and no less than the smallest
+    /// a store opens with. Compacting lowers it.
+    pub fn leastCapacity(self: *Sqlite) !usize {
+        return leastFor(try self.inspect());
+    }
+
+    fn leastFor(current: Statistics) usize {
+        return @max(current.file_bytes +| reserve_pages * page_bytes, core.backend.min_capacity_bytes);
+    }
+
+    /// Set the capacity between engine operations, larger or smaller, to
+    /// a whole number of pages. A capacity below `leastCapacity` refuses
+    /// `error.CapacityBelowUse`, one not in whole pages or past the
+    /// engine's page count refuses `error.InvalidLimits`, and both change
+    /// nothing. An open transaction refuses `error.Busy`. The new capacity
+    /// lasts until close, and the next open names its own.
+    pub fn resize(self: *Sqlite, capacity_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();
         const current = try self.statistics();
-        if (capacity_bytes <= current.capacity_bytes or capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes % page_bytes != 0 or capacity_bytes / page_bytes > max_pages) return error.InvalidLimits;
+        if (capacity_bytes < leastFor(current)) return error.CapacityBelowUse;
+        if (capacity_bytes == current.capacity_bytes and capacity_bytes == self.capacity_limit_bytes) return;
+        const limits = sizeLimits(capacity_bytes);
+        try self.size.takes(limits);
         try setCapacity(self.writer.db, capacity_bytes);
         self.capacity_limit_bytes = capacity_bytes;
+        // The account took these limits before the file's capacity changed.
+        self.size.resize(limits) catch unreachable;
     }
 
     /// Rewrite the file without its free pages, in place, while no engine
@@ -275,8 +307,59 @@ pub const Sqlite = struct {
         // The prior writer may have fenced after our retain but before it
         // released this connection. Acquiring the slot must observe that fence.
         try self.admission.checkOpen();
+        try self.followDisk();
         try self.writer.beginTransaction();
-        return .{ .owner = self };
+        return .{ .owner = self, .room = self.write_room };
+    }
+
+    /// Hold the store to the smaller of its capacity and what its disk can
+    /// hold: the file's size on the disk plus the room the disk has left past
+    /// a whole log. Pages still in the log reach the file at a checkpoint, so
+    /// the file is measured on the disk and not by its page count. One
+    /// `fstatvfs` and two `fstatat` a write.
+    ///
+    /// A transaction is held to `writeRoom` too, and one that would write
+    /// more is refused before SQLite meets a full disk, whose outcome it
+    /// could not tell. When that room is under a whole log, the log is
+    /// restarted first so the bytes it has on the disk serve the write.
+    fn followDisk(self: *Sqlite) !void {
+        var free = self.lock.room();
+        const log = self.lock.fileBytes(log_name);
+        var restarted = false;
+        if (log != 0 and writeRoom(free, log, false) < log_bytes) {
+            restarted = self.restartLog();
+            free = self.lock.room();
+        }
+        self.write_room = writeRoom(free, log, restarted);
+        const on_disk = self.lock.fileBytes(file_name);
+        const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
+        const held = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
+        // SQLite refuses the statement that would grow the file past these
+        // pages, so a write that shrinks the store on balance cannot leave
+        // the log a page the disk has no place for. One pragma a write while
+        // the disk holds the store, and none otherwise.
+        try setCapacity(self.writer.db, held.bytes);
+        self.disk.taken(held);
+        // The size is a page at least, so its limits are in order.
+        self.size.follow(sizeLimits(held.bytes), if (held.bound) held.bytes else null) catch unreachable;
+    }
+
+    /// The bytes one transaction may write on a disk with `free` bytes left
+    /// and `log` bytes of log already on it. The log holds every page a
+    /// transaction writes until a checkpoint copies them to the file, so the
+    /// disk pays for a write twice at its peak. A log that was `restarted`
+    /// is written over from its start, so its bytes are room. One that was
+    /// not is appended to, and its pages still owe the file their copy.
+    pub fn writeRoom(free: usize, log: usize, restarted: bool) usize {
+        return if (restarted) (free +| log) / 2 else (free -| log) / 2;
+    }
+
+    /// Copy the whole log to the file so the next write starts it over, and
+    /// report whether it did. A reader still on the log stops it.
+    fn restartLog(self: *Sqlite) bool {
+        // tolerant: a checkpoint the disk or a reader stops leaves the log as it was, and the write is held to the smaller room.
+        const busy = connection.readInt(self.writer.db, "PRAGMA wal_checkpoint(RESTART)") catch return false;
+        return busy == 0;
     }
 
     pub const ReadTransaction = struct {
@@ -301,6 +384,8 @@ pub const Sqlite = struct {
 
     pub const WriteTransaction = struct {
         owner: *Sqlite,
+        /// The bytes this transaction may still write (`followDisk`).
+        room: usize,
         state: State = .active,
         const State = union(enum) { active, finished: core.backend.Commit, aborted };
 
@@ -319,11 +404,20 @@ pub const Sqlite = struct {
         /// A refused put applied nothing and ends the transaction.
         pub fn put(self: *WriteTransaction, key: []const u8, value: []const u8) !void {
             if (self.state != .active) return error.Closed;
+            try self.abortOnError(self.spend(key.len + value.len));
             try self.abortOnError(self.owner.writer.put(key, value));
+        }
+
+        /// Count a change of `bytes` against the transaction's room.
+        fn spend(self: *WriteTransaction, bytes: usize) error{StorageCapacity}!void {
+            const cost = writeCost(bytes);
+            if (cost > self.room) return error.StorageCapacity;
+            self.room -= cost;
         }
 
         pub fn remove(self: *WriteTransaction, key: []const u8) !void {
             if (self.state != .active) return error.Closed;
+            try self.abortOnError(self.spend(key.len));
             try self.abortOnError(self.owner.writer.remove(key));
         }
 
@@ -355,6 +449,14 @@ pub const Sqlite = struct {
             self.owner.admission.fence();
             self.finish(.{ .finished = .unknown });
             return .unknown;
+        }
+
+        /// The bytes of the pages in use if this transaction committed
+        /// now. A page the transaction freed is reusable at once, so it
+        /// does not count.
+        pub fn usedBytes(self: *WriteTransaction) !u64 {
+            if (self.state != .active) return error.Closed;
+            return try self.abortOnError(self.owner.writer.usedPages()) * page_bytes;
         }
 
         /// Abandon an active transaction. A finished state stays final.
@@ -444,6 +546,34 @@ fn configure(db: *c.Db, capacity_bytes: usize, creating: bool) !void {
         if (c.sqlite3_get_autocommit(db) == 0) connection.exec(db, "ROLLBACK") catch {}; // best-effort: the schema failure is the report, and the handle closes
         return err;
     };
+}
+
+/// Pages of the file no size limit counts, so a delete at the limit has the
+/// pages its free list needs.
+const reserve_pages = 8;
+
+/// The size limits for a file of `capacity_bytes`.
+fn sizeLimits(capacity_bytes: usize) core.size.Limits {
+    return .underReserving(capacity_bytes, reserve_pages * page_bytes);
+}
+
+/// The largest row SQLite keeps whole on a page of its tree, by the rule
+/// of its file format for a table like this one. A larger row continues on
+/// pages of its own.
+const row_inline_most = (page_bytes - 12) * 64 / 255 - 23;
+
+/// The most SQLite adds to a row's bytes for its header: a length and a
+/// type for each of the two columns, nine bytes each at most.
+const row_header_most = 3 * 9;
+
+/// What a change of `bytes` adds to the log when no page of the tree
+/// splits: a frame for each of the two pages of the tree it rewrites, and
+/// for each page a row too large for the tree continues on. Such a page gives four bytes to the link to the
+/// next, and a frame is a page behind a header of twenty four.
+pub fn writeCost(bytes: usize) usize {
+    const row = bytes +| row_header_most;
+    const continued = if (row <= row_inline_most) 0 else row / (page_bytes - 4) + 1;
+    return (continued +| 2) *| (page_bytes + 24);
 }
 
 /// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite

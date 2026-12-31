@@ -300,7 +300,7 @@ fn stage(context: *anyopaque, store: *loam.Store) !void {
     }
     try store.putCopying(.{ .id = receipt, .revision = 0, .schema = records.profile.derivation, .payload = self.intent, .edges = edges[0..count] }, null);
     var parent = self.parent.*;
-    try parent.derivations.append(receipt);
+    if (try parent.derivations.append(receipt)) |pushed_out| try store.removeOwned(pushed_out);
     try service.putEndpoint(store, self.call.arena(), self.call.view.id, parent, storage.Rooting.ofStored(self.call.view.rooted), self.call.view.revision);
 }
 

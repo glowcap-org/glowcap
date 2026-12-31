@@ -203,13 +203,15 @@ pub fn main(init: std.process.Init) !void {
     // uses the large sample and writes the markdown and SVG report. Opt-in
     // `--live` runs separate completion-loop server and load
     // processes at stepped N; `--live-max=N` caps the largest step (default
-    // 10000). The footprint *budget* is held by
+    // 10000), and `--live-memory` has each server Host allocate through the
+    // count a memory limit uses and reports the bytes it counted. The footprint *budget* is held by
     // `test/engine/footprint_budget_test.zig`; this bench is the human-facing
     // report, not the gate.
     var args = std.process.Args.Iterator.init(init.minimal.args);
     const executable = args.next() orelse return error.MissingExecutablePath;
     var smoke = false;
     var run_live = false;
+    var live_memory = false;
     var live_max: usize = 10_000;
     var worker_options = live.WorkerOptions{};
     while (args.next()) |arg| {
@@ -217,12 +219,14 @@ pub fn main(init: std.process.Init) !void {
             smoke = true;
         } else if (std.mem.eql(u8, arg, "--live")) {
             run_live = true;
+        } else if (std.mem.eql(u8, arg, "--live-memory")) {
+            live_memory = true;
         } else if (std.mem.startsWith(u8, arg, "--live-max=")) {
             live_max = try std.fmt.parseInt(usize, arg["--live-max=".len..], 10);
         } else if (!try live.parseWorkerArg(&worker_options, arg)) return error.UnknownArgument;
     }
     if (worker_options.active()) {
-        if (smoke or run_live or live_max != 10_000) return error.AmbiguousLiveWorker;
+        if (smoke or run_live or live_memory or live_max != 10_000) return error.AmbiguousLiveWorker;
         return live.runWorker(io, backing, worker_options);
     }
 
@@ -247,7 +251,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (run_live) {
-        try live.run(io, backing, executable, smoke, live_max);
+        try live.run(io, backing, executable, smoke, live_max, live_memory);
     } else if (smoke) {
         std.debug.print("peer_scaling phase2: skipped (pass --live for TCP loopback scale measurement)\n", .{});
     }

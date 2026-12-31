@@ -88,17 +88,29 @@ A review or an external requirement can still block a small change.
     refusal. Record the setup and completed run beside the
     [cleartext result](https://glowcap.org/performance/#live-sessions)
     ([plan to plan](planning/plan-to-plan.md)).
+10. **Stay within memory and storage.** A Host takes one memory limit, and
+    a store keeps part of its size so it can still delete, revoke and
+    collect when it is full. What is left starts with a run in a small
+    container, then the rules as laws and settings pages for Rooms. See the [pressure plan](planning/resource-pressure.md).
+11. **A browser store without Rust.** Loam in a browser links through the
+    Rust binding, which holds the IndexedDB transaction driver, the rows a
+    suspended batch waits on, the Web Lock and the quota policy. Move those
+    behind the Loam C surface as a store companion for WebAssembly whose I/O
+    is one JavaScript module, as LMDB and SQLite have companions. Require
+    the TypeScript browser binding to open a store through it and the Rust
+    binding to call it as it calls the other engines
+    ([plan to plan](planning/plan-to-plan.md)).
 
 ### Product and interface changes
 
-10. **Integrate Rooms content and access.** Deliver the shared access editor
+12. **Integrate Rooms content and access.** Deliver the shared access editor
     with recursive rooms, directory access, branching conversations and
     reorganization. Start with the policy catalog and room-owned grants.
     The [Rooms plan](planning/rooms.md) and
     [interaction contract](planning/rooms-design.md) define acceptance.
     Preserve the [session](rooms/session.md) and
     [committed effect](rooms/session-effects.md) guarantees.
-11. **Prove interface generation.** Generate clients and server checks from
+13. **Prove interface generation.** Generate clients and server checks from
     one canonical Syrup description covering capabilities, promises,
     ownership and retained mutations. Compare authoring options and their
     costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig

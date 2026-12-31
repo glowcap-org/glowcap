@@ -1,6 +1,7 @@
 //! Browser storage executes the same Zig plans under exclusive Web Lock custody.
 mod origin;
 mod plan;
+mod room;
 pub(crate) mod work;
 use super::{Attachment, Limits, Resource, Schema, Store, StoreInner, check, invalid};
 use crate::{Ref, Result, sys::loam as ffi};
@@ -8,6 +9,7 @@ use js_sys::{Function, Promise, Reflect, Uint8Array};
 pub use origin::{BrowserStorageFence, BrowserStoreLock};
 pub use plan::StorageStatistics;
 use plan::{Plan, callback};
+use room::Room;
 use std::{
 	cell::{Cell, RefCell},
 	future::Future,
@@ -26,6 +28,8 @@ extern "C" {
 	fn js_quiescent(owner: &JsValue) -> std::result::Result<(), JsValue>;
 	#[wasm_bindgen(catch, js_name = execute)]
 	fn js_execute(owner: &JsValue, write: bool, step: &Function) -> std::result::Result<Promise, JsValue>;
+	#[wasm_bindgen(catch, js_name = estimate)]
+	fn js_estimate() -> std::result::Result<Promise, JsValue>;
 	#[wasm_bindgen(catch, js_name = put)]
 	fn js_put(rows: &JsValue, key: &Uint8Array, value: Option<&Uint8Array>) -> std::result::Result<(), JsValue>;
 }
@@ -99,6 +103,7 @@ pub(crate) struct Storage {
 	closed: Cell<bool>,
 	limit: usize,
 	statistics: Rc<RefCell<StorageStatistics>>,
+	room: Rc<Room>,
 }
 pub(super) struct Terminal {
 	pub outcome: u32,
@@ -209,6 +214,7 @@ impl Storage {
 			closed: Cell::new(false),
 			limit: self.limit,
 			statistics: Rc::clone(&self.statistics),
+			room: Rc::clone(&self.room),
 		};
 		wasm_bindgen_futures::spawn_local(async move {
 			match backend.close(store).await {
@@ -318,6 +324,7 @@ impl Store {
 				closed: Cell::new(false),
 				limit,
 				statistics,
+				room: Default::default(),
 			};
 			let slot = Rc::new(Cell::new(core::ptr::null_mut()));
 			let output = Rc::clone(&slot);
@@ -366,6 +373,7 @@ impl Store {
 					.failure
 					.unwrap_or_else(|| invalid("browser claim did not commit")));
 			}
+			backend.remeasure(slot.get()).await;
 			Ok(Self {
 				inner: Rc::new(StoreInner {
 					backend,
@@ -402,6 +410,7 @@ impl Store {
 			// A batch that never reached evaluation left no staging, so there is
 			// nothing to abort, and the refusal that stopped it is the cause.
 			let rc = unsafe { ffi::glowcap_loam_store_finish(store, 0, terminal.outcome) };
+			inner.backend.measure_after_write(store, terminal.outcome == 3).await;
 			if let Err(error) = check(rc) {
 				return Err(match terminal.failure {
 					Some(physical) if rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION => physical,
@@ -488,6 +497,9 @@ pub(super) async fn startup(inner: &Rc<StoreInner>, recovery: bool) -> Result<()
 	}
 	if rc == crate::sys::OK || rc == ffi::GLOWCAP_LOAM_ERR_UNCHANGED {
 		inner.creation_outcome.set(Some(rc));
+	}
+	if !recovery {
+		inner.backend.measure_after_write(store, terminal.outcome == 3).await;
 	}
 	if let Err(error) = check(rc) {
 		return Err(if let Some(physical) = terminal.failure {

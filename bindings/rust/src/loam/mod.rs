@@ -38,6 +38,8 @@ pub use browser::{BrowserStorageFence, BrowserStoreLock, StorageStatistics};
 pub use effect_execution::{EffectExecution, EffectExecutionBounds, EffectResult};
 mod limits;
 pub use limits::Limits;
+mod size;
+pub use size::StoreSize;
 mod control_outcome;
 mod descriptions;
 pub use control_outcome::ControlConflict;
@@ -88,6 +90,8 @@ pub const UNCHANGED: i32 = ffi::GLOWCAP_LOAM_ERR_UNCHANGED;
 pub const WOULD_BLOCK: i32 = crate::sys::WOULD_BLOCK;
 pub const APPLICATION_REFUSED: i32 = ffi::GLOWCAP_LOAM_ERR_APPLICATION;
 pub const CORRUPT: i32 = ffi::GLOWCAP_LOAM_ERR_CORRUPT;
+/// The store has no room for a write. It still reads, deletes and collects.
+pub const FULL: i32 = ffi::GLOWCAP_LOAM_ERR_FULL;
 
 /// Construct a content callback refusal. The callback boundary
 /// reports APPLICATION_REFUSED to Zig. Local detail is not forwarded or queued.
@@ -307,8 +311,10 @@ pub(crate) struct AttachmentInner {
 }
 impl Attachment {
 	/// Collect after `growth_bytes` of growth above the baseline, then above
-	/// each completed cycle. Pass zero to count records from previous openings.
+	/// each completed cycle, and when a write is refused for room. Pass zero
+	/// to count records from previous openings.
 	/// The ordinary storage worker runs at most one bounded batch per advance.
+	/// One attachment of a store schedules collection at a time.
 	pub fn collect_after(&self, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) -> Result<()> {
 		let owner = self.inner()?;
 		owner.host.guard_handle()?;
@@ -474,7 +480,6 @@ impl AttachmentInner {
 		self.callbacks.borrow_mut().take();
 		Ok(())
 	}
-	#[cfg(not(target_arch = "wasm32"))]
 	pub(crate) fn pending(&self) -> Result<bool> {
 		if self.driving.get() || self.raw.get().is_null() {
 			return Ok(false);

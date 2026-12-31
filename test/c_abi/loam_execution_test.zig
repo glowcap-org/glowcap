@@ -245,6 +245,80 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(.idle, owner.value.phase);
 }
 
+test "portable Loam holds storage the embedding supplies to the size it reports" {
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const id: [16]u8 = @splat(5);
+    var metadata: [core.Metadata.encoded_size]u8 = undefined;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_metadata_claim(&id, 1, null, 0, &metadata, metadata.len));
+    try kv.put("m", &metadata);
+    try kv.commit();
+    const limits: c.GlowcapLoamLimits = .{ .resident_bytes = 4 * 1024 * 1024, .staging_bytes = 4 * 1024 * 1024, .cache_slots = 64, .max_leases = 128, .max_changes = 64, .max_references = 128, .max_operations = 32 };
+    const schemas = [_]c.GlowcapLoamSchema{.{ .id = 7, .version = 1, .max_payload = 256, .max_edges = 8 }};
+    var store: ?*c.GlowcapLoamStore = null;
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_new(&metadata, metadata.len, &schemas, schemas.len, &limits, &store));
+    defer std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_release(store)) catch unreachable;
+    const owner = try c.embedding.store(store);
+    var used: u64 = 0;
+    var soft: u64 = 0;
+    var limit: u64 = 0;
+    var refused: u64 = 0;
+    const max = 1 << 20;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, 0));
+    // A figure the account could not add to another is refused.
+    const huge = std.math.maxInt(u64) / 4 + 1;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, huge, 1 << 20));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, huge));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max));
+
+    // A commit counts the bytes it put above what the embedding reported.
+    try owner.value.begin();
+    const kept = try owner.value.allocateId();
+    try owner.value.putCopying(.{ .id = kept, .revision = 0, .schema = 7, .payload = "kept", .edges = &.{} }, null);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    var put: u64 = 0;
+    for (kv.writes.items) |row| put += row.key.len + row.value.len;
+    try kv.commit();
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
+    try std.testing.expect(put != 0);
+    try std.testing.expectEqual(100 + put, used);
+    try std.testing.expectEqual(@as(u64, max), limit);
+    try std.testing.expect(soft < limit);
+
+    // At the soft limit an add is refused by its plan, before its
+    // transaction commits, and its abort settles as the refusal for room.
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, soft, max));
+    try owner.value.begin();
+    const more = try owner.value.allocateId();
+    try owner.value.putCopying(.{ .id = more, .revision = 0, .schema = 7, .payload = "more", .edges = &.{} }, null);
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_FULL, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    kv.clearWrites();
+    try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 1));
+    var cause: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("loam: StorageCapacity", cause[0..c.glowcap_loam_last_error(&cause, cause.len)]);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_size(store, &used, &soft, &limit, &refused));
+    try std.testing.expectEqual(@as(u64, 1), refused);
+    try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
+
+    // The store that refuses adds still deletes, in the room kept for it.
+    try owner.value.begin();
+    try owner.value.remove(kept, 1);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    try kv.commit();
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
+    try std.testing.expectEqual(@as(u64, 2), owner.value.metadata.revision);
+
+    // A report that the storage has room again admits the add.
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max));
+    try owner.value.begin();
+    const again = try owner.value.allocateId();
+    try owner.value.putCopying(.{ .id = again, .revision = 0, .schema = 7, .payload = "again", .edges = &.{} }, null);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    try kv.commit();
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
+}
+
 test "portable Loam startup preserves emissions across reads and refuses callback reentry" {
     var kv: Kv = .{ .yield_reads = true };
     defer kv.deinit();

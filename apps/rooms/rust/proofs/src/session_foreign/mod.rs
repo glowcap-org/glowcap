@@ -14,6 +14,9 @@ use rooms_application::content::session::{self, records};
 use std::{cell::Cell, rc::Rc};
 
 const FIELDS: usize = session_capacity::FIELDS;
+/// The changes the largest replacement stages. The store's limit allows two
+/// more, for the history record and the receipt that full windows delete.
+const CAPACITY: usize = 3725;
 fn limits(capacity: usize) -> Limits {
 	let mut limits = session_storage::limits_for(
 		FIELDS,
@@ -24,7 +27,7 @@ fn limits(capacity: usize) -> Limits {
 			..ValueBounds::default()
 		},
 	);
-	assert_eq!(limits.max_changes, 3662);
+	assert_eq!(limits.max_changes, CAPACITY + 2);
 	limits.max_changes = capacity;
 	limits
 }
@@ -130,7 +133,7 @@ async fn run(database: Database, phases: &[usize], inspect_baseline: bool) {
 	let mut resource = None;
 	let mut original_stamp = None;
 	for &phase in phases {
-		let capacity = if phase == 1 { 3661 } else { 3662 };
+		let capacity = if phase == 1 { CAPACITY - 1 } else { CAPACITY };
 		let mut store = database.open(phase == 0, capacity).await;
 		let source = Host::from_seed([93; 32]).unwrap();
 		let (mut session, mut accepted) = targets.connect(&source).await;

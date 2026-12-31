@@ -96,8 +96,11 @@ never `WOULD_BLOCK`.
      in `Limits`.
    - The `Lmdb` value takes `map_bytes` instead, the largest size its file may
      reach.
-   - A write that would pass the capacity is refused and changes nothing. Close
-     and reopen with a larger size to make room.
+   - A write that adds is refused with `GLOWCAP_LOAM_ERR_FULL` from about
+     three quarters of the capacity and changes nothing, because the rest is
+     kept for the work that frees room
+     ([When a store fills](store.md#when-a-store-fills)). The engine's
+     `resize` call gives it a larger size while it runs.
    - Creating refuses an existing store, and opening refuses a missing or
      mismatched one. One process holds the store at a time.
 2. Define a policy and create the resource.
@@ -314,6 +317,17 @@ and written pages:
 - Index zero is the first capability field, never the resource link. Loam
   refuses tokens from another call, bad indices, and weak fields before it
   takes any capability.
+- A log keeps a window by leaving its oldest pages out of the list. The
+  commit deletes each page left out, so its bytes are free at once. A
+  replacement that only drops pages is a removal, and one that ends with no
+  more pages is a removal when it writes no more bytes of pages than it
+  takes away. A store that has reached its size limit still accepts both, so
+  a log there can write a page for each one it drops.
+- Each call's receipt and history record go in windows of a fixed length. A
+  full window deletes the record it pushes out in the same commit, so they
+  take no more room as calls go by.
+- A replacement stages one change for each page it writes, one for each page
+  it leaves out, and one for the root. `Limits.max_changes` covers all three.
 
 Handles and the setter's copies follow the rules in
 [`content_graph.rs`](../../bindings/rust/src/loam/content_graph.rs). Loam
@@ -527,15 +541,20 @@ In C, use `glowcap_loam_collect_after`. Pass zero as the baseline to count
 records from earlier runs, or the current record size if you just collected.
 The baseline cannot exceed the current size.
 
-Once growth reaches the threshold,
+Once growth reaches the threshold, or a write is refused for room,
 the attachment sends one batch at a time to its usual storage worker.
 It takes one turn between writes and uses idle turns to finish.
-A refused batch reports its cause and waits for a foreground write before
-trying again.
+A batch refused for room is tried again at half the size and reports nothing,
+and the smallest reports its cause and waits for a commit. Any other reports its cause and waits for a
+commit or a write refused for room. One attachment of a store schedules collection
+at a time, and a second is refused as busy. The attachment that scheduled it
+runs it, and a stop or a close on another attachment leaves it running.
 
 `Attachment::stop_collecting()` and `glowcap_loam_collect_stop` send no
-further batch. `Attachment::close` stops collection itself, so closing never
-runs a cycle to its end. The next collector restarts an unfinished cycle.
+further batch. A stopped attachment also starts no collection for a store
+near full until it schedules one again. `Attachment::close` stops collection
+itself, so closing never runs a cycle to its end. The next collector restarts
+an unfinished cycle.
 
 Each completed cycle sets a new baseline. `Store::record_bytes()` and
 `glowcap_loam_store_record_bytes` report the size of the committed records.

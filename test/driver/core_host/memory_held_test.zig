@@ -1,0 +1,363 @@
+//! A Host whose memory stays held ends the session that holds the most, and the others carry on.
+//!
+//! The measure a Host takes of one session follows what its allocator counts
+//! for that session. A session whose input stays refused for memory as long
+//! as the Host waits makes the next action drain end the largest holder, and
+//! a quiet session beside a flooded one is the one that stays.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+const test_host = @import("../../support/core_host.zig");
+const harness = @import("harness.zig");
+const fixture = @import("memory_limit_fixture.zig");
+
+const driver = glowcap.driver;
+const Host = driver.core.Host;
+const pressure = glowcap.foundation.pressure;
+const model = glowcap.ocapn.model;
+const openWidgetPair = @import("vow/widget_pair.zig").open;
+/// How long these Hosts wait on refused input before ending a session, the default.
+const patience_ms: i64 = driver.core.transport_close_ms;
+
+fn options() Host.Options {
+    var set = Host.Options.init(.unchecked, harness.frame_cap);
+    set.captp_version = .next;
+    set.features = model.FeatureSet.full().forCaptpVersion(.next);
+    return set;
+}
+
+/// Feed `calls` calls from the client to the server and take nothing the
+/// server answers, so the server's session holds every answer.
+fn flood(client: *Host, server: *Host, opened: anytype, calls: usize) !void {
+    for (0..calls) |_| {
+        _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+        while (try client.nextAction()) |_| {}
+        while (try opened.pair.a.takeOutbound()) |taken| {
+            var call = taken;
+            defer call.deinit();
+            try server.feed(opened.pair.b, call.view());
+        }
+    }
+}
+
+/// Write `server`'s answers to a partner that never reads them, so the
+/// session keeps a row for each.
+fn answerUnread(server: *Host, session: anytype) !void {
+    while (try server.nextAction()) |_| {}
+    while (try session.takeOutbound()) |taken| {
+        var answer = taken;
+        answer.deinit();
+    }
+}
+
+test "the bytes a session is measured to hold grow as the allocator's count does" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x94)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x95), @splat(0x96), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        const counted = limit.allocated();
+        const measured = Host.sessionHeldBytes(opened.pair.b);
+        try flood(&client, &server, opened, 60);
+        const counted_growth = limit.allocated() - counted;
+        const measured_growth = Host.sessionHeldBytes(opened.pair.b) - measured;
+        try std.testing.expect(counted_growth > 16 * 1024);
+        // Within a quarter either way: tables are measured at capacity and
+        // queued output at its charge.
+        try std.testing.expect(measured_growth >= counted_growth - counted_growth / 4);
+        try std.testing.expect(measured_growth <= counted_growth + counted_growth / 4);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a Host whose memory stays held ends the flooded session and no other" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        // A second partner opens beside the first and has sent only its hello.
+        var quiet_peer = test_host.init(allocator, @as([32]u8, @splat(0x9a)), options());
+        defer quiet_peer.deinit();
+        const quiet = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7311", &.{});
+        try quiet_peer.ensureAdvertisedLocator("tcp");
+        const dialed = try quiet_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7311"));
+        defer quiet_peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+        // A third is refused beside it.
+        var late_peer = test_host.init(allocator, @as([32]u8, @splat(0x9b)), options());
+        defer late_peer.deinit();
+        const late = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7312", &.{});
+        try late_peer.ensureAdvertisedLocator("tcp");
+        const late_dialed = try late_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7312"));
+        defer late_peer.releaseSession(late_dialed) catch unreachable;
+        var late_hello = (try late_dialed.takeOutbound()) orelse return error.MissingHello;
+        defer late_hello.deinit();
+
+        // The first partner's calls fill the server, which then refuses.
+        try flood(&client, &server, opened, 60);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(quiet));
+        const held = limit.allocated();
+        try server.setMemoryLimits(fixture.refusingFrom(held));
+
+        // The quiet partner's hello is refused, and offered again as a pump
+        // would. However often it is offered, a drain ends nothing until
+        // that whole wait has passed on the clock the Host is given.
+        var now_ms: i64 = 1_000;
+        for (0..40) |_| {
+            try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+            try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+            _ = server.progressMemory(now_ms);
+        }
+        _ = server.progressMemory(now_ms + patience_ms - 1);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(!server.hasRunnableWork());
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expectEqual(held, limit.allocated());
+
+        // When the wait runs out, with nothing offered again, the next
+        // drain ends the session that holds the most, and what it held
+        // comes back.
+        now_ms += patience_ms;
+        _ = server.progressMemory(now_ms);
+        try std.testing.expect(server.hasRunnableWork());
+        // Its embedder is told to write what is left and to close.
+        var flushes: usize = 0;
+        var closes: usize = 0;
+        while (try server.nextAction()) |action| switch (action) {
+            .flush => |handle| flushes += @intFromBool(handle == opened.pair.b.peer_handle),
+            .close => |handle| closes += @intFromBool(handle == opened.pair.b.peer_handle),
+            else => {},
+        };
+        try std.testing.expect(flushes >= 1);
+        try std.testing.expectEqual(1, closes);
+        try std.testing.expect(opened.pair.b.sessionClosed());
+        try std.testing.expectEqualStrings("OutOfMemory", opened.pair.b.lastAbort().?.error_name);
+        // Its partner is told why, in the last frame it is sent.
+        var told = false;
+        while (try opened.pair.b.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
+        }
+        try std.testing.expect(told);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(limit.allocated() < held);
+
+        // While the Host still refuses and the ended session is not yet
+        // released, a second wait that runs out ends no one.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        _ = server.progressMemory(now_ms);
+        now_ms += patience_ms;
+        _ = server.progressMemory(now_ms);
+        try std.testing.expect(server.hasRunnableWork());
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
+        // Once it is released, the third partner's next refusal starts a
+        // new wait, though it had waited that long before.
+        try server.releaseSession(opened.pair.b);
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        _ = server.progressMemory(now_ms);
+        _ = server.progressMemory(now_ms + patience_ms - 1);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
+        try server.setMemoryLimits(fixture.refusingFrom(held));
+
+        // The quiet partner was never ended, and its hello is read now.
+        try server.feed(quiet, hello.view());
+        try std.testing.expect(quiet.sessionOpen());
+
+        // With the ended session released, a later wait that runs out ends
+        // one of the two that are left.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
+        now_ms += 10 * patience_ms;
+        _ = server.progressMemory(now_ms);
+        _ = server.progressMemory(now_ms + patience_ms);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(quiet.sessionClosed() != late.sessionClosed());
+        try server.setMemoryLimits(fixture.roomy);
+        try server.releaseSession(late);
+        try server.releaseSession(quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a Host waits on a session that ended holding the most before it ends another" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+        var quiet_peer = test_host.init(allocator, @as([32]u8, @splat(0x9a)), options());
+        defer quiet_peer.deinit();
+        const quiet = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7311", &.{});
+        try quiet_peer.ensureAdvertisedLocator("tcp");
+        const dialed = try quiet_peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7311"));
+        defer quiet_peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+
+        // The flooded session ends by its partner's own fault, a second
+        // hello, and its embedder has not released it yet.
+        try flood(&client, &server, opened, 60);
+        while (try server.nextAction()) |_| {}
+        // tolerant: the fault ends the session however the feed reports it, and the close is asserted below.
+        server.feed(opened.pair.b, hello.view()) catch {};
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionClosed());
+        try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(quiet));
+
+        // The quiet partner's wait runs out while the Host still refuses.
+        // What the Host waits for is that release, so it ends no one.
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
+        _ = server.progressMemory(0);
+        _ = server.progressMemory(patience_ms);
+        try std.testing.expect(server.hasRunnableWork());
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(!quiet.sessionClosed());
+        // It measures again at the next wait, so a session that grows past
+        // the ended one can still be ended.
+        try std.testing.expectEqual(null, server.memory_state.ended);
+        try server.setMemoryLimits(fixture.roomy);
+        try server.releaseSession(quiet);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a call whose rows do not fit below the hard limit waits with its session open, and is read when they fit" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        // Each call is offered with the Host just under its soft limit, so
+        // it starts as work with room. The table of unread answers doubles
+        // as it fills, and one doubling is larger than the room a frame has.
+        var refused: ?glowcap.foundation.Frame = null;
+        defer if (refused) |*call| call.deinit();
+        for (0..4096) |_| {
+            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+            while (try client.nextAction()) |_| {}
+            var call = (try opened.pair.a.takeOutbound()) orelse return error.MissingCall;
+            try limit.setLimits(fixture.refusingFrom(limit.allocated() + 1));
+            server.feed(opened.pair.b, call.view()) catch |err| {
+                refused = call;
+                try std.testing.expectEqual(error.OutOfMemory, err);
+                break;
+            };
+            call.deinit();
+            try answerUnread(&server, opened.pair.b);
+        } else return error.NoDoublingRefused;
+
+        // Nothing of the call was recorded. The Host refuses new work while
+        // the doubling does not fit, though it is under its soft limit.
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expect(limit.allocated() < limit.limitsNow().?.soft);
+        try std.testing.expect(server.memoryStanding().refusing);
+        const held = limit.allocated();
+        // The call waits as any refused input does, and offered again short
+        // of room it is refused again with nothing kept.
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
+        try std.testing.expectError(error.OutOfMemory, server.feed(opened.pair.b, refused.?.view()));
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expectEqual(held, limit.allocated());
+
+        // With room, the same bytes are read whole and the Host refuses
+        // nothing.
+        try server.setMemoryLimits(fixture.roomy);
+        try server.feed(opened.pair.b, refused.?.view());
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expect(!server.memoryStanding().refusing);
+        // The wait that was measured runs out with nothing waiting, and
+        // ends no one.
+        _ = server.progressMemory(1_000 + patience_ms);
+        while (try server.nextAction()) |_| {}
+        try std.testing.expectEqual(-1, server.progressMemory(1_000 + patience_ms));
+        try std.testing.expect(opened.pair.b.sessionOpen());
+        try std.testing.expectEqual(@as(u64, 0), server.memoryStanding().counts.sessions_ended);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a call whose rows never fit ends the session that holds the most when the wait runs out" {
+    const allocator = std.testing.allocator;
+    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+    {
+        var client = test_host.init(allocator, @as([32]u8, @splat(0x97)), options());
+        defer client.deinit();
+        var server = try Host.initLimited(&limit, @splat(0x98), @splat(0x99), options());
+        defer server.deinit();
+        var dials: std.ArrayList(harness.ParkedDial) = .empty;
+        defer dials.deinit(allocator);
+        const opened = try openWidgetPair(allocator, &client, &server, &dials);
+
+        var refused: ?glowcap.foundation.Frame = null;
+        defer if (refused) |*call| call.deinit();
+        for (0..4096) |_| {
+            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
+            while (try client.nextAction()) |_| {}
+            var call = (try opened.pair.a.takeOutbound()) orelse return error.MissingCall;
+            try limit.setLimits(fixture.refusingFrom(limit.allocated() + 1));
+            server.feed(opened.pair.b, call.view()) catch |err| {
+                refused = call;
+                try std.testing.expectEqual(error.OutOfMemory, err);
+                break;
+            };
+            call.deinit();
+            try answerUnread(&server, opened.pair.b);
+        } else return error.NoDoublingRefused;
+
+        try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
+        try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
+        var closes: usize = 0;
+        while (try server.nextAction()) |action| switch (action) {
+            .close => |handle| closes += @intFromBool(handle == opened.pair.b.peer_handle),
+            else => {},
+        };
+        try std.testing.expectEqual(1, closes);
+        try std.testing.expect(!opened.pair.b.sessionOpen());
+        try std.testing.expectEqual(@as(u64, 1), server.memoryStanding().counts.sessions_ended);
+        // Its partner is told why, in the last frame it is sent.
+        var told = false;
+        while (try opened.pair.b.takeOutbound()) |taken| {
+            var frame = taken;
+            defer frame.deinit();
+            told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
+        }
+        try std.testing.expect(told);
+        while (try server.nextAction()) |_| {}
+        try server.setMemoryLimits(fixture.roomy);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}

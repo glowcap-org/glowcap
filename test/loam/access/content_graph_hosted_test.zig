@@ -149,6 +149,37 @@ test "loam managed content graph confirms pages receipt and one content stamp to
     try std.testing.expectEqual(@as(usize, 1), app.invoked);
     try std.testing.expectEqual(changed, try stamp(&store, &backend, seeded.resource));
     try std.testing.expectEqual(committed.next_sequence, (try history.history(&store, &backend, seeded.data.owner)).next_sequence);
+
+    // A window over the pages: a replacement that ends with no more pages
+    // is a removal when the batch leaves no more record bytes, which the
+    // store counts, and dropping pages alone is always one.
+    var slid: h.Answer = .{};
+    try host.mutate(host.use, 2, "slide", &.{}, &slid);
+    const slide = try host.untilWrite(&backend);
+    try std.testing.expect(slide.removal == .net);
+    try host.attached.completeWrite(slide.ticket, backend.commit(slide));
+    try host.drain(&backend);
+    try std.testing.expectEqual(@as(?bool, true), slid.changed);
+    try std.testing.expectEqual(@as(usize, 7), try links(&store, &backend, seeded.data.content));
+    var trimmed: h.Answer = .{};
+    try host.send(host.use, "trim", &.{.{ .integer = 4 }}, &trimmed);
+    const trim = try host.untilWrite(&backend);
+    try std.testing.expect(trim.removal == .declared);
+    // The store is sized for this commit so what it holds is past its soft
+    // limit, where it refuses adds. The drop commits there.
+    try backend.resize(@intCast(backend.stored + backend.stored / 4));
+    try std.testing.expect(backend.sizeAccount().standing().addsRefused());
+    try host.attached.completeWrite(trim.ticket, backend.commit(trim));
+    try backend.resize(16 * 1024 * 1024);
+    try host.drain(&backend);
+    try std.testing.expectEqual(@as(?bool, true), trimmed.changed);
+    try std.testing.expectEqual(@as(usize, 3), try links(&store, &backend, seeded.data.content));
+}
+
+fn links(store: *h.loam.core.Store, backend: anytype, content: h.loam.core.ObjectId) !usize {
+    const lease = try h.c.load(store, backend, content);
+    defer store.release(lease) catch unreachable;
+    return (try store.currentView(lease)).edge_count;
 }
 
 test "loam managed graph row-family bound admits exact capacity and refuses one fewer" {
@@ -162,8 +193,10 @@ test "loam managed graph row-family bound admits exact capacity and refuses one 
     };
     const managed = try h.c.storage.stage.contentStagingSizeBound(1, true);
     const graph_rows = 7; // Six child writes and their root.
-    const rows = managed.changes + graph_rows;
-    try std.testing.expectEqual(@as(usize, 13), rows);
+    try std.testing.expectEqual(@as(usize, 15), managed.changes + graph_rows);
+    // Neither the history nor the receipt window is full here, so neither
+    // deletes the record the bound allows for.
+    const rows = managed.changes + graph_rows - 2;
     var limits = h.limits;
     var graph_bytes: usize = 0;
     for (h.schemas) |schema| if (schema.id == 7) {

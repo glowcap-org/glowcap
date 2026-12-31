@@ -94,7 +94,8 @@ test "loam engine graph replacement recovers applied and absent recipe outcomes"
             var queued: h.Answer = .{};
             app.held = if (applied) target else host.control;
             if (outcome == .absent) {
-                try host.attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
+                // A refusal for room would start a collection, which commits on its own.
+                try host.attached.completeWrite(batch.ticket, .{ .unchanged = error.TransactionCapacity });
             } else {
                 try host.attached.completeWrite(batch.ticket, .unknown);
                 try host.send(host.use, "get", &.{}, &queued);

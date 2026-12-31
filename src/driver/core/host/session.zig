@@ -1,7 +1,8 @@
 //! The byte-fed Host session wire: the session shell, outbound frame drain,
 //! and transport-packet framing. Stream delimiting and retained-tail
-//! resumption live in `session/stream_feed.zig`, and the transport-loss verbs
-//! in `session/transport_close.zig`.
+//! resumption live in `session/stream_feed.zig`, the resume of held input in
+//! `session/held_input.zig`, and the transport-loss verbs in
+//! `session/transport_close.zig`.
 //!
 //! This is an internal owner. Consumers reach the supported type and verbs
 //! through `host.zig`. Sibling `pub` declarations provide only Zig cross-file
@@ -19,8 +20,9 @@ const served_mod = @import("../served.zig");
 const vocab = @import("../vocab.zig");
 const publish = @import("../publish.zig");
 const host_pump = @import("pump.zig");
+const host_memory = @import("memory.zig");
 const promise_projection = @import("../capability_promise/projection.zig");
-const stream_feed = @import("session/stream_feed.zig");
+const held_input = @import("session/held_input.zig");
 
 const Host = host_mod.Host;
 const HostError = host_mod.HostError;
@@ -37,6 +39,7 @@ const sealed = @import("sealed");
 /// drains and feeds what it reads through `Host.feedTransportPacket` (never
 /// the `Served` directly, so the host's action pump always runs).
 pub const HostSession = struct {
+    pub const Wait = @import("session/wait.zig").Wait;
     host: *Host,
     peer_handle: engine.PeerHandle,
     served: Served,
@@ -45,10 +48,18 @@ pub const HostSession = struct {
     /// a partner's signed claim.
     transport: []const u8,
     /// The dial target follows the transport in the same allocation.
-    identity_len: usize,
+    identity_len: u32,
     /// The adapter reports a u32 count of unwritten frames. They are the
     /// newest takes, so only a longer suffix than this includes owed output.
     unowed_taken: u32 = 0,
+    /// The bytes of a frame the adapter took and still holds under the
+    /// Host's allocator while its transport cannot take them. The adapter
+    /// keeps this, and `host/memory.zig` counts it for the session.
+    transport_held_bytes: u32 = 0,
+    /// The bytes of input the adapter holds for this session under the
+    /// Host's allocator until the Host can read them. The adapter keeps
+    /// this, and `host/memory.zig` counts it as input the session holds.
+    transport_input_bytes: u32 = 0,
     /// Head of the unsettled promises this session must break on release.
     /// Promise ids start at one and remain stable across table growth.
     promise_head: u64 = 0,
@@ -94,6 +105,24 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
+    /// What the Host's memory limit has decided about this session's input.
+    room: packed struct(u8) {
+        /// The tail holds only the front of one frame, and the limit
+        /// refused nothing at a time the session fed or resumed it, so the
+        /// frame is started work when it is whole (`stream_feed.zig`).
+        front_started: bool = false,
+        /// The next frame of the stream was read as new work and held, and
+        /// the Host keeps bytes of it. It is not read again until the limit
+        /// stops refusing or the session is under its floor.
+        front_held: bool = false,
+        /// Input the Host holds was refused for memory, and the wake hands
+        /// out this session's flush when it is offered again
+        /// (`host/memory.zig`, `heldCanResume`).
+        awaits_room: bool = false,
+        /// What memory has refused this session, and for how long
+        /// (`host/memory.zig`, `progressMemory`).
+        wait: Wait = .idle,
+    } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,
@@ -221,16 +250,48 @@ pub const HostSession = struct {
             self.traceOutboundFrame(&frame);
             return frame;
         };
-        if (try channel.takeWire(self.host.allocator)) |wire| return wire;
+        const handshake = channel.takeWire(self.host.allocator) catch |err| {
+            host_memory.holdOutboundForRoom(self);
+            return err;
+        };
+        // The wait for a write buffer is over once this take makes the one
+        // it needs or finds nothing that needs one.
+        var buffer_refused = false;
+        defer if (!buffer_refused) host_memory.bufferMade(self, .write_buffer);
+        if (handshake) |wire| return wire;
         if (!channel.isOpen()) return null;
-        var frame = self.takeEncoded() orelse return null;
+        const gpa = self.host.allocator;
+        const frame_len = self.served.port.peer.nextEncodedLen() orelse return null;
+        // The sealed frame is allocated while the frame it seals is still
+        // queued, so a Host short of memory refuses the take and loses
+        // nothing. Taking output is work that gives memory back.
+        const storage: sealed.SealError![]u8 = storage: {
+            const wire_len = channel.sealedFrameBytes(frame_len) catch |err| break :storage err;
+            const freeing = host_memory.freeingWhileRefusing(self.host);
+            defer freeing.end();
+            break :storage gpa.alloc(u8, wire_len) catch {
+                buffer_refused = true;
+                host_memory.holdOutboundForRoom(self);
+                return error.OutOfMemory;
+            };
+        };
+        var frame = self.takeEncoded().?;
         self.wakePressured();
         self.traceOutboundFrame(&frame);
         defer frame.deinit();
-        return channel.sealFrame(self.host.allocator, frame.bytes()) catch |err| {
+        // A frame the channel cannot seal has left the queue, so nothing
+        // may follow it.
+        const sealed_frame = if (storage) |bytes|
+            channel.sealFrameInto(gpa, bytes, frame.bytes()) catch |err| lost: {
+                gpa.free(bytes);
+                break :lost err;
+            }
+        else |err|
+            err;
+        return sealed_frame catch |err| {
             channel.fail();
             host_pump.condemnUnsealed(self.host, self, err);
-            return if (err == error.OutOfMemory) error.OutOfMemory else error.SealedChannelFailed;
+            return error.SealedChannelFailed;
         };
     }
 
@@ -248,7 +309,7 @@ pub const HostSession = struct {
     /// held included (`Served.FedProgress.held`). Held stream input gets its
     /// `.flush` again. A drain reports no relief of its own
     /// (`Peer.latchOutboundRelief`), so this is its wake.
-    fn wakePressured(self: *HostSession) void {
+    pub fn wakePressured(self: *HostSession) void {
         const peer = self.served.port.peer;
         if (peer.outboundSaturated()) return;
         if (self.pressureCleared() or peer.hasEvent())
@@ -314,23 +375,10 @@ pub const HostSession = struct {
         return outbound;
     }
 
-    /// Resume the input this session held for outbound room, when a `.flush`
-    /// is handed to an embedder that owns the drive. The C ABI's action drain
-    /// calls it. The driver loop's sweep resumes its own wires, because it
-    /// knows which opens have committed. Top-level, like every feed: it runs
-    /// behaviors. A session still at its waterline waits for the next relief.
-    /// No caller owns this input and the Host has no clock to retry on, so any
-    /// other cause, memory pressure included, ends the session with that cause
-    /// recorded, and its close follows. Other sessions are untouched.
-    pub fn resumeAtDrain(self: *HostSession) void {
-        if (!self.flow.feed_resume_pending or !self.canServeInput()) return;
-        self.resumeHeldInput() catch |err| {
-            if (!self.canServeInput()) return;
-            // tolerant: the refusal latched the relief that wakes this again.
-            if (err == error.OutboundBackpressure) return;
-            host_pump.endSession(self.host, self, err);
-        };
-    }
+    pub const resumeAtDrain = held_input.resumeAtDrain;
+    pub const resumeFeed = held_input.resumeFeed;
+    const holdsAcceptedEvents = held_input.holdsAcceptedEvents;
+    const hasCompleteStreamInput = held_input.hasCompleteStreamInput;
 
     pub fn takeTransportOutbound(self: *HostSession) HostError!?TransportOutbound {
         return switch (self.wire_framing) {
@@ -340,60 +388,6 @@ pub const HostSession = struct {
             else
                 null,
         };
-    }
-
-    /// Leave held input for the edge that makes room. A taken frame finds the
-    /// cue (`wakePressured`), and a charge lowered with no frame to take brings
-    /// a drain through the relief latch, as it does for refused input. A
-    /// session that stays at its waterline asks for no further drain.
-    fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
-        self.flow.feed_resume_pending = self.hasCompleteStreamInput();
-        if (!self.flow.feed_resume_pending) return;
-        self.served.port.peer.latchOutboundRelief() catch return error.OutOfMemory;
-    }
-
-    /// Resume input already retained by a previous feed, without treating an
-    /// empty transport packet as new input. Accepted events run first, up to
-    /// the waterline, because they are older than any held bytes. Byte streams
-    /// may also have a held tail. Message-framed transports never do. A
-    /// pressured session (`outboundPressured`) that holds bytes a resume could
-    /// move refuses `error.OutboundBackpressure` before moving any of them, as
-    /// `feedBytes` does for new bytes, so the caller calls again once the
-    /// outbound drains below the waterline. A resume that itself brings the
-    /// session to the waterline succeeds and keeps the rest of its input held
-    /// for that call.
-    pub fn resumeFeed(self: *HostSession) !void {
-        try @import("session/ingress.zig").checkServesInput(self.host, self);
-        if (self.holdsAcceptedEvents() and !self.outboundAtWaterline())
-            try stream_feed.resumeEvents(self.host, self);
-        if (!self.canResumeStreamInput()) return;
-        if (self.hasCompleteStreamInput() and self.outboundPressured()) return self.refusePressured();
-        try self.resumeHeldInput();
-    }
-
-    /// Move the input this session holds: the plaintext tail, then a sealed
-    /// channel's staged records. It stops at the opening hello and at the
-    /// waterline, and a session already there moves nothing. `resumeFeed` and
-    /// `resumeAtDrain` both resume through it.
-    fn resumeHeldInput(self: *HostSession) !void {
-        if (self.outboundPressured()) return self.awaitRelief();
-        const was_open = self.served.port.peer.sessionIsOpen();
-        if (self.feed_tail.isActive() or self.flow.feed_resume_pending) {
-            try stream_feed.resumeFeedTail(self.host, self);
-            if (!was_open and self.served.port.peer.sessionIsOpen()) return;
-        }
-        if (self.sealed) |channel| {
-            // The tail's last frame reached the waterline with a record
-            // still staged.
-            if (self.outboundPressured()) return self.awaitRelief();
-            if (channel.hasStagedInbound()) {
-                try self.host.feedBytes(self, &.{});
-                if (!was_open and self.served.port.peer.sessionIsOpen()) return;
-            }
-            if (self.outboundPressured()) return;
-            if (was_open and self.feed_tail.isActive())
-                try stream_feed.resumeFeedTail(self.host, self);
-        }
     }
 
     /// The live trace's outbound seat, the mirror of the inbound seat in
@@ -509,14 +503,14 @@ pub const HostSession = struct {
     pub const owesDrive = @import("session/transport_close.zig").owesDrive;
     pub const owesOutput = @import("session/transport_close.zig").owesOutput;
     pub const discardsOutput = @import("session/transport_close.zig").discardsOutput;
+    pub const dropQueuedOutput = @import("session/transport_close.zig").dropQueuedOutput;
     pub const TransportVerdict = @import("session/transport_close.zig").Verdict;
     pub const transportVerdict = @import("session/transport_close.zig").transportVerdict;
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    fn holdsAcceptedEvents(self: *const HostSession) bool {
-        return self.canServeInput() and self.served.port.peer.hasEvent();
-    }
+    pub const bufferRefused = host_memory.bufferRefused;
+    pub const bufferMade = host_memory.bufferMade;
 
     /// Whether held input can still reach the application. The Host shell may
     /// remain active long enough to flush a closed Peer's abort.
@@ -526,15 +520,6 @@ pub const HostSession = struct {
 
     pub fn canResumeStreamInput(self: *const HostSession) bool {
         return self.wire_framing == .byte_stream and self.canServeInput();
-    }
-
-    fn hasCompleteStreamInput(self: *const HostSession) bool {
-        if (self.feed_tail.isActive()) {
-            const max_frame_bytes = self.served.port.peer.limits().max_frame_bytes;
-            if (foundation.stream_framing.parsePrefix(self.feed_tail.bytes(), max_frame_bytes) != .incomplete) return true;
-        }
-        if (self.sealed) |channel| return channel.canMoveInbound();
-        return false;
     }
 };
 

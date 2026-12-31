@@ -1,0 +1,120 @@
+import Base
+import ./LAWS.bend as L
+import ./HOLDER_PROOF.bend as Holder
+
+def L.a_refused_smallest_step_waits_for_a_commit(refused, running, pressed, orphan, grown): {==}
+
+def L.a_failed_step_waits_for_the_store_to_move(running, pressed, orphan, grown): {==}
+
+def L.a_commit_ends_every_wait(wait, refused, pressed, orphan, grown):
+  match wait:
+    case L.Nothing{}: {==}
+    case L.Commit{}: {==}
+    case L.Write{}: {==}
+
+def L.a_full_store_in_use_does_not_trace_again(wait, committed, refused, pressed):
+  match wait:
+    case L.Nothing{}:
+      match pressed:
+        case True{}: {==}
+        case False{}: {==}
+    case L.Commit{}:
+      match committed:
+        case True{}:
+          match pressed:
+            case True{}: {==}
+            case False{}: {==}
+        case False{}: {==}
+    case L.Write{}:
+      match committed:
+        case True{}:
+          match pressed:
+            case True{}: {==}
+            case False{}: {==}
+        case False{}:
+          match refused:
+            case True{}:
+              match pressed:
+                case True{}: {==}
+                case False{}: {==}
+            case False{}: {==}
+
+def L.pressure_with_a_possible_orphan_is_due(committed, refused, running, grown):
+  match running:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.growth_is_due(committed, refused, running, pressed, orphan):
+  match running:
+    case True{}: {==}
+    case False{}:
+      match pressed:
+        case True{}:
+          match orphan:
+            case True{}: {==}
+            case False{}: {==}
+        case False{}: {==}
+
+def L.the_smallest_step_waits_for_a_commit(odd): {==}
+
+def L.a_larger_step_is_halved_and_tried_at_once(rest, odd): {==}
+
+law zero_is_a_lower_bound:
+  for +n: Nat
+  {Nat.is_le(0n, n) == True{} : Bool}
+
+def zero_is_a_lower_bound(n):
+  match n:
+    case 0n: {==}
+    case 1n+rest: {==}
+
+law a_number_is_below_itself_and_more:
+  for +n: Nat
+  for +more: Nat
+  {Nat.is_le(1n+n, Nat.add(n, 1n+more)) == True{} : Bool}
+
+def a_number_is_below_itself_and_more(n, more):
+  match n:
+    case 0n: zero_is_a_lower_bound(more)
+    case 1n+rest: a_number_is_below_itself_and_more(rest, more)
+
+def L.a_halved_step_is_smaller(rest, odd):
+  a_number_is_below_itself_and_more(rest, Nat.add(rest, L.bit(odd)))
+
+def L.a_cycle_that_freed_nothing_is_not_followed_at_the_next_event(fruitless): {==}
+
+def L.a_cycle_that_freed_a_record_is_followed_at_the_next_event(reclaimed, fruitless, most, since):
+  match since:
+    case 0n: {==}
+    case 1n+s: {==}
+
+law at_most_itself:
+  for +n: Nat
+  {Nat.is_le(n, n) == True{} : Bool}
+
+def at_most_itself(n):
+  match n:
+    case 0n: {==}
+    case 1n+m: at_most_itself(m)
+
+def L.every_wait_between_cycles_ends(fruitless): at_most_itself(L.patience(fruitless))
+
+def L.a_refused_write_waits_for_one_event(since):
+  match since:
+    case 0n: {==}
+    case 1n+s: {==}
+
+law the_lesser_is_at_most_the_first:
+  for +a: Nat
+  for +b: Nat
+  {Nat.is_le(Nat.min(a, b), a) == True{} : Bool}
+
+def the_lesser_is_at_most_the_first(a, b):
+  match a b:
+    case 0n _: {==}
+    case 1n+x 0n: {==}
+    case 1n+x 1n+y: the_lesser_is_at_most_the_first(x, y)
+
+def L.the_count_of_cycles_is_held_to_its_most(fruitless, most): the_lesser_is_at_most_the_first(most, 1n+fruitless)
+
+def L.the_wait_doubles(): {==}

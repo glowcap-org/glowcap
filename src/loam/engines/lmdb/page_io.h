@@ -17,6 +17,29 @@
  * the exception, and a read-write lock keeps a transaction from copying them
  * mid-update. The reader table, LMDB's shared lock file, is still mapped. */
 
+/* Bytes of the pages the next transaction could not reuse if write transaction `txn`
+ * committed now: every page of the free-list tree and the main tree, the
+ * metadata pages, and the pages this transaction has freed. */
+size_t loam_lmdb_held_bytes(MDB_txn *txn) {
+    size_t held = NUM_METAS;
+    for (int i = 0; i < CORE_DBS; i++) {
+        MDB_db *db = &txn->mt_dbs[i];
+        held += db->md_branch_pages + db->md_leaf_pages + db->md_overflow_pages;
+    }
+    if (txn->mt_free_pgs) held += txn->mt_free_pgs[0];
+    return (held + txn->mt_loose_count) * txn->mt_env->me_psize;
+}
+
+/* Hold the environment to `pages` pages in place of its map's. LMDB refuses
+ * an allocation that would pass them with MDB_MAP_FULL, before it writes a
+ * page, and still reuses the pages it has free. The writer calls this between
+ * its transactions with no fewer pages than the file has, so the one reader
+ * of the figure outside a write, a transaction's check that the file has not
+ * outgrown it, answers the same either side of the store. */
+void loam_lmdb_hold_pages(MDB_env *env, size_t pages) {
+    __atomic_store_n(&env->me_maxpg, pages, __ATOMIC_RELAXED);
+}
+
 static void *loam_lmdb_load(MDB_env *env, size_t length, off_t offset) {
     void *pages = mmap(NULL, length, PROT_READ | PROT_WRITE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

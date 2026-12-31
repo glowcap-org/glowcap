@@ -120,6 +120,8 @@ pub const glowcap_loam_store_record_bytes = @import("execution_abi.zig").glowcap
 pub const glowcap_loam_collect_after = @import("execution_abi.zig").glowcap_loam_collect_after;
 pub const glowcap_loam_collect_stop = @import("execution_abi.zig").glowcap_loam_collect_stop;
 pub const glowcap_loam_store_collecting = @import("execution_abi.zig").glowcap_loam_store_collecting;
+pub const glowcap_loam_store_size = @import("execution_abi.zig").glowcap_loam_store_size;
+pub const glowcap_loam_store_report_size = @import("execution_abi.zig").glowcap_loam_store_report_size;
 pub const glowcap_loam_work_kind = @import("execution_abi.zig").glowcap_loam_work_kind;
 pub const glowcap_loam_work_plan = @import("execution_abi.zig").glowcap_loam_work_plan;
 pub const glowcap_loam_work_finish = @import("execution_abi.zig").glowcap_loam_work_finish;
@@ -280,6 +282,14 @@ pub fn glowcap_loam_call_append_reference(call: ?*GlowcapLoamCall, reference: ?*
     callbacks.editReference(call, null, ref.*) catch |err| return refusal.code(err);
     return shared.GLOWCAP_OK;
 }
+/// Append an exact held reference and keep at most `keep` fields, dropping
+/// the oldest in the same commit.
+pub fn glowcap_loam_call_append_reference_keeping(call: ?*GlowcapLoamCall, reference: ?*const shared.GlowcapReference, keep: usize) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const ref = reference orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    callbacks.appendReferenceKeeping(call, ref.*, keep) catch |err| return refusal.code(err);
+    return shared.GLOWCAP_OK;
+}
 /// Replace a committed strong field in the payload's transaction. The field
 /// index addresses the committed list, independently of other edits.
 pub fn glowcap_loam_call_replace_reference(call: ?*GlowcapLoamCall, index: usize, reference: ?*const shared.GlowcapReference) callconv(.c) i32 {
@@ -367,9 +377,14 @@ pub const GLOWCAP_LOAM_ERR_APPLICATION: i32 = -44;
 /// Stored bytes failed their checks: the store's metadata or a record read
 /// back damaged. Retrying cannot repair it.
 pub const GLOWCAP_LOAM_ERR_CORRUPT: i32 = -45;
+/// The store has no room for this write, and nothing was written. The store
+/// still reads, deletes, revokes and collects, so delete records or let a
+/// collection finish and write again. A store that grows takes the write
+/// once it is larger.
+pub const GLOWCAP_LOAM_ERR_FULL: i32 = -46;
 /// Every Loam-specific return code, which the header and binding generators
 /// both emit.
-pub const error_code_names = [_][]const u8{ "GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED", "GLOWCAP_LOAM_ERR_STALE_COMPLETION", "GLOWCAP_LOAM_ERR_DENIED", "GLOWCAP_LOAM_ERR_UNCHANGED", "GLOWCAP_LOAM_ERR_APPLICATION", "GLOWCAP_LOAM_ERR_CORRUPT" };
+pub const error_code_names = [_][]const u8{ "GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED", "GLOWCAP_LOAM_ERR_STALE_COMPLETION", "GLOWCAP_LOAM_ERR_DENIED", "GLOWCAP_LOAM_ERR_UNCHANGED", "GLOWCAP_LOAM_ERR_APPLICATION", "GLOWCAP_LOAM_ERR_CORRUPT", "GLOWCAP_LOAM_ERR_FULL" };
 /// Report an indeterminate write only after the original worker has terminated.
 /// No other effect can be relabeled as an unknown commit.
 pub fn glowcap_loam_work_report_unknown(raw: ?*GlowcapLoamWork) callconv(.c) i32 {

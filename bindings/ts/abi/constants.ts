@@ -485,7 +485,7 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 2106979351206718364n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 7671994062236616256n;
+export const HOST_ARCHIVE_FINGERPRINT = 15239797863691016860n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 6318344289563077251n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */

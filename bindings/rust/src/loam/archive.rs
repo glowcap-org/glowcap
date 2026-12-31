@@ -32,6 +32,8 @@ pub(super) struct Archive<T: 'static> {
 	) -> i32,
 	pub commit: unsafe extern "C" fn(*mut T) -> i32,
 	pub collect: unsafe extern "C" fn(*mut T, usize) -> i32,
+	pub resize: unsafe extern "C" fn(*mut T, usize) -> i32,
+	pub least_capacity: unsafe extern "C" fn(*mut T, *mut usize) -> i32,
 	pub recover: unsafe extern "C" fn(*mut T) -> i32,
 	pub release: unsafe extern "C" fn(*mut T) -> i32,
 	pub last_error: unsafe extern "C" fn(*mut u8, usize) -> usize,
@@ -162,6 +164,16 @@ impl<T> Executor for ArchiveExecutor<T> {
 		// SAFETY: `self.raw` is the owner from the archive's open, released only by `release`; the call takes no
 		// other pointer and runs on the Host thread outside any turn.
 		unsafe { (self.archive.collect)(self.raw, work_limit) }
+	}
+	fn resize(&self, capacity_bytes: usize) -> i32 {
+		// SAFETY: `self.raw` is the owner from the archive's open, released only by `release`; the call takes no
+		// other pointer, and the engine serializes it against its own transactions.
+		unsafe { (self.archive.resize)(self.raw, capacity_bytes) }
+	}
+	fn least_capacity(&self, out_bytes: &mut usize) -> i32 {
+		// SAFETY: `self.raw` is the owner from the archive's open, released only by `release`, and `out_bytes`
+		// is a valid output for the call.
+		unsafe { (self.archive.least_capacity)(self.raw, out_bytes) }
 	}
 	fn recover(&self) -> i32 {
 		// SAFETY: `self.raw` is the owner from the archive's open, still live until a release consumes it; the call

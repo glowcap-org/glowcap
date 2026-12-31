@@ -48,8 +48,24 @@ const default_profile = model.CaptpVersion.next;
 fn decodedVia(allocator: std.mem.Allocator, codec_id: model.CodecId, profile: model.CaptpVersion, message: model.Message) !model.Message {
     var wire = try codec.dispatch.encodeMessageForProfile(codec_id, allocator, profile, message);
     defer wire.deinit();
+    try expectHeadAgrees(codec_id, wire.bytes(), message);
     const body = try codec.dispatch.decodeBodyForProfile(codec_id, profile, wire.view());
     return body.toOwned(allocator);
+}
+
+/// Every front of an encoded frame either cannot say yet whether the frame
+/// only gives room back, or says what the whole message says. A front of
+/// `head_bytes`, and the whole frame, always says.
+fn expectHeadAgrees(codec_id: model.CodecId, wire: []const u8, message: model.Message) !void {
+    const Kind = std.meta.Tag(model.view.Body);
+    const whole = model.view.Body.givesRoomBack(std.meta.stringToEnum(Kind, @tagName(message)).?);
+    for (0..wire.len + 1) |len| {
+        if (codec.dispatch.headGivesRoomBack(codec_id, wire[0..len])) |says| {
+            try std.testing.expectEqual(whole, says);
+        } else {
+            try std.testing.expect(len < codec.dispatch.head_bytes and len < wire.len);
+        }
+    }
 }
 
 /// A message means the same thing through either codec.

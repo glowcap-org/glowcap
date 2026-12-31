@@ -359,13 +359,36 @@
      (host-bump-progress! m)])
   ;; A turn this pass resumed may have parked a session release.
   (define released? (host-drain-parked-releases! m))
+  ;; Only a pass that ran the library's drain can act on a wait that ran out.
+  (define due?
+    (and (or (not failing?) retry?) (not (drained-failed? pass)) (memory-wait-ran-out? m)))
   (merge-drain-effects
    (drain-effects (reverse (drained-fires pass)) #f (drained-any? pass) #f)
-   (if (or (drained-more? pass) released? (host-gift-ids-needed? m))
+   (if (or (drained-more? pass) released? due? (host-gift-ids-needed? m))
        ;; Entropy comes from a port, which nothing in atomic mode may read.
        (continue-drain m #:prepare (lambda () (draw-gift-ids m))
                        (lambda (ids) (answer-gifts-and-drain! m ids)))
        no-drain-effects)))
+
+;; Give the Host the time, as `glowcap_host_memory_progress` asks, so it can end a session
+;; when input has stayed refused for memory as long as it waits. A drain and the retry
+;; timer both come here, and while the Host measures a wait the timer runs. Returns
+;; whether the wait ran out, which the next drain acts on. A refusal is kept as the Host's
+;; failure. The caller is in the drain's atomic section.
+(define (memory-wait-ran-out? m)
+  (cond
+    ;; A driver loop gives the time to a Host it has taken.
+    [(or (unbox (host-released? m)) (host-loop-of m)) #f]
+    [else
+     (define-values (rc wait-ms) (glowcap_host_memory_progress (host-ptr m) (monotonic-ms)))
+     (cond
+       [(not (= rc OK))
+        (with-handlers ([raised-failure?
+                         (lambda (error) (host-record-binding-failure! m "host.memory" error))])
+          (check/host rc))
+        #f]
+       [(positive? wait-ms) (retry-later! m) #f]
+       [else (zero? wait-ms)])]))
 
 ;; How long work the Host had no memory for waits for its next try. A test sets a
 ;; shorter one.
@@ -397,9 +420,13 @@
               (cond
                 [(unbox (host-released? m)) no-drain-effects]
                 [else
+                 ;; A failing drain measures nothing, so every round gives the
+                 ;; Host the time before the retry that acts on it.
+                 (define failing? (unbox (host-drain-failing? m)))
+                 (define due? (memory-wait-ran-out? m))
                  (define drained
-                   (if (unbox (host-drain-failing? m))
-                       (drain-pump-actions! m #:retry? #t)
+                   (if (or failing? due?)
+                       (drain-pump-actions! m #:retry? failing?)
                        no-drain-effects))
                  (merge-drain-effects drained (release-kept! m))]))))))))
   (semaphore-peek-evt (unbox (host-retry-tick m))))

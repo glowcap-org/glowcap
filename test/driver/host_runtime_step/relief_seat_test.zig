@@ -162,10 +162,9 @@ test "a latched session gives its seat back at its release, whether its wire clo
         try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);
 
         if (close_first) {
-            // The window opens and the write fails, which closes the wire
-            // with the queue still at the waterline.
-            rig.resident.write_fails = true;
-            rig.resident.write_open = true;
+            // The resident reports its fault, which closes the wire with
+            // the queue still at the waterline.
+            rig.resident.signal_closed = true;
             _ = try rig.step();
             try std.testing.expect(wire.closed and peer.relief_latched);
             try std.testing.expectEqual(seats + 1, node.actions.relief_reservations);

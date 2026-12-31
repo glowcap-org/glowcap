@@ -19,6 +19,7 @@ const actors = @import("actors");
 const host_mod = @import("host.zig");
 const host_close = @import("host/close.zig");
 const host_pump = @import("host/pump.zig");
+const host_memory = @import("host/memory.zig");
 const host_transports = @import("host/transports.zig");
 const dial_plan = @import("dial_plan.zig");
 const capability_promise = @import("capability_promise.zig");
@@ -445,6 +446,13 @@ const RoleSpec = union(enum) {
 /// under one host.
 fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) !*HostSession {
     if (self.opts.max_sessions) |cap| if (self.sessions.count() >= cap) return error.SessionLimitReached;
+    // A session is new work: its tables, its buffers and everything its
+    // partner sends. A Host that refuses new work refuses it before it
+    // costs anything, and the open may be tried again.
+    if (host_memory.refusing(self) != null) {
+        self.memory_state.counts.sessions_refused +%= 1;
+        return error.OutOfMemory;
+    }
     try self.held_releases.ensureTotalCapacity(self.allocator, self.sessions.count() + 1);
     // The session being minted owes a flush and a close of its own.
     try self.reserveActions(2);
@@ -499,7 +507,8 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .dialed => |designator| designator.len,
         .accepted => 0,
     };
-    const identity_len = std.math.add(usize, transport.len, designator_len) catch return error.OutOfMemory;
+    // A length no allocation holds is refused as one.
+    const identity_len = std.math.cast(u32, std.math.add(usize, transport.len, designator_len) catch return error.OutOfMemory) orelse return error.OutOfMemory;
     const identity = try self.allocator.alloc(u8, identity_len);
     errdefer self.allocator.free(identity);
     @memcpy(identity[0..transport.len], transport);
@@ -510,7 +519,7 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .session_seed = session_seed,
         .served = Served.over(self.allocator, peer),
         .transport = identity[0..transport.len],
-        .identity_len = identity.len,
+        .identity_len = identity_len,
         .flow = .{ .dialed = spec == .dialed },
         .wire_framing = profile.wire_framing,
     };
@@ -595,6 +604,11 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// Free a retired shell and its Peer. No behavior runs here, and none may name
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
+    if (self.memory_state.ended == session) self.memory_state.ended = null;
+    // The allocation the limit refused may be one this session waited for,
+    // which nobody will ask for again. Another that waits asks again at its
+    // next offer.
+    if (host_memory.waitsForRoom(session)) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {
@@ -605,6 +619,8 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     self.allocator.free(session.transport.ptr[0..session.identity_len]);
     std.crypto.secureZero(u8, &session.session_seed);
     self.allocator.destroy(session);
+    // A session that ended is use that fell for good.
+    if (self.memory) |memory| memory.settle();
 }
 
 fn failOpen(self: *Host, session: *HostSession) void {

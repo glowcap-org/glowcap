@@ -218,6 +218,40 @@ to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
 [Answer laws](session/answer_laws/LAWS.bend)
 
+### Loam collection schedule
+
+A store's scheduled collection is due from a few facts about the store.
+Bend proves that a refused smallest step waits for a commit, that a step
+failed for another cause waits for the store to move, that a commit ends
+every wait, that a full store with every record in use does not trace again,
+and that a refused step is halved to a smaller step that is never zero. Zig
+walks one schedule through every short history of commits, refusals and
+step outcomes. A second file is for which attachment runs the schedule. Bend
+proves that the attachment an embedder asked stops what it asked for, that
+no other attachment's stop or close ends it, and that a stopped attachment
+starts no collection for a store near full.
+[Schedule laws](loam/core/schedule_laws/LAWS.bend)
+
+### Loam pages held back
+
+A disk engine holds pages back for the pages a delete writes, and gives the
+pages a batch freed to the batch after the next. Bend proves that while one
+batch writes no more than a share of them, the next batch always finds a
+share free, and that the pages free or about to be never fall. Zig runs the
+size account against an engine that returns pages that late, and holds one
+LMDB delete under a share.
+[Held-back laws](loam/core/held_back_laws/LAWS.bend)
+
+### Loam reference window
+
+A windowed append adds one reference and drops what the window no longer
+keeps. Bend proves that an append with room drops nothing, that one past the
+window drops exactly the excess, that a window of nothing is refused, and
+that the fields left are the newest in their order. Zig appends two
+alternating references through a hosted content and compares each list
+with the one before it.
+[Reference window laws](loam/access/reference_window_laws/LAWS.bend)
+
 ### Loam call allocation
 
 Each positive allocation spends a request slot and at least one byte.
@@ -238,6 +272,58 @@ Within one owner’s row, a freed generation stays stale through any number
 of reuses. Bend checks advancement and retirement. The Zig test exercises
 ordinary reuse and the final two generations.
 [Generation law](foundation/handle_generation_laws/LAWS.bend)
+
+### Pressure limiter
+
+Bend proves the single rules the limiter is built from. New work is refused
+exactly when kept bytes have come up to the soft limit, so refusing ends
+with the first byte given back below it. A request of at least one byte
+fits exactly when it stays within its room, and one no larger than its room
+stops waiting at the room less its bytes. New work no larger than the band
+fits from anywhere below the soft limit.
+
+The Zig test owns how those rules join. It walks every state small marks
+can reach, from every count a limiter can open on, and holds each answer,
+each count, the room asked of spare bytes, and each kind's own room to
+rules written apart from the limiter. From every state it also changes to
+every other set of small marks. A sweep holds the limiter to a model that counts in a wider
+integer, with every mark, count and request at either end of the range.
+[Pressure laws](foundation/pressure/limiter_laws/LAWS.bend)
+
+The pressure allocator joins a limiter to an allocator. Its test holds the count
+to what is allocated through a random run of allocations, resizes and frees,
+and the Host test opens a session under every hard limit from too small to
+roomy and finds no limit passed and no byte leaked. It also holds the least
+room a Host accepts between its limits to a frame of the cap read in pieces.
+
+### Pressure heap
+
+Bend proves that no history of cuts, joins and frees loses a byte of a pool
+or leaves two free neighbors, and that freeing every block in use, in any
+order, gives back the pool it began as. Within one class width, a search
+finds only blocks large enough. The Zig test exercises the free lists, the
+class ranges, large blocks and lent blocks.
+[Heap laws](foundation/pressure/heap_laws/LAWS.bend)
+
+A heap held to a ceiling takes no pool past it in any history, and holds no
+more than its recent peak and the empty pools it keeps. A large block it
+refuses leaves it as it was. A freed block the
+heap keeps is taken only at its size, never twice, and costs no refusal. An
+allocation has a place exactly when the heap serves it, two have places
+exactly when the heap serves one and then the other, and no pool is
+taken while one is empty. A block costs no less than its bytes, and the
+room a limit keeps holds two frames and a head in pools of their own at
+every frame cap and in every order.
+[Holding laws](foundation/pressure/heap_laws/HOLD.bend),
+[serving laws](foundation/pressure/heap_laws/SERVE.bend),
+[list laws](foundation/pressure/heap_laws/LISTS.bend) and
+[cost laws](foundation/pressure/heap_laws/COST.bend)
+
+Over a heap the count is what the live blocks cost through any history of
+allocations, resizes and frees. A refused allocation stays ahead of new
+work until one as large is made or the owner forgets it, a smaller one does
+not end the wait, and work that frees starts none.
+[Allocator laws](foundation/pressure/allocator_laws/LAWS.bend)
 
 ### CapTP session abort
 
@@ -362,7 +448,9 @@ The pairing tests exercise the handshake.
 
 Ordinary producers need space below the waterline. A staged carrier's replacement
 can finish at the waterline if its own charge fits. Repricing accounts for the
-new carrier and preserves unrelated charges. Zig runs admission and drain
+new carrier and preserves unrelated charges. The release seats that calls in
+flight reserve charge nothing, so they never close the queue, and a release
+is charged once when it is queued. Zig runs admission and drain
 across both profiles. [Waterline laws](engine/peer/waterline_laws/LAWS.bend)
 
 ### Queue capacity and reference releases
@@ -394,6 +482,34 @@ For a fixed queue, splitting a turn budget leaves the same work pending.
 Retrying an exhausted epoch leaves that work queued. The Zig tests exercise
 both drive paths and observe the turns that actually commit.
 [Turn budget laws](driver/turn_budget_laws/LAWS.bend)
+
+Sessions that wait for memory are offered room in one pass that starts at
+the turn. Bend proves that the pass offers every session once, and that the
+session offered first is the last one the next pass offers. Zig reads the
+order of four sessions from the Host's flush actions.
+[Memory turn laws](driver/memory_turn_laws/LAWS.bend)
+
+A session waits for memory when the Host's limit refuses its input, the
+buffer its transport reads into, or the buffer for its next sealed frame.
+Each of the three is marked by itself. Bend proves that the end of one wait
+ends no other, that a frame read ends the waits for input and its buffer and
+leaves output waiting, and that a cause which stays refused runs out
+whatever else happens to its session. It proves that no wait runs out within
+one patience, that ending a session leaves no wait due, and that held input
+always has a time to be offered again. Zig holds every step of the Host's
+wait to the laws, drives a sealed frame through a refused buffer, and checks
+that a runtime never reports memory work due that its next step cannot run.
+[Memory wait laws](driver/memory_wait_laws/LAWS.bend)
+
+A write can be lost because the partner closed first, while the abort the
+partner sent is still waiting to be read. Bend proves that an abort behind
+any number of lost writes is what the close reports, and that a wire which
+lost a write and read no abort reports the write whether it closes at its
+stream end, at its close time or at a failed read. A wire that waits for
+memory at its partner's stream end closes clean once there is room and timed
+out at its close time. No wire whose close time runs is open past it. Zig
+drives one wire down each path.
+[Lost write laws](driver/lost_write_laws/LAWS.bend)
 
 ### Driver dial plans
 

@@ -21,7 +21,7 @@ test "uncertain disk commit refreshes under custody and resolves the original St
         const incarnation = store.metadata.incarnation;
         const initial = try db.inspect();
         const capacity = capacityOf(initial) + 32 * initial.page_bytes;
-        try db.grow(capacity);
+        try db.resize(capacity);
         var snapshot = try db.beginRead();
         var reading = true;
         defer if (reading) snapshot.end();

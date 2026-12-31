@@ -29,6 +29,8 @@ comptime {
     if (wanted(.loam)) {
         _ = @import("loam/core/store_test.zig");
         _ = @import("loam/core/backend_test.zig");
+        _ = @import("loam/core/size_test.zig");
+        _ = @import("loam/core/schedule_test.zig");
         _ = @import("loam/core/engine_test.zig");
         _ = @import("loam/core/evaluation_test.zig");
         _ = @import("loam/core/names_test.zig");
@@ -53,6 +55,7 @@ comptime {
         _ = @import("loam/hosting/continuation_test.zig");
         _ = @import("loam/hosting/read_scope_test.zig");
         _ = @import("loam/hosting/discovery_test.zig");
+        _ = @import("loam/hosting/collection_schedule_test.zig");
         _ = @import("loam/hosting/worker_test.zig");
         _ = @import("loam/hosting/read_failure_test.zig");
         _ = @import("loam/access/hosting_test.zig");
@@ -119,6 +122,12 @@ comptime {
         _ = @import("foundation/frame_test.zig");
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
+        _ = @import("foundation/pressure/allocator_test.zig");
+        _ = @import("foundation/pressure/heap_pair_test.zig");
+        _ = @import("foundation/pressure/heap_test.zig");
+        _ = @import("foundation/pressure/limiter_cases_test.zig");
+        _ = @import("foundation/pressure/limiter_range_test.zig");
+        _ = @import("foundation/pressure/limiter_test.zig");
         _ = @import("foundation/thread_affinity_test.zig");
         _ = @import("foundation/identity_hash_test.zig");
         _ = @import("foundation/handle_table_test.zig");
@@ -555,6 +564,7 @@ comptime {
         _ = @import("c_abi/host/feed_state_test.zig");
         _ = @import("c_abi/host/release_retry_test.zig");
         _ = @import("c_abi/host/take_outbound_test.zig");
+        _ = @import("c_abi/host/memory_limit_test.zig");
         _ = @import("c_abi/host/thread_affinity_test.zig");
         _ = @import("c_abi/host/trace_borrow_test.zig");
         _ = @import("c_abi/host/callback_test.zig");

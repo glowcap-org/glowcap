@@ -31,8 +31,134 @@ pub fn exercise(comptime f: type, engine: anytype, metadata: f.core.Metadata, op
     try refusesStaleTicket(f, engine);
     try recoversAfterUnknownCommit(f, engine);
     if (options.capacity_bytes) |bytes| try refusesPastCapacity(f, engine, bytes);
+    try filledStoreStillFrees(f, engine);
+    try storeWithRoomCollectsManyRecords(f, engine);
     try admitsItsReaderCapacity(engine);
     try closeRefusesWhileBusy(engine);
+}
+
+/// A store that adds have filled refuses more of them. It still takes a
+/// smaller record in place of a larger one, a removal its writer declared, a
+/// delete and a collection, and then takes adds again. The limits are set
+/// around what the engine holds, so the case is the same size on every
+/// engine and judged by each one's own measure.
+fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
+    const core = f.core;
+    const account = engine.sizeAccount();
+    const configured = account.limits;
+    var store = try core.Store.init(std.testing.allocator, try current(f, engine), &f.schemas, f.limits);
+    // best-effort: a failed case leaves the store busy, and the assertion is the report.
+    defer store.deinit() catch {};
+    try store.begin();
+    // The cases before this one each minted ids in this incarnation from a
+    // store of their own, so this store starts past them.
+    for (0..32) |_| _ = try store.allocateId();
+    const root = try store.allocateId();
+    var rooted = f.record(root, "root");
+    rooted.rooted = true;
+    try store.putCopying(rooted, null);
+    try f.commit(&store, engine);
+    const base = account.used();
+    const kib = 1024;
+    try account.resize(.{ .soft = base + 128 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
+
+    const payload: [256]u8 = @splat(0x5a);
+    var last: core.ObjectId = root;
+    var last_revision: u64 = 0;
+    var commits: usize = 0;
+    while (true) : (commits += 1) {
+        try store.begin();
+        var id = root;
+        for (0..4) |_| {
+            id = try store.allocateId();
+            try store.putCopying(f.record(id, &payload), null);
+        }
+        f.commit(&store, engine) catch |err| {
+            try expectEqual(error.StorageCapacity, err);
+            break;
+        };
+        last = id;
+        last_revision = store.metadata.revision;
+    }
+    try std.testing.expect(commits > 8);
+    const full = account.used();
+    try std.testing.expect(full <= base + 192 * kib);
+    // The soft limit is lowered well under what the store holds, so every
+    // add from here is refused whatever pages the engine has freed.
+    try account.resize(.{ .soft = base + 64 * kib, .hard = base + 192 * kib, .removal = base + 224 * kib, .limit = base + 320 * kib });
+    const objects = store.metadata.objects;
+
+    // A smaller record in place of a larger one removes bytes.
+    try store.begin();
+    try store.putCopying(f.record(last, "small"), last_revision);
+    try f.commit(&store, engine);
+    last_revision = store.metadata.revision;
+    // Growing it again adds bytes, and is refused.
+    try store.begin();
+    try store.putCopying(f.record(last, &payload), last_revision);
+    try expectError(error.StorageCapacity, f.commit(&store, engine));
+    // The same growth is taken when its writer declares a removal.
+    try store.begin();
+    try store.putCopying(f.record(last, &payload), last_revision);
+    try store.declareRemoval();
+    try f.commit(&store, engine);
+    last_revision = store.metadata.revision;
+    // The declaration ended with its batch.
+    try store.begin();
+    try store.putCopying(f.record(try store.allocateId(), &payload), null);
+    try expectError(error.StorageCapacity, f.commit(&store, engine));
+
+    try store.begin();
+    try store.remove(last, last_revision);
+    try f.commit(&store, engine);
+    try expectEqual(objects - 1, store.metadata.objects);
+
+    // Only the root is reachable. The collection writes its marks above
+    // the limits the adds were refused at, and gives the room back.
+    try f.collect(&store, engine);
+    try std.testing.expect(store.metadata.objects < objects - 1);
+    try store.begin();
+    try store.putCopying(f.record(try store.allocateId(), &payload), null);
+    try f.commit(&store, engine);
+    try std.testing.expect(account.used() < base + 64 * kib);
+    try account.resize(configured);
+}
+
+/// A collection writes a mark for each record it keeps. A store with room
+/// under its removal limit collects in that room, so the marks of many small
+/// records do not have to fit the collection's own room.
+fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype) !void {
+    const core = f.core;
+    const account = engine.sizeAccount();
+    const configured = account.limits;
+    var store = try core.Store.init(std.testing.allocator, try current(f, engine), &f.schemas, f.limits);
+    // best-effort: a failed case leaves the store busy, and the assertion is the report.
+    defer store.deinit() catch {};
+    for (0..48) |round| {
+        try store.begin();
+        // The cases before this one minted ids in this incarnation from
+        // stores of their own, so this store starts past them.
+        if (round == 0) for (0..4096) |_| {
+            _ = try store.allocateId();
+        };
+        for (0..4) |_| {
+            var kept = f.record(try store.allocateId(), "kept");
+            kept.rooted = true;
+            try store.putCopying(kept, null);
+        }
+        try f.commit(&store, engine);
+    }
+    try store.begin();
+    try store.putCopying(f.record(try store.allocateId(), "garbage"), null);
+    try f.commit(&store, engine);
+    const objects = store.metadata.objects;
+    const base = account.used();
+    const kib = 1024;
+    // The collection's own room is smaller than the marks it writes.
+    try account.resize(.{ .soft = base + 256 * kib, .hard = base + 320 * kib, .removal = base + 384 * kib, .limit = base + 385 * kib });
+    try f.collect(&store, engine);
+    try std.testing.expect(store.metadata.objects < objects and store.metadata.objects >= 192);
+    try account.resize(configured);
 }
 
 /// Every read the engine says it admits can be open at once, and one more is

@@ -179,10 +179,11 @@ pub fn ownedFrameFromView(
 /// Dispatch a borrowed inbound frame. The transient bytes are materialized once
 /// into an owned frame because the surfaced event outlives this call.
 /// An over-cap frame, and any frame for a closed session, is refused before
-/// allocation or copying. A copy that cannot be allocated returns
-/// `OutOfMemory` with the session open and nothing recorded, so a caller that
-/// still holds the bytes retries them. A carrier that consumed them fails
-/// the session itself.
+/// allocation or copying. A copy that cannot be allocated, or a deliver
+/// whose rows cannot be reserved (`inbound.unapplied`), returns `OutOfMemory`
+/// with the session open and nothing recorded, so a caller that still holds
+/// the bytes retries them. A carrier that consumed them fails the session
+/// itself.
 pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
     if (self.sessionIsClosed()) {
         inbound.emitAbortForError(self, error.SessionClosed);
@@ -201,7 +202,7 @@ pub fn recvBorrowed(self: *Peer, frame: foundation.FrameView) !void {
             return err;
         },
     };
-    try inbound.dispatchOwnedFrame(self, owned);
+    try inbound.dispatchCopiedFrame(self, owned);
 }
 
 /// Dispatch one complete transport packet. A message-framed transport

@@ -74,6 +74,13 @@ pub const Schema = struct {
     /// Optional immutable 128-bit discovery name inside the payload. The
     /// storage transaction indexes it by schema. A name never changes targets.
     name_offset: ?usize = null,
+    /// A record of this schema tracks changes to other records, as a journal
+    /// entry, a receipt or a change stamp does. Its writer bounds how many
+    /// the store holds and how long each is, and deletes the ones it
+    /// replaces. So its bytes do not count when the store decides whether a
+    /// batch left it more to hold, and the counters in it can gain a digit
+    /// in a store that refuses adds.
+    tracking: bool = false,
 
     /// Maximum physical bytes for this schema, including envelope and checksum.
     /// Only scalar lengths are measured: no allocation, payload or edge walk.
@@ -248,7 +255,7 @@ pub const EdgeIterator = struct {
     }
 };
 
-fn findSchema(schemas: []const Schema, id: u64, version: u32) Error!Schema {
+pub fn findSchema(schemas: []const Schema, id: u64, version: u32) Error!Schema {
     for (schemas) |schema| if (schema.id == id and schema.version == version) return schema;
     return error.UnsupportedSchema;
 }

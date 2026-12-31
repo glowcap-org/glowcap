@@ -495,7 +495,7 @@ test "loam continuation activates after confirmed recovery and separates source 
     try host.attached.completeWrite(uncertain.ticket, .unknown);
     try std.testing.expect(app.active == null);
     try std.testing.expectEqual(@as(usize, 0), app.activated);
-    try host.attached.resolve(uncertain.ticket, .{ .committed = installed.committed });
+    try host.attached.resolve(uncertain.ticket, .{ .committed = installed.committed.metadata });
     try host.drain(&backend);
     const active = app.active.?;
     defer active.release();

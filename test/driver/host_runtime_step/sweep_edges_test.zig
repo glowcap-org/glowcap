@@ -14,7 +14,7 @@ const Rig = pressure_rig.Rig;
 const max_rounds = pressure_rig.max_rounds;
 const waterline = pressure_rig.waterline;
 
-test "a failed offer of the queue to the window closes the wire with the write's error and every caller stops" {
+test "a failed offer of the queue to the window closes the wire at its partner's stream end and no caller offers again" {
     const rig = try Rig.createWith(std.testing.allocator, 5, false, waterline);
     defer rig.destroy();
     try rig.park(5);
@@ -25,6 +25,7 @@ test "a failed offer of the queue to the window closes the wire with the write's
     rig.resident.write_fails = true;
     try rig.runtime.attendSession(rig.session);
     _ = try rig.step();
+    try readToStreamEnd(rig);
     try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
     try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
     // The attend's replay makes the one offer, and nothing asks again after
@@ -187,6 +188,17 @@ test "a stepSession with a long timeout polls when its drain frees a deferred re
 
 /// Close once with the write's failure, then touch the wire no more: no write
 /// is attempted, nothing is queued, and nothing is left unread by a feed.
+/// A write the window lost leaves the wire open to read what its partner
+/// sent, and the end of that stream closes it.
+fn readToStreamEnd(rig: *Rig) !void {
+    const wire = rig.wire();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
+    rig.endStream();
+    var rounds: usize = 0;
+    while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
+}
+
 fn expectClosedOnceAndQuiet(rig: *Rig, attempts: usize) !void {
     try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
     try std.testing.expectEqual(@as(?anyerror, error.ConnectionLost), rig.observed.close_failure);
@@ -198,7 +210,7 @@ fn expectClosedOnceAndQuiet(rig: *Rig, attempts: usize) !void {
     try std.testing.expectEqual(queued, rig.queued());
 }
 
-test "a failed offer inside the sweep closes the attended wire once and the sweep goes no further" {
+test "a failed offer inside the sweep closes the attended wire once, at its partner's stream end" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
     _ = try rig.fillToWaterline();
@@ -215,11 +227,11 @@ test "a failed offer inside the sweep closes the attended wire once and the swee
     const attempts = rig.resident.write_attempts + 1;
     rig.resident.write_fails = true;
     _ = try rig.stepQuiet();
-    try std.testing.expectEqual(@as(usize, 1), rig.observed.close_events);
+    try readToStreamEnd(rig);
     try expectClosedOnceAndQuiet(rig, attempts);
 }
 
-test "a failed offer inside the read closes the attended wire once and the read stops" {
+test "a failed offer inside the read closes the attended wire once, at its partner's stream end" {
     const rig = try Rig.create(std.testing.allocator, 60);
     defer rig.destroy();
     const base = rig.resident.write_attempts;
@@ -229,7 +241,7 @@ test "a failed offer inside the read closes the attended wire once and the read 
     // window.
     rig.resident.offer(rig.packets.items);
     _ = try rig.step();
-    try std.testing.expect(rig.resident.inbound.len != 0);
+    try readToStreamEnd(rig);
     try expectClosedOnceAndQuiet(rig, base + 1);
 }
 

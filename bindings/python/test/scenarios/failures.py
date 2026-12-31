@@ -138,6 +138,28 @@ async def _integers_too_wide_for_their_c_field_are_refused() -> None:
     async with Host() as host:
         refused(lambda: host.set_session_limits(max_sessions=1 << 64))
         refused(lambda: host.set_ingress_limits(max_pending_turns=0, max_pending_bytes=1, max_chunk_bytes=1))
+        # A memory limit is kept, read back, and removed. One with no room
+        # for a frame is refused and changes nothing.
+        assert host.memory_limit() is None
+        before = host.memory_allocated()
+        host.publish("counted", lambda verb, args: None)
+        assert host.memory_allocated() > before, "publishing a behavior allocated nothing the Host counts"
+        for unkept in (0, -1, 1, 1 << 64):
+            refused(lambda: host.set_memory_limit(unkept))
+            assert host.memory_limit() is None
+        least = host.least_memory_limit()
+        host.set_memory_limit(least)
+        assert host.memory_limit() == least, "the least limit the Host reports was not taken"
+        host.set_memory_limit(64 * 1024 * 1024)
+        assert host.memory_limit() == 64 * 1024 * 1024
+        host.set_memory_limit(None)
+        assert host.memory_limit() is None
+        host.set_memory_patience(250)
+        for unkept in (-1, 0, 1 << 32):
+            refused(lambda: host.set_memory_patience(unkept))
+        host.set_memory_session_floor(16 * 1024)
+        for unkept in (-1, 1 << 32):
+            refused(lambda: host.set_memory_session_floor(unkept))
 
 
 def _stale_archive_is_refused_before_use() -> None:

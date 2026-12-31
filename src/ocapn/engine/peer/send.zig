@@ -173,6 +173,13 @@ pub fn takeOutbound(self: *Peer) ?foundation.Frame {
     return taken.frame;
 }
 
+/// The byte length of the frame `takeEncoded` hands out next, or null. A
+/// caller that wraps the frame allocates the wrapping before it takes it.
+pub fn nextEncodedLen(self: *const Peer) ?usize {
+    const next = self.outbound.peek() orelse return null;
+    return next.frame.bytes().len;
+}
+
 /// `takeOutbound` for a caller that also needs to know whether the partner is
 /// owed the frame. The drain lowers the queued bytes, so it can end a relief
 /// latch (`budget.releaseDrained`).

@@ -38,12 +38,15 @@ pub fn transportName(self: *const HostRuntime, transport: []const u8) ?[]const u
 
 /// Construct the runtime over the transports one value names.
 pub fn init(
-    allocator: std.mem.Allocator,
+    unlimited: std.mem.Allocator,
     io: std.Io,
     transports: runtime_transports.Transports,
     identity: driver_core.Identity,
     opts: HostRuntime.Options,
 ) !HostRuntime {
+    // One limit covers the Host and the runtime around it: its wires, the
+    // input they park, and the transports it builds.
+    const allocator = if (opts.memory) |memory| memory.allocator() else unlimited;
     if (opts.frame_cap == 0 or opts.wire_buffer_bytes == 0 or opts.max_pending_opens == 0)
         return Error.InvalidBufferConfiguration;
     const max_pending_redeem_dials = try opts.redeemDialShare();
@@ -73,7 +76,10 @@ pub fn init(
         // Only a refused Host frees the allocation here: once `result` holds
         // it, `result.deinit` destroys it.
         errdefer allocator.destroy(core);
-        core.* = try driver_core.Host.init(allocator, seed, session_root, core_opts);
+        core.* = if (opts.memory) |memory|
+            try driver_core.Host.initLimited(memory, seed, session_root, core_opts)
+        else
+            try driver_core.Host.init(allocator, seed, session_root, core_opts);
     }
     var result = HostRuntime{
         .allocator = allocator,
@@ -94,12 +100,15 @@ pub fn init(
 }
 
 pub fn initWithCore(
-    allocator: std.mem.Allocator,
+    unlimited: std.mem.Allocator,
     io: std.Io,
     core: *driver_core.Host,
     transports: runtime_transports.Transports,
     adoption: HostRuntime.AdoptionOptions,
 ) !HostRuntime {
+    // A Host made under a memory limit shares it with the runtime that
+    // adopts it, as `init` does.
+    const allocator = if (core.memory) |memory| memory.allocator() else unlimited;
     const opts = HostRuntime.Options{
         .frame_cap = core.opts.limits.max_frame_bytes,
         .wire_buffer_bytes = adoption.wire_buffer_bytes,

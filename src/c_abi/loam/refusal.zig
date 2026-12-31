@@ -34,8 +34,10 @@ fn failureCode(failure: Failure) i32 {
         error.OutOfMemory, error.Overflow => shared.GLOWCAP_ERR_INTERNAL,
         // The engine stopped admitting work, so close and reopen it.
         error.StorageFailure, error.ReopenRequired, error.Closed => shared.GLOWCAP_ERR_IO,
-        // The engine is full until it grows.
-        error.StorageCapacity, error.TransactionCapacity => shared.GLOWCAP_ERR_IO,
+        // The store has no room for this write. Nothing is broken.
+        error.StorageCapacity => mod.GLOWCAP_LOAM_ERR_FULL,
+        // One transaction is larger than the engine takes.
+        error.TransactionCapacity => shared.GLOWCAP_ERR_IO,
         error.Corrupt => mod.GLOWCAP_LOAM_ERR_CORRUPT,
         error.Gone, error.MissingStore => shared.GLOWCAP_ERR_NOT_FOUND,
         error.RecoveryRequired => mod.GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED,

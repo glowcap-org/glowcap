@@ -6,6 +6,8 @@
 
 const std = @import("std");
 
+const stream_framing = @import("foundation").stream_framing;
+
 const noise = @import("noise.zig");
 
 /// The record count and wire bytes that sealing a run of spans produces.
@@ -32,6 +34,23 @@ pub fn plan(send: *const noise.CipherState, spans: []const []const u8) (noise.No
         return error.OutboundOverflow;
     try send.ensureNonceCapacity(result.records);
     return result;
+}
+
+/// The wire bytes of one outbound frame of `frame_len` bytes: its length
+/// prefix as a record of its own, then its bytes. Refuses as `plan` does.
+pub fn planFrame(send: *const noise.CipherState, frame_len: usize) (noise.NoiseError || PlanError)!usize {
+    var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+    // Sizing reads each span's length alone, so the frame's bytes are not
+    // needed.
+    const spans = [_][]const u8{ stream_framing.renderPrefix(&prefix_buf, frame_len), @as([*]const u8, undefined)[0..frame_len] };
+    return (try plan(send, &spans)).bytes;
+}
+
+/// Seal one outbound frame into `out`, which `planFrame` sized.
+pub fn sealFrame(send: *noise.CipherState, frame_bytes: []const u8, out: []u8) noise.NoiseError!void {
+    var prefix_buf: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+    const spans = [_][]const u8{ stream_framing.renderPrefix(&prefix_buf, frame_bytes.len), frame_bytes };
+    std.debug.assert(try sealSpans(send, &spans, out) == out.len);
 }
 
 /// Seal `spans` into `out`, which `plan` sized, and return the bytes written.

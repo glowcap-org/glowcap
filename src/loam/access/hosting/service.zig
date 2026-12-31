@@ -13,6 +13,8 @@ const commit = @import("commit.zig");
 const observation = @import("observation.zig");
 const maintenance = @import("maintenance.zig");
 const vocabulary = @import("vocabulary.zig");
+const reference_window = @import("reference_window.zig");
+pub const ReferenceWindow = reference_window.Window;
 
 /// The depth of the items of a container at `depth`, or `ValueTooDeep` when
 /// `model.mayHoldItems` refuses them.
@@ -209,6 +211,13 @@ pub const ContentCall = opaque {
         value.appended.appendAssumeCapacity(try capture(value, replacement));
     }
 
+    /// Append a held field and keep no more than `window.keep` fields, dropping
+    /// the oldest in the same commit. A log declares its length here and its
+    /// application writes no trimming.
+    pub fn appendReferenceKeeping(self: *ContentCall, replacement: driver.Capability, window: ReferenceWindow) !void {
+        return reference_window.append(state(self), replacement, window);
+    }
+
     /// Borrow the exact held authority of a prepared page field. The reserved
     /// binding is excluded: index zero names the page's first capability field.
     /// Custody belongs to the retained call and does not authorize disclosure.
@@ -307,7 +316,7 @@ pub fn graphAllocationBound(pages: usize, payload_bytes: usize, fields: usize) !
     return bound;
 }
 
-fn capture(value: *ContentCallState, replacement: driver.Capability) !hosting.references.Replacement {
+pub fn capture(value: *ContentCallState, replacement: driver.Capability) !hosting.references.Replacement {
     if (value.call.references) |references| {
         if (references.captured(replacement)) |captured| return captured else |err| {
             if (err != error.ReferenceUnprepared) return err;
@@ -368,7 +377,7 @@ fn state(call: *ContentCall) *ContentCallState {
 
 /// Refuse a field append, including a created child's field, that would
 /// exceed the bound content's schema edge limit.
-fn reserveEdge(value: *const ContentCallState) !void {
+pub fn reserveEdge(value: *const ContentCallState) !void {
     const schema = try graph.registered(value.call.attachment.store, .{ .id = value.view.schema, .version = value.view.schema_version });
     var removed: usize = 0;
     for (value.edits.items) |edit| if (edit.replacement == null) {

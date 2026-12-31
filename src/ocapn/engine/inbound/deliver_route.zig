@@ -161,6 +161,14 @@ fn admitSettlingCallback(
     try peer.session_state.validateInboundDeliverView(body, introduced);
 }
 
+/// The purpose of the resolver export `deliver` settles, or null when its
+/// target is no resolver the partner holds. One read of the export's row.
+pub fn resolverCallback(peer: *const Peer, deliver: *const model.view.Deliver) ?session.ResolverPurpose {
+    const position = deliver.target.exportPosition() orelse return null;
+    const purpose = peer.session_state.resolverPurpose(position) orelse return null;
+    return if (purpose.isCallback() and peer.session_state.exports.wireHeld(position) != 0) purpose else null;
+}
+
 /// Classify an inbound `op:deliver` into one route. Probe order is part of the
 /// contract:
 ///
@@ -192,7 +200,7 @@ pub fn classify(
     // before use. Other targets reach ordinary validation below, which checks
     // their wire hold once and preserves the reserved bootstrap exception.
     if (deliver.target.exportPosition()) |position| {
-        if (peer.session_state.resolverPurpose(position)) |purpose| if (purpose.isCallback() and peer.session_state.exports.wireHeld(position) != 0) {
+        if (resolverCallback(peer, deliver)) |purpose| {
             try validateResolverCallbackEnvelope(deliver);
             switch (purpose) {
                 .forwarding => {
@@ -218,7 +226,7 @@ pub fn classify(
                 .none, .projected_actor, .local_promise_answer => unreachable,
             }
             return;
-        };
+        }
     }
     // Every remaining route has ordinary deliver semantics. Validate the full
     // target, answer, resolver descriptor, and argument tree before any route

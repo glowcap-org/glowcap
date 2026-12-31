@@ -348,6 +348,7 @@ impl HostShared {
 		match self.drain_actions().await {
 			Ok(()) => {
 				self.kicks.failing.set(false);
+				self.measure_memory_wait();
 			}
 			Err(error) => {
 				self.retry_drain(&error);
@@ -358,6 +359,35 @@ impl HostShared {
 			}
 		}
 		Ok(!self.kicks.failing.get())
+	}
+
+	/// Give the Host the time, as `glowcap_host_memory_progress` asks, so it
+	/// can end a session when input has stayed refused for memory as long as
+	/// it waits. A drain and a tick both come here. While the Host measures a
+	/// wait the tick runs, and a drain the Host says is due is scheduled at
+	/// once.
+	fn measure_memory_wait(self: &Rc<Self>) {
+		if self.raw.get().is_null() {
+			return;
+		}
+		// A driver loop gives the time to a Host it has taken.
+		#[cfg(not(target_arch = "wasm32"))]
+		if self.driver_loop().is_some() {
+			return;
+		}
+		let mut wait_ms: i64 = -1;
+		// SAFETY: `self.raw()` is this `HostShared`'s handle from `glowcap_host_new_in`, checked non-null above and
+		// cleared only by teardown on this thread; `wait_ms` is a local out-parameter the callee writes.
+		let rc = unsafe { ffi::glowcap_host_memory_progress(self.raw(), monotonic_ms(), &mut wait_ms) };
+		if let Err(error) = check_host(rc) {
+			self.report_host_failure("host.memory", &error);
+			return;
+		}
+		match wait_ms {
+			0 => self.kick_committed(),
+			wait if wait > 0 => self.start_tick(),
+			_ => {}
+		}
 	}
 
 	/// Record a failure no caller owns where `Host::take_failures` lists it.
@@ -399,6 +429,10 @@ impl HostShared {
 			let Some((host, drain_failed)) = tick.fire() else {
 				return;
 			};
+			// A feed the Host refused for memory arms this tick and runs no
+			// drain, and a failing drain measures nothing, so every tick gives
+			// the Host the time before the retry that acts on it.
+			host.measure_memory_wait();
 			if !drain_failed {
 				if crate::gc::release_parked(&host) || host.kicks.stalled.get() {
 					host.kick_committed();

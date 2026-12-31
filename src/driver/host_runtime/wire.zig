@@ -62,6 +62,30 @@ pub const Wire = struct {
         return self.carrier_closed;
     }
 
+    /// `Link.park`, with the session told what the wire now holds for it.
+    pub fn park(wire: *Wire, allocator: std.mem.Allocator, chunk: []const u8) (std.mem.Allocator.Error || error{ConnectionLost})!void {
+        defer wire.chargeInput();
+        return wire.link.park(allocator, wire.session.wire_framing, chunk);
+    }
+
+    /// `Link.adoptChunk`, with the session told what the wire now holds.
+    pub fn adoptChunk(wire: *Wire, allocator: std.mem.Allocator, buffer: []u8, len: usize) void {
+        wire.link.adoptChunk(allocator, wire.session.wire_framing, buffer, len);
+        wire.chargeInput();
+    }
+
+    /// `Link.dropParked`, with the session told what the wire now holds.
+    pub fn dropParked(wire: *Wire, allocator: std.mem.Allocator, bytes: usize) void {
+        wire.link.dropParked(allocator, bytes);
+        wire.chargeInput();
+    }
+
+    /// The Host counts the buffer of parked input for the session, so the
+    /// session that holds the most is found with its input.
+    fn chargeInput(wire: *Wire) void {
+        wire.session.transport_input_bytes = std.math.lossyCast(u32, wire.link.parked.capacity);
+    }
+
     /// The wire's connection on its resident, with the outbound frame the
     /// resident's window refused and the inbound records parked while the
     /// session is unattended.
@@ -89,6 +113,9 @@ pub const Wire = struct {
         /// its queue is offered once more closes instead of holding input
         /// (`heldForPressure`).
         resident_closed: bool = false,
+        /// The transport lost a write. The wire stays open to read what its
+        /// partner sent before that (`carrier.closeWireForFailedWrite`).
+        write_failed: bool = false,
 
         pub const PendingOut = struct {
             frame: foundation.Frame,
@@ -140,8 +167,11 @@ pub const Wire = struct {
 
         /// Park the `len` bytes read into `buffer` (`chunkOffset`) behind what
         /// is parked, by keeping `buffer` itself. This is how a wire holds a
-        /// chunk memory refused, so it allocates nothing. `buffer` came from
-        /// `allocator` and holds every parked byte with room to spare.
+        /// chunk memory refused, so it needs no allocation. `buffer` came from
+        /// `allocator` and holds every parked byte with room to spare. A
+        /// buffer left more than half empty is traded for one of the bytes
+        /// held when memory allows, so many held wires do not take the room
+        /// the next read needs.
         pub fn adoptChunk(
             link: *Link,
             allocator: std.mem.Allocator,
@@ -157,7 +187,8 @@ pub const Wire = struct {
             @memcpy(buffer[0..held], link.parked.items);
             link.parked.deinit(allocator);
             link.parked = .fromOwnedSlice(buffer);
-            link.parked.shrinkRetainingCapacity(total);
+            if (total > buffer.len / 2) return link.parked.shrinkRetainingCapacity(total);
+            link.parked.shrinkAndFree(allocator, total);
         }
 
         /// The packets a message-framed wire parked, oldest first. Each

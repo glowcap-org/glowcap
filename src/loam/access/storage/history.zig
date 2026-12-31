@@ -53,7 +53,9 @@ pub fn append(view: *Read, effect: Batch.Effect) !void {
     }
     if (object == null) {
         object = try store.allocateId();
-        if (try retained.append(object.?) != sequence) return error.InvalidRecord;
+        const appended = try retained.append(object.?);
+        if (appended.sequence != sequence) return error.InvalidRecord;
+        if (appended.pushed_out) |batch| try store.removeOwned(batch);
     }
     effects[count] = effect;
     count += 1;

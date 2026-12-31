@@ -1,0 +1,234 @@
+//! Serving a call under the Host's memory limit. A call the Host began
+//! gathering with room is served with its session left open, however large
+//! the call and its reply are, and a call that cannot be served yet waits
+//! with nothing recorded. The room a limit keeps for that is held to the
+//! pools its blocks need.
+
+const std = @import("std");
+const glowcap = @import("glowcap");
+const test_host = @import("../../support/core_host.zig");
+const harness = @import("harness.zig");
+const fixture = @import("memory_limit_fixture.zig");
+
+const actors = glowcap.actors;
+const Host = glowcap.driver.core.Host;
+const pressure = glowcap.foundation.pressure;
+const stream_framing = glowcap.foundation.stream_framing;
+const model = glowcap.ocapn.model;
+const frame_cap = harness.frame_cap;
+
+/// Answers every call with a reply close to the frame cap.
+const Loud = struct {
+    const reply: [frame_cap - 512]u8 = @splat('r');
+
+    pub fn handle(self: *Loud, turn: *actors.Turn, msg: actors.Delivery) !model.Argument {
+        _ = self;
+        _ = turn;
+        if (!msg.is("shout")) return error.NoSuchMethod;
+        return .{ .string = &reply };
+    }
+};
+
+const Rig = struct {
+    client: Host,
+    server: Host,
+    dials: std.ArrayList(harness.ParkedDial) = .empty,
+    pair: harness.Pair = undefined,
+    /// The call's frame as the stream carries it, behind its length.
+    stream: std.ArrayList(u8) = .empty,
+    answer: harness.CapturedString = .{},
+
+    /// Open a pair and queue one call that carries `call_bytes` of argument.
+    fn open(self: *Rig, limit: *pressure.Allocator, seed: u8, comptime call_bytes: usize) !void {
+        const allocator = std.testing.allocator;
+        const options = harness.nextRouteOptions();
+        self.* = .{
+            .client = test_host.init(allocator, @as([32]u8, @splat(seed)), options),
+            .server = try Host.initLimited(limit, @splat(seed + 1), @splat(seed + 2), options),
+        };
+        self.pair = try harness.openPair(allocator, &self.client, &self.server, "127.0.0.1:7001", &self.dials);
+        _ = try self.pair.b.served.publish(&self.server.vat, "loud", Loud, .{});
+        var fetched = harness.CapturedRef{};
+        try self.client.vowOn(try self.client.fetch(self.pair.a, "loud"), .{ .ctx = &fetched, .func = harness.CapturedRef.record });
+        try harness.pumpToQuiescence(allocator, &.{ &self.client, &self.server }, &.{self.pair}, &self.dials);
+
+        const large: [call_bytes]u8 = @splat('c');
+        const vow = try self.client.send(self.pair.a, try fetched.require(), .{ .verb = "shout", .args = &.{.{ .bytes = &large }} });
+        try self.client.vowOn(vow, .{ .ctx = &self.answer, .func = harness.CapturedString.record });
+        var call = (try self.pair.a.takeOutbound()) orelse return error.MissingFrame;
+        defer call.deinit();
+        try std.testing.expect(call.bytes().len > call_bytes);
+        var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+        try self.stream.appendSlice(allocator, stream_framing.renderPrefix(&prefix_buffer, call.bytes().len));
+        try self.stream.appendSlice(allocator, call.bytes());
+    }
+
+    fn settle(self: *Rig) !void {
+        var rounds: usize = 0;
+        while (self.answer.len == 0 and !self.answer.broken) : (rounds += 1) {
+            if (rounds == 16) return error.CallDidNotSettle;
+            _ = try harness.shuttleAll(&.{self.pair});
+            while (try self.client.nextAction()) |_| {}
+            while (try self.server.nextAction()) |_| {}
+        }
+    }
+
+    fn close(self: *Rig) void {
+        self.stream.deinit(std.testing.allocator);
+        harness.deinitParked(std.testing.allocator, &self.dials);
+        self.client.deinit();
+        self.server.deinit();
+    }
+};
+
+test "a call of the frame cap gathered just under the soft limit is served and answered as largely" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var rig: Rig = undefined;
+        try rig.open(&limit, 0xa1, frame_cap - 512);
+        defer rig.close();
+
+        // One byte under the soft limit, with the least room allowed above
+        // it. The call arrives in two pieces, so the Host gathers it.
+        try rig.server.setMemoryLimits(fixture.refusingFrom(limit.allocated() + 1));
+        const cut = rig.stream.items.len - 1;
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items[0..cut]);
+        try std.testing.expect(limit.refusesNew());
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items[cut..]);
+
+        try rig.settle();
+        try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+        try std.testing.expect(rig.pair.b.sessionOpen());
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a small gathered call whose reply could not fit under the hard limit waits with nothing recorded" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var rig: Rig = undefined;
+        try rig.open(&limit, 0xa5, 256);
+        defer rig.close();
+        const answers = &rig.pair.b.served.port.peer.session_state.inbound_answers;
+        const rows = answers.len();
+
+        // The Host begins the call with room, and then holds enough that
+        // the call's copy fits under the hard limit and a reply as large as
+        // a frame would not.
+        const cut = rig.stream.items.len - 1;
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items[0..cut]);
+        const held = limit.allocated();
+        const hard = held + rig.stream.items.len + (fixture.band - 2 * frame_cap) + 64;
+        try limit.setLimits(.{ .soft = held - 1, .hard = hard, .limit = hard + fixture.band });
+
+        try std.testing.expectError(error.OutOfMemory, rig.server.feedBytes(rig.pair.b, rig.stream.items[cut..]));
+        try std.testing.expectEqual(rows, answers.len());
+        // The tail keeps room for the piece it gave back and nothing else.
+        try std.testing.expect(limit.allocated() <= held + rig.stream.items.len - cut);
+        try std.testing.expect(rig.pair.b.sessionOpen());
+
+        // With room the same bytes finish the call.
+        try rig.server.setMemoryLimits(fixture.roomy);
+        try rig.server.feedBytes(rig.pair.b, rig.stream.items[cut..]);
+        try rig.settle();
+        try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "the room a limit keeps holds two frames and a head in pools of their own, at every frame cap" {
+    const pool = pressure.heap_pool_unit;
+    const cost = pressure.heap_cost;
+    var last: u64 = 0;
+    var cap: usize = 64;
+    while (cap <= 1 << 22) : (cap += 1 + cap / 7) {
+        const room = Host.memoryBandFor(cap);
+        const frame = cost(cap, .of(usize));
+        try std.testing.expect(room >= last and room >= 2 * frame + pool / 64);
+        if (frame > pool) {
+            try std.testing.expectEqual(2 * frame + pool, room);
+        } else {
+            try std.testing.expect(room == pool or room == 3 * pool);
+            if (room == pool) try std.testing.expect(2 * frame < pressure.heap_pool_room);
+        }
+        last = room;
+        // The blocks themselves, placed in a heap that holds nothing, take
+        // no more than the room wherever the head comes among the frames.
+        const events = glowcap.ocapn.engine.events;
+        const head = events.inbound_head_budget_bytes + events.head_views_cap * model.view.argument_view_budget_bytes;
+        for ([_][3]usize{ .{ head, cap, cap }, .{ cap, head, cap }, .{ cap, cap, head } }) |order| {
+            const heap: *pressure.Heap = try .create(std.testing.allocator, .one_thread);
+            defer heap.destroy();
+            const allocator = heap.allocator();
+            var blocks: [3][]align(@alignOf(usize)) u8 = undefined;
+            for (&blocks, order) |*block, len| block.* = try allocator.alignedAlloc(u8, .of(usize), len);
+            defer for (blocks) |block| allocator.free(block);
+            try std.testing.expect(pressure.Heap.holding(allocator).? <= room);
+        }
+    }
+    try std.testing.expectEqual(pool, Host.memoryBandFor(4096));
+    try std.testing.expectEqual(3 * pool, Host.memoryBandFor(40_000));
+}
+
+test "a memory limit keeps room for the largest frame an open session may send" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, try Host.memoryLimitsUnder(1 << 30, fixture.wide_cap));
+    {
+        var host = try Host.initLimited(&limit, @splat(0x97), @splat(0x68), Host.Options.init(.unchecked, fixture.wide_cap));
+        defer host.deinit();
+        _ = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
+        // The session keeps the cap it was made with.
+        try host.setSessionLimits(frame_cap, null, null, null, null);
+        const m = limit.allocated() + 1;
+        const wide = Host.memoryBandFor(fixture.wide_cap);
+        try std.testing.expect(fixture.band < wide);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimits(fixture.refusingFrom(m)));
+        const kept: pressure.Allocator.Limits = .{ .soft = m, .hard = m + wide, .limit = m + 2 * wide };
+        try host.setMemoryLimits(kept);
+        // Limits made from one number keep that same room.
+        try host.setMemoryLimit(m + 2 * wide);
+        try std.testing.expectEqual(kept, limit.limitsNow().?);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * wide));
+        try std.testing.expectEqual(kept, limit.limitsNow().?);
+        // No number removes the limit, and the Host still counts.
+        try host.setMemoryLimit(null);
+        try std.testing.expectEqual(null, limit.limitsNow());
+        try std.testing.expect(limit.allocated() != 0);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}
+
+test "a held frame is read once the Host has room, though an allocation nobody repeats was refused" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var host = try Host.initLimited(&limit, @splat(0xa7), @splat(0x58), Host.Options.init(.unchecked, frame_cap));
+        defer host.deinit();
+        var peer = test_host.init(std.testing.allocator, @as([32]u8, @splat(0xa8)), Host.Options.init(.unchecked, frame_cap));
+        defer peer.deinit();
+        const accepted = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7361", &.{});
+        try peer.ensureAdvertisedLocator("tcp");
+        const dialed = try peer.openDialedLocator(harness.tcpLocator("127.0.0.1:7361"));
+        defer peer.releaseSession(dialed) catch unreachable;
+        var hello = (try dialed.takeOutbound()) orelse return error.MissingHello;
+        defer hello.deinit();
+        var prefix_buffer: [stream_framing.prefix_buffer_bytes]u8 = undefined;
+        const prefix = stream_framing.renderPrefix(&prefix_buffer, hello.bytes().len);
+
+        // The application's own block brings the Host to its soft limit,
+        // so the frame that would open a session is held.
+        const held = limit.allocated();
+        const limits = fixture.refusingFrom(held + 4096);
+        try host.setMemoryLimits(limits);
+        const own = try limit.allocator().alloc(u8, 4096);
+        try host.feedBytes(accepted, prefix);
+        try std.testing.expectError(error.OutOfMemory, host.feedBytes(accepted, hello.bytes()));
+        // One allocation past the hard limit is refused and never asked
+        // for again, and the block is freed.
+        try std.testing.expectError(error.OutOfMemory, limit.allocator().alloc(u8, limits.limit));
+        limit.allocator().free(own);
+        try std.testing.expect(limit.refusesNew());
+        try host.feedBytes(accepted, hello.bytes());
+        try std.testing.expect(accepted.sessionOpen());
+        try host.releaseSession(accepted);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
+}

@@ -76,12 +76,12 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
                     return closeWireForRefusedFeed(self, wire, err);
                 },
             };
-            rl.dropParked(self.allocator, rl.parked.items.len);
+            wire.dropParked(self.allocator, rl.parked.items.len);
         },
         .message => {
             var packets = rl.parkedPackets();
             var consumed: usize = 0;
-            defer rl.dropParked(self.allocator, consumed);
+            defer wire.dropParked(self.allocator, consumed);
             while (!heldForPressure(self, wire) and !wire.closed) {
                 const packet = packets.next() orelse break;
                 self.core.feedTransportPacket(wire.session, packet) catch |err| switch (err) {
@@ -104,9 +104,14 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
 /// nothing. The caller leaves that input where the sweep finds it: parked, in
 /// the resident, or in the core's own tail. Each wire keeps its own deadline,
 /// so other work that waits for memory never postpones its input. A shortage
-/// that lasts holds the input until the session closes.
+/// that lasts holds the input until the Host ends a session to give memory
+/// back (`Host.progressMemory`) or this session closes. After the resident's
+/// closed edge the hold ends with the wait every ended stream has
+/// (`carrier.armEndOfStreamDeadline`), so a partner that has gone does not
+/// keep its session's memory while the shortage lasts.
 pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
     if (err != error.OutOfMemory or wire.closed or !wire.session.canServeInput()) return false;
+    if (wire.link.resident_closed) carrier.armEndOfStreamDeadline(self, wire);
     wire.memory_retry_due_ms = self.nowMs() +| host_runtime.memory_retry_ms;
     return true;
 }
@@ -133,16 +138,16 @@ pub fn nearestMemoryRetry(self: *const HostRuntime) ?i64 {
 /// write is pending, because the window refused it and its writable event
 /// drains the queue. After the resident's closed edge no event comes, so the
 /// queue is offered once more, and a session still pressured closes the wire
-/// with `error.ConnectionLost`. A failed offer closes the wire with its own
-/// failure. Closing the wire answers false, so the caller finds `wire.closed`
+/// with `error.ConnectionLost`. A failed offer ends the wire's writes
+/// (`carrier.closeWireForFailedWrite`). Closing the wire answers false, so the caller finds `wire.closed`
 /// set and holds nothing. The listing decision that follows a wait latches
 /// the session's relief (`placeHeld`).
 pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.session.outboundPressured()) return false;
-    if (wire.link.pending == null or wire.link.resident_closed) {
+    if (wire.link.pending == null or wire.link.resident_closed or wire.link.write_failed) {
         Internal.writeOutbound(self, wire) catch |err| {
-            Internal.closeWire(self, wire, err);
-            return false;
+            carrier.closeWireForFailedWrite(self, wire, err);
+            if (wire.closed) return false;
         };
         if (!wire.session.outboundPressured()) return false;
     }
@@ -333,16 +338,17 @@ fn movable(wire: *const Wire) bool {
 }
 
 /// Whether only the memory retry can move `wire`: a read is all it still
-/// holds, its session has no frame to offer the window and has work the
-/// Host's drain must run first (`HostSession.owesDrive`), and that drain waits
-/// for the retry. This is the wait of a stream's end that met a memory
+/// holds, and its session either has no frame to offer the window and work
+/// the Host's drain must run first (`HostSession.owesDrive`), with that drain
+/// waiting for the retry, or has a frame the Host had no memory to give its
+/// wire form, which the Host hands back once there is room. This is the wait of a stream's end that met a memory
 /// shortage (`pump.finishAtEndOfStream`). The park ends at the retry's
 /// deadline or the wire's own close deadline, whichever comes first
 /// (`step.pendingDeadline`).
 fn awaitsMemoryRetry(self: *const HostRuntime, wire: *const Wire) bool {
-    return self.core.memory_retry_due_ms != null and wire.link.read_deferred and
-        wire.link.parked.items.len == 0 and !wire.session.owesInput() and
-        !wire.session.served.hasOutbound() and wire.session.owesDrive();
+    if (!wire.link.read_deferred or wire.link.parked.items.len != 0 or wire.session.owesInput()) return false;
+    if (wire.session.room.awaits_room) return true;
+    return self.core.memory_retry_due_ms != null and !wire.session.served.hasOutbound() and wire.session.owesDrive();
 }
 
 /// Whether an unattended wire still owes the read of its stream's end: a read

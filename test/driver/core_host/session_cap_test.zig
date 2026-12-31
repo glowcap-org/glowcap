@@ -1,6 +1,7 @@
 //! The Host-wide cap on live sessions: a mint at the cap is refused and
 //! reserves nothing, a released session frees its seat, the setter moves the
-//! cap for the next mint, and a zero cap is refused at construction.
+//! cap for the next mint, and a zero cap is refused at construction. A Host
+//! whose memory limit refuses new work refuses a new session the same way.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -10,6 +11,8 @@ const harness = @import("harness.zig");
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const frame_cap = harness.frame_cap;
+const fixture = @import("memory_limit_fixture.zig");
+const pressure = glowcap.foundation.pressure;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
 
 test "host refuses a session past max_sessions and admits one after a release" {
@@ -27,6 +30,35 @@ test "host refuses a session past max_sessions and admits one after a release" {
     try host.releaseSession(first);
     try std.testing.expectEqual(@as(usize, 1), host.sessions.count());
     _ = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7203", &.{});
+}
+
+test "a Host that refuses new work for memory refuses a new session, and opens it once there is room" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    {
+        var host = try Host.initLimited(&limit, @splat(0x74), @splat(0x75), Host.Options.init(.unchecked, frame_cap));
+        defer host.deinit();
+        _ = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7221", &.{});
+
+        try host.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+        const held = limit.allocated();
+        try std.testing.expectError(error.OutOfMemory, host.openAcceptedAdvertised("tcp"));
+        try std.testing.expectError(error.OutOfMemory, host.openDialedLocator(harness.tcpLocator("127.0.0.1:7222")));
+        try std.testing.expectEqual(@as(usize, 1), host.sessions.count());
+        try std.testing.expectEqual(held, limit.allocated());
+        // The Host says where it stands, and counts what it refused.
+        const refusing = host.memoryStanding();
+        try std.testing.expect(refusing.refusing);
+        try std.testing.expectEqual(held, refusing.allocated);
+        try std.testing.expectEqual(@as(u64, 2), refusing.counts.sessions_refused);
+        try std.testing.expectEqual(@as(u64, 0), refusing.counts.sessions_ended);
+
+        try host.setMemoryLimits(fixture.roomy);
+        _ = try host.openAcceptedAdvertised("tcp");
+        try std.testing.expectEqual(@as(usize, 2), host.sessions.count());
+        try std.testing.expect(!host.memoryStanding().refusing);
+        try std.testing.expectEqual(@as(u64, 2), host.memoryStanding().counts.sessions_refused);
+    }
+    try std.testing.expectEqual(0, limit.allocated());
 }
 
 test "the session-limit setter moves the cap and refuses zero" {

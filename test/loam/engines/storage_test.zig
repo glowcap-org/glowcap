@@ -277,7 +277,7 @@ test "loam engine commit handles preserve their terminal outcome" {
         if (aborted) {
             try std.testing.expect(recovered == .unchanged);
         } else {
-            try std.testing.expectEqualDeep(outcome.committed, recovered.committed);
+            try std.testing.expectEqualDeep(outcome.committed.metadata, recovered.committed);
         }
     }
 }
@@ -285,7 +285,48 @@ test "loam engine commit handles preserve their terminal outcome" {
 fn completion(pending: *fixture.Engine.WriteTransaction, next: core.Metadata) core.Outcome {
     const state = pending.commit() catch |err| return .{ .unchanged = err };
     return switch (state) {
-        .committed => .{ .committed = next },
+        .committed => .{ .committed = .{ .metadata = next } },
         .unknown => .unknown,
     };
+}
+
+test "loam engine holds a store to its disk only while the disk has less room than its size" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try fixture.open(tmp.path, .create, @fromBackingInt(41));
+    defer db.close() catch unreachable;
+    // The disk under the test directory has room for the fixture's size.
+    try std.testing.expect(!db.disk.bound);
+    const given = db.sizeAccount().limits;
+    const room = db.lock.room();
+    if (room < 1 << 43) {
+        // A size the disk cannot hold: the next write takes the disk's.
+        const page = 64 * 1024;
+        try db.resize((room / page + 16 * 1024) * page);
+        var write = try db.beginWrite();
+        write.abort();
+        try std.testing.expect(db.disk.bound);
+        try std.testing.expect(db.sizeAccount().limits.limit <= room + (try db.leastCapacity()));
+        try db.resize(try db.leastCapacity());
+        write = try db.beginWrite();
+        write.abort();
+        try std.testing.expect(!db.disk.bound);
+        try std.testing.expect(db.sizeAccount().limits.limit <= given.limit);
+    }
+    const Bound = @TypeOf(db.disk);
+    var bound: Bound = .{};
+    const mib = 1024 * 1024;
+    try std.testing.expectEqual(@as(?Bound.Held, null), bound.capacity(64 * mib, 8 * mib, 64 * mib, 4096));
+    // The file plus the disk's room in whole pages is less than the size.
+    const short = bound.capacity(64 * mib, 8 * mib, 4096 + 100, 4096).?;
+    try std.testing.expectEqual(Bound.Held{ .bytes = 8 * mib + 4096, .bound = true }, short);
+    bound.taken(short);
+    try std.testing.expectEqual(@as(usize, 8 * mib), bound.capacity(64 * mib, 8 * mib, 0, 4096).?.bytes);
+    // Room again: the given size comes back. An engine that could not take
+    // it is answered the same, and one that took it is left as it is.
+    const roomy = bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096).?;
+    try std.testing.expectEqual(Bound.Held{ .bytes = 64 * mib, .bound = false }, roomy);
+    try std.testing.expectEqual(roomy, bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096).?);
+    bound.taken(roomy);
+    try std.testing.expectEqual(@as(?Bound.Held, null), bound.capacity(64 * mib, 8 * mib, 56 * mib, 4096));
 }

@@ -143,7 +143,7 @@ pub fn main(init: std.process.Init) !void {
     const next = try batch.apply(&pending);
     if (boundary.? == .before) stop();
     if (try pending.commit() != .committed) return error.CommitFailed;
-    const outcome: h.loam.core.Outcome = .{ .committed = next };
+    const outcome: h.loam.core.Outcome = .{ .committed = .{ .metadata = next } };
     if (boundary.? == .after) stop();
     try server.attached.completeWrite(batch.ticket, outcome);
     if (boundary.? == .installed) stop();

@@ -73,8 +73,8 @@ rules keep that safe:
 - The sweep finishes queued tracing work before it deletes another record.
 
 When an attachment detaches or a batch is confirmed to have failed, the
-attachment stops collecting. New readers are no longer recorded for a cycle
-nobody is running. The next cycle clears any unfinished trace and starts
+cycle pauses. New readers are no longer recorded for a cycle nobody is
+running. A [scheduled collection](c-and-rust.md) sends a later batch. The next cycle clears any unfinished trace and starts
 from the current roots. Reopening the store also starts a fresh trace.
 
 A caller that steps a cycle by hand and attaches the Store before the cycle
@@ -117,8 +117,9 @@ root work from tracing and commit counts.
 
 The engine stores the marks and a first-in, first-out work queue, so the store
 needs free space for them and for the batch writes. A full store aborts the
-batch without deleting anything it has not shown to be garbage. The in-memory
-engine counts these rows against its byte limit. Both disk engines find rows
+batch without deleting anything it has not shown to be garbage. Every
+engine counts these rows against the store's size and keeps room that only a
+collection may use. Both disk engines find rows
 with ordered queries, while the in-memory engine scans its hash table, so
 their costs differ.
 

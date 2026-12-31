@@ -20,7 +20,8 @@ pub const ContentStagingBounds = struct { changes: usize = 0, staging_bytes: usi
 
 /// One content effect stamps the target and its ancestors, journals one batch,
 /// updates the history root and owner, and optionally saves a mutation receipt
-/// and its endpoint. Window eviction removes edges, not physical rows. Other
+/// and its endpoint. A full history deletes the batch it pushes out, and a
+/// full receipt window its oldest receipt, and each deletion is a change. Other
 /// effects, resource/control edits and owner creation are separate participants.
 /// This describes demand without loading records or admitting a transaction.
 pub fn contentStagingSizeBound(resource_path: usize, receipt: bool) !ContentStagingBounds {
@@ -39,6 +40,8 @@ pub fn contentStagingSizeBound(resource_path: usize, receipt: bool) !ContentStag
         bound.staging_bytes = try std.math.add(usize, bound.staging_bytes, try std.math.mul(usize, count, bytes));
         bound.record_bytes = @max(bound.record_bytes, bytes);
     }
+    // The history's deletion, and the receipt window's.
+    bound.changes = try std.math.add(usize, bound.changes, if (receipt) 2 else 1);
     return bound;
 }
 
@@ -181,6 +184,9 @@ pub fn grant(view: *Read, plan: *const core.GrantPlan, append: ?*Append) !Staged
     try history.touchGrants(view, ancestors[1..ancestor_count]);
     try history.append(view, .{ .grant = .{ .change = changes.event, .path = ancestors[0..ancestor_count] } });
     try record.putOwner(view, &view.header);
+    // A revoke adds to the history, and a store that adds have filled must
+    // still take it.
+    if (plan.delta == .status and plan.delta.status == .revoked) try view.store.declareRemoval();
     return .{ .change = changes.event, .object = object };
 }
 

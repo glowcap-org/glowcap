@@ -185,6 +185,13 @@ pub fn disclose(raw: ?*c.GlowcapLoamCall, index: usize, dependent: bool, out: ?*
     target.* = try cd.embedding.valueToC(call.content_call.allocator(), value);
 }
 
+/// Append a field and keep at most `keep` fields, dropping the oldest.
+pub fn appendReferenceKeeping(raw: ?*c.GlowcapLoamCall, reference: shared.GlowcapReference, keep: usize) !void {
+    const call: *Call = @ptrCast(@alignCast(raw orelse return error.NullPointer));
+    if (!call.active) return error.WrongPhase;
+    try call.content_call.appendReferenceKeeping(call.host.capabilityFromRaw(reference.id), .{ .first = 1, .keep = keep });
+}
+
 pub fn editReference(raw: ?*c.GlowcapLoamCall, index: ?usize, replacement: ?shared.GlowcapReference) !void {
     const call: *Call = @ptrCast(@alignCast(raw orelse return error.NullPointer));
     if (!call.active) return error.WrongPhase;

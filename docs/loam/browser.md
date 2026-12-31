@@ -71,8 +71,16 @@ replace a root another tab has already saved.
 - A refusal from Loam keeps its Rust error code through the final abort event,
   so "nothing was written" stays distinct from bad data or an I/O failure
   with an unknown outcome.
-- Running out of quota aborts the whole owner, grant, and content batch, and
-  nothing falls back to memory.
+- The store reads the origin's usage and quota when it opens and holds itself
+  under them. A write that adds data is refused with `FULL` while deletes,
+  revokes, and collection still have room, as on a disk store.
+  `Store::size` reports where it stands, and `Store::resize` sets a smaller
+  capacity of the application's own.
+- The store counts its own writes and reads the origin's usage again as that
+  count moves or the store fills. The usage covers the whole origin and the
+  browser updates it late, so room a delete frees can take a moment to show.
+- A write the browser still refuses for quota aborts the whole owner, grant,
+  and content batch, and nothing falls back to memory.
 - The browser can still evict an origin's storage, and any script in the same
   origin can read it, so it offers no isolation from a hostile script on that
   origin.

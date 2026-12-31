@@ -6,6 +6,7 @@
 
 const std = @import("std");
 
+const foundation = @import("foundation");
 const engine = @import("engine");
 const actors = @import("actors");
 
@@ -16,6 +17,7 @@ const enliven = @import("../enliven.zig");
 const capability_promise = @import("../capability_promise.zig");
 const action = @import("action.zig");
 const admission = @import("admission.zig");
+const host_memory = @import("memory.zig");
 const host_close = @import("close.zig");
 const host_pump = @import("pump.zig");
 
@@ -53,9 +55,48 @@ pub fn init(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
+    return construct(allocator, null, seed, session_seed_root, opts);
+}
+
+/// Construct a Host under one memory limit. The Host allocates only through
+/// the limit's allocator, so every byte it asks for is counted. The embedder
+/// owns the limit and keeps it at one address for the Host's life. A limit
+/// whose limits are closer than the frame cap needs (`Host.memoryBandFor`)
+/// is refused `error.InvalidMemoryLimit`. `Host.memoryLimitsUnder` gives
+/// the limits for one number.
+///
+/// While the Host has allocated its soft limit or more, a frame that starts
+/// work is held: its feed is refused `error.OutOfMemory` with nothing
+/// recorded, so the same input feeds again. A partner's releases and its
+/// abort are still served, and may allocate above the hard limit, because
+/// they give memory back. A session's frames apply in order, so a release
+/// behind a held frame waits with it. An allocation by any other work that
+/// would pass the hard limit fails the work that asked. Memory an operation
+/// takes from its caller's allocator is not counted, and neither is an
+/// adopted peer, which keeps its embedder's. When a session's input stays
+/// refused, the Host ends the session that holds the most memory.
+pub fn initLimited(
+    memory: *foundation.pressure.Allocator,
+    seed: [crypto.seed_bytes]u8,
+    session_seed_root: [crypto.seed_bytes]u8,
+    opts: Host.Options,
+) Host.InitError!Host {
+    try opts.validate();
+    if (!host_memory.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    return construct(memory.allocator(), memory, seed, session_seed_root, opts);
+}
+
+fn construct(
+    allocator: std.mem.Allocator,
+    memory: ?*foundation.pressure.Allocator,
+    seed: [crypto.seed_bytes]u8,
+    session_seed_root: [crypto.seed_bytes]u8,
+    opts: Host.Options,
+) Host {
     const node = engine.Node.init(allocator, seed);
     return .{
         .allocator = allocator,
+        .memory = memory,
         .node = node,
         .publications = .empty,
         .publication_secret = node.hostBearerSecret(),

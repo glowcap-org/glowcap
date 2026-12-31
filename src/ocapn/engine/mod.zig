@@ -53,6 +53,7 @@ const peer_lifecycle = @import("peer/lifecycle.zig");
 const peer_outbound = @import("peer/outbound.zig");
 const peer_provisional = @import("peer/provisional.zig");
 const peer_drive = @import("peer/drive.zig");
+const inbound = @import("inbound.zig");
 const peer_failures = @import("peer/failures.zig");
 const peer_handoffs = @import("peer/handoffs.zig");
 const peer_references = @import("peer/references.zig");
@@ -133,6 +134,11 @@ pub const decodeBodyView = codec.dispatch.decodeBodyForProfile;
 /// Resolve the registered wire shape for a negotiated codec without exposing
 /// codec internals to higher layers that already depend on the engine.
 pub const frameShape = codec.dispatch.frameShape;
+pub const headGivesRoomBack = codec.dispatch.headGivesRoomBack;
+pub const head_bytes = codec.dispatch.head_bytes;
+
+/// What applying an inbound frame does to the room its receiver holds.
+pub const InboundClass = inbound.Class;
 
 /// The well-known bootstrap export position every OCapN peer answers `fetch` on,
 /// owned by the session and surfaced here so consumers above the engine name the
@@ -339,6 +345,7 @@ pub const Peer = struct {
     pub const admitOutboundProducer = peer_outbound.admitOutboundProducer;
     pub const ensureOutboundCapacity = peer_outbound.ensureOutboundCapacity;
     pub const queuedOutboundBytes = peer_outbound.queuedOutboundBytes;
+    pub const heldBytes = @import("peer/held_bytes.zig").heldBytes;
     pub const outboundSaturated = peer_outbound.outboundSaturated;
     pub const latchOutboundRelief = peer_outbound.latchOutboundRelief;
     pub const encodedOutboundBytes = peer_outbound.encodedOutboundBytes;
@@ -436,8 +443,10 @@ pub const Peer = struct {
     pub const commitAbortOutbound = peer_send.commitAbortOutbound;
     pub const takeOutbound = peer_send.takeOutbound;
     pub const takeEncoded = peer_send.takeEncoded;
+    pub const nextEncodedLen = peer_send.nextEncodedLen;
 
     pub const recvBorrowed = peer_drive.recvBorrowed;
+    pub const classifyInbound = inbound.classify;
     pub const pollEvent = peer_drive.pollEvent;
 };
 

@@ -62,7 +62,7 @@ use lifecycle::CloseBarrierState;
 pub(crate) use vows::VowOutcome;
 use vows::VowTable;
 
-pub use public::{Host, HostOptions, ListenerIdentity, SessionLimitOptions};
+pub use public::{Host, HostOptions, ListenerIdentity, MemoryStanding, SessionLimitOptions, machine_memory_share};
 pub use publication::Resolver;
 pub use send::HostPromise;
 

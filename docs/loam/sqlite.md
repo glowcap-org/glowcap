@@ -70,8 +70,8 @@ of pages. Page headers and SQLite's other working memory come on top. The
 writer and each reader have separate caches, outside the Store's cache budget.
 
 A refused `put` or `remove` ends the transaction with nothing applied, as on
-every engine. A write past the capacity is refused at the put, not at the
-commit. Reader connections are opened read-only. If SQLite ever ends a
+every engine. A write past the file's page limit is refused at the put, and one
+[the store's size refuses](store.md#when-a-store-fills) at the commit. Reader connections are opened read-only. If SQLite ever ends a
 transaction on its own, every later operation on it is refused, so a write
 can never commit piecemeal.
 
@@ -119,15 +119,19 @@ transaction grows the log past that size until a later commit, after a
 checkpoint, truncates it.
 
 `Sqlite.inspect()` reports the capacity, the file size, and the bytes on
-SQLite's free list, which later writes reuse first. A store can still take
-about the capacity minus the file size, plus the free bytes.
+SQLite's free list, which later writes reuse first. A commit that adds data
+is refused from about three quarters of the capacity, which keeps room to delete
+and collect, as [When a store fills](store.md#when-a-store-fills) describes.
 
-## Growing the capacity
+## Changing the capacity
 
-`Sqlite.grow(new_capacity_bytes)` raises the capacity to a larger whole number
-of pages between engine operations, and refuses while a transaction is open.
-The new capacity lasts until close. The next open names its own, so record
-the size your storage budget allows and open with it.
+`Sqlite.resize(new_capacity_bytes)` sets the capacity to a whole number of
+pages between engine operations, larger or smaller, and refuses while a
+transaction is open. It refuses a capacity below the file's size with
+`error.CapacityBelowUse`, and `Sqlite.leastCapacity` gives the least it takes.
+Compact first to shrink further. The new capacity lasts until close. The next open
+names its own, so record the size your storage budget allows and open with
+it.
 
 ## Shrinking the file
 

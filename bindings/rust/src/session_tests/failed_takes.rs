@@ -2,7 +2,7 @@
 //! asks for. Only a sealed session allocates in that take.
 use std::sync::Arc;
 
-use super::session_end::{Short, consequences};
+use super::session_end::Short;
 use super::support::*;
 use crate::{HostOptions, PendingWork};
 
@@ -52,20 +52,13 @@ async fn starved_pass(session: &Session, left: &AtomicUsize) -> bool {
 	pass.is_err()
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Asked {
-	Nothing,
-	Finish,
-	Cancel,
-}
-
-/// A frame that could not be sealed is lost, and the Host has ended the session
-/// for it. No write failed, so the Host's failure stands alone.
+/// A frame the Host had no memory to seal stays queued, and the session
+/// lives. The writer takes it again, so a close after it ends clean.
 #[tokio::test(start_paused = true)]
-async fn a_frame_that_could_not_be_sealed_is_the_hosts_failure() {
+async fn a_frame_without_memory_to_seal_is_taken_again() {
 	LocalSet::new()
 		.run_until(async {
-			for asked in [Asked::Nothing, Asked::Finish, Asked::Cancel] {
+			for pending in [PendingWork::Finish { grace: None }, PendingWork::Cancel] {
 				let (client, _, left) = sealed_host();
 				let (server, locator, _) = sealed_host();
 				server
@@ -85,37 +78,17 @@ async fn a_frame_that_could_not_be_sealed_is_the_hosts_failure() {
 				let shared = client.shared();
 				shared.kicks.starved.set(true);
 				dialed.tell(&sink, "last", &[]).unwrap();
-				let closing = dialed.close(match asked {
-					Asked::Cancel => PendingWork::Cancel,
-					_ => PendingWork::Finish { grace: None },
-				});
-				let mut closing = std::pin::pin!(closing);
-				if asked != Asked::Nothing {
-					std::future::poll_fn(|cx| {
-						assert!(std::future::Future::poll(closing.as_mut(), cx).is_pending());
-						std::task::Poll::Ready(())
-					})
-					.await;
-				}
 				starved_pass(&dialed, &left).await;
 				shared.kicks.starved.set(false);
+				assert_eq!(dialed.shared.terminal_result(), Ok(()), "the session is alive");
+				assert!(!dialed.shared.released.get());
 
-				let closed = tokio::time::timeout(Duration::from_secs(8), dialed.closed())
+				// A call behind the kept frame is served once the take is made again.
+				tokio::time::timeout(Duration::from_secs(8), dialed.fetch("sink"))
 					.await
-					.expect("the session outlived its close deadline");
-				if asked == Asked::Cancel {
-					assert_eq!(closed, Ok(()), "a cancel gave the output up");
-				} else {
-					let failure = closed.unwrap_err();
-					let abort = failure.abort().expect("the Host's failure");
-					let (cause, secondary) = match asked {
-						Asked::Finish => ("QueuedOutputDiscarded", Some("OutOfMemory")),
-						_ => ("OutOfMemory", None),
-					};
-					assert_eq!(abort.error_name, cause, "{asked:?}: {failure:?}");
-					assert_eq!(abort.secondary_error_name.as_deref(), secondary, "{failure:?}");
-					assert!(consequences(&failure).is_empty(), "{asked:?}: {failure:?}");
-				}
+					.expect("the kept frame was never taken again")
+					.unwrap();
+				assert_eq!(dialed.close(pending).await, Ok(()));
 				drop(accepted);
 				client.close(PendingWork::Cancel).await.unwrap();
 				server.close(PendingWork::Cancel).await.unwrap();

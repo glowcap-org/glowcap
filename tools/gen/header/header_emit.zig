@@ -168,7 +168,8 @@ pub fn Emit(comptime Spec: type) type {
         /// function. Call from a top-level `comptime` block. `module_name` names
         /// the module in the failure text.
         pub fn guardFns(comptime module_name: []const u8, comptime prefix: []const u8) void {
-            @setEvalBranchQuota(40000);
+            // The search is one string compare for each pair of functions.
+            @setEvalBranchQuota(1_000_000);
             for (@typeInfo(c).@"struct".decl_names) |decl_name| {
                 if (!std.mem.startsWith(u8, decl_name, prefix)) continue;
                 if (@typeInfo(@TypeOf(@field(c, decl_name))) != .@"fn") continue;

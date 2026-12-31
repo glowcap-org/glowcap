@@ -7,6 +7,13 @@ const Edit = @import("service.zig").ReferenceEdit;
 pub const ContentDelta = struct {
     payload: []const u8,
     edges: []const hosting.references.Replacement,
+    /// The edit only drops references: it replaces or appends none, and
+    /// leaves no more payload bytes.
+    unlinks: bool,
+    /// The content row comes out no larger: no more payload bytes and no more
+    /// references, with at least one of either dropped. An append that
+    /// drops as many references as it adds is one.
+    smaller: bool,
 
     /// Encode validated recipes inside the same transaction as their fields.
     pub fn stageEdges(self: ContentDelta, store: *loam.Store, arena: std.mem.Allocator) ![]const loam.Edge {
@@ -56,6 +63,7 @@ pub const ContentDelta = struct {
             }
         }
         @memcpy(edges[output..], appended);
-        return .{ .payload = payload, .edges = edges };
+        const shorter = payload.len <= view.payload.len;
+        return .{ .payload = payload, .edges = edges, .unlinks = shorter and appended.len == 0 and removed != 0 and removed == edits.len, .smaller = shorter and appended.len <= removed and (payload.len < view.payload.len or removed != 0) };
     }
 };

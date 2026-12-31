@@ -147,9 +147,13 @@ pub fn completeWrite(owner: *h.Attachment, ticket: core.Ticket, outcome: core.Ou
         },
         .committed => {
             publication.releaseRetirements(owner, .release_fenced);
+            collectForRoom(owner);
             try finish(owner, null);
         },
-        .unchanged => |err| try finish(owner, err),
+        .unchanged => |err| {
+            collectForRoom(owner);
+            try finish(owner, err);
+        },
     }
 }
 
@@ -181,17 +185,22 @@ pub fn resolve(owner: *h.Attachment, ticket: core.Ticket, resolution: core.Resol
 fn finish(owner: *h.Attachment, failure: ?anyerror) !void {
     if (owner.writing.?.batch.collection != null) {
         owner.writing = null;
-        const policy = &owner.collection.?;
+        const schedule = &owner.store.schedule.?;
         if (failure) |err| {
-            if (policy.turn != .stopped) policy.turn = .blocked;
+            schedule.failedStep(owner.store.facts(), if (err == error.StorageCapacity) .room else .other);
+            // A smaller step is tried at once, so this one's refusal is no
+            // failure for the embedding to act on.
+            const tried_smaller = owner.collection != .stopped and schedule.waits == .nothing;
+            if (tried_smaller) owner.collection = .after_write;
             try owner.store.pauseCollection();
+            if (tried_smaller) return;
             return err;
         }
-        if (owner.store.metadata.collection.phase == .idle) policy.baseline = owner.store.metadata.record_bytes;
+        schedule.finishedStep(owner.store.facts());
         return;
     }
-    if (owner.collection) |*policy| if (policy.turn != .stopped) {
-        policy.turn = .after_write;
+    if (owner.collection) |*turn| if (turn.* != .stopped) {
+        turn.* = .after_write;
     };
     if (owner.options.live_scope) |scope| scope.writeFinished(owner.writing.?.batch.ticket, failure);
     if (owner.writing.?.operation) |index| {
@@ -218,57 +227,77 @@ pub fn submit(owner: *h.Attachment) !core.Ticket {
     return ticket;
 }
 
-/// One bounded step between foreground writes, then spend idle turns
-/// finishing the cycle. A refused batch cannot cause an idle retry loop.
-pub const Collection = struct {
-    growth: u64,
-    work: usize,
-    baseline: u64,
-    turn: enum { idle, after_write, blocked, stopped } = .idle,
+/// Whose turn it is on the attachment that runs its store's collection
+/// (`core.Schedule` says when a step is due). One bounded step runs
+/// after a foreground write, and idle turns finish the cycle. A turn is
+/// live only while the store's schedule names its attachment as holder. A
+/// stopped attachment stays stopped, and starts no collection for its
+/// store, until it schedules one.
+pub const Turn = enum { idle, after_write, stopped };
 
-    pub fn due(self: Collection, store: *const core.Store) bool {
-        return self.turn != .blocked and self.turn != .stopped and (store.metadata.collection.phase != .idle or
-            store.metadata.record_bytes -| self.baseline >= self.growth);
-    }
-};
+/// Make `owner` the one attachment that runs `schedule`.
+fn hold(owner: *h.Attachment, schedule: core.Schedule) void {
+    owner.store.schedule = schedule;
+    owner.store.schedule.?.holder = owner.scheduleToken();
+    owner.collection = .idle;
+}
 
 pub fn collectAfter(owner: *h.Attachment, baseline_bytes: u64, growth_bytes: u64, work_limit: usize) !void {
     try owner.topLevel();
-    if (baseline_bytes > owner.store.metadata.record_bytes or growth_bytes == 0 or work_limit == 0) return error.InvalidLimits;
-    if (owner.collection != null) return error.Busy;
-    owner.collection = .{ .growth = growth_bytes, .work = work_limit, .baseline = baseline_bytes };
+    const schedule: core.Schedule = try .init(baseline_bytes, growth_bytes, work_limit, owner.store.facts());
+    // The store's own schedule gives way to the embedder's, and the
+    // attachment the embedder asked runs it from here, so that attachment
+    // can stop it. A step the earlier holder has with the worker finishes.
+    if (owner.store.schedule) |held| if (!held.own) return error.Busy;
+    hold(owner, schedule);
+}
+
+/// The step of the collection a store starts for itself.
+pub const own_collection_work: usize = 64;
+
+/// A store near full with no collection scheduled starts its own, so its
+/// room comes back with no call from the embedder. The attachment whose
+/// write heard the engine say so takes the turn.
+fn collectForRoom(owner: *h.Attachment) void {
+    const store = owner.store;
+    if (!store.near_full or store.schedule != null or owner.collection == .stopped) return;
+    hold(owner, .forRoom(own_collection_work, store.facts()));
 }
 
 /// Send no further collection batch. One already with the worker finishes,
 /// and the cycle it leaves restarts from the current holders under the next
-/// collector. A close calls this so it never runs a cycle to its end.
+/// collector. A close calls this so it never runs a cycle to its end, and
+/// so a write it still finishes starts no collection for a store near full.
+/// A schedule another attachment runs is left running.
 pub fn collectStop(owner: *h.Attachment) !void {
     try owner.topLevel();
-    const policy = if (owner.collection) |*value| value else return;
-    policy.turn = .stopped;
-    retireStopped(owner);
+    owner.collection = .stopped;
+    if (owner.holdsSchedule()) retireStopped(owner);
 }
 
-/// A stopped policy leaves once the Store is idle. No scheduler remains to
+/// A stopped schedule leaves once the Store is idle. No scheduler remains to
 /// drain the holder journal, so readers stop being charged to it.
 fn retireStopped(owner: *h.Attachment) void {
     if (owner.store.phase != .idle) return;
     // Idle is the only refusal a pause has.
     owner.store.pauseCollection() catch unreachable;
-    owner.collection = null;
+    owner.store.schedule = null;
 }
 
 pub fn collectDue(owner: *h.Attachment) !bool {
-    const policy = if (owner.collection) |*value| value else return false;
+    if (!owner.holdsSchedule()) return false;
+    const turn = owner.collection.?;
     const store = owner.store;
-    if (policy.turn == .stopped) {
+    if (turn == .stopped) {
         retireStopped(owner);
         return false;
     }
-    if (store.phase != .idle or !policy.due(store)) return false;
+    const schedule = &store.schedule.?;
+    const now = store.facts();
+    if (store.phase != .idle or !schedule.due(now)) return false;
     // A half spent holder journal outranks the wait for a quiet turn: only a
     // batch retires it, and a full one refuses every reader.
-    if (policy.turn != .after_write and !store.collectionPressed()) {
+    if (turn != .after_write and !store.collectionPressed()) {
         if (owner.hasStorageWork()) return false;
         // Neither a forwarded call nor a parked observation promises a
         // future storage wake. The observation already released its working
@@ -279,11 +308,13 @@ pub fn collectDue(owner: *h.Attachment) !bool {
             return false;
         };
     }
-    policy.turn = .idle;
-    const ticket = store.prepareCollection(policy.work) catch |err| {
-        policy.turn = .blocked;
+    owner.collection = .idle;
+    const step = schedule.nextStep(now);
+    const ticket = store.prepareCollection(step) catch |err| {
+        schedule.failedPrepare(now);
         return err;
     };
+    schedule.began(now, step);
     owner.writing = .{ .batch = try store.beginWrite(ticket), .operation = null };
     return true;
 }

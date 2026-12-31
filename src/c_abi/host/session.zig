@@ -525,12 +525,12 @@ pub fn glowcap_host_session_set_exporter_location(raw: ?*GlowcapHostSession, loc
         return GLOWCAP_OK;
     };
     var hint_stack: [shared.locator_adapter.inline_hint_capacity]model.HintEntry = undefined;
-    var borrowed = shared.locator_adapter.BorrowedLocator.init(session.host.allocator, view, &hint_stack) catch |err| {
+    var borrowed = shared.locator_adapter.BorrowedLocator.init(instOf(session.host).allocator, view, &hint_stack) catch |err| {
         if (err == error.OutOfMemory) return errToCode(err);
         shared.setLastError("host: set_exporter_location received an invalid locator view", .{});
         return GLOWCAP_ERR_INVALID_ARGUMENT;
     };
-    defer borrowed.deinit(session.host.allocator);
+    defer borrowed.deinit(instOf(session.host).allocator); // uncounted: the Host has not admitted this thread yet
     session.host.setExporterLocation(session, borrowed.value) catch |err| return errToCode(err);
     return GLOWCAP_OK;
 }

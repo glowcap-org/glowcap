@@ -19,6 +19,7 @@ test "loam engine check names the first absent operation" {
         pub fn beginRead() void {}
         pub fn beginWrite() void {}
         pub fn readerCapacity() void {}
+        pub fn sizeAccount() void {}
     };
     try std.testing.expectEqualStrings("write transaction lacks remove", core.backend.missingOperation(Whole).?);
     try std.testing.expectEqualStrings("engine lacks beginRead", core.backend.missingOperation(struct {}).?);

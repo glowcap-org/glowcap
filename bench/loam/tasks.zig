@@ -33,7 +33,7 @@ pub const Engine = enum {
     lmdb,
     sqlite,
 
-    fn Type(comptime engine: Engine) type {
+    pub fn Type(comptime engine: Engine) type {
         return switch (engine) {
             .lmdb => @import("loam_lmdb").Lmdb,
             .sqlite => @import("loam_sqlite").Sqlite,

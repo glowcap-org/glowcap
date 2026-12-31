@@ -5,6 +5,7 @@
 //! `test/support`.
 
 const std = @import("std");
+const pressure = @import("pressure.zig");
 
 /// How a frame's bytes are laid out. We keep this explicit so the core never
 /// quietly treats one layout as the other.
@@ -233,6 +234,22 @@ pub const Frame = struct {
             .shape = shape,
             .owner = .{ .external = .{ .context = context, .release = release } },
         };
+    }
+
+    /// Leave `memory`'s count before this frame goes where the count cannot
+    /// follow: another thread, or a life longer than the limit's. A frame
+    /// `memory` allocated is freed from here on by the allocator `memory`
+    /// counts for. Any other frame is unchanged.
+    pub fn disownFrom(self: *Frame, memory: *pressure.Allocator) void {
+        switch (self.owner) {
+            .allocator => |*owner| {
+                const block = (self.storage.ptr - owner.head_len)[0 .. owner.head_len + self.storage.len + owner.spare_len];
+                // A frame with no bytes has no block to free, so none to lend.
+                if (block.len == 0) return;
+                owner.allocator = memory.disown(owner.allocator, block, owner.storage_alignment) orelse return;
+            },
+            .external => {},
+        }
     }
 
     /// Let the storage go. An allocator-owned frame is freed with the alignment

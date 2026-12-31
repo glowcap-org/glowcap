@@ -100,20 +100,32 @@ current tree pages, and the key count. Tree pages exclude the free-page
 database and metadata pages. High water includes pages LMDB can reuse, so the
 limit minus high water does not tell you how much the next write can consume.
 
-Reaching the limit refuses the whole transaction and leaves the store
-unchanged. A full disk is different: it leaves the outcome unknown, as
+A commit that adds data is refused before the limit is reached, so the store
+keeps room to delete and collect, as
+[When a store fills](store.md#when-a-store-fills) describes. A reader that
+holds an old snapshot keeps LMDB from reusing the pages freed since, so a
+long read can make a full store refuse deletes until it ends. A refusal
+covers the whole transaction and leaves the store unchanged. A disk that something else fills while a commit is written is different: it leaves the outcome unknown, as
 [Commits](#commits) describes.
 
-## Growing the limit
+## Changing the limit
 
-Recover any write whose outcome is unknown before you grow or compact a store.
+Recover any write whose outcome is unknown before you resize or compact a
+store.
 
-`Lmdb.grow(new_map_bytes)` raises the limit between engine operations. It
-refuses while another engine operation is active and holds new ones back until
-it finishes. A lease you hold on a record stays usable because it owns copied
-bytes. Choose a larger page-aligned size from your storage budget, then commit
-as usual: the next successful write saves the new limit. `grow` refuses a size
-larger than the OS allows for a file. Loam never grows the limit on its own.
+`Lmdb.resize(new_map_bytes)` sets the limit between engine operations, larger
+or smaller. It refuses while another engine operation is active and holds new
+ones back until it finishes. A lease you hold on a record stays usable because
+it owns copied bytes. Choose a page-aligned size from your storage budget,
+then commit as usual: the next successful write saves the new limit. `resize`
+refuses a size below the pages the file has used and the 32 a delete needs to
+run with `error.CapacityBelowUse`, and `Lmdb.leastCapacity` gives the least it takes.
+Compact first to shrink further.
+
+It also refuses a size larger than the OS allows for a file. Loam never changes
+the limit on its own. While the disk has less room than the limit could ask
+of it, Loam refuses adds from the pages the file has used plus that room
+([When a store fills](store.md#when-a-store-fills)).
 
 ## Shrinking the file
 

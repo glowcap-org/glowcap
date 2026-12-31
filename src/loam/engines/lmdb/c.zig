@@ -50,6 +50,8 @@ pub extern "c" fn mdb_env_info(env: *Env, info: *Info) c_int;
 pub extern "c" fn mdb_txn_begin(env: *Env, parent: ?*Txn, flags: c_uint, txn: *?*Txn) c_int;
 pub extern "c" fn mdb_txn_abort(txn: *Txn) void;
 pub extern "c" fn mdb_txn_commit(txn: *Txn) c_int;
+pub extern "c" fn loam_lmdb_held_bytes(txn: *Txn) usize;
+pub extern "c" fn loam_lmdb_hold_pages(env: *Env, pages: usize) void;
 pub extern "c" fn mdb_dbi_open(txn: *Txn, name: ?[*:0]const u8, flags: c_uint, dbi: *c_uint) c_int;
 pub extern "c" fn mdb_get(txn: *Txn, dbi: c_uint, key: *Val, value: *Val) c_int;
 pub extern "c" fn mdb_put(txn: *Txn, dbi: c_uint, key: *Val, value: *Val, flags: c_uint) c_int;

@@ -187,8 +187,8 @@ impl Prepared {
 			limits,
 		)?)
 	}
-	/// A full file needs space for marks before the first deletion. Only
-	/// recovery may request extra pages. SQLite can reuse those pages on
+	/// A file already at its full size has no space for marks before the
+	/// first deletion, so recovery alone requests extra pages. SQLite can reuse those pages on
 	/// later opens even when they exceed the requested foreground limit.
 	///
 	/// Returns the store and whether its records still await a collection. A

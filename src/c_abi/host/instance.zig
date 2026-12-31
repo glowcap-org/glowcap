@@ -6,6 +6,7 @@ const std = @import("std");
 
 const actors = @import("actors");
 const driver_core = @import("driver_core");
+const foundation = @import("foundation");
 const shared = @import("c_abi_shared");
 
 const c = @import("mod.zig");
@@ -38,6 +39,19 @@ pub const Diagnostics = struct {
 /// `@fieldParentPtr`.
 pub const Instance = struct {
     core: driver_core.Host,
+    /// Counts what `core` allocates (`memory_limit.zig`), limited or not, at
+    /// one indirect call and an integer compare and add for each allocation
+    /// and free. A block is freed through the allocator that made it, so a
+    /// Host that is given a limit while it runs must have counted from
+    /// construction. `core` holds this field's address, so the instance
+    /// never moves.
+    memory: foundation.pressure.Allocator,
+    /// Serves what `memory` counts when `allocator` is the library's own.
+    /// The core is the one owner of this heap, so what a session frees is
+    /// used again or returned. Null for a Host whose caller passed an
+    /// allocator, which serves the core as it is.
+    heap: ?*foundation.pressure.Heap,
+    /// Allocates the C-side state around the core, outside the count.
     allocator: std.mem.Allocator,
     diagnostics: ?Diagnostics,
     /// Journals each told turn that broke. The Vat points here only when the
@@ -106,6 +120,34 @@ fn recordToldFailure(observer: *const actors.ToldFailureObserver, failure: actor
     });
 }
 
+/// Allocate an instance with everything set but its core. The core keeps
+/// the address of the memory limit, so the limit is in place before the
+/// core is built over it. A Host on the library's allocator gets a heap of
+/// its own. A caller's allocator is used exactly as it was passed.
+pub fn allocate(alloc: std.mem.Allocator, diagnostics: ?Diagnostics) error{OutOfMemory}!*Instance {
+    const inst = try alloc.create(Instance);
+    errdefer alloc.destroy(inst);
+    const heap: ?*foundation.pressure.Heap = if (alloc.vtable == shared.library_allocator.vtable) try .create(alloc, @import("net_heap_sharing").across_threads) else null;
+    inst.* = .{
+        .core = undefined,
+        .heap = heap,
+        .memory = .counting(if (heap) |owned| owned.allocator() else alloc),
+        .allocator = alloc,
+        .diagnostics = diagnostics,
+        .arg_scratch = std.heap.ArenaAllocator.init(alloc),
+        .turn_scratch = std.heap.ArenaAllocator.init(alloc),
+        .completion_scratch = std.heap.ArenaAllocator.init(alloc),
+    };
+    return inst;
+}
+
+/// Free an instance whose core is gone or was never built.
+pub fn discard(inst: *Instance) void {
+    const alloc = inst.allocator;
+    if (inst.heap) |heap| heap.destroy();
+    alloc.destroy(inst);
+}
+
 /// Destroy one Host instance after its drive owner has ended all access.
 /// Both archive faces call this no-export implementation. Neither calls the
 /// other archive's public release symbol.
@@ -119,7 +161,7 @@ pub fn releaseInstance(inst: *Instance) ?anyerror {
         queue.deinit(alloc);
         alloc.destroy(queue);
     }
-    alloc.destroy(inst);
+    discard(inst);
     return failure;
 }
 

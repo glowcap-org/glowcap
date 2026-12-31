@@ -60,8 +60,16 @@ pub const SealedPair = struct {
         return error.PumpDidNotQuiesce;
     }
 
-    /// Take the dialing session's next frame with no memory for it.
+    /// Take the dialing session's next frame with no nonce left to seal it.
     pub fn refuseTake(self: *SealedPair) !void {
+        try cd.testing.exhaustSealNonces(self.pair.a);
+        var frame: c.GlowcapManagedFrame = undefined;
+        try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, harness.takeOutbound(self.pair.a, &frame));
+    }
+
+    /// Take the dialing session's next frame with no memory for it. The
+    /// frame stays queued.
+    pub fn takeWithoutMemory(self: *SealedPair) !void {
         self.memory.fail_allocations = true;
         defer self.memory.fail_allocations = false;
         var frame: c.GlowcapManagedFrame = undefined;

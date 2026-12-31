@@ -23,6 +23,7 @@ import { NULL } from "../internal/ffi/runtime.ts";
 import { RemotePromise, retainPromiseId } from "../promise.ts";
 import { settled } from "../settled.ts";
 import { traceDrainHost } from "../trace.ts";
+import { monotonicNowMs } from "../lifecycle.ts";
 import { insideTurn } from "../trampoline.ts";
 import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
@@ -47,6 +48,10 @@ async function yieldToRuntime(): Promise<void> {
 }
 
 export abstract class HostDrive extends HostApplication {
+	/** Where the Host writes how long may pass before it is given the time
+	 * again. */
+	private readonly _memoryWait = new Uint8Array(8);
+
 	// ── The vow table ──────────────────────────────────────────────────────────
 
 	/** Reject every pending vow with one loop failure before loop teardown
@@ -364,6 +369,9 @@ export abstract class HostDrive extends HostApplication {
 				} catch (error) {
 					this.recordCallerlessBindingFailure("host.release", error);
 				}
+				// A feed the Host refused for memory arms this tick and runs no
+				// drain, so the tick gives the Host the time.
+				this._measureMemoryWait();
 			}, HOST_MEMORY_RETRY_MS);
 		});
 	}
@@ -397,6 +405,27 @@ export abstract class HostDrive extends HostApplication {
 		void settled(this.tryActions());
 	}
 
+	/** Give the Host the time, as `glowcap_host_memory_progress` asks, so it
+	 * can end a session when input has stayed refused for memory as long as it
+	 * waits. A drain and a retry tick both come here. While the Host measures a
+	 * wait the tick runs, and a drain the Host says is due is scheduled at
+	 * once. */
+	private _measureMemoryWait(): void {
+		// A driver loop gives the time to a Host it has taken.
+		if (this._raw === NULL || this._driverLoop != null) return;
+		let wait: bigint;
+		try {
+			checkHost(hostS.glowcap_host_memory_progress(this._raw, monotonicNowMs(), this._memoryWait));
+			wait = new DataView(this._memoryWait.buffer).getBigInt64(0, true);
+		} catch (error) {
+			this.recordCallerlessBindingFailure("host.memory", error);
+			return;
+		}
+		if (wait < 0n) return;
+		if (wait === 0n) return this.scheduleKick();
+		void this.retryTick();
+	}
+
 	protected async _drainActions(): Promise<void> {
 		// A publication schedules this byte-fed drain as a microtask. Listener
 		// adoption can transfer the still-quiescent Host before that microtask
@@ -414,7 +443,7 @@ export abstract class HostDrive extends HostApplication {
 			// The FFI drain resumes queued Host work before it pops the first
 			// external action, so behaviors may run inside this call.
 			const { actions, yielded, failure } = parkActions(this);
-			if (actions.length === 0 && !yielded && failure == null) return;
+			if (actions.length === 0 && !yielded && failure == null) return this._measureMemoryWait();
 			this._runningBatches++;
 			for (const action of actions) {
 				if (this._raw === NULL) break;

@@ -25,6 +25,8 @@ pub const Lmdb = struct {
     /// closed handles, so failed recovery can retry without a path allocation.
     directory: [std.Io.Dir.max_path_bytes:0]u8,
     capacity_limit_bytes: usize,
+    size: core.size.Account,
+    disk: custody.DiskBound = .{},
     dbi: c_uint,
     lock: custody.owner_lock.Held,
     /// LMDB's reader table, which holds at least `Options.max_readers` and
@@ -55,6 +57,9 @@ pub const Lmdb = struct {
         errdefer c.mdb_env_close(env);
         var readers: c_uint = 0;
         try check(c.mdb_env_get_maxreaders(env, &readers));
+        // The claim below is a write, and the disk holds it as it holds any other.
+        var disk: custody.DiskBound = .{};
+        _ = try holdToDisk(env, &lock, &disk, options.map_bytes);
         var txn: ?*c.Txn = null;
         try check(c.mdb_txn_begin(env, null, 0, &txn));
         defer if (txn) |active| c.mdb_txn_abort(active);
@@ -71,10 +76,15 @@ pub const Lmdb = struct {
         try kv.put(core.metadata_key, &claimed.encode());
         const active = txn.?;
         txn = null;
-        // Commit consumes its transaction even on failure. An uncertain open
-        // returns no store; retry must verify the metadata instead of resetting.
-        if (c.mdb_txn_commit(active) != 0) return error.OpenOutcomeUnknown;
-        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
+        // Commit consumes its transaction even on failure. A refusal before
+        // the commit point changed nothing and is reported as itself. An
+        // uncertain open returns no store, and a retry must verify the
+        // metadata instead of resetting.
+        const rc = c.mdb_txn_commit(active);
+        if (rc != 0) return commitRefusal(rc) orelse error.OpenOutcomeUnknown;
+        var stat: c.Stat = undefined;
+        try check(c.mdb_env_stat(env, &stat));
+        return .{ .env = env, .directory = absolute, .capacity_limit_bytes = options.map_bytes, .disk = disk, .size = core.size.Account.init(sizeLimits(options.map_bytes, stat.page_size)) catch return error.InvalidLimits, .dbi = dbi, .lock = lock, .reader_capacity = readers, .metadata = claimed };
     }
 
     /// Stops new work and refuses to free the environment while a worker or
@@ -193,24 +203,50 @@ pub const Lmdb = struct {
         return self.statistics();
     }
 
-    /// Raise the file's size limit between engine operations. Copied record
-    /// leases stay valid, and an active worker refuses growth. Nothing reserves
-    /// memory for the new size. The next successful write saves it in LMDB's
-    /// metadata.
-    pub fn grow(self: *Lmdb, map_bytes: usize) !void {
+    /// The least size `resize` takes now: the pages the file has used and
+    /// the pages a delete needs to run, and no less than the smallest a
+    /// store opens with. Compacting lowers it.
+    pub fn leastCapacity(self: *Lmdb) !usize {
+        return leastFor(try self.inspect());
+    }
+
+    fn leastFor(stat: Statistics) usize {
+        // A delete writes new pages before it frees old ones, so the file
+        // keeps room for them past the pages it has used.
+        return @max(stat.high_water_bytes +| reserve_pages * stat.page_bytes, core.backend.min_capacity_bytes);
+    }
+
+    /// Set the file's size limit between engine operations, larger or
+    /// smaller. A size below `leastCapacity` refuses
+    /// `error.CapacityBelowUse`, one not in whole pages or larger than the
+    /// OS allows a file refuses `error.InvalidLimits`, and both change
+    /// nothing. Copied record leases stay valid, and an active worker
+    /// refuses `error.Busy`. Nothing reserves memory for the new size. The
+    /// next successful write saves it in LMDB's metadata.
+    pub fn resize(self: *Lmdb, map_bytes: usize) !void {
         try self.admission.beginMaintenance();
         defer self.admission.endMaintenance();
         const stat = try self.statistics();
-        if (map_bytes <= stat.map_bytes or map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
+        if (map_bytes > std.math.maxInt(std.c.off_t) or map_bytes % stat.page_bytes != 0) return error.InvalidLimits;
+        if (map_bytes < leastFor(stat)) return error.CapacityBelowUse;
+        if (map_bytes == stat.map_bytes and map_bytes == self.capacity_limit_bytes) return;
+        const limits = sizeLimits(map_bytes, stat.page_bytes);
+        try self.size.takes(limits);
         try check(c.mdb_env_set_mapsize(self.env, map_bytes));
         self.capacity_limit_bytes = map_bytes;
+        // The account took these limits before the map changed.
+        self.size.resize(limits) catch unreachable;
     }
 
     fn statistics(self: *Lmdb) !Statistics {
+        return statisticsOf(self.env);
+    }
+
+    fn statisticsOf(env: *c.Env) !Statistics {
         var stat: c.Stat = undefined;
         var info: c.Info = undefined;
-        try check(c.mdb_env_stat(self.env, &stat));
-        try check(c.mdb_env_info(self.env, &info));
+        try check(c.mdb_env_stat(env, &stat));
+        try check(c.mdb_env_info(env, &info));
         return .{
             .map_bytes = info.map_size,
             .high_water_bytes = try std.math.mul(usize, try std.math.add(usize, info.last_page, 1), stat.page_size),
@@ -226,6 +262,10 @@ pub const Lmdb = struct {
 
     pub fn commit(self: *Lmdb, batch: core.Batch) core.Outcome {
         return core.backend.commit(self, batch);
+    }
+
+    pub fn sizeAccount(self: *Lmdb) *core.size.Account {
+        return &self.size;
     }
 
     pub fn lookup(self: *Lmdb, request: core.NameLookup) core.NameResult {
@@ -288,8 +328,35 @@ pub const Lmdb = struct {
         errdefer self.writer_idle.store(true, .release);
         try self.admission.checkOpen();
         var txn: ?*c.Txn = null;
+        try self.followDisk();
         try check(c.mdb_txn_begin(self.env, null, 0, &txn));
         return .{ .owner = self, .kv = .{ .txn = txn.?, .dbi = self.dbi } };
+    }
+
+    /// Hold the store to the smaller of its map and what its disk can
+    /// hold: the pages the file has used plus the room the disk has left.
+    /// LMDB is held to the same pages, so a commit that would grow the file
+    /// past the disk is refused before it writes, as one past the map is.
+    /// A write that failed can leave the file longer than its last page, and
+    /// the disk has already paid for that tail, so the file counts whole.
+    /// One `fstatvfs` and one `fstatat` a write, beside statistics LMDB
+    /// answers from memory.
+    fn followDisk(self: *Lmdb) !void {
+        const held = try holdToDisk(self.env, &self.lock, &self.disk, self.capacity_limit_bytes) orelse return;
+        // The file holds its two header pages at least, so the limits are in order.
+        self.size.follow(sizeLimits(held.capacity, held.page_bytes), if (self.disk.bound) held.capacity else null) catch unreachable;
+    }
+
+    /// Hold LMDB to the pages `followDisk` describes and return their bytes,
+    /// or null when the disk leaves the store's limits as they are.
+    fn holdToDisk(env: *c.Env, lock: *const custody.owner_lock.Held, disk: *custody.DiskBound, given: usize) !?struct { capacity: usize, page_bytes: usize } {
+        const stat = try statisticsOf(env);
+        const on_disk = lock.fileBytes(file_name);
+        const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
+        const held = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
+        c.loam_lmdb_hold_pages(env, held.bytes / stat.page_bytes);
+        disk.taken(held);
+        return .{ .capacity = held.bytes, .page_bytes = stat.page_bytes };
     }
 
     pub const ReadTransaction = struct {
@@ -364,6 +431,17 @@ pub const Lmdb = struct {
             return state;
         }
 
+        /// The bytes of every page the next transaction could not reuse
+        /// if this one committed now: both trees, the two metadata pages,
+        /// and the pages this transaction freed, which LMDB keeps out of
+        /// use for one more commit. What the map holds past this measure
+        /// is what the next transaction can allocate once no reader is
+        /// older than this commit.
+        pub fn usedBytes(self: *WriteTransaction) !u64 {
+            if (self.state != .active) return error.Closed;
+            return c.loam_lmdb_held_bytes(self.kv.txn);
+        }
+
         /// Abandon an active transaction. A finished state stays final.
         pub fn abort(self: *WriteTransaction) void {
             if (self.state != .active) return;
@@ -386,6 +464,18 @@ pub const Lmdb = struct {
         core.backend.checkEngine(@This());
     }
 };
+
+/// Pages of the map no size limit counts. A transaction copies each page it
+/// changes and saves its free list in pages of its own, so a delete needs
+/// free pages to run. With these held back, a store at its limit has them
+/// unless its map is too small to hold all of them back or a reader still
+/// pins the pages a delete freed.
+const reserve_pages = 32;
+
+/// The size limits for a map of `map_bytes` in pages of `page_bytes`.
+fn sizeLimits(map_bytes: usize, page_bytes: usize) core.size.Limits {
+    return .underReserving(map_bytes, reserve_pages * page_bytes);
+}
 
 /// LMDB's commit point is the metadata page write in `mdb_env_write_meta`,
 /// which `_mdb_txn_commit` reaches only after the freelist is saved, the dirty

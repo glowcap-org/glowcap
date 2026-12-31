@@ -36,6 +36,7 @@ const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const host_admission = @import("host/admission.zig");
 const host_configuration = @import("host/configuration.zig");
+const host_memory = @import("host/memory.zig");
 const host_delivery = @import("host/delivery.zig");
 const host_errors = @import("host/errors.zig");
 const host_hosting = @import("host/hosting.zig");
@@ -93,6 +94,9 @@ pub const DialTarget = session_directory.DialTarget;
 /// still-parked vow before the shells go.
 pub const Host = struct {
     allocator: std.mem.Allocator,
+    /// The memory limit `allocator` counts through, when `initLimited`
+    /// constructed this Host.
+    memory: ?*foundation.pressure.Allocator = null,
     node: engine.Node,
     opts: Options,
     /// One actor graph and turn scheduler for every session Port in this Host.
@@ -247,6 +251,9 @@ pub const Host = struct {
     parked_node_actions: std.AutoHashMapUnmanaged(engine.PeerHandle, @import("host/pump/parked.zig").Row) = .empty,
     /// Runtime-owned retry deadline for work a memory refusal left queued.
     memory_retry_due_ms: ?i64 = null,
+    /// The input that waits for the memory limit and what the limit has
+    /// cost (`host/memory.zig`).
+    memory_state: host_memory.State = .{},
     /// Held while a top-level verb fires callbacks or pumps.
     callback_latch: host_admission.CallbackLatch = .{},
     /// Releases asked for inside a callback, run by that callback's verb tail.
@@ -289,12 +296,25 @@ pub const Host = struct {
     pub const lifecyclePhase = host_close.lifecyclePhase;
 
     pub const setSessionLimits = host_configuration.setSessionLimits;
+    pub const setMemoryLimit = host_memory.setMemoryLimit;
+    pub const setMemoryLimits = host_memory.setMemoryLimits;
+    pub const leastMemoryLimit = host_memory.leastMemoryLimit;
+    pub const setMemorySessionFloor = host_memory.setSessionFloor;
+    pub const progressMemory = host_memory.progressMemory;
+    pub const memoryStanding = host_memory.standing;
+    pub const memoryDueMs = host_memory.dueMs;
+    pub const memoryBandFor = host_memory.memoryBandFor;
+    pub const servingRoomFor = host_memory.servingRoomFor;
+    pub const servingFits = host_memory.servingFits;
+    pub const sessionHeldBytes = host_memory.sessionHeldBytes;
+    pub const memoryLimitsUnder = host_memory.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;
     pub const releaseOnDrop = host_configuration.releaseOnDrop;
     pub const setReleaseOnDrop = host_configuration.setReleaseOnDrop;
 
     pub const init = host_ownership.init;
+    pub const initLimited = host_ownership.initLimited;
     pub const deinit = host_ownership.deinit;
     pub const deinitOutcome = host_ownership.deinitOutcome;
     pub const deinitAfterOwnershipTransfer = host_ownership.deinitAfterOwnershipTransfer;

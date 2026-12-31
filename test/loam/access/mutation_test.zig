@@ -126,6 +126,8 @@ test "loam mutation retries retain exact results, match intent, expire and reche
     var first: h.Answer = .{};
     try client.send(client.parent, "mutate", &.{ .{ .integer = 1 }, .{ .string = "add" }, .{ .integer = 7 } }, &first);
     const batch = try server.untilWrite(&backend);
+    // A call that leaves its content the same size is no removal.
+    try std.testing.expect(batch.removal == .none);
     try std.testing.expect(first.number == null);
     try server.attached.completeWrite(batch.ticket, backend.commit(batch));
     try server.drain(&backend);

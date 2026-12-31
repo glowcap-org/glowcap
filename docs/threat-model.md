@@ -185,7 +185,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 **Allocation failure while a frame is applied**
 
 - Read by: every allocating door of `Peer`, which are `recvBorrowed`, `feedOwned`, `step`, and the sends (`recvPacket` and `stepToIdle` are the first and third called in a loop, and the Host's `feed` verbs reach the same doors)
-- Bounded by: the allocator alone. The contract is two states and no third. The borrowed door commits nothing, and the Host offers the same bytes again. The owned door and the dispatch close the session, and a feed the Host driver loop cannot retain closes that wire, recording `OutOfMemory`, even when the shortage came from other work. A send or a step leaves its message queued for a retry. No path applies half a frame or forgets one
+- Bounded by: the allocator alone. The contract is two states and no third. The borrowed door commits nothing while it copies a frame and reserves a call's rows, and the Host offers the same bytes again. The owned door and a dispatch past that point close the session, and a feed the Host driver loop cannot retain closes that wire, recording `OutOfMemory`, even when the shortage came from other work. A send or a step leaves its message queued for a retry. No path applies half a frame or forgets one
 - Searched by: `engine/allocation_failure_test.zig` (a program between two conforming peers run once per allocation site with that one allocation refused, and once per site with every allocation from it on refused, under both profiles). Each run ends with the pair agreeing about every row or with the refused peer closed for memory, and with every byte it took returned
 - Refusal proved by: the same test, `driver/host_runtime_step/feed_pressure_test.zig` (a Host driver loop whose allocations are refused in turn, where a wire that cannot take its input closes with `OutOfMemory`, no step fails for it, and the other session keeps serving), and `driver/sealed_channel_test.zig` (an allocation failure mid-record)
 
@@ -195,6 +195,13 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Bounded by: the outbound high-water mark per connection, `park_kill_ms` when the embedder sets one (off by default), the turn budget per session, and the close deadline. After it a completion resident drops a closed connection the partner never reads and returns its read buffer. A C provider's asynchronous close is its own, reported through its closed record. A binding's session over a byte channel keeps the same deadline and then stops the channel
 - Searched by: none (the input is not bytes)
 - Refusal proved by: `driver/core_host_budget_test.zig` (a flood fed on one connection and landing on a sibling condemns the sibling with a close action and `LocalTurnLimitExceeded`, while the feeding connection survives), `net/completion_loop_deadlines_test.zig` (a connection whose queue crosses the outbound mark gets a `park_kill` deadline, and draining the queue clears it), `driver/host_runtime_step/outbound_pressure_test.zig` (a stepped Host stops reading a partner whose replies reach the outbound mark, and the unread input stays with the transport), `driver/host_runtime_multiplexed/provider_test.zig` (an always-ready resident cannot starve a sibling), `net/completion_loop_backpressure_test.zig`, `net/completion_resident_test.zig` (a close the partner never reads holds no read buffer, and the abort ends it)
+
+**A partner filling a Host's memory limit**
+
+- Read by: a Host whose embedder set a memory limit (`Host.initLimited`, `glowcap_host_set_memory_limit`)
+- Bounded by: the limit. Near it the Host holds the calls each partner sends and still reads the releases and answers ahead of one. A session that keeps no more than its floor (`glowcap_host_set_memory_session_floor`) still has its calls read while they fit. When a session's input stays refused for as long as the Host's memory patience (`glowcap_host_set_memory_patience`, five seconds unless changed), the Host ends the session that holds the most memory. That session may not be the one that caused the shortage, and many small sessions that fill the limit together are ended one at a time
+- Searched by: none (the input is not bytes)
+- Refusal proved by: `driver/core_host/memory_limit_test.zig` (a call is held at the soft limit and a release is served at the hard limit), `driver/core_host/memory_held_test.zig` (a flooded session is ended and a quiet one is served, and no second session is ended before the first is released), `driver/core_host/memory_serving_test.zig` (a call as large as a frame that starts just under the soft limit is served with its session open, and one whose reply could not fit waits with nothing recorded), `driver/core_host/memory_floor_test.zig` (a session under its floor is served while the one that filled the Host waits), `driver/core_host/memory_wait_test.zig` (the wait is measured in time, and no session is ended when held input can be read as it runs out)
 
 **Half-open handshakes in bulk**
 
@@ -420,6 +427,7 @@ law states them.
   one whose TCP keepalive probes go unanswered, and how soon the relay drops
   a silent pair is the relay's to bound.
 - **How much a peer with a grant may store.** Loam derives from a grant until
-  the store reaches the capacity its controller opened it with, and it keeps
-  no quota per peer. The controller sizes the store (`Lmdb.grow`,
-  `Sqlite.grow`) and chooses the grant depth it hands out.
+  the store holds about three quarters of the size its controller opened it
+  with, where every write that adds is refused, and it keeps no quota per
+  peer. The controller sizes the store (`Lmdb.resize`,
+  `Sqlite.resize`) and chooses the grant depth it hands out.

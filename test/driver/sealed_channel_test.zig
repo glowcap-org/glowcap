@@ -179,8 +179,7 @@ test "sealed channel: a finish whose taken tell cannot be sealed loses it, and a
     const seed_b = @as([32]u8, @splat(0x48));
     for ([_]bool{ true, false }) |tells| for ([_]bool{ true, false }) |finishes| {
         errdefer std.debug.print("tells={} finishes={}\n", .{ tells, finishes });
-        var failing: FailingOnce = .init(allocator, std.math.maxInt(usize));
-        var a = sealedHost(failing.allocator(), seed_a, 0xa7);
+        var a = sealedHost(allocator, seed_a, 0xa7);
         defer a.deinit();
         var b = sealedHost(allocator, seed_b, 0xb7);
         defer b.deinit();
@@ -204,17 +203,16 @@ test "sealed channel: a finish whose taken tell cannot be sealed loses it, and a
             var ahead = (try pair.a.takeOutbound()).?;
             ahead.deinit();
         }
-        // The next frame leaves the queue and its records find no memory.
-        failing.fail_index = failing.alloc_index;
-        try std.testing.expectError(error.OutOfMemory, pair.a.takeOutbound());
-        failing.fail_index = std.math.maxInt(usize);
+        // The next frame leaves the queue and the channel cannot seal it.
+        glowcap.driver.core.testing.exhaustSealNonces(pair.a);
+        try std.testing.expectError(error.SealedChannelFailed, pair.a.takeOutbound());
         while (try pair.a.takeOutbound()) |_| return error.SentPastTheFailure;
 
         const lost = tells and finishes;
         for (0..2) |_| {
             try std.testing.expectEqual(if (lost) glowcap.driver.core.SessionEnd.session else .clean, try a.transportClosed(pair.a, "transport gone", .ended, 0));
         }
-        if (lost) try std.testing.expectEqualStrings("OutOfMemory", pair.a.lastAbort().?.secondary_error_name.name().?);
+        if (lost) try std.testing.expectEqualStrings("NonceExhausted", pair.a.lastAbort().?.secondary_error_name.name().?);
     };
 }
 

@@ -20,6 +20,7 @@ const Peer = engine.Peer;
 
 const abort_projection = @import("abort_projection.zig");
 const deliver = @import("inbound/deliver.zig");
+const deliver_route = @import("inbound/deliver_route.zig");
 const events = @import("events.zig");
 const pipeline = @import("pipeline.zig");
 
@@ -43,8 +44,69 @@ const codec = @import("codec");
 /// typed error (and should flush `takeOutbound` to send the abort frame).
 pub fn dispatchOwnedFrame(self: *Peer, frame_in: foundation.Frame) !void {
     return dispatchOwnedFrameInner(self, frame_in) catch |err| {
-        failClosed(self, err);
-        return err;
+        // The frame is gone, so memory refused before it applied ends the
+        // session as memory refused after does.
+        const cause = switch (err) {
+            error.UnappliedOutOfMemory => error.OutOfMemory,
+            else => |other| other,
+        };
+        failClosed(self, cause);
+        return cause;
+    };
+}
+
+/// Dispatch the copy of a frame whose caller still holds its bytes
+/// (`Peer.recvBorrowed`). Memory refused before the frame applied
+/// (`unapplied`) returns `OutOfMemory` with the session open and nothing
+/// recorded, so the caller offers the same bytes again. Every other failure
+/// is `dispatchOwnedFrame`'s.
+pub fn dispatchCopiedFrame(self: *Peer, frame_in: foundation.Frame) !void {
+    return dispatchOwnedFrameInner(self, frame_in) catch |err| switch (err) {
+        error.UnappliedOutOfMemory => error.OutOfMemory,
+        else => |cause| {
+            failClosed(self, cause);
+            return cause;
+        },
+    };
+}
+
+/// Name memory refused while a frame was only classified and its rows
+/// reserved. Nothing the session records has changed and the caller's
+/// unwinding released what was reserved, so the frame applies whole when it
+/// is offered again. Any other failure passes through.
+pub inline fn unapplied(err: anytype) (@TypeOf(err) || error{UnappliedOutOfMemory}) {
+    return if (err == error.OutOfMemory) error.UnappliedOutOfMemory else err;
+}
+
+/// What applying an inbound frame does to the room its receiver holds.
+pub const Class = enum {
+    /// It gives room back and starts no work: a release of exports or of
+    /// answers, or the session's abort. A frame the session refuses is here
+    /// too, because the refusal ends the session.
+    gives_room_back,
+    /// It settles work this side started: the resolution of its own call.
+    answer,
+    /// Anything else. It starts work for the partner.
+    request,
+};
+
+/// Classify `frame` before it is copied. The body is decoded where the
+/// caller's bytes lie and nothing is allocated or recorded, so a caller under
+/// a memory limit learns what a frame costs before it pays for it, and a
+/// frame it holds back costs one decode each time it is offered. A frame
+/// whose front says it gives room back is not decoded at all.
+pub fn classify(self: *const Peer, frame: foundation.FrameView) Class {
+    if (self.sessionIsClosed()) return .gives_room_back;
+    // tolerant: a frame the ordinary path refuses ends the session there, with the cause.
+    checkFrameSize(self, frame.bytes.len) catch return .gives_room_back;
+    if (codec.dispatch.headGivesRoomBack(self.inboundCodec(), frame.bytes) orelse false) return .gives_room_back;
+    // tolerant: a frame that does not decode is refused by the ordinary path, which ends the session with the cause.
+    const body = codec.dispatch.decodeBodyForProfile(self.inboundCodec(), self.inboundProfile(), frame) catch return .gives_room_back;
+    if (model.view.Body.givesRoomBack(body)) return .gives_room_back;
+    return switch (body) {
+        .resolve => .answer,
+        .deliver => |*call| if (deliver_route.resolverCallback(self, call) != null) .answer else .request,
+        else => .request,
     };
 }
 
@@ -93,7 +155,7 @@ fn sendAbortFor(self: *Peer, err: anyerror) void {
     };
 }
 
-pub fn dispatchOwnedFrameInner(self: *Peer, frame_in: foundation.Frame) !void {
+fn dispatchOwnedFrameInner(self: *Peer, frame_in: foundation.Frame) !void {
     checkFrameSize(self, frame_in.bytes().len) catch |err| {
         var frame = frame_in;
         frame.deinit();

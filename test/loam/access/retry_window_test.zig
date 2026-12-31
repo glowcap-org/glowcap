@@ -12,7 +12,10 @@ test "loam receipt window keeps exact outcomes and never reopens expired sequenc
     try std.testing.expectError(error.OperationOutOfOrder, window.lookup(0));
     for (1..3 * Window.capacity + 1) |sequence| {
         try std.testing.expect((try window.lookup(sequence)) == null);
-        try window.append(receipt(sequence));
+        // A full window hands back the receipt it pushed out, the oldest.
+        const pushed_out = try window.append(receipt(sequence));
+        try std.testing.expectEqual(sequence > Window.capacity, pushed_out != null);
+        if (pushed_out) |oldest| try std.testing.expect(oldest.eql(receipt(sequence - Window.capacity)));
         try std.testing.expectEqual(@as(u64, sequence + 1), window.next);
         const kept = @min(sequence, Window.capacity);
         try std.testing.expectEqual(kept, @as(usize, window.count));

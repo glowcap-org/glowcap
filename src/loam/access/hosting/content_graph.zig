@@ -258,6 +258,28 @@ pub const Delta = struct {
     payload: []const u8,
     pages: []const Replacement,
 
+    /// The replacement only drops pages: it writes none and leaves no
+    /// payload longer. `stage` deletes what it drops.
+    pub fn unlinks(self: Delta) !bool {
+        if (!self.keepsNoMore() or self.pages.len == self.prepared.snapshot.pages.len) return false;
+        if (self.payload.len > self.prepared.root.payload.len) return false;
+        for (self.pages) |candidate| switch (candidate) {
+            .keep => {},
+            .update => |update| {
+                const view = try self.prepared.snapshot.page(update.page);
+                if (update.payload.len > view.payload.len) return false;
+            },
+            .write => return false,
+        };
+        return true;
+    }
+
+    /// The graph comes out with no more pages than it had. The store
+    /// counts whether its commit leaves more record bytes.
+    pub fn keepsNoMore(self: Delta) bool {
+        return self.pages.len <= self.prepared.snapshot.pages.len;
+    }
+
     pub fn stage(self: Delta, store: *loam.Store) !void {
         const prepared = self.prepared;
         if (prepared.store != store) return error.ForeignStore;
@@ -287,6 +309,15 @@ pub const Delta = struct {
                 },
             };
             link.* = .{ .target = id };
+        }
+        // A page the replacement leaves out goes in this commit. Only its
+        // graph's root links a page, so nothing is left pointing at it, and
+        // a log that drops a page for each one it writes holds no more.
+        for (prepared.snapshot.pages) |*page| {
+            const kept = for (self.pages) |candidate| {
+                if (selected(candidate) == page.handle()) break true;
+            } else false;
+            if (!kept) try store.remove(page.view.id, page.view.revision);
         }
         const root = prepared.root;
         try store.putCopying(.{ .id = root.id, .revision = 0, .schema = root.schema, .schema_version = root.schema_version, .rooted = root.rooted, .payload = self.payload, .edges = links }, root.revision);

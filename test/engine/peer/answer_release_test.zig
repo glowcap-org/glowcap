@@ -144,3 +144,21 @@ test "a flush sends waiting answer releases on their own" {
     try std.testing.expectEqual(engine.StepOutcome.idle, try peer.step());
     try std.testing.expect(peer.takeOutbound() == null);
 }
+
+test "release seats reserved for calls in flight charge nothing until a release is queued" {
+    const allocator = std.testing.allocator;
+    var peer = peer_fixture.openPeer(allocator);
+    defer peer.deinit();
+    try peer.session_state.registerImport(.from(1));
+    const calls = 64;
+    for (0..calls) |answer| try callWithAnswer(&peer, answer);
+    const before = peer.pending_send_bytes;
+    var seats: [calls]engine.Peer.PendingReservation = undefined;
+    for (&seats) |*seat| seat.* = try peer.reserveAnswerRelease();
+    try std.testing.expectEqual(before, peer.pending_send_bytes);
+    for (seats, 0..) |seat, answer| {
+        const held = peer.pending_send_bytes;
+        peer.publishAnswerRelease(seat, peer.session_state.outboundAnswerTarget(.from(answer)).?);
+        try std.testing.expect(peer.pending_send_bytes > held);
+    }
+}

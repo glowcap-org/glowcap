@@ -127,7 +127,7 @@ fn drain(attachment: *hosting.Attachment, db: *fixture.Engine, boundary: ?[]cons
                     while (true) _ = pause();
                 }
                 work.result = .{ .write = switch (try pending.commit()) {
-                    .committed => .{ .committed = next },
+                    .committed => .{ .committed = .{ .metadata = next } },
                     .unknown => .unknown,
                 } };
             } else try hosting.Worker.run(work, db);

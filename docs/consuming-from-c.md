@@ -162,6 +162,10 @@ the call before you feed anything newer:
 - `GLOWCAP_ERR_INTERNAL`, while `glowcap_host_session_last_abort` finds no
   failure: memory ran out. Wait `GLOWCAP_HOST_MEMORY_RETRY_MS` first.
 
+On a Host with a memory limit, also call `glowcap_host_memory_progress` after
+each action drain and each feed refused for memory, and again within the wait
+it returns. That call is how the Host measures its memory patience.
+
 `GLOWCAP_ERR_CLOSED` says the session has ended, and any failure that
 `glowcap_host_session_last_abort` names ended it. A CLOSE action follows. Drop
 its remaining input, write the output it still has queued, report the transport,

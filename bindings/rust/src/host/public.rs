@@ -16,6 +16,37 @@ pub struct Host {
 	pub(super) shared: Rc<HostShared>,
 }
 
+/// Where a [`Host`] stands against its memory limit ([`Host::memory_standing`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MemoryStanding {
+	/// The Host holds calls that start new work and refuses new sessions.
+	pub refusing: bool,
+	/// Sessions that wait for memory now, with input to read or output to send.
+	pub sessions_held: u32,
+	/// Sessions refused as they opened, since the Host began.
+	pub sessions_refused: u64,
+	/// Sessions ended to give memory back, since the Host began.
+	pub sessions_ended: u64,
+}
+
+/// The bytes that `percent` hundredths of this machine's memory is. On Linux
+/// a control group limit smaller than the machine counts in its place, so a
+/// container reads its own limit. Pass the result to
+/// [`Host::set_memory_limit`] once, when the Host starts. A store's record
+/// cache and what the application allocates are outside a Host's count, so
+/// choose a share that leaves them room. `None` means this system does not
+/// say how much memory it has.
+pub fn machine_memory_share(percent: u32) -> Result<Option<u64>> {
+	let mut bytes = 0;
+	// SAFETY: the percent is an integer passed by value, and the out-parameter is a local the callee writes.
+	let code = unsafe { ffi::glowcap_host_machine_memory_share(percent, &mut bytes) };
+	if code == crate::sys::ERR_NOT_FOUND {
+		return Ok(None);
+	}
+	check_host(code)?;
+	Ok(Some(bytes))
+}
+
 /// Identity authority for a listening Host.
 ///
 /// A seed restores the Host's durable identity without retaining an existing
@@ -195,6 +226,111 @@ impl Host {
 				max_chunk_bytes,
 			)
 		})
+	}
+
+	/// Limit the memory this Host allocates, or remove the limit with `None`.
+	/// Near its limit the Host holds each call a partner sends until there is
+	/// room, and still reads the releases and answers ahead of one. A limit too small for the
+	/// room the Host keeps to free memory is refused, and so is one below
+	/// what the Host holds now. When a partner's input stays refused, the
+	/// Host ends the session that holds the most memory.
+	pub fn set_memory_limit(&self, limit_bytes: Option<core::num::NonZeroU64>) -> Result<()> {
+		self.shared.guard_handle()?;
+		let limit = limit_bytes.map_or(0, core::num::NonZeroU64::get);
+		// SAFETY: `self.shared.raw()` is the `GlowcapHost` handle owned by this Host's `HostShared`, released only when
+		// the Host closes, and `guard_handle` above proved it non-null; the limit is an integer passed by value.
+		check_host(unsafe { ffi::glowcap_host_set_memory_limit(self.shared.raw(), limit) })?;
+		// Room is progress for input the Host held, and no caller waits on it.
+		self.shared.kick_committed();
+		Ok(())
+	}
+
+	/// Set how long a partner's input may stay refused for memory before the
+	/// Host ends the session that holds the most. The default is five
+	/// seconds. A long wait keeps every session and serves calls late. A
+	/// short one ends a session sooner, so the others are served sooner. A
+	/// wait of zero, or one that is not a whole number of milliseconds, is
+	/// refused. A change applies to input that already waits.
+	pub fn set_memory_patience(&self, patience: core::time::Duration) -> Result<()> {
+		self.shared.guard_handle()?;
+		let whole = patience.subsec_nanos().is_multiple_of(1_000_000);
+		let patience_ms = u32::try_from(patience.as_millis())
+			.ok()
+			.filter(|_| whole)
+			.ok_or_else(|| {
+				Error::with_detail(
+					sys::ERR_INVALID_ARGUMENT,
+					"memory patience is a positive whole number of milliseconds that fits u32".to_string(),
+				)
+			})?;
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
+		// integer passed by value.
+		check_host(unsafe { ffi::glowcap_host_set_memory_patience(self.shared.raw(), patience_ms) })
+	}
+
+	/// Set how many bytes a session may hold and still have its new calls
+	/// read while the Host refuses new work for memory. Such a call is read
+	/// when it and a reply as large as a frame fit below the room the Host
+	/// keeps for work that frees memory, so one session that fills the Host
+	/// does not make a quiet one wait. Input a session has waiting does not
+	/// count. The default of zero gives no session that room.
+	pub fn set_memory_session_floor(&self, floor_bytes: u32) -> Result<()> {
+		self.shared.guard_handle()?;
+		// SAFETY: the guard above proved the Host handle is live; the other argument is an
+		// integer passed by value.
+		check_host(unsafe { ffi::glowcap_host_set_memory_session_floor(self.shared.raw(), floor_bytes) })?;
+		// A higher floor is progress for input the Host held, and no caller waits on it.
+		self.shared.kick_committed();
+		Ok(())
+	}
+
+	/// The bytes this Host and its sessions hold now.
+	pub fn memory_allocated(&self) -> Result<u64> {
+		Ok(self.memory()?.0)
+	}
+
+	/// This Host's memory limit, or `None` when it has none.
+	pub fn memory_limit(&self) -> Result<Option<core::num::NonZeroU64>> {
+		Ok(core::num::NonZeroU64::new(self.memory()?.1))
+	}
+
+	/// The least limit [`Host::set_memory_limit`] takes now: what the Host
+	/// has allocated, and no less than the room its largest frame needs.
+	pub fn least_memory_limit(&self) -> Result<u64> {
+		Ok(self.memory()?.2)
+	}
+
+	/// Where this Host stands against its memory limit. glowcap logs none of
+	/// it, so an application reads it to show or record.
+	pub fn memory_standing(&self) -> Result<MemoryStanding> {
+		self.shared.guard_handle()?;
+		let (mut refusing, mut sessions_held, mut sessions_refused, mut sessions_ended) = (0, 0, 0, 0);
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and each
+		// out-parameter is a local the callee writes.
+		check_host(unsafe {
+			ffi::glowcap_host_memory_standing(
+				self.shared.raw(),
+				&mut refusing,
+				&mut sessions_held,
+				&mut sessions_refused,
+				&mut sessions_ended,
+			)
+		})?;
+		Ok(MemoryStanding {
+			refusing: refusing != 0,
+			sessions_held,
+			sessions_refused,
+			sessions_ended,
+		})
+	}
+
+	fn memory(&self) -> Result<(u64, u64, u64)> {
+		self.shared.guard_handle()?;
+		let (mut allocated, mut limit, mut least) = (0, 0, 0);
+		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null, and the
+		// out-parameters are locals the callee writes.
+		check_host(unsafe { ffi::glowcap_host_memory(self.shared.raw(), &mut allocated, &mut limit, &mut least) })?;
+		Ok((allocated, limit, least))
 	}
 
 	/// Give back one occurrence, even after its arrival session closes.

@@ -33,14 +33,22 @@ test "loam SQLite engine refuses a write past its capacity and accepts it after 
     try std.testing.expectError(error.StorageCapacity, refused.put("big", big));
     try std.testing.expectEqual(mebibyte, (try db.inspect()).capacity_bytes);
 
-    try std.testing.expectError(error.InvalidLimits, db.grow(mebibyte));
-    try std.testing.expectError(error.InvalidLimits, db.grow(4 * mebibyte + 1));
-    try db.grow(4 * mebibyte);
+    try db.resize(mebibyte);
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(mebibyte / 2));
+    try std.testing.expectError(error.InvalidLimits, db.resize(4 * mebibyte + 1));
+    try db.resize(4 * mebibyte);
     try putOne(&db, "big", big);
     const grown = try db.inspect();
     try std.testing.expectEqual(4 * mebibyte, grown.capacity_bytes);
     try std.testing.expect(grown.file_bytes >= 2 * mebibyte);
     try std.testing.expectEqual(sqlite.page_bytes, grown.page_bytes);
+    // The store shrinks to a capacity that still holds its file, and no
+    // further.
+    try std.testing.expectError(error.CapacityBelowUse, db.resize(mebibyte));
+    try db.resize(try db.leastCapacity());
+    try db.resize(3 * mebibyte);
+    try std.testing.expectEqual(3 * mebibyte, (try db.inspect()).capacity_bytes);
+    try std.testing.expect(db.sizeAccount().standing().limits.limit <= 3 * mebibyte);
 }
 
 test "loam SQLite engine compacts in place, shrinking the file and keeping every row" {
@@ -95,6 +103,26 @@ test "loam SQLite engine truncates a log a large write grew back to its named si
     try std.testing.expect(restarted.size <= sqlite.log_bytes);
 }
 
+// The engine refuses a write whose cost is more than the disk has room for,
+// so a cost under what SQLite writes would let a write meet a full disk.
+test "loam SQLite engine counts no less for a write than the write adds to the log" {
+    const log_name = sqlite.file_name ++ "-wal";
+    for ([_]usize{ 1, 960, 980, 1000, 1100, 3000, 5000, 100_000, 3 * mebibyte, sqlite.log_bytes + mebibyte }) |len| {
+        var tmp = try fixture.Temp.init();
+        defer tmp.deinit();
+        var db = try create(tmp.path, 16 * mebibyte);
+        defer db.close() catch unreachable;
+        const value = try std.testing.allocator.alloc(u8, len);
+        defer std.testing.allocator.free(value);
+        @memset(value, 0x2b);
+        const before = (try tmp.dir.dir.statFile(std.testing.io, log_name, .{})).size;
+        try putOne(&db, "value", value);
+        const after = (try tmp.dir.dir.statFile(std.testing.io, log_name, .{})).size;
+        try std.testing.expect(after > before);
+        try std.testing.expect(after - before <= sqlite.writeCost("value".len + len));
+    }
+}
+
 test "loam SQLite engine refuses maintenance while a transaction is open and admits it after" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
@@ -102,12 +130,12 @@ test "loam SQLite engine refuses maintenance while a transaction is open and adm
     defer db.close() catch unreachable;
     var read = try db.beginRead();
     try std.testing.expectError(error.Busy, db.inspect());
-    try std.testing.expectError(error.Busy, db.grow(2 * mebibyte));
+    try std.testing.expectError(error.Busy, db.resize(2 * mebibyte));
     try std.testing.expectError(error.Busy, db.compact());
     read.end();
     var write = try db.beginWrite();
     try std.testing.expectError(error.Busy, db.compact());
     write.abort();
     try db.compact();
-    try db.grow(2 * mebibyte);
+    try db.resize(2 * mebibyte);
 }

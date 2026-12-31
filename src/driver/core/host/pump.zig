@@ -36,6 +36,7 @@ pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
 pub const condemnDeferred = pump_condemn.condemnDeferred;
+pub const finishCancellation = pump_condemn.finishCancellation;
 pub const condemnExhausted = pump_condemn.condemnExhausted;
 pub const condemnUnsealed = pump_condemn.condemnUnsealed;
 pub const endSession = pump_condemn.endSession;

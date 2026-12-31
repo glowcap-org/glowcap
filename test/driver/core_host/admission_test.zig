@@ -51,12 +51,12 @@ const TaggedRow = harness.TaggedRow;
 const PublicationProbe = harness.PublicationProbe;
 
 test "Host aggregate footprint and supported verb shapes stay within their budgets" {
-    try std.testing.expect(Host.InitError == error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater });
+    try std.testing.expect(Host.InitError == error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryPatience, InvalidMemoryLimit });
     try std.testing.expect(Host.RuntimeAdoptionError == error{ WrongThread, ReenteredHost, HostClosing, HostNotQuiescent });
     try std.testing.expectEqual(@as(usize, 4), @typeInfo(Host.LifecyclePhase).@"enum".field_names.len);
-    try std.testing.expectEqual(@as(usize, 12), @typeInfo(Host.Options).@"struct".field_names.len);
+    try std.testing.expectEqual(@as(usize, 14), @typeInfo(Host.Options).@"struct".field_names.len);
 
-    const set_session_limits: *const fn (*Host, ?usize, ?usize, ?usize, ?u32, ?usize) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater }!void = &Host.setSessionLimits;
+    const set_session_limits: *const fn (*Host, ?usize, ?usize, ?usize, ?u32, ?usize) error{ ReenteredHost, WrongThread, HostClosing, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryLimit }!void = &Host.setSessionLimits;
     const flush_session: *const fn (*Host, *HostSession) anyerror!void = &Host.flushSession;
     const fetch: *const fn (*Host, *HostSession, []const u8) anyerror!u64 = &Host.fetch;
     const queue_fetch: *const fn (*Host, *HostSession, []const u8) anyerror!u64 = &Host.queueFetch;
@@ -93,8 +93,11 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // One 16-byte dial directory key and 16 bytes for the timer heap
     // header beyond the old cached minimum. Eight bytes count the finishes
     // that began, which orders them against queued operations, and eight count
-    // the actions that left the Node's queue. None of these grows a session.
-    try std.testing.expectEqual(@as(usize, 2992), @sizeOf(Host));
+    // the actions that left the Node's queue. Eight more point at the memory
+    // limit the embedder owns, and the input that waits for it has its own
+    // budget below. None of these grows a session.
+    try std.testing.expectEqual(@as(usize, 64), @sizeOf(@FieldType(Host, "memory_state")));
+    try std.testing.expectEqual(@as(usize, 3072), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }

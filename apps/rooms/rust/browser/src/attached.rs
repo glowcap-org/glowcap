@@ -115,6 +115,7 @@ impl Environment {
 		};
 		let host =
 			Host::from_seed_with_options(prepared.seed(), rooms_glowcap::host_options()).map_err(RuntimeError::from)?;
+		rooms_glowcap::limit_memory(&host, rooms_glowcap::Service::Browser).map_err(RuntimeError::from)?;
 		let sealed_directories = transport::SealedDirectories::default();
 		let runtime = match transport::open(
 			&host,

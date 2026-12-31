@@ -145,6 +145,12 @@ listening, and events through one transport-independent ABI.
   bounded. One partner's backpressure holds back only its own work
   ([ADR-0017](decisions/adr/ADR-0017-outbound-pressure-and-fairness.md)). Every binding sets these limits through
   one versioned options value.
+- **A memory limit.** A Host takes one limit for the memory it allocates, in Zig, C, and each binding, as bytes or as
+  a share of the machine ([limits guide](limits.md)). Near the limit
+  it holds each call a partner sends and still reads the releases and answers ahead of one. A session can be given a
+  floor, and a session that keeps no more than it still has its calls read while there is room for them. When a partner's input stays refused for as
+  long as its memory patience, it ends the session that holds the most memory. A long wait keeps every session and
+  serves calls late, and a short one ends a session sooner. The runtime's sockets and buffers are outside the count.
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval
   instead of failing the loop. The Host reports no runnable work until that retry runs, so a progress loop parks. A
@@ -231,6 +237,8 @@ transactions over SQLite, LMDB, or an in-memory engine.
   ([publications](loam/publications.md)).
 - **Collection** removes unreachable records in bounded batches while the program runs
   ([collection](loam/collection.md)). Applications can schedule it by [record growth](loam/c-and-rust.md#driving-storage-from-c).
+- **A store that adds have filled** still reads, deletes, revokes, and collects, because every engine refuses a write that adds from
+  about three quarters of the store's size ([when a store fills](loam/store.md#when-a-store-fills)).
 - **SQLite** is the default disk engine. It runs the same storage tests and crash tests from Zig, grows its capacity,
   and compacts in place ([SQLite operations](loam/sqlite.md)). It opens from C and Rust through `libglowcap_loam_sqlite`.
 - **LMDB** returns failed disk reads as errors, grows its size limit within a budget, and compacts offline.

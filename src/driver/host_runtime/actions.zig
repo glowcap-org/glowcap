@@ -36,13 +36,17 @@ pub fn writeOutbound(self: *HostRuntime, wire: *Wire) !void {
 
 fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
+    // A wire whose transport lost a write stays open only to read, and what
+    // its session queues since is dropped as the queue was then.
+    if (rl.write_failed) return wire.session.dropQueuedOutput();
     const resident = self.residents.items[rl.index].resident;
     // One batch per drain: the resident sends what this drain staged at once.
     defer resident.flushWrites(rl.conn);
     if (rl.pending != null) {
         if (!try pushPendingResident(resident, rl)) return;
+        wire.session.transport_held_bytes = 0;
     }
-    while (try wire.session.takeTransportOutbound()) |outbound| {
+    while (try takeQueued(wire)) |outbound| {
         // The whole fixed prefix buffer moves as one array, a few word
         // stores, where copying `prefix_len` bytes would call memcpy.
         rl.pending = .{
@@ -51,8 +55,22 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
             .prefix_len = outbound.prefix_len,
             .offset = 0,
         };
+        wire.session.transport_held_bytes = std.math.lossyCast(u32, outbound.payload.bytes().len);
         if (!try pushPendingResident(resident, rl)) return;
+        wire.session.transport_held_bytes = 0;
     }
+}
+
+/// The session's next queued frame, or null when it has none or the Host's
+/// limit has no memory to give it its wire form. That frame stays queued,
+/// and the Host hands the session its flush once there is room
+/// (`Host.wakeHeld`), so the limit fails no write. An allocator that fails
+/// under no limit has no room to wait for, and its failure is returned.
+fn takeQueued(wire: *Wire) !?driver_core.HostSession.TransportOutbound {
+    return wire.session.takeTransportOutbound() catch |err| {
+        if (err == error.OutOfMemory and wire.session.room.awaits_room) return null;
+        return err;
+    };
 }
 
 /// Push a retained frame as far as the resident window allows.
@@ -203,6 +221,15 @@ pub fn attemptWith(
     // Declared after `leaveDriver`, so it runs first on every exit.
     defer if (effect_mode == .operational) reconcileResidentDebt(self);
     const gated = effect_mode == .operational and self.terminal_failure == null;
+    // The Host measures how long input has stayed refused on this clock.
+    // With no input refused it also forgets a refusal nobody will repeat, so
+    // one refused call does not keep new sessions out.
+    if (gated and self.core.memory != null) _ = self.core.progressMemory(self.nowMs());
+    // A refusal inside this drain starts its wait here, so the step that
+    // follows has the time to come back for it.
+    defer if (gated and self.core.memory != null) {
+        _ = self.core.progressMemory(self.nowMs());
+    };
     // Resident debt has its own deadline and runs before the core gate, so a
     // not-due or failed core drain cannot starve it. A callback skips it
     // without renewing, and the next top-level attempt runs it.
@@ -319,7 +346,7 @@ const Exec = struct {
         if (self.effect_mode == .cleanup_only) return;
         const wire = self.runtime.wires.get(peer_handle) orelse return;
         if (wire.closed) return;
-        writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
+        writeOutbound(self.runtime, wire) catch |err| carrier.closeWireForFailedWrite(self.runtime, wire, err);
     }
 
     pub fn close(self: Exec, peer_handle: engine.PeerHandle) !void {

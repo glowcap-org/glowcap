@@ -60,6 +60,14 @@ pub const Port = struct {
         return .{ .allocator = allocator, .peer = peer };
     }
 
+    /// The heap bytes this Port's own tables hold, with each at its
+    /// capacity. The Peer's are counted by `engine.Peer.heldBytes`.
+    pub fn heldBytes(self: *const Port) usize {
+        const held = @TypeOf(self.peer.session_state);
+        return held.heldMapBytes(self.exports) + held.heldMapBytes(self.reverse_exports) +
+            self.far_listeners.entries.capacity * (@sizeOf(engine.OutboundAnswerTarget) + @sizeOf(Listener) + @sizeOf(u32));
+    }
+
     /// Tear down this Port, releasing the export-binding root each projected
     /// actor held (ADR-0014): a session's closure releases exactly the
     /// retains that session held, never the actor itself.

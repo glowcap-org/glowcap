@@ -26,6 +26,9 @@ pub const Store = struct {
     store_batch: ?core.Batch = null,
     store_evaluation: ?core.Batch.Evaluation = null,
     store_result: ?core.Resolution = null,
+    /// Counts storage the embedding supplies. An engine keeps its own account.
+    size: Size = .{},
+    pub const Size = @import("supplied_size.zig");
     /// Validate foreign configuration before a storage open has durable effects.
     /// The core checks schema and cache laws. This profile only bounds its ABI.
     pub fn validateConfiguration(schemas: []const c.GlowcapLoamSchema, limits: c.GlowcapLoamLimits) !void {

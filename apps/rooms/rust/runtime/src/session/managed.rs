@@ -258,7 +258,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		self.state.writer.bind(root, control)
 	}
 	pub async fn initialize(&self) -> Result<()> {
-		self.state.writer.mutate("initialize", &[]).await?;
+		self.state.writer.idempotent("initialize", &[]).await?;
 		self.state
 			.activity
 			.reader(&self.state.writer.host, self.state.platform.clone())?;

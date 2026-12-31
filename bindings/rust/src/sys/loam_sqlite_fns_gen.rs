@@ -36,6 +36,8 @@ unsafe extern "C" {
 	) -> c_int;
 	pub fn glowcap_loam_sqlite_commit(raw: *mut GlowcapLoamSqlite) -> c_int;
 	pub fn glowcap_loam_sqlite_collect(raw: *mut GlowcapLoamSqlite, work_limit: usize) -> c_int;
+	pub fn glowcap_loam_sqlite_resize(raw: *mut GlowcapLoamSqlite, capacity_bytes: usize) -> c_int;
+	pub fn glowcap_loam_sqlite_least_capacity(raw: *mut GlowcapLoamSqlite, out_bytes: *mut usize) -> c_int;
 	pub fn glowcap_loam_sqlite_last_error(buf: *mut c_uchar, len: usize) -> usize;
 	pub fn glowcap_loam_sqlite_clear_last_error();
 	pub fn glowcap_loam_sqlite_archive_fingerprint() -> u64;

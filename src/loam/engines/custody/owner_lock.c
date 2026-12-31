@@ -9,6 +9,9 @@
 #include <string.h>
 #include <errno.h>
 #include <sys/file.h>
+#include <sys/stat.h>
+#include <sys/statvfs.h>
+#include <stdint.h>
 #include <unistd.h>
 
 int loam_owner_lock_canonical_path(const char *path, char *result, size_t capacity) {
@@ -17,6 +20,26 @@ int loam_owner_lock_canonical_path(const char *path, char *result, size_t capaci
     size_t length = strlen(resolved);
     if (length >= capacity) return ENAMETOOLONG;
     memcpy(result, resolved, length + 1);
+    return 0;
+}
+
+/* The bytes an unprivileged writer can still add to the filesystem that
+ * holds the directory. */
+int loam_owner_lock_room(int directory, uint64_t *bytes) {
+    struct statvfs stat;
+    if (fstatvfs(directory, &stat) < 0) return -1;
+    /* A filesystem that reports no blocks at all does not say what it has. */
+    if (stat.f_blocks == 0) return -1;
+    /* Room past what a count can hold is all the room a store can ask for. */
+    if (__builtin_mul_overflow((uint64_t)stat.f_bavail, (uint64_t)stat.f_frsize, bytes)) *bytes = UINT64_MAX;
+    return 0;
+}
+
+/* The size of the file `name` in the directory. */
+int loam_owner_lock_file_bytes(int directory, const char *name, uint64_t *bytes) {
+    struct stat stat;
+    if (fstatat(directory, name, &stat, 0) < 0) return -1;
+    *bytes = (uint64_t)stat.st_size;
     return 0;
 }
 

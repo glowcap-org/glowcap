@@ -19,6 +19,7 @@ with any filter. Pass at most one of these filters:
 | `--ordinary-only` | only the conversation graph, whose rows the performance page charts | `loam-ordinary.txt` |
 | `--tasks-only` | only the Tasks board phases below, on each disk engine | `loam-tasks.txt` |
 | `--scale-only` | only the cold-read scale populations below, with 10 thousand and 1 million stored resources | `loam-scale.txt` |
+| `--disk-fill=<directory>` | a 2 GB store in the directory, filled until an add is refused, then read, deleted from and added to again. It is for a directory on a small disk, runs on LMDB or with `--engine=sqlite`, and takes no `--smoke` | stdout |
 | `--collection-only` | only the collection counts below | stdout |
 
 Filtered reports land in `zig-out/bench-reports/`. With `--tasks-only`,

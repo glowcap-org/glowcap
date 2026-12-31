@@ -60,6 +60,13 @@ async fn execute(owner: Rc<AttachmentInner>, custody: Custody) -> Result<()> {
 					})
 					.await;
 				check(unsafe { ffi::glowcap_loam_work_finish(raw, terminal.outcome) })?;
+				if kind == 1 {
+					let store = &owner.store;
+					store
+						.backend
+						.measure_after_write(store.store, terminal.outcome == 3)
+						.await;
+				}
 				Ok((custody, kind, terminal))
 			})
 			.await?;

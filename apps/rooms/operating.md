@@ -253,19 +253,19 @@ An older service cannot read those registrations. Keep a copy of the state
 directory from before the upgrade if you need to roll back.
 
 **If the shared session reports `StorageCapacity`**, keep the saved workspace
-in your browser. Ask the operator to check free space on the session host
-and restart the session service with its existing state directory. Wait for
+in your browser. Ask the operator to restart the session service with its existing state
+directory, which collects what nothing reaches, and to check free space on its host. Wait for
 the service to be ready, then reload the page. If it still refuses writes,
 keep the entire directory intact for inspection.
 
-A session can fill its <!-- value rust/services/src/session/peer.rs SESSION_CAPACITY_BYTES bytes -->512 MiB<!-- /value --> SQLite database even when the host has room.
+A session's SQLite database has a size of <!-- value rust/services/src/session/peer.rs SESSION_CAPACITY_BYTES bytes -->512 MiB<!-- /value -->, whatever room the host has.
+Once it holds about three quarters of that, it refuses writes that add and still deletes and collects.
+
 On startup, a session with at least <!-- value rust/runtime/src/session/managed/profile.rs COLLECTION_GROWTH_BYTES bytes -->8 MiB<!-- /value --> of records runs
 [Loam collection](../../docs/loam/collection.md) before it accepts connections.
-The collector can use up to <!-- value rust/platform/src/storage/session.rs RECOVERY_RESERVE bytes -->8 MiB<!-- /value --> beyond the usual limit to mark records it
-must keep. The session reopens requesting the usual limit. SQLite cannot lower the
-page limit below the existing file size, so pages added during recovery
-remain reusable. Repeated restarts request at most the usual limit and that
-reserve together.
+A database already at its full size has no room to mark the records it must keep, so the collector
+can use up to <!-- value rust/platform/src/storage/session.rs RECOVERY_RESERVE bytes -->8 MiB<!-- /value --> beyond the usual limit. The session reopens requesting the usual limit, and
+SQLite cannot lower the page limit below the existing file size, so pages added during recovery remain reusable. Repeated restarts request at most the usual limit and that reserve together.
 
 The service prints a line when this collection begins, and it can take
 minutes on a large database. If the collection fails, the service prints the
@@ -273,7 +273,7 @@ cause, starts anyway and collects while it runs. A stop signal during this
 collection takes effect after the batch in progress, and the next start
 collects again.
 
-While the session runs, each <!-- value rust/runtime/src/session/managed/profile.rs COLLECTION_GROWTH_BYTES bytes -->8 MiB<!-- /value --> of record growth starts another cycle
+While the session runs, each <!-- value rust/runtime/src/session/managed/profile.rs COLLECTION_GROWTH_BYTES bytes -->8 MiB<!-- /value --> of record growth, or a write refused for room, starts another cycle
 in small batches.
 
 Browser sessions count records from previous visits and collect in the

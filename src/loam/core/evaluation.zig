@@ -4,6 +4,7 @@ const records = @import("loam_records");
 const tx = @import("transaction.zig");
 const names = @import("names.zig");
 const collection = @import("collection.zig");
+const size = @import("size.zig");
 
 /// The immutable batch and its bytes stay at stable addresses until evaluation
 /// retires. Only get and next may return RecordUnloaded. Writes must synchronously consume
@@ -19,6 +20,15 @@ pub const Evaluation = struct {
     batch: *const tx.Batch,
     phase: enum { metadata, change, previous, edges, account, writes, index, name, source, barrier, collect, finish, done, failed } = .metadata,
     next: tx.Metadata = undefined,
+    /// The records the store held before the batch.
+    held_objects: u64 = undefined,
+    /// The batch took a name the store did not have.
+    named: bool = false,
+    /// The bytes that count as the store's size in the records the batch
+    /// wrote, and in the records it replaced or deleted. `counted` says
+    /// which bytes those are.
+    written: u64 = 0,
+    gone: u64 = 0,
     index: usize = 0,
     view: ?records.View = null,
     edge_cursor: usize = 0,
@@ -31,6 +41,23 @@ pub const Evaluation = struct {
 
     pub fn init(batch: *const tx.Batch) Evaluation {
         return .{ .batch = batch };
+    }
+
+    /// What the finished batch did to the size of the store. A batch that
+    /// leaves the store no more records and no more counted bytes than it
+    /// held shrinks it, whatever it wrote, unless it took a new name. Each
+    /// record has a key the record bytes leave out, and the store keeps a
+    /// name's row for good, so a batch with more of either adds.
+    pub fn kind(self: *const Evaluation) size.Kind {
+        std.debug.assert(self.phase == .done);
+        if (self.batch.collection != null) return .collects;
+        const more_bytes = self.written > self.gone;
+        if (!more_bytes and self.next.objects <= self.held_objects and !self.named) return .shrinks;
+        return switch (self.batch.removal) {
+            .none => .adds,
+            .net => if (more_bytes or self.named) .adds else .removes,
+            .declared => .removes,
+        };
     }
 
     pub fn advance(self: *Evaluation, kv: anytype) !tx.Metadata {
@@ -60,6 +87,7 @@ pub const Evaluation = struct {
                     .gt => return error.InvalidBatch,
                 };
                 self.next = old;
+                self.held_objects = old.objects;
                 if (batch.restart_collection) self.next.collection = .{ .phase = .clearing };
                 self.next.revision = try std.math.add(u64, old.revision, 1);
                 self.phase = .change;
@@ -87,20 +115,26 @@ pub const Evaluation = struct {
                 if (try kv.get(&change.id.key())) |bytes| {
                     const old = try records.View.decode(bytes, batch.limits, batch.schemas);
                     if (!old.id.eql(change.id) or old.revision > batch.ticket.revision) return error.Corrupt;
-                    if (change.expected == null or old.revision != change.expected.?) return error.RevisionConflict;
+                    if (!change.any_revision and (change.expected == null or old.revision != change.expected.?)) return error.RevisionConflict;
                     if (self.view) |replacement| {
                         if (!std.meta.eql(try names.of(old, batch.schemas), try names.of(replacement, batch.schemas))) return error.NameChanged;
                     }
                     if (change.staged == null and old.rooted) return error.Rooted;
-                    if (self.view) |replacement| self.introduced = introducedEdges(old, replacement);
+                    if (self.view) |replacement| {
+                        self.introduced = introducedEdges(old, replacement);
+                    }
+                    self.gone += try counted(old, bytes.len, batch.schemas);
                     self.next.record_bytes = std.math.sub(u64, self.next.record_bytes, bytes.len) catch return error.Corrupt;
                     self.next.objects = std.math.sub(u64, self.next.objects, 1) catch return error.Corrupt;
                     self.next.roots = std.math.sub(u64, self.next.roots, @intFromBool(old.rooted)) catch return error.Corrupt;
-                } else if (change.expected != null or change.staged == null) return error.Gone else if (self.view) |created| {
+                } else if (change.expected != null or change.staged == null) {
+                    return error.Gone;
+                } else if (self.view) |created| {
                     self.introduced.setRangeValue(.{ .start = 0, .end = created.edge_count }, true);
                 }
                 if (self.view) |view| {
                     if (!view.id.eql(change.id) or view.revision != self.next.revision) return error.Corrupt;
+                    self.written += try counted(view, change.staged.?.bytes.len, batch.schemas);
                     if (change.expected == null and change.id.incarnation != self.next.incarnation) return error.StaleWriter;
                 }
                 self.edge_cursor = 0;
@@ -149,7 +183,9 @@ pub const Evaluation = struct {
                 self.phase = .name;
             },
             .name => {
-                if (self.view) |view| try names.install(kv, view, batch.schemas);
+                if (self.view) |view| if (try names.install(kv, view, batch.schemas)) {
+                    self.named = true;
+                };
                 self.phase = .source;
             },
             .source => {
@@ -204,6 +240,15 @@ fn verifyEdge(self: *Evaluation, kv: anytype, target: records.ObjectId, introduc
 }
 
 const EdgeSet = std.bit_set.Static(records.Limits.max_edges_bound);
+
+/// The bytes of a record that count when the store asks whether a batch left
+/// it more to hold. The revision in a record is the store's own, so a batch
+/// that writes a record again as it was holds no more at any revision. A
+/// tracking record counts for nothing: see `records.Schema.tracking`.
+fn counted(view: records.View, len: usize, schemas: []const records.Schema) !u64 {
+    if ((try records.findSchema(schemas, view.schema, view.schema_version)).tracking) return 0;
+    return len - std.fmt.count("{d}", .{view.revision});
+}
 
 /// Walk the previous targets in order. One wrap covers an insertion or
 /// rotation. On a second wrap, index the old record while it is borrowed.

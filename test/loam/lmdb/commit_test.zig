@@ -34,7 +34,7 @@ test "LMDB uncertain completion fences the adapter and reopen observes the commi
         } else |err| try std.testing.expectEqual(error.ReopenRequired, err);
         try std.testing.expectError(error.ReopenRequired, db.beginWrite());
         try std.testing.expectError(error.ReopenRequired, db.inspect());
-        try std.testing.expectError(error.ReopenRequired, db.grow(512 * 1024 * 1024));
+        try std.testing.expectError(error.ReopenRequired, db.resize(512 * 1024 * 1024));
         try std.testing.expectError(error.ReopenRequired, db.beginCompaction());
         try std.testing.expect((try snapshot.get("uncertain")) == null);
         try std.testing.expectError(error.Busy, db.close());
@@ -83,7 +83,7 @@ test "a commit that runs out of map is refused and the engine accepts a smaller 
         try std.testing.expectEqualStrings("still one", (try read.get("a")).?);
     }
 
-    try db.grow(full.map_bytes + 64 * full.page_bytes);
+    try db.resize(core.backend.min_capacity_bytes);
     var retry = try db.beginWrite();
     defer retry.abort();
     try retry.put("b", "two");

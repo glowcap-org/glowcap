@@ -47,12 +47,16 @@ fn rootFor(role: u8, shard: usize) [32]u8 {
 
 /// A shard's Host admits exactly the sessions the coordinator assigns it, so
 /// the run measures the session cap at the bound a service would set.
-fn initHost(allocator: std.mem.Allocator, role: u8, shard: usize, max_sessions: usize) !Host {
-    return Host.init(allocator, rootFor(role, 0), rootFor(role, shard + 1), .{
+fn hostOptions(max_sessions: usize) Host.Options {
+    return .{
         .thread_policy = driver.checked_threads,
         .limits = .{ .max_frame_bytes = frame_cap },
         .max_sessions = max_sessions,
-    });
+    };
+}
+
+fn initHost(allocator: std.mem.Allocator, role: u8, shard: usize, max_sessions: usize) !Host {
+    return Host.init(allocator, rootFor(role, 0), rootFor(role, shard + 1), hostOptions(max_sessions));
 }
 
 fn shardQuota(total: usize, shards: usize, shard: usize) usize {
@@ -73,6 +77,9 @@ const ServerShared = struct {
 /// One `HostRuntime` over its own Host and TCP completion resident. Every
 /// shard shares the Host identity, as one service spread across cores would.
 const ServerShard = struct {
+    /// The count the Host allocates through when the run measures it. It
+    /// refuses nothing, so the run reports what a memory limit would count.
+    memory: glowcap.foundation.pressure.Allocator,
     host: Host,
     resident: TcpResident,
     runtime: driver.HostRuntime,
@@ -103,8 +110,13 @@ const ServerShard = struct {
         shared: *ServerShared,
         shard: usize,
         quota: usize,
+        counted: bool,
     ) !void {
-        self.host = try initHost(allocator, 0x53, shard, quota);
+        self.memory = .counting(allocator);
+        self.host = if (counted)
+            try Host.initLimited(&self.memory, rootFor(0x53, 0), rootFor(0x53, shard + 1), hostOptions(quota))
+        else
+            try initHost(allocator, 0x53, shard, quota);
         errdefer self.host.deinit();
         self.shared = shared;
         self.loop_error = null;
@@ -371,7 +383,7 @@ const ClientShard = struct {
     }
 };
 
-pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_count: usize) !void {
+pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_count: usize, counted: bool) !void {
     if (total == 0 or shard_count == 0 or shard_count > total) return error.InvalidLiveShape;
     var threaded = std.Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -387,8 +399,11 @@ pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_c
     var initialized: usize = 0;
     errdefer for (shards[0..initialized]) |*shard| shard.deinit();
     while (initialized < shard_count) : (initialized += 1) {
-        try shards[initialized].init(allocator, worker_io, &shared, initialized, shardQuota(total, shard_count, initialized));
+        try shards[initialized].init(allocator, worker_io, &shared, initialized, shardQuota(total, shard_count, initialized), counted);
     }
+    // What the Hosts hold before any session, which is not a session's cost.
+    var base_bytes: u64 = 0;
+    for (shards) |*shard| base_bytes += shard.memory.allocated();
     var started: usize = 0;
     errdefer {
         shared.stop.store(true, .release);
@@ -415,6 +430,12 @@ pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_c
     started = 0;
     for (shards) |*shard| if (shard.loop_error) |err| return err;
     if (opened_before_stop != total) return error.LiveConnectShortfall;
+    if (counted) {
+        var bytes: u64 = 0;
+        for (shards) |*shard| bytes += shard.memory.allocated();
+        try stdout.interface.print("COUNTED {d}\n", .{bytes - base_bytes});
+        try stdout.interface.flush();
+    }
     for (shards) |*shard| shard.deinit();
     initialized = 0;
 }

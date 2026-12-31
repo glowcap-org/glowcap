@@ -266,3 +266,9 @@ export function execute(owner, write, step) {
 		}
 	});
 }
+
+/** The origin's usage and quota in bytes, or null where the browser does not say. */
+export async function estimate() {
+	const figures = await globalThis.navigator?.storage?.estimate?.();
+	return figures?.usage == null || figures.quota == null ? null : [figures.usage, figures.quota];
+}

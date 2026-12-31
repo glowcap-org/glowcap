@@ -241,6 +241,122 @@ test "loam batch fetches only the strong targets a rewrite introduces" {
     });
 }
 
+test "loam batch that takes a new name adds to the store however small its records" {
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfReplacing(7, .none, 1, false));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, .none, 1, false));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(8, .declared, 1, false));
+    // A named batch is no net removal, and one with more records and fewer
+    // bytes is.
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(8, .net, 1, false));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(7, .net, 2, false));
+    // More record bytes are an add unless the writer declared the removal.
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, .net, 2, true));
+    try std.testing.expectEqual(core.size.Kind.removes, try kindOfReplacing(7, .declared, 2, true));
+}
+
+test "loam batch that leaves more records adds to the store however small they are" {
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfReplacing(7, .none, 2, false));
+}
+
+test "loam batch that writes a record again shrinks, though its revision is longer" {
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewriting("the same payload", 9, 10));
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewriting("the same payload!", 9, 10));
+    // A staged revision shorter than the stored one is refused.
+    try std.testing.expectError(error.Corrupt, kindOfRewriting("the same payload", 10, 9));
+}
+
+test "loam batch counts no bytes of a tracking record" {
+    try std.testing.expectEqual(core.size.Kind.adds, try kindOfRewritingAs(7, "a longer payload than it was", 9, 10));
+    try std.testing.expectEqual(core.size.Kind.shrinks, try kindOfRewritingAs(9, "a longer payload than it was", 9, 10));
+}
+
+test "loam batch deletes a record its writer owns at any revision, and refuses one that is gone" {
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const owned: core.Record = .{ .id = object(1), .revision = 3, .schema = 7, .payload = "written once" };
+    const bytes = try owned.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(bytes);
+    try kv.put(&owned.id.key(), bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 1, .roots = 0, .record_bytes = bytes.len };
+    try kv.put("m", &old.encode());
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = null, .staged = null, .any_revision = true }};
+    var submitted = batch(&changes);
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    const next = try advance(&cursor, &kv);
+    try std.testing.expectEqual(@as(u64, 0), next.objects);
+    try std.testing.expectEqual(@as(u64, 0), next.record_bytes);
+    try std.testing.expectEqual(core.size.Kind.shrinks, cursor.kind());
+    const absent = [_]core.Mutation{.{ .id = object(2), .expected = null, .staged = null, .any_revision = true }};
+    var empty: Kv = .{};
+    defer empty.deinit();
+    const none: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 0, .roots = 0, .record_bytes = 0 };
+    try empty.put("m", &none.encode());
+    submitted = batch(&absent);
+    var gone = core.Batch.Evaluation.init(&submitted);
+    try std.testing.expectError(error.Gone, advance(&gone, &empty));
+}
+
+fn kindOfRewriting(payload: []const u8, from: u64, to: u64) !core.size.Kind {
+    return kindOfRewritingAs(7, payload, from, to);
+}
+
+/// The kind of a batch that replaces a record of `schema` written at
+/// revision `from` with `payload` at revision `to`. Schema 9 is a tracking
+/// schema.
+fn kindOfRewritingAs(schema: u64, payload: []const u8, from: u64, to: u64) !core.size.Kind {
+    const tracked = [_]core.Schema{
+        .{ .id = 7, .version = 1, .max_payload = 256, .max_edges = 8 },
+        .{ .id = 9, .version = 1, .max_payload = 256, .max_edges = 8, .tracking = true },
+    };
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const previous: core.Record = .{ .id = object(1), .revision = from, .schema = schema, .payload = "the same payload" };
+    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &tracked);
+    defer gpa.free(old_bytes);
+    try kv.put(&previous.id.key(), old_bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = from, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
+    try kv.put("m", &old.encode());
+    const record: core.Record = .{ .id = object(1), .revision = to, .schema = schema, .payload = payload };
+    const bytes = try record.encodeAlloc(gpa, f.limits.records, &tracked);
+    defer gpa.free(bytes);
+    const changes = [_]core.Mutation{.{ .id = object(1), .expected = from, .staged = try .decode(bytes, f.limits.records, &tracked) }};
+    var submitted = batch(&changes);
+    submitted.schemas = &tracked;
+    submitted.ticket.revision = from;
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    _ = try advance(&cursor, &kv);
+    return cursor.kind();
+}
+
+const grown_payload = @as([256]u8, @splat('x'));
+
+/// The kind of a batch that deletes one record and creates `count` smaller
+/// ones of `schema`, whose records are named when it is 8. Together they
+/// hold fewer record bytes than the one deleted, or more when `grown`.
+fn kindOfReplacing(schema: u64, removal: core.Batch.Removal, count: usize, grown: bool) !core.size.Kind {
+    var kv: Kv = .{};
+    defer kv.deinit();
+    const previous: core.Record = .{ .id = object(1), .revision = 5, .schema = 7, .payload = "a payload longer than both of the records that replace it, with their headers and all that they carry besides" };
+    const old_bytes = try previous.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(old_bytes);
+    try kv.put(&previous.id.key(), old_bytes);
+    const old: core.Metadata = .{ .store = f.id, .incarnation = 1, .revision = 5, .objects = 1, .roots = 0, .record_bytes = old_bytes.len };
+    try kv.put("m", &old.encode());
+    const record: core.Record = .{ .id = object(2), .revision = 6, .schema = schema, .payload = if (grown) &grown_payload else "sixteen byte name"[0..16] };
+    const bytes = try record.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(bytes);
+    const second: core.Record = .{ .id = object(3), .revision = 6, .schema = schema, .payload = "" };
+    const second_bytes = try second.encodeAlloc(gpa, f.limits.records, &schemas);
+    defer gpa.free(second_bytes);
+    try std.testing.expectEqual(!grown, bytes.len + second_bytes.len < old_bytes.len);
+    const changes = [_]core.Mutation{ .{ .id = object(1), .expected = 5, .staged = null }, .{ .id = object(2), .expected = null, .staged = try staged(bytes) }, .{ .id = object(3), .expected = null, .staged = try staged(second_bytes) } };
+    var submitted = batch(changes[0 .. 1 + count]);
+    submitted.removal = removal;
+    var cursor = core.Batch.Evaluation.init(&submitted);
+    _ = try advance(&cursor, &kv);
+    return cursor.kind();
+}
+
 fn checkRewrite(before: []const core.Edge, after: []const core.Edge) !void {
     var kv: Kv = .{};
     defer kv.deinit();

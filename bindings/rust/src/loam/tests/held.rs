@@ -99,6 +99,12 @@ impl Executor for Held {
 	fn collect(&self, work_limit: usize) -> i32 {
 		self.inner.collect(work_limit)
 	}
+	fn resize(&self, capacity_bytes: usize) -> i32 {
+		self.inner.resize(capacity_bytes)
+	}
+	fn least_capacity(&self, out_bytes: &mut usize) -> i32 {
+		self.inner.least_capacity(out_bytes)
+	}
 	fn recover(&self) -> i32 {
 		self.inner.recover()
 	}

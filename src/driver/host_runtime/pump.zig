@@ -193,7 +193,9 @@ fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
     // The sweep returns to a deferred read of an unattended wire only after
     // the resident's closed edge.
     const revisited = wire.attended or wire.link.resident_closed;
-    if (open and revisited and wire.link.pending == null and session.owesDrive()) {
+    // A frame the Host had no memory to give its wire form is still owed,
+    // and waits for room within the time the close has.
+    if (revisited and wire.link.pending == null and (open and session.owesDrive() or session.room.awaits_room)) {
         carrier.armEndOfStreamDeadline(self, wire);
         wire.link.read_deferred = true;
         Internal.listHeldInput(self, wire);

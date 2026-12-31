@@ -8,6 +8,7 @@ const residency = @import("residency.zig");
 const collection = @import("collection.zig");
 const retention = @import("retention.zig");
 const custody = @import("collection_custody.zig");
+const Schedule = @import("schedule.zig").Schedule;
 
 pub const Store = struct {
     allocator: std.mem.Allocator,
@@ -17,6 +18,8 @@ pub const Store = struct {
     collection_work: ?collection.Request = null,
     collector: ?custody.Custody = null,
     restart_collection: bool = false,
+    /// What the writer declared the staged batch removes.
+    removal: transaction.Batch.Removal = .none,
     /// Each staged row keeps the view decoded when it was staged, so composing
     /// onto it and evaluating the batch never re-validate the envelope and its
     /// checksum.
@@ -32,6 +35,30 @@ pub const Store = struct {
     /// the store can tell that nothing it checked has moved, without reading
     /// any of it back. Every assignment to those fields advances it.
     state_generation: u64 = 0,
+    /// Counts each event that could have left a record unreachable: a
+    /// committed batch that is no collection step, and the end of a lease, a
+    /// pending read or a retention that a collection cycle kept as a root. A
+    /// collection that began at the current count has nothing new to find.
+    could_orphan: u64 = 0,
+    /// Counts each write, other than a collection step, that the engine
+    /// refused for room. Whoever schedules collection for this store reads
+    /// it, whichever attachment made the write.
+    refused_for_room: u64 = 0,
+    /// The engine's last answer to a write said the store is near its soft
+    /// limit: a commit reported it, or the write was refused for room.
+    near_full: bool = false,
+    /// Where the last commit left the store against its size limits. Null
+    /// until a commit of this opening says, and under an executor that
+    /// keeps no size account.
+    size: ?@import("size.zig").Standing = null,
+    /// The collection one attachment scheduled for this store. One does at
+    /// a time, because a schedule counts growth and refusals from its own
+    /// last cycle.
+    schedule: ?Schedule = null,
+    /// The newest read or lease, and the newest retention, when the last
+    /// collection cycle ended. A holder that began later kept nothing from
+    /// that cycle.
+    cycle_end: struct { reads: u64 = 0, retentions: u64 = 0 } = .{},
     limits: Limits,
     sequence: u64 = 0,
     object_sequence: u64 = 0,
@@ -127,13 +154,22 @@ pub const Store = struct {
         return self.cache.acquireAhead(self.metadata, id, self.collectionCustody());
     }
 
+    /// A holder that began at `sequence` ends. It kept its record from a
+    /// collection cycle if one is running or it began before the last one
+    /// ended, at `cycle_end`.
+    fn holderEnded(self: *Store, sequence: u64, cycle_end: u64) void {
+        if (self.collector != null or sequence <= cycle_end) self.could_orphan +%= 1;
+    }
+
     pub fn completeRead(self: *Store, ticket: transaction.Ticket, result: residency.ReadResult) !void {
+        self.holderEnded(ticket.sequence, self.cycle_end.reads);
         if (self.phase == .uncertain) try self.cache.cancel(ticket);
         return self.cache.complete(self.metadata, ticket, result);
     }
 
     pub fn cancelRead(self: *Store, ticket: transaction.Ticket) !void {
         try self.cache.cancel(ticket);
+        self.holderEnded(ticket.sequence, self.cycle_end.reads);
     }
 
     /// The returned view borrows until release. It is a data snapshot, never
@@ -145,6 +181,7 @@ pub const Store = struct {
 
     pub fn release(self: *Store, lease: residency.Lease) !void {
         try self.cache.release(self.metadata, lease);
+        self.holderEnded(lease.sequence, self.cycle_end.reads);
     }
 
     /// Require a lease acquired at the current installed snapshot. Historical
@@ -322,6 +359,36 @@ pub const Store = struct {
         self.state_generation +%= 1;
     }
 
+    /// Stage deletion of a non-root record at whatever revision it holds.
+    /// It is for a record one other record alone links, written once, when
+    /// the batch also rewrites that record without the link. That rewrite's
+    /// expected revision is what holds the batch to the state its writer
+    /// read. A row that is gone refuses `error.Gone` at commit.
+    pub fn removeOwned(self: *Store, id: records.ObjectId) !void {
+        const at = try self.admit(id);
+        self.changes[self.count] = .{ .id = id, .expected = null, .staged = null, .any_revision = true };
+        self.insertOrder(at);
+        self.state_generation +%= 1;
+    }
+
+    /// Declare that the batch being staged removes data, though the records
+    /// it writes may hold more bytes than before. A revoke is one: it
+    /// rewrites a capability and adds to its history. A store that adds have
+    /// filled still accepts such a batch, in room kept for removals.
+    pub fn declareRemoval(self: *Store) !void {
+        if (self.phase != .staging) return error.WrongPhase;
+        self.removal = .declared;
+    }
+
+    /// Declare that the batch being staged removes data if it leaves the
+    /// store no more counted bytes than it held, though it adds a record. A
+    /// call that cuts content and journals the cut is one. The store counts
+    /// the bytes, so a batch that writes more content than it cuts is an add.
+    pub fn declareNetRemoval(self: *Store) !void {
+        if (self.phase != .staging) return error.WrongPhase;
+        if (self.removal == .none) self.removal = .net;
+    }
+
     pub fn prepare(self: *Store) !transaction.Ticket {
         if (self.phase != .staging or self.count == 0) return error.WrongPhase;
         self.sortChanges();
@@ -354,8 +421,18 @@ pub const Store = struct {
                 self.phase = .uncertain;
                 self.state_generation +%= 1;
             },
-            .unchanged => self.discard(),
-            .committed => |meta| try self.install(meta),
+            .unchanged => |err| {
+                if (err == error.StorageCapacity) {
+                    self.near_full = true;
+                    if (self.collection_work == null) self.refused_for_room +%= 1;
+                }
+                self.discard();
+            },
+            .committed => |committed| {
+                try self.install(committed.metadata);
+                self.size = committed.size orelse self.size;
+                self.near_full = if (committed.size) |size| size.nearFull() else false;
+            },
         }
     }
 
@@ -402,6 +479,7 @@ pub const Store = struct {
             .schemas = self.cache.schemas,
             .collection = self.collection_work,
             .restart_collection = self.restart_collection,
+            .removal = self.removal,
         };
     }
 
@@ -413,13 +491,28 @@ pub const Store = struct {
         self.cache.install(self.metadata, meta, self.batch(), self.collection_work != null);
         self.metadata = meta;
         self.restart_collection = false;
-        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len);
+        if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len) else self.could_orphan +%= 1;
         if (self.retain_committed) for (self.changes[0..self.count]) |*change| {
             if (change.staged) |staged| {
                 if (self.cache.adoptCommitted(meta, change.id, staged.bytes)) change.staged = null;
             }
         };
         self.discard();
+    }
+
+    /// What a collection schedule reads.
+    pub fn facts(self: *const Store) Schedule.Facts {
+        const phase = self.metadata.collection.phase;
+        return .{
+            .revision = self.metadata.revision,
+            .record_bytes = self.metadata.record_bytes,
+            .refused_for_room = self.refused_for_room,
+            .near_full = self.near_full,
+            .could_orphan = self.could_orphan,
+            .running = phase != .idle,
+            .reclaimed = self.metadata.collection.reclaimed_objects,
+            .traces = phase == .idle or phase == .clearing or self.restart_collection,
+        };
     }
 
     /// A suspended scheduler cannot drain a journal. Stop charging readers
@@ -434,6 +527,7 @@ pub const Store = struct {
         if (self.collector) |*work| {
             work.deinit();
             self.collector = null;
+            self.cycle_end = .{ .reads = self.cache.next, .retentions = self.retentions.sequence };
         }
     }
 
@@ -448,6 +542,7 @@ pub const Store = struct {
         self.state_generation +%= 1;
         self.ticket = null;
         self.retain_committed = false;
+        self.removal = .none;
         self.phase = .idle;
     }
 
@@ -466,6 +561,7 @@ pub const Store = struct {
 
     pub fn releaseRetention(self: *Store, token: retention.Retention) !void {
         try self.retentions.release(self.metadata, token);
+        self.holderEnded(token.sequence, self.cycle_end.retentions);
     }
 
     /// Prepare a bounded tracing batch. Execute and settle it through the

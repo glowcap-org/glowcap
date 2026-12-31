@@ -43,6 +43,8 @@ pub fn register(
         .{ .name = "glowcap-ex-05-call-a-remote-method", .path = "examples/zig/05_call_a_remote_method.zig" },
         .{ .name = "glowcap-ex-06-pipeline-and-attenuate", .path = "examples/zig/06_pipeline_and_attenuate.zig" },
         .{ .name = "glowcap-ex-07-durable-card", .path = "examples/zig/07_durable_card.zig", .store = true },
+        .{ .name = "glowcap-ex-08-two-limits", .path = "examples/zig/08_two_limits.zig", .store = true },
+        .{ .name = "glowcap-ex-09-log-window", .path = "examples/zig/09_log_window.zig", .store = true },
         .{ .name = "glowcap-dev-frame-view", .path = "examples/zig/frame_view.zig" },
         .{ .name = "glowcap-dev-many-sessions-one-loop", .path = "examples/zig/many_sessions_one_loop.zig" },
     };

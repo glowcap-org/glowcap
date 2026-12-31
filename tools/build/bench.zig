@@ -47,7 +47,7 @@ pub fn register(
     // stronger and holds the wall-clock ceiling while it is at it. The
     // ceilings sit roughly an order of magnitude over the measured figures,
     // so only a structural regression, never machine noise, crosses one.
-    const perf_check_step = b.step("perf-check", "Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, plus the gc-storm linearity ratio");
+    const perf_check_step = b.step("perf-check", "Gate ReleaseFast wall-clock cost: warm inbound dispatch and the outbound answered-send path against the ceilings in the bench files, the gc-storm linearity ratio, and a call under a Host memory limit against one without");
     check_step.dependOn(perf_check_step);
     const callgrind_check = b.step("callgrind-check", "Check that passing back a promise and closing its session stay within twice the instruction count beside 4,096 unrelated promises (needs valgrind)");
     const benches = [_]struct {
@@ -81,6 +81,8 @@ pub fn register(
         .{ .step_name = "bench-vow-close", .description = "Measure a session's close holding 0, 1, and 64 vow rows beside 0 and 4,096 other rows, and one vow's mint and settle", .name = "vow-close-bench", .path = "bench/vow_close_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-stream-drain", .description = "Measure the connection drain over a pipelined stream cut into chunks: ns per frame, aligned against 4 KiB and 64 KiB cuts, with the spill's peak buffer", .name = "stream-drain-bench", .path = "bench/stream_drain_bench.zig", .smoke_on_check = true, .profiled = true },
         .{ .step_name = "bench-outbound", .description = "Measure the outbound engine path (send/step/takeOutbound) and the op:gc-answers release storm", .name = "outbound-bench", .path = "bench/outbound_bench.zig", .gate_on_check = true, .profiled = true },
+        .{ .step_name = "bench-memory-limit", .description = "Measure what a Host memory limit costs: one answered call uncounted, counted, and under a limit, one feed the Host holds at its soft limit, a store commit with room and one refused for room, and how many idle sessions fit under 16, 64 and 256 MiB", .name = "memory-limit-bench", .path = "bench/memory_limit_bench.zig", .gate_on_check = true },
+        .{ .step_name = "bench-memory-pressure", .description = "Flood a Host under a memory limit over loopback while a quiet partner makes timed calls, at several memory patiences: how late the quiet calls are served and how many sessions the Host ends or refuses", .name = "memory-pressure-bench", .path = "bench/memory_pressure_bench.zig", .smoke_on_check = true },
         .{ .step_name = "bench-peer-scaling", .description = "Measure per-session memory and live authenticated socket scale", .name = "peer-scaling-bench", .path = "bench/peer_scaling_bench.zig", .smoke_on_check = true, .live_smoke_on_runtime = true, .needs_alloc_metrics = true },
         .{ .step_name = "bench-snapshot", .description = "Measure vat snapshot/restore: O(objects), flat in object size, off by default", .name = "snapshot-bench", .path = "bench/snapshot_bench.zig", .smoke_on_check = true, .needs_persistent = true },
     };

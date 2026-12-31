@@ -13,17 +13,10 @@
 // `Session` they act on. `mod.ts` re-exports the public `Host`.
 
 import { encodeWireText } from "../internal/wire_text.ts";
-import {
-	HOST_DURABLE_ENTROPY_LEN,
-	HOST_DURABLE_SWISS_LEN,
-	INVALID_ARGUMENT,
-	NOT_FOUND,
-	SESSION_LIMIT_OPTIONS_ABI_VERSION,
-} from "@glowcap/abi";
+import { HOST_DURABLE_ENTROPY_LEN, HOST_DURABLE_SWISS_LEN, INVALID_ARGUMENT, NOT_FOUND } from "@glowcap/abi";
 import { refStruct } from "../abi_value.ts";
 import { checkHost, type FetchFailed, GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
-import { L } from "../internal/layout.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { selectorBuffer, selectorLength } from "../internal/selector.ts";
 import { outPointer, outU64 } from "../internal/seam.ts";
@@ -43,22 +36,11 @@ import type { Connector } from "../transport.ts";
 import { settled } from "../settled.ts";
 import { type Argument, type Behavior, type CaptpVersion, captpVersionId, Ref } from "../value.ts";
 import { hostGc } from "./state.ts";
-import { HostLifecycle } from "./lifecycle.ts";
+import { HostLimits } from "./limits.ts";
 
 const utf8Decoder = new TextDecoder();
 
-/** Selective overrides copied into sessions minted after the call. Omitted or
- * zero fields preserve the Host's current value. */
-export interface SessionLimitOptions {
-	readonly maxFrameBytes?: bigint | number;
-	readonly queueCap?: bigint | number;
-	readonly outboundHighWaterBytes?: bigint | number;
-	readonly maxRetainedSentAnswerBytes?: bigint | number;
-	/** Host-wide cap on live sessions. */
-	readonly maxSessions?: bigint | number;
-}
-
-export abstract class HostApplication extends HostLifecycle implements FfiBehaviorOwner {
+export abstract class HostApplication extends HostLimits implements FfiBehaviorOwner {
 	installConnectors(connectors: readonly Connector[]): void {
 		const pending = new Map<string, Connector>();
 		for (const connector of connectors) {
@@ -160,58 +142,6 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 			bytes,
 			BigInt(bytes.length),
 		));
-	}
-
-	/** Apply selective limits to peers minted after this call. The durable
-	 * sent-answer budget is separate from transient outbound flow pressure. */
-	setSessionLimits(options: SessionLimitOptions = {}): void {
-		const maxFrameBytes = sessionLimit("maxFrameBytes", options.maxFrameBytes);
-		const queueCap = sessionLimit("queueCap", options.queueCap);
-		const outboundHighWaterBytes = sessionLimit(
-			"outboundHighWaterBytes",
-			options.outboundHighWaterBytes,
-		);
-		const maxRetainedSentAnswerBytes = sessionLimit(
-			"maxRetainedSentAnswerBytes",
-			options.maxRetainedSentAnswerBytes,
-			0xffff_ffffn,
-		);
-		const maxSessions = sessionLimit("maxSessions", options.maxSessions);
-		const raw = new Uint8Array(L.SESSION_LIMIT_OPTIONS_SIZE);
-		const view = new DataView(raw.buffer);
-		view.setUint32(
-			L.SESSION_LIMIT_OPTIONS_ABI_VERSION_OFF,
-			SESSION_LIMIT_OPTIONS_ABI_VERSION,
-			true,
-		);
-		L.setUsize(view, L.SESSION_LIMIT_OPTIONS_STRUCT_SIZE_OFF, raw.length);
-		L.setUsize(view, L.SESSION_LIMIT_OPTIONS_MAX_FRAME_BYTES_OFF, maxFrameBytes);
-		L.setUsize(view, L.SESSION_LIMIT_OPTIONS_QUEUE_CAP_OFF, queueCap);
-		L.setUsize(
-			view,
-			L.SESSION_LIMIT_OPTIONS_OUTBOUND_HIGH_WATER_BYTES_OFF,
-			outboundHighWaterBytes,
-		);
-		L.setUsize(
-			view,
-			L.SESSION_LIMIT_OPTIONS_MAX_RETAINED_SENT_ANSWER_BYTES_OFF,
-			maxRetainedSentAnswerBytes,
-		);
-		L.setUsize(view, L.SESSION_LIMIT_OPTIONS_MAX_SESSIONS_OFF, maxSessions);
-		checkHost(hostS.glowcap_host_set_session_limits(
-			this._raw,
-			raw,
-		));
-	}
-
-	/** Configure queue bounds before any session or eventual send. Byte bounds
-	 * include message spines and queue rows. No payload storage is allocated. */
-	setIngressLimits(options: { maxPendingTurns: number; maxPendingBytes: number; maxChunkBytes: number }): void {
-		const values = [options.maxPendingTurns, options.maxPendingBytes, options.maxChunkBytes];
-		if (values.some((value) => !Number.isInteger(value) || value <= 0 || value > 0xffff_ffff)) {
-			throw new GlowcapError(INVALID_ARGUMENT, "ingress limits must be positive uint32 integers");
-		}
-		checkHost(hostS.glowcap_host_set_ingress_limits(this._raw, values[0], values[1], values[2]));
 	}
 
 	/** The canonical key designator (64 lowercase hex digits) for this host's
@@ -573,17 +503,4 @@ export abstract class HostApplication extends HostLifecycle implements FfiBehavi
 		}
 		return found;
 	}
-}
-
-function sessionLimit(name: string, value: bigint | number | undefined, ceiling?: bigint): bigint {
-	if (value === undefined) return 0n;
-	if (typeof value === "number" && (!Number.isSafeInteger(value) || value < 0)) {
-		throw new GlowcapError(INVALID_ARGUMENT, `${name} must be a non-negative safe integer or bigint`);
-	}
-	const exact = BigInt(value);
-	const max = ceiling ?? (L.ptrSize === 4 ? 0xffff_ffffn : 0xffff_ffff_ffff_ffffn);
-	if (exact < 0n || exact > max) {
-		throw new GlowcapError(INVALID_ARGUMENT, `${name} exceeds this target's supported range`);
-	}
-	return exact;
 }

@@ -28,15 +28,20 @@ pub const RetryWindow = struct {
         return self.receipts[@intCast(sequence - floor)];
     }
 
-    pub fn append(self: *RetryWindow, receipt: loam.ObjectId) !void {
+    /// Returns the receipt a full window pushed out. Its writer stages that
+    /// receipt's deletion in the same batch.
+    pub fn append(self: *RetryWindow, receipt: loam.ObjectId) !?loam.ObjectId {
         _ = try self.lookup(self.next);
+        var pushed_out: ?loam.ObjectId = null;
         if (self.count == capacity) {
+            pushed_out = self.receipts[0];
             @memmove(self.receipts[0 .. capacity - 1], self.receipts[1..capacity]);
             self.count -= 1;
         }
         self.receipts[self.count] = receipt;
         self.count += 1;
         self.next += 1;
+        return pushed_out;
     }
 
     pub fn write(self: RetryWindow, sink: anytype) !void {

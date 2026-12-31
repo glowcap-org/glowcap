@@ -362,7 +362,7 @@ test "a settling callback racing answer release is consumed and its imports are 
     try std.testing.expectError(session.Error.UnexpectedMessage, peer.recvBorrowed(callback.view()));
 }
 
-test "settling convergence OOM closes without partially shortening either subscription" {
+test "settling convergence refused for memory shortens neither subscription and applies when offered again" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var peer = peer_fixture.openPeer(failing.allocator());
     defer peer.deinit();
@@ -402,7 +402,7 @@ test "settling convergence OOM closes without partially shortening either subscr
     failing.fail_index = failing.alloc_index + 1;
     try std.testing.expectError(error.OutOfMemory, peer.recvBorrowed(failed_frame.view()));
     failing.fail_index = std.math.maxInt(usize);
-    try std.testing.expectEqual(session.State.closed, peer.session_state.state);
+    try std.testing.expectEqual(session.State.open, peer.session_state.state);
 
     try std.testing.expectEqual(resolver_five, peer.session_state.resolverExportForAnswer(answer_five).?);
     try std.testing.expectEqual(resolver_six, peer.session_state.resolverExportForAnswer(answer_six).?);
@@ -411,13 +411,14 @@ test "settling convergence OOM closes without partially shortening either subscr
         peer.session_state.shortenedPromiseTarget(.from(5)),
     );
 
-    // `recvBorrowed` copied the caller's bytes into an owned carrier. That
-    // carrier is consumed even when admission fails, so replaying the caller's
-    // borrow on the same session would invent retry semantics the receive
-    // boundary cannot honor.
-    try std.testing.expectError(session.Error.SessionClosed, peer.recvBorrowed(failed_frame.view()));
-    try std.testing.expectEqual(resolver_five, peer.session_state.resolverExportForAnswer(answer_five).?);
-    try std.testing.expectEqual(resolver_six, peer.session_state.resolverExportForAnswer(answer_six).?);
+    // The refusal came while the callback's rows were reserved, so nothing
+    // was recorded and the caller's bytes apply whole when offered again.
+    try peer.recvBorrowed(failed_frame.view());
+    try std.testing.expectEqual(session.State.open, peer.session_state.state);
+    try std.testing.expectEqual(
+        model.ImportPosition.from(6),
+        peer.session_state.shortenedPromiseTarget(.from(5)),
+    );
 }
 
 test "an application settling listener starts at an already-shortened promise" {

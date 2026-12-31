@@ -6,8 +6,8 @@
 extern "C" {
 #endif
 typedef struct GlowcapLoamVolatile GlowcapLoamVolatile;
-#define GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT 7292579032917180696
-/* Create a new in-memory store and reserve a fresh incarnation. The open takes no path, and each open makes its own store that lives until release, so two opens with one identity coexist. create=0 returns NOT_FOUND because no store exists before it is created, and create=1 and create=2 both create. capacity_bytes bounds the stored keys and values together, independent of the resident and staged bytes in limits. The storage owner owns the returned borrowed Store; limits and schemas are copied. */
+#define GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT 5953228032657197412
+/* Create a new in-memory store and reserve a fresh incarnation. The open takes no path, and each open makes its own store that lives until release, so two opens with one identity coexist. create=0 returns NOT_FOUND because no store exists before it is created, and create=1 and create=2 both create. capacity_bytes bounds the stored keys and values together, independent of the resident and staged bytes in limits. A write that adds record bytes, records or a new name is refused once about three quarters of it is in use and may take use to seven eighths. The rest is kept for revokes, deletes and collection, so a store that writes have filled can still free room. The storage owner owns the returned borrowed Store; limits and schemas are copied. */
 int32_t glowcap_loam_volatile_open(const uint8_t *store_id, uint32_t create, size_t capacity_bytes, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamVolatile **out_storage, GlowcapLoamStore **out_store);
 /* Release a quiescent storage owner and its Store, then free the store, which ends it. A busy Store refuses before teardown and leaves both alive. Attachments and storage workers must finish first. Once the Store is released the handle is consumed. A failing engine close still frees it and preserves the engine's failure code in the release result. Never retry a consumed result.
    Release result: negative retains ownership, zero consumes successfully, and
@@ -22,6 +22,10 @@ int32_t glowcap_loam_volatile_restore(GlowcapLoamVolatile *raw, GlowcapLoamAttac
 int32_t glowcap_loam_volatile_commit(GlowcapLoamVolatile *raw);
 /* Run one bounded collection batch of work_limit steps on the in-memory owner and commit it like commit. Returns OK when the batch commits and UNCHANGED when it is refused or aborted, with the cause in last_error. Poll glowcap_loam_store_collecting on the paired Store for whether a cycle remains. */
 int32_t glowcap_loam_volatile_collect(GlowcapLoamVolatile *raw, size_t work_limit);
+/* Read into *out_bytes the least capacity resize takes now. For a disk engine it is the size of the file until the store is compacted. */
+int32_t glowcap_loam_volatile_least_capacity(GlowcapLoamVolatile *raw, size_t *out_bytes);
+/* Set the capacity while the Store runs, larger or smaller. A capacity below what the store holds or below 1 MiB returns GLOWCAP_ERR_INVALID_ARGUMENT with the least capacity the store takes in last_error, and one a disk engine cannot hold as whole pages returns it too. Neither changes anything. GLOWCAP_ERR_WOULD_BLOCK means a disk engine has a transaction open, or a running collection has borrowed more room than the new capacity leaves one, and the caller retries. The Store reports the new limits from its next commit. A disk store reopens with the capacity its open names. */
+int32_t glowcap_loam_volatile_resize(GlowcapLoamVolatile *raw, size_t capacity_bytes);
 /* Read the immediate storage companion error. A NULL buffer or zero capacity queries the length. Otherwise at most capacity minus one bytes and a NUL are written. The return is the full message length, so a complete read needs a capacity of at least that length plus one. */
 size_t glowcap_loam_volatile_last_error(uint8_t *buf, size_t len);
 /* Return this archive's reflected callable and layout fingerprint before the first ordinary call. */

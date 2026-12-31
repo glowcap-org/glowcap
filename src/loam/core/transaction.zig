@@ -4,6 +4,7 @@
 const std = @import("std");
 const records = @import("loam_records");
 const collection = @import("collection.zig");
+const size = @import("size.zig");
 pub const ObjectId = records.ObjectId;
 pub const StoreId = records.StoreId;
 pub const metadata_key = "m";
@@ -87,6 +88,9 @@ pub const Mutation = struct {
     /// Null destroys a non-root record. Incoming references then resolve gone.
     /// This explicit deletion is distinct from tracing garbage collection.
     staged: ?Staged,
+    /// The deletion takes the row at whatever revision it holds, and
+    /// `expected` is null. `Store.removeOwned` stages it.
+    any_revision: bool = false,
 };
 /// An encoded record and its view. Staging decodes the bytes once under the
 /// batch's limits and schemas, and evaluation trusts the view to describe them.
@@ -110,14 +114,32 @@ pub const Batch = struct {
     /// Local roots were released after a paused trace. Clear its marks before
     /// any sweep can run, even when the next transaction is a content write.
     restart_collection: bool = false,
+    removal: Removal = .none,
+
+    /// What the writer declared about a batch that leaves the store more
+    /// records than it held.
+    pub const Removal = enum {
+        none,
+        /// It removes data when it leaves the store no more record bytes,
+        /// as a call that cuts content and journals the cut does.
+        net,
+        /// It removes data though it adds record bytes, as a revoke does.
+        declared,
+    };
 
     pub const Evaluation = @import("evaluation.zig").Evaluation;
 
     /// The synchronous adapters drive the same evaluator used by asynchronous
     /// KV embeddings. Index and tracing refusals require atomic backend abort.
     pub fn apply(self: Batch, kv: anytype) !Metadata {
+        return (try self.applySized(kv)).next;
+    }
+
+    /// `apply`, with what the batch did to the size of the store.
+    pub fn applySized(self: Batch, kv: anytype) !struct { next: Metadata, kind: size.Kind } {
         var evaluation = Evaluation.init(&self);
-        return evaluation.advance(kv);
+        const next = try evaluation.advance(kv);
+        return .{ .next = next, .kind = evaluation.kind() };
     }
 
     /// This batch's change to `id`, or null when the batch leaves it alone.
@@ -140,4 +162,11 @@ pub const Batch = struct {
     }
 };
 pub const Resolution = union(enum) { committed: Metadata, unchanged };
-pub const Outcome = union(enum) { committed: Metadata, unchanged: anyerror, unknown };
+pub const Outcome = union(enum) { committed: Committed, unchanged: anyerror, unknown };
+/// A commit the engine made.
+pub const Committed = struct {
+    metadata: Metadata,
+    /// Where the commit left the store against its size limits. Null from
+    /// an executor that keeps no size account.
+    size: ?@import("size.zig").Standing = null,
+};

@@ -102,9 +102,11 @@ queues another `FLUSH`. The drain that pops it runs those
 calls first. After a take returns a frame, start an action drain before waiting
 on that frame's write, or the calls wait on a slow partner.
 
-Held input that cannot resume for lack of memory ends its session. The drain
-succeeds, the session's `CLOSE` follows, and `glowcap_host_session_last_abort`
-names `OutOfMemory` or `EventServeOutOfMemory`. Other sessions on the Host keep running.
+Held input that cannot resume for lack of memory fails no call. On a Host at
+its memory limit it waits for room, and a later drain runs it. Otherwise it
+ends its session: the drain succeeds, the session's `CLOSE` follows, and
+`glowcap_host_session_last_abort` names the cause. Other sessions on the Host
+keep running.
 
 Reading and writing are separate tasks. `FLUSH` and `CLOSE` wake the session's
 one writer, which takes and writes the frames, and the action drain never waits

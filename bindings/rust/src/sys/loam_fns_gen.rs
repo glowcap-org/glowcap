@@ -174,6 +174,14 @@ unsafe extern "C" {
 	) -> c_int;
 	pub fn glowcap_loam_collect_stop(raw: *mut GlowcapLoamAttachment) -> c_int;
 	pub fn glowcap_loam_store_collecting(raw: *mut GlowcapLoamStore, out_collecting: *mut u32) -> c_int;
+	pub fn glowcap_loam_store_size(
+		raw: *mut GlowcapLoamStore,
+		out_used: *mut u64,
+		out_soft: *mut u64,
+		out_limit: *mut u64,
+		out_refused: *mut u64,
+	) -> c_int;
+	pub fn glowcap_loam_store_report_size(raw: *mut GlowcapLoamStore, used_bytes: u64, max_bytes: u64) -> c_int;
 	pub fn glowcap_loam_work_kind(raw: *mut GlowcapLoamWork, out_kind: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_plan(
 		raw: *mut GlowcapLoamWork,
@@ -330,6 +338,11 @@ unsafe extern "C" {
 	pub fn glowcap_loam_live_marker(raw: *mut GlowcapLoamAttachment, out_marker: *mut GlowcapLoamObject) -> c_int;
 	pub fn glowcap_loam_live_generation(raw: *mut GlowcapLoamAttachment, out_generation: *mut u64) -> c_int;
 	pub fn glowcap_loam_call_append_reference(call: *mut GlowcapLoamCall, reference: *const GlowcapReference) -> c_int;
+	pub fn glowcap_loam_call_append_reference_keeping(
+		call: *mut GlowcapLoamCall,
+		reference: *const GlowcapReference,
+		keep: usize,
+	) -> c_int;
 	pub fn glowcap_loam_call_replace_reference(
 		call: *mut GlowcapLoamCall,
 		index: usize,

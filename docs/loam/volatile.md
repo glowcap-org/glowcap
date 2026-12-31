@@ -56,8 +56,10 @@ call. Each call walks memory without I/O, so the lock is held only briefly.
 
 `capacity_bytes` bounds the keys and values the store holds together. It is
 separate from the Store's cache and pending-write limits in `Limits`. Writes
-collect in the transaction and are counted at commit, so a commit that would
-pass the capacity is refused with nothing applied.
+collect in the transaction and are counted at commit. A commit that adds
+data is refused from three quarters of the capacity, which keeps room to
+delete and collect, as [When a store fills](store.md#when-a-store-fills)
+describes.
 
 ## Where a store ends
 

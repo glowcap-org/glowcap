@@ -439,3 +439,13 @@ custody costs.
     it, retaining a reference for the promise or cloning data once into the
     promise's arena (`promise_answer.cloneData`), because the row keeps its
     copy for a later ask.
+- **C Host allocation count**: `Instance.memory` (`c_abi/host/instance.zig`).
+  Every C Host's core allocates through one `pressure.Allocator`, limited or
+  not, so each allocation and each free pays one indirect call and the
+  limiter's integer compare and add. It allocates nothing itself and adds no
+  bytes to a session.
+  - A block is freed through the allocator that made it, so a live Host
+    cannot start counting later. Counting from construction is what lets
+    `glowcap_host_set_memory_limit` take effect on a running Host.
+  - A frame handed out through C leaves the count (`Frame.disownFrom`), one
+    subtraction, because C frees it on any thread.

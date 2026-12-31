@@ -14,6 +14,7 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const stream_feed = @import("stream_feed.zig");
 const host_pump = @import("../pump.zig");
+const host_memory = @import("../memory.zig");
 const HostFailure = @import("../failure.zig").HostFailure;
 
 const Host = host_mod.Host;
@@ -28,6 +29,10 @@ const HostSession = session_wire.HostSession;
 /// typed `op:abort` onto the outbound queue. The flush action is still queued
 /// so the embedder writes it before closing the transport.
 pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
+    return host_memory.noting(session, feedFrame(self, session, frame));
+}
+
+fn feedFrame(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
     try admitFeed(self, session);
     try dispatchFed(self, session, struct {
         c: *HostSession,
@@ -99,6 +104,12 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 /// success. Whole-frame callers continue to use `feed`.
 /// Intrinsically message-framed transports do not add this envelope.
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
+    return host_memory.noting(session, feedStream(self, session, bytes));
+}
+
+/// `feedBytes` for the Host's own resume of a sealed session's staged
+/// records, which is no try of its caller's.
+pub fn feedStream(self: *Host, session: *HostSession, bytes: []const u8) !void {
     try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
     if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
@@ -110,6 +121,7 @@ pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
         bytes: []const u8,
         was_open: bool,
         pub fn call(s: @This()) !void {
+            defer stream_feed.forgetBorrowedFront(s.c);
             try stream_feed.feedStreamChunk(s.gpa, s.c, s.bytes, s.was_open);
         }
     }{ .gpa = self.allocator, .c = session, .bytes = bytes, .was_open = was_open }) catch |err|
@@ -121,10 +133,10 @@ pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
 /// Message-framed packets are exactly one bare codec frame. The transport
 /// profile, not the binding or adapter language, owns that distinction.
 pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    return switch (session.wire_framing) {
-        .byte_stream => self.feedBytes(session, packet),
+    return host_memory.noting(session, switch (session.wire_framing) {
+        .byte_stream => feedStream(self, session, packet),
         .message => feedMessagePacket(self, session, packet),
-    };
+    });
 }
 
 fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !void {
@@ -133,7 +145,7 @@ fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !vo
         c: *HostSession,
         packet: []const u8,
         pub fn call(s: @This()) !void {
-            try s.c.served.port.peer.recvPacket(s.packet);
+            try stream_feed.recvPacketUnderLimit(s.c, s.packet);
         }
     }{ .c = session, .packet = packet });
 }
@@ -158,17 +170,46 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
         channel: *sealed.SealedChannel,
         bytes: []const u8,
         was_open: bool,
+        /// Room `call` took to park in, given back by the park that uses it.
+        park_room: *[]u8 = undefined,
 
         /// Own the unread suffix, or retire the session when it cannot be
         /// owned: replaying ciphertext would advance the receive nonce twice.
         fn parkSuffix(s: @This(), consumed: usize) !void {
-            s.channel.park(s.host.allocator, s.bytes[consumed..]) catch |err| {
+            // The room kept for this goes back first, and the park takes it.
+            s.host.allocator.free(s.park_room.*);
+            s.park_room.* = &.{};
+            const parked = parked: {
+                const freeing = host_memory.freeingWhileRefusing(s.host);
+                defer freeing.end();
+                break :parked s.channel.park(s.host.allocator, s.bytes[consumed..]);
+            };
+            parked catch |err| {
                 host_pump.retireSealedSession(s.host, s.c, err);
                 return err;
             };
         }
 
         pub fn call(s: @This()) !void {
+            const gpa = s.host.allocator;
+            // A record once opened cannot be given back to the caller, so
+            // the bytes behind it must be owned when the session pauses.
+            // Near the limit, the room to own them is taken before anything
+            // is opened, and a Host without it refuses the whole chunk.
+            var park_room: []u8 = &.{};
+            defer gpa.free(park_room);
+            const to_park = s.channel.heldBytes() + s.bytes.len;
+            if (host_memory.mayRefuseWithin(s.host, to_park)) {
+                const freeing = host_memory.freeingWhileRefusing(s.host);
+                defer freeing.end();
+                park_room = try gpa.alloc(u8, to_park);
+            }
+            var feeding = s;
+            feeding.park_room = &park_room;
+            return feeding.feed();
+        }
+
+        fn feed(s: @This()) !void {
             const gpa = s.host.allocator;
             var consumed: usize = 0;
             while (true) {
@@ -180,6 +221,10 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                             s.channel.releasePlaintext();
                             return err;
                         }
+                        // A record held for memory before this call took
+                        // none of its bytes, so they stay the caller's to
+                        // feed again and the held session keeps no more.
+                        if (err == error.OutOfMemory and consumed == 0) return err;
                         // The Noise record is already authoritative. Keep
                         // its plaintext borrow and own the unread wire
                         // suffix before reporting or retrying upper-layer
@@ -211,7 +256,14 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                     continue;
                 }
 
-                const step = s.channel.ingest(gpa, s.bytes[consumed..]) catch |err| {
+                // What a record is shows only once it is open, so while the
+                // memory limit refuses new work the channel stages and opens
+                // in the room above the hard limit. A release could not be
+                // read there otherwise.
+                const freeing = host_memory.freeingWhileRefusing(s.host);
+                const ingested = s.channel.ingest(gpa, s.bytes[consumed..]);
+                freeing.end();
+                const step = ingested catch |err| {
                     // The channel retired itself for anything but
                     // allocation pressure, which consumes none of this
                     // call's bytes. The slice is the caller's to retry only

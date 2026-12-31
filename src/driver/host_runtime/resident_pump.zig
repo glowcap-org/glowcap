@@ -194,7 +194,7 @@ fn handleResidentEvent(
         return 0;
     }
     if (event.events & er.ev_writable != 0) {
-        Internal.writeOutbound(self, wire) catch |err| Internal.closeWire(self, wire, err);
+        Internal.writeOutbound(self, wire) catch |err| carrier.closeWireForFailedWrite(self, wire, err);
         if (wire.closed) return 0;
     }
     var own_fed: usize = 0;
@@ -304,7 +304,14 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
                     if (chunk.len == 0) return error.ConnectionLost;
                     const was_open = wire.session.served.port.peer.sessionIsOpen();
                     if (try feedChunk(self, wire, chunk) == .held) {
-                        held = true;
+                        // A resident lends from a pool its other wires read
+                        // through, so a chunk that waits for memory moves to
+                        // the wire's own buffer and the lent one goes back.
+                        // With no memory for that, the wire keeps the loan.
+                        // tolerant: the loan holds the same bytes.
+                        if (wire.attended) wire.park(self.allocator, chunk) catch {
+                            held = true;
+                        } else held = true;
                         rl.read_deferred = true;
                         return total;
                     }
@@ -327,7 +334,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
         const chunk = scratch[0..@intCast(got)];
         const was_open = wire.session.served.port.peer.sessionIsOpen();
         if (try feedChunk(self, wire, chunk) == .held) {
-            rl.adoptChunk(self.allocator, framing, self.resident_read_scratch, chunk.len);
+            wire.adoptChunk(self.allocator, self.resident_read_scratch, chunk.len);
             self.resident_read_scratch = &.{};
         }
         total += chunk.len;
@@ -338,12 +345,19 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
 /// Put the read scratch back in place when a wire kept the last one. Memory
 /// too short for it leaves the read in the resident for the retry.
 fn reserveScratch(self: *HostRuntime, wire: *Wire) error{OutOfMemory}!bool {
-    if (self.resident_read_scratch.len != 0) return true;
+    // Another wire's read may have made the scratch this one waited for.
+    if (self.resident_read_scratch.len != 0) {
+        wire.session.bufferMade(.read_buffer);
+        return true;
+    }
     self.resident_read_scratch = self.allocator.alloc(u8, scratchBytes(self.resident_read_bytes)) catch |err| {
         if (!held_input.holdForMemory(self, wire, err)) return err;
+        // The session waits for this buffer as it does for a refused feed.
+        wire.session.bufferRefused(.read_buffer);
         wire.link.read_deferred = true;
         return false;
     };
+    wire.session.bufferMade(.read_buffer);
     return true;
 }
 
@@ -429,8 +443,12 @@ const Fed = enum {
 /// the wire, because the bytes after it would land on a stream with a hole.
 fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
     if (!wire.attended) {
-        wire.link.park(self.allocator, wire.session.wire_framing, chunk) catch |err|
-            return if (held_input.holdForMemory(self, wire, err)) .held else err;
+        wire.park(self.allocator, chunk) catch |err| {
+            if (!held_input.holdForMemory(self, wire, err)) return err;
+            wire.session.bufferRefused(.read_buffer);
+            return .held;
+        };
+        wire.session.bufferMade(.read_buffer);
         return .taken;
     }
     self.core.feedTransportPacket(wire.session, chunk) catch |err| {

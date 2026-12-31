@@ -291,7 +291,7 @@ typedef int32_t (*GlowcapLoamKvFn)(void *, uint32_t, const uint8_t *, size_t, co
 #define GLOWCAP_LOAM_METADATA_SIZE 142
 #define GLOWCAP_LOAM_MAX_KEY_BYTES 35
 #define GLOWCAP_LOAM_MAX_URI_BYTES 4096
-#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 174651407521051354
+#define GLOWCAP_LOAM_ARCHIVE_FINGERPRINT 12102655979961920207
 /* Construct a portable Store from exclusively claimed encoded metadata. Schema descriptors are copied. Inputs borrow for this call; out_store owns one release. No backend is opened. */
 int32_t glowcap_loam_store_new(const uint8_t *metadata, size_t metadata_len, const GlowcapLoamSchema *schemas, size_t schema_count, const GlowcapLoamLimits *limits, GlowcapLoamStore **out_store);
 /* Construct a portable Store using the Context allocator for every Store and attachment allocation. The Context and its allocator callbacks outlive the Store and all its borrows. Metadata and schema rules match store_new. */
@@ -373,6 +373,8 @@ int32_t glowcap_loam_live_generation(GlowcapLoamAttachment *raw, uint64_t *out_g
 int32_t glowcap_loam_live_marker(GlowcapLoamAttachment *raw, GlowcapLoamObject *out_marker);
 /* Append a strong saved field after surviving committed fields. Foreign targets need declared preparation. Payload and fields share one transaction; no authority escapes before confirmed commit. */
 int32_t glowcap_loam_call_append_reference(GlowcapLoamCall *call, const GlowcapReference *reference);
+/* Append a strong saved field and keep at most keep fields, dropping the oldest in the same commit. A content that is a log declares its length here and writes no trimming. A dropped field is removed as glowcap_loam_call_remove_reference removes one. keep of zero is refused with nothing recorded. On a store that refuses adds, an append that drops as many fields as it adds still commits when it leaves the store no more bytes. */
+int32_t glowcap_loam_call_append_reference_keeping(GlowcapLoamCall *call, const GlowcapReference *reference, size_t keep);
 /* Replace a committed strong field with exact held authority. Indices name the committed list throughout invocation; duplicate edits refuse. Foreign targets need declared preparation. */
 int32_t glowcap_loam_call_replace_reference(GlowcapLoamCall *call, size_t index, const GlowcapReference *reference);
 /* Remove a committed strong field without revoking its target or publication. Indices name the committed list throughout invocation. Payload and removals commit together. */
@@ -393,6 +395,7 @@ int32_t glowcap_loam_work_report_unknown(GlowcapLoamWork *raw);
 #define GLOWCAP_LOAM_ERR_UNCHANGED (-43)
 #define GLOWCAP_LOAM_ERR_APPLICATION (-44)
 #define GLOWCAP_LOAM_ERR_CORRUPT (-45)
+#define GLOWCAP_LOAM_ERR_FULL (-46)
 /* Observe pending shared work on the Host thread. A parked effect is pending without necessarily being runnable; advance reports actual transitions. */
 int32_t glowcap_loam_has_pending_work(GlowcapLoamAttachment *raw, uint32_t *out_pending);
 /* Validate a bounded descriptor and construct policy terms from declared keys and bounds. Inputs borrow for this call; the shared Zig policy algebra produces the allocation-free output. */
@@ -411,12 +414,16 @@ int32_t glowcap_loam_store_plan(GlowcapLoamStore *raw, uint32_t recovery, Glowca
 int32_t glowcap_loam_store_collect_plan(GlowcapLoamStore *raw, size_t work_limit, GlowcapLoamKvFn callback, void *context);
 /* Read committed record bytes without I/O. Excludes indexes, collection work and engine pages. */
 int32_t glowcap_loam_store_record_bytes(GlowcapLoamStore *raw, uint64_t *out_bytes);
-/* Collect after growth_bytes of committed record growth above baseline_bytes or the last completed cycle. Use zero to count existing records. The baseline cannot exceed current record bytes. Growth and work limits must be positive. Advance emits bounded write work through the ordinary worker. A refused step reports its cause on completion and waits for another write before retrying. */
+/* Collect after growth_bytes of committed record growth above baseline_bytes or the last completed cycle, and when a write is refused for room. Use zero to count existing records. The baseline cannot exceed current record bytes. Growth and work limits must be positive. Advance emits bounded write work through the ordinary worker. A step refused for room is retried at half the size and reports nothing. The smallest reports its cause on completion and waits for a commit. A step refused for another cause reports it and waits for a commit or a write refused for room. One attachment of a Store schedules at a time, and a second refuses Busy. */
 int32_t glowcap_loam_collect_after(GlowcapLoamAttachment *raw, uint64_t baseline_bytes, uint64_t growth_bytes, size_t work_limit);
-/* Stop the collection collect_after scheduled. A batch already emitted finishes, and no further one is emitted. An unfinished cycle restarts from the current holders under the next collector. After the attachment has no write in flight, collect_after may schedule again. Stopping an attachment that schedules none succeeds. */
+/* Stop the collection collect_after scheduled. A batch already emitted finishes, and no further one is emitted. An unfinished cycle restarts from the current holders under the next collector. A stop made while the Store has a write in flight finishes on this attachment's next advance, which has_pending_work reports. After that, collect_after may schedule again. Stopping an attachment that schedules none succeeds. */
 int32_t glowcap_loam_collect_stop(GlowcapLoamAttachment *raw);
 /* Report 1 when a collection cycle is in progress and 0 when none is. */
 int32_t glowcap_loam_store_collecting(GlowcapLoamStore *raw, uint32_t *out_collecting);
+/* Read where the last commit left the store against its size limit, without I/O. *out_used is the bytes the engine measured, *out_soft the size from which a write that adds data is refused with GLOWCAP_LOAM_ERR_FULL, and *out_limit the size nothing passes. All three are zero until a commit of this opening has measured, and under an executor that keeps no size limit. *out_refused counts the writes refused for room since the store opened. A store at or past *out_soft still reads, deletes, revokes and collects, and a collection or a delete is what gives it room. */
+int32_t glowcap_loam_store_size(GlowcapLoamStore *raw, uint64_t *out_used, uint64_t *out_soft, uint64_t *out_limit, uint64_t *out_refused);
+/* Give a store whose storage the embedding supplies a size limit: that storage holds used_bytes and allows max_bytes. From then on the store counts the bytes each write puts, refuses a write that adds data with GLOWCAP_LOAM_ERR_FULL before the storage runs out, and keeps room for the deletes, revokes and collection that free it, as an engine does. The plan of a refused write returns that code and its transaction must abort. glowcap_loam_store_size reads the result at once. The count credits no byte a write removes, so report again after work that frees and whenever the storage's own figures move. A store that holds more than max_bytes allows takes the limit and refuses adds until it has freed enough. A max_bytes too small to keep its limits apart, or either figure above a quarter of the 64-bit range, returns GLOWCAP_ERR_INVALID_ARGUMENT, and one that leaves a running collection less room than it has borrowed returns GLOWCAP_ERR_WOULD_BLOCK until its cycle ends. A store an engine companion opened keeps its engine's account and refuses this. It does no I/O. */
+int32_t glowcap_loam_store_report_size(GlowcapLoamStore *raw, uint64_t used_bytes, uint64_t max_bytes);
 /* After the startup transaction retires, report 0=completed plan, 1=known abort, 2=indeterminate write, 3=a write the database aborted for lack of room, returned like a known abort. Recovery admits only 0 and 1, refuses indeterminate or aborted outcomes and preserves its barrier. Only successful installation permits exposing provisional resource names. */
 int32_t glowcap_loam_store_finish(GlowcapLoamStore *raw, uint32_t recovery, uint32_t outcome);
 /* Report 0=read, 1=write, 2=name lookup, 3=recovery. Only writes need a readwrite transaction; recovery observes committed metadata. */

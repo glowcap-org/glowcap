@@ -72,6 +72,29 @@ pub fn decodeMessageView(frame: foundation.FrameView) Error!MessageView {
     return .{ .reader = reader, .kind = kind, .body = body };
 }
 
+/// Whether a frame that begins with `head` only gives its receiver room back
+/// (`model.view.Body.givesRoomBack`), read from the message kind alone. Null
+/// while `head` is shorter than the three words that hold the kind. The kind
+/// is read only where the encoder writes it, directly behind the root
+/// pointer, so a frame that places its root elsewhere reads as any other
+/// message until it is whole. A stream reader asks before a frame is whole,
+/// to know which room may hold the rest of it. The answer grants nothing:
+/// the whole frame is decoded and validated when it arrives.
+pub fn headGivesRoomBack(head: []const u8) ?bool {
+    if (head.len < 3 * wire.word_bytes) return null;
+    const header = std.mem.readInt(u64, head[0..wire.word_bytes], .little);
+    if (@as(u32, @truncate(header)) != 0) return false;
+    const root_word = std.mem.readInt(u64, head[wire.word_bytes..][0..wire.word_bytes], .little);
+    if (wire.pointerKind(root_word) != .@"struct") return false;
+    const root = wire.decodeStructPointer(root_word);
+    if (root.offset != 0 or root.data_words == 0) return false;
+    // tolerant: a kind this codec does not know gives no room back, and the whole decode refuses the frame.
+    const kind = enumFromWire(Kind, std.mem.readInt(u64, head[2 * wire.word_bytes ..][0..wire.word_bytes], .little)) catch return false;
+    return switch (kind) {
+        inline else => |known| comptime model.view.Body.givesRoomBack(@field(std.meta.Tag(model.view.Body), @tagName(known))),
+    };
+}
+
 /// Materialize an owned `model.Message` from a complete `frame`: the
 /// borrowed codec-neutral projection (`decodeBody`) followed by
 /// `model.view.Body.toOwned`. One decode vocabulary, every argument arm the

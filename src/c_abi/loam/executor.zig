@@ -192,6 +192,32 @@ pub fn Executor(comptime Engine: type) type {
             return shared.GLOWCAP_OK;
         }
 
+        /// Set the engine's capacity while the Store runs. The engine
+        /// refuses while one of its transactions is open, and the Store
+        /// reads the new limits at its next commit. A capacity below what
+        /// the store holds is refused with the least it takes in the last
+        /// error.
+        pub fn resize(self: *Self, capacity_bytes: usize) i32 {
+            shared.lastErrorClear();
+            self.engine.resize(capacity_bytes) catch |err| {
+                const code = bridge.code(err);
+                if (err != error.CapacityBelowUse) return code;
+                // best-effort: a floor that cannot be read leaves the bare name.
+                const least = self.engine.leastCapacity() catch return code;
+                shared.setLastError("loam: CapacityBelowUse: the store needs {d} bytes", .{least});
+                return code;
+            };
+            return shared.GLOWCAP_OK;
+        }
+
+        /// Read the least capacity `resize` takes now.
+        pub fn leastCapacity(self: *Self, out_bytes: ?*usize) i32 {
+            shared.lastErrorClear();
+            const out = out_bytes orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+            out.* = self.engine.leastCapacity() catch |err| return bridge.code(err);
+            return shared.GLOWCAP_OK;
+        }
+
         /// Resolve unattached creation or collection after the commit worker exits.
         pub fn recover(self: *Self) i32 {
             shared.lastErrorClear();

@@ -303,6 +303,8 @@ pub const Maintenance = opaque {
         if (value.edit) |*edit| try edit.rebaseProposed(value.read.header.root(edit.family));
         for (value.publication_ids) |id| if (id != null and retirement == null) return error.RetirementRequired;
         errdefer if (store.phase == .staging) store.abort() catch unreachable;
+        // Maintenance unlinks what has ended, and records each step.
+        try store.declareRemoval();
         value.read.transaction = store.ticket;
         if (value.grant_path) |*path| try grant_retirement.stage(&value.read, path, if (value.grant_child_edit) |*edit| edit else null);
         if (value.cancellation) |cancellation| {

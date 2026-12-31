@@ -72,12 +72,13 @@ pub fn boundRetainedCloses(self: *HostRuntime) void {
 
 /// Close an open wire whose wait reached its deadline: the end of its
 /// partner's stream (`armEndOfStreamDeadline`), or an ended session's CLOSE
-/// that memory held back (`boundRetainedCloses`). The cause is `error.CloseTimedOut`, behind any failure the
+/// that memory held back (`boundRetainedCloses`). The cause is the write the
+/// wire lost, or else `error.CloseTimedOut`, behind any failure the
 /// transport itself holds, and output that did not leave is its consequence.
 /// The wait spent the time a close has, so a carrier that does not close at
 /// once is ended.
 fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
-    var failure: OperationFailure = .fromError(error.CloseTimedOut);
+    var failure: OperationFailure = .fromError(lostWriteOr(wire, error.CloseTimedOut));
     if (takeWireFailure(self, wire)) |held| {
         failure = held;
         failure.note(error.CloseTimedOut);
@@ -231,7 +232,8 @@ pub fn forceWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// transport holds is more exact than `cause` and takes its place.
 pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
     if (wire.closed) return;
-    const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (cause) |err| .fromError(err) else null;
+    const lost: ?anyerror = if (lostWrite(wire)) error.ConnectionLost else cause;
+    const failure: ?OperationFailure = takeWireFailure(self, wire) orelse if (lost) |err| .fromError(err) else null;
     closeWireAs(self, wire, closeVerdict(wire, if (failure == null) .ended else .write_failed), failure);
 }
 
@@ -243,9 +245,42 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 /// is the session's.
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
-    const verdict = closeVerdict(wire, .read_failed);
+    // A wire that lost a write closes for that, whatever its read met since.
+    const verdict = closeVerdict(wire, if (lostWrite(wire)) .write_failed else .read_failed);
     if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
-    closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(err));
+    closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
+}
+
+/// The cause a close reports when its transport kept no report: the write
+/// the wire lost, which came first, or else `err`.
+fn lostWriteOr(wire: *const Wire, err: anyerror) anyerror {
+    return if (lostWrite(wire)) error.ConnectionLost else err;
+}
+
+/// Whether a write the wire lost is what its close reports. A partner whose
+/// abort was read said why the session ended, and the write it never read
+/// is no failure then.
+fn lostWrite(wire: *const Wire) bool {
+    return wire.link.write_failed and wire.session.served.partnerAbort() == null;
+}
+
+/// End `wire`'s writes because one failed with `err`. A partner that ends a
+/// session says why before it closes, and those bytes arrive ahead of the
+/// failure. So a write the transport lost leaves the wire open to read to the
+/// end of its partner's stream, within the time a close has
+/// (`armEndOfStreamDeadline`). The read that reaches the end or fails closes
+/// the wire, and that close reports the lost write (`closeWire`). A read
+/// that feeds the partner's abort closes it with what the partner said. Any
+/// other failed write closes the wire now.
+pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
+    if (wire.closed or wire.link.write_failed) return;
+    if (err != error.ConnectionLost) return closeWire(self, wire, err);
+    wire.link.write_failed = true;
+    armEndOfStreamDeadline(self, wire);
+    // The queue can reach no one, and a session at its waterline would
+    // refuse the read this wire stays open for.
+    wire.session.dropQueuedOutput();
+    Internal.listHeldInput(self, wire);
 }
 
 /// Close `wire` because its owner lets it go: the session handle was

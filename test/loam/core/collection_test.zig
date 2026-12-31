@@ -156,14 +156,75 @@ test "loam collection capacity failure aborts the whole tracing batch" {
     try store.putCopying(r, null);
     try f.commit(store, &fixture.backend);
     const before = store.metadata;
-    // Root tracing needs marker/queue storage beyond the existing rows.
-    fixture.backend.max_bytes = fixture.backend.stored_bytes;
+    // Root tracing needs marker/queue storage beyond the existing rows, and
+    // these limits leave it none.
+    const held = fixture.backend.storedBytes();
+    try fixture.backend.setLimits(.{ .soft = held - 1, .hard = held, .removal = held, .limit = held });
     try std.testing.expectError(error.StorageCapacity, step(store, &fixture.backend, 3));
     try std.testing.expectEqualDeep(before, store.metadata);
     try std.testing.expectEqual(@as(usize, 2), fixture.backend.rows.count());
-    fixture.backend.max_bytes = 1024 * 1024;
+    try fixture.backend.setLimits(.under(1024 * 1024));
     try collect(store, &fixture.backend);
     try std.testing.expectEqual(@as(u64, 1), store.metadata.objects);
+}
+
+test "a store that writes have filled still deletes and collects" {
+    var fixture = try f.Fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const backend = &fixture.backend;
+    try store.begin();
+    const root = try store.allocateId();
+    var r = f.record(root, "root");
+    r.rooted = true;
+    try store.putCopying(r, null);
+    try f.commit(store, backend);
+    const empty = backend.storedBytes();
+    const limits: @TypeOf(backend.*).Limits = .{ .soft = empty + 16 * 1024, .hard = empty + 24 * 1024, .removal = empty + 24 * 1024, .limit = empty + 64 * 1024 };
+    try backend.setLimits(limits);
+
+    // Unreachable records are written until the store refuses one.
+    const payload: [256]u8 = @splat(0x5a);
+    var last: core.ObjectId = root;
+    var last_revision: u64 = 0;
+    var written: usize = 0;
+    while (true) : (written += 1) {
+        try store.begin();
+        const id = try store.allocateId();
+        try store.putCopying(f.record(id, &payload), null);
+        f.commit(store, backend) catch |err| {
+            try std.testing.expectEqual(error.StorageCapacity, err);
+            break;
+        };
+        last = id;
+        last_revision = store.metadata.revision;
+    }
+    try std.testing.expect(written > 8);
+    // The refusal came at the soft limit, a record's size past it at most.
+    try std.testing.expect(backend.storedBytes() >= limits.soft and backend.storedBytes() < limits.soft + 1024);
+
+    // The store is left no room at all under its hard limit. A delete
+    // shrinks it, and tracing the root adds marks above the hard limit.
+    const full = backend.storedBytes();
+    try backend.setLimits(.{ .soft = full - 1, .hard = full, .removal = full, .limit = limits.limit });
+    try store.begin();
+    try store.remove(last, last_revision);
+    try f.commit(store, backend);
+    try std.testing.expect(backend.storedBytes() < full);
+    const after_delete = backend.storedBytes();
+    try backend.setLimits(.{ .soft = after_delete - 1, .hard = after_delete, .removal = after_delete, .limit = limits.limit });
+    // A first small step only traces, so it only adds bytes.
+    try step(store, backend, 3);
+    try std.testing.expect(backend.storedBytes() > after_delete);
+    try collect(store, backend);
+    try std.testing.expectEqual(@as(u64, 1), store.metadata.objects);
+    try std.testing.expectEqual(empty, backend.storedBytes());
+
+    // With the room back, the write that was refused is accepted.
+    try backend.setLimits(limits);
+    try store.begin();
+    try store.putCopying(f.record(try store.allocateId(), &payload), null);
+    try f.commit(store, backend);
 }
 
 test "loam collection cannot use an incomplete root snapshot when root capacity is exhausted" {

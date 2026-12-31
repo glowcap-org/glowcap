@@ -12,6 +12,7 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const host_pump = @import("pump.zig");
 const pump_schedule = @import("pump/schedule.zig");
+const host_memory = @import("memory.zig");
 const sessions_mod = @import("../sessions.zig");
 const vow_completion = @import("../vows/completion.zig");
 
@@ -175,11 +176,12 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         return nextAction(self);
     }
-    try resumeWorkForActionDrain(self);
+    // The last payload goes first, so the work resumed below has its room.
     if (self.last_action) |last| {
         self.last_action = null;
         freePayload(self, last);
     }
+    try resumeWorkForActionDrain(self);
     const action = popAction(self) orelse return null;
     self.last_action = action;
     return action;
@@ -192,7 +194,7 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
 /// is due. Querying never drives a turn.
 pub fn hasRunnableWork(self: *const Host) bool {
     if (self.memory_retry_due_ms != null) return false;
-    return self.retry_last_action or self.actions.peek() != null or
+    return self.retry_last_action or self.actions.peek() != null or self.memory_state.end != .no or host_memory.heldCanResume(self) or
         (!self.resume_pump_refused and host_pump.hasInternalWork(self));
 }
 
@@ -235,6 +237,16 @@ pub fn liveHead(self: *Host) ?HostAction {
         _ = self.actions.pop(self.allocator) orelse unreachable;
     }
     return null;
+}
+
+/// Whether every action still queued is a dial. A dial frees no memory and
+/// a Host that refuses new work refuses it, so it is the one queued action
+/// that cannot be why memory is still held.
+pub fn onlyDialsQueued(self: *const Host) bool {
+    for (self.actions.unpopped()) |action| {
+        if (action != .dial and actionLive(self, action)) return false;
+    }
+    return true;
 }
 
 /// Whether a queued action still has work behind it. A gift request whose
@@ -318,6 +330,11 @@ pub fn popAction(self: *Host) ?HostAction {
 }
 
 pub fn resumeWorkForActionDrain(self: *Host) HostError!void {
+    // Held input wakes when the caller's own frees made its room, and again
+    // when the pump below did, so the drain that follows finds its flush.
+    host_memory.endLargestIfDue(self);
+    host_memory.wakeHeld(self);
+    defer host_memory.wakeHeld(self);
     // External actions already wake the embedder and must leave before more
     // core work is admitted. Pumping while one is parked lets a drain grow an
     // unbounded action suffix before the reactor can honor its first effect.

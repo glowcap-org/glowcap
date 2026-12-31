@@ -33,7 +33,8 @@ export interface HostOptions {
 	frameCap?: number | undefined;
 	localTurnBudget?: number;
 }
-export type { SessionLimitOptions } from "./host/application.ts";
+export type { MemoryStanding, SessionLimitOptions } from "./host/limits.ts";
+export { machineMemoryShare } from "./host/limits.ts";
 
 import { HostDrive } from "./host/drive.ts";
 
