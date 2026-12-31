@@ -10,6 +10,7 @@ differently. Needs sh, curl, tar, and a checksum tool, as
 the installer does.
 """
 
+import faulthandler
 import functools
 import hashlib
 import io
@@ -17,13 +18,16 @@ import json
 import os
 import platform
 import re
+import signal
 import subprocess
 import tarfile
 import tempfile
 import threading
 import unittest
-from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.server import SimpleHTTPRequestHandler
 from pathlib import Path
+
+from loopback_http import LoopbackHTTPServer
 
 ROOT = Path(__file__).resolve().parents[2]
 INSTALLER = ROOT / "site/assets/install.sh"
@@ -76,7 +80,7 @@ class QuietHandler(SimpleHTTPRequestHandler):
 
 class Installer(unittest.TestCase):
     temporary: tempfile.TemporaryDirectory[str]
-    server: ThreadingHTTPServer
+    server: LoopbackHTTPServer
     base: str
 
     @classmethod
@@ -136,7 +140,7 @@ class Installer(unittest.TestCase):
         entry = f"{digest}  glowcap-v0.9.5-{TARGET}.tar.gz\n"
         (over_limit / "SHA256SUMS").write_text(entry.ljust(contract["max_sums_bytes"] + 1, "\n"))
         handler = functools.partial(QuietHandler, directory=str(mirror))
-        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        cls.server = LoopbackHTTPServer(handler)
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
         cls.base = f"http://127.0.0.1:{cls.server.server_address[1]}"
 
@@ -282,4 +286,6 @@ class Installer(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    # A deadline ends this process with SIGTERM. Say where every thread stood.
+    faulthandler.register(signal.SIGTERM, all_threads=True, chain=True)
     unittest.main()
