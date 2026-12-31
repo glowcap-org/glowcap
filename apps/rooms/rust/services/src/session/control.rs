@@ -385,7 +385,7 @@ impl Control {
 			RequestBody::AccessShare { id } => accesses::share(app, &id).await,
 			RequestBody::Command { id, base, name, args } => {
 				let status = self.commands.submit(&app.workspace, &id, base, &name, &args).await?;
-				Ok(json!({"ok": true, "operation": id, "status":format!("{status:?}").to_lowercase()}))
+				Ok(json!({"ok": true, "operation": id, "status":status.wire()}))
 			}
 		}
 	}

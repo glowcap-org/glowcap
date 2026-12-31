@@ -3,7 +3,7 @@
 import { projectedError } from "../../../../lib/error_codes.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import type { OperationsCapability } from "../../../../lib/generated/application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/generated/application_data.ts";
 import type { OperationsActs } from "../acts.ts";
 import { formatOpsBundle, parseOpsBundleDraft } from "../../state/operations/bundle.ts";
 import { OPS_CATALOG } from "../../state/operations/catalog.ts";
@@ -20,7 +20,7 @@ export function operationsBundle(
 ): Pick<OperationsActs, "watchOpsBundle" | "readOpsBundle" | "replaceOpsBundle"> {
 	async function readBundle(intent = session.current?.intent): Promise<string> {
 		const entries = new Map<OperationsCapability, string>();
-		for (const cap of ["operator", "listeners", "diagnostics", "irc", "trace", "peering"] as const) {
+		for (const cap of OPERATIONS_CAPABILITIES) {
 			const row = operationHolding(intent, cap);
 			if (row != null) {
 				const uri: string | null = await session.request((workspace) =>

@@ -4,7 +4,7 @@
 //! more about a receipt the session would not take back.
 #![cfg(feature = "test-support")]
 use super::*;
-use crate::group::Verb;
+use crate::process_identity::VerbProcess;
 use crate::{
 	classify::{Seq, Trigger},
 	ledger::{Asked, Attempt, Content, Part, Replaced},
@@ -51,15 +51,15 @@ fn an_action_past_the_sessions_receipt_places_is_refused_before_it_is_claimed() 
 /// A verb process that has ended, as a claim names it: the harness killed it
 /// at its own tool timeout, or it crashed.
 #[cfg(target_os = "linux")]
-fn ended_verb() -> Verb {
+fn ended_verb() -> VerbProcess {
 	let mut child = std::process::Command::new("sleep").arg("30").spawn().unwrap();
-	let verb = Verb::of(child.id()).expect("a running process names itself");
+	let verb = VerbProcess::of(child.id()).expect("a running process names itself");
 	child.kill().unwrap();
 	child.wait().unwrap();
 	verb
 }
 
-fn turn_of(id: u64, verb: Option<Verb>) -> Action {
+fn turn_of(id: u64, verb: Option<VerbProcess>) -> Action {
 	Action { verb, ..turn(id) }
 }
 

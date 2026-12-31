@@ -208,7 +208,6 @@ async fn scenario() {
 			.to_string()
 			.contains("too many direct file reads")
 	);
-	assert!(owner.take_failure().is_none());
 	drop(owner);
 	for work in work {
 		assert!(work.await.is_err());
@@ -228,7 +227,6 @@ async fn scenario() {
 	while owner.usage().reads != 0 {
 		tokio::task::yield_now().await;
 	}
-	assert!(owner.take_failure().is_none());
 	drop(owner);
 	drop((disconnected, file, stream, cancelled, pending_file, direct, client));
 	peer.close(PendingWork::Cancel).await.unwrap();

@@ -11,7 +11,6 @@ import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/run
 import type { Argument, Session } from "@glowcap/runtime";
 import type { RoomsDirectoryDial } from "./locator.ts";
 import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../generated/application_data.ts";
-import type { RoomPolicy } from "../room/policy.ts";
 import { DIRECTORY, ENTER, INTRODUCE, LINK, LIST_PUBLICATIONS, NOTIFY, OPEN, WATCH_PUBLICATIONS } from "../protocol.ts";
 import { ask, askRef } from "./ask.ts";
 import { type DirectoryRegisterOptions, DirectoryRegistration } from "./directory_registration.ts";
@@ -124,11 +123,8 @@ export class Directory {
 	/** Create a room with its separate, passable management capability. The
 	 * two-stage bootstrap settles persistence before exposing either sturdyref.
 	 * Baseline `open` is room-only. */
-	openManaged(
-		name: string,
-		options: { policy?: RoomPolicy; roomId?: string } = {},
-	): Promise<{ room: Ref; roomLink: string; managerLink: string }> {
-		return openManagedRoom(this.session, this.#directory, name, options);
+	openManaged(name: string): Promise<{ room: Ref; roomLink: string; managerLink: string }> {
+		return openManagedRoom(this.session, this.#directory, name);
 	}
 
 	/** Return a reference to an existing room. Rejects if there is no such room. */

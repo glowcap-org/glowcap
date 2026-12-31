@@ -30,7 +30,7 @@ pub(super) fn admitted_effect(selector: &str) -> bool {
 /// are authorized separately and finish work that was already admitted.
 pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 	match verb {
-		"command" | "sendFiles" | "refileLine" | "submit-bridge" => None,
+		verb if admitted_effect(verb) => None,
 		"join-listed-room" => Some(Class::Join),
 		"release" | "release-effect" | "forget-bridge" | rooms_application::direct::standing::WITHDRAW => {
 			Some(Class::Cleanup)

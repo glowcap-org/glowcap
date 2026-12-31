@@ -21,8 +21,9 @@ pub(in crate::session::managed) struct Witness {
 	pub id: SafeInteger,
 	pub credentials: Option<Hex<16>>,
 }
-fn key(witness: &Witness) -> DocumentText {
-	format!("{:016x}", witness.id.get()).into()
+/// The journal row a bridge request's credentials are kept under.
+fn key(id: SafeInteger) -> DocumentText {
+	format!("{:016x}", id.get()).into()
 }
 fn nonce(witness: &Witness) -> Option<DocumentText> {
 	witness.credentials.as_ref().map(|nonce| nonce.encode().into())
@@ -35,11 +36,10 @@ impl Credentials {
 		secrets: rooms_application::bridge::Answers,
 	) -> Result<()> {
 		let _serial = self.serial.lock().await;
-		let key: DocumentText = format!("{:016x}", id.get()).into();
 		self.journal
 			.stage(
 				self.domain.clone(),
-				key,
+				key(id),
 				secrets,
 				nonce.map(|nonce| nonce.encode().into()),
 			)
@@ -48,9 +48,8 @@ impl Credentials {
 	}
 	pub(super) async fn answers(&self, id: SafeInteger, nonce: &Hex<16>) -> Result<rooms_application::bridge::Answers> {
 		let _serial = self.serial.lock().await;
-		let key: DocumentText = format!("{:016x}", id.get()).into();
 		let expected: DocumentText = nonce.encode().into();
-		match self.journal.answers(&self.domain, &key).await.map_err(error)? {
+		match self.journal.answers(&self.domain, &key(id)).await.map_err(error)? {
 			Some((answers, Some(revision))) if revision == expected => Ok(answers),
 			_ => Err(loam::refusal("original bridge credentials are unavailable")),
 		}
@@ -77,12 +76,7 @@ impl Credentials {
 	/// The caller retains this complete future across observation deadlines.
 	pub(super) async fn reconcile(&self, writer: &super::super::executor::Writer) -> Result<()> {
 		let _serial = self.serial.lock().await;
-		let raw = writer.idempotent("bridge-witnesses", &[]).await?;
-		let snapshot: super::Snapshot = serde_json::from_str(
-			raw.as_str()
-				.ok_or_else(|| glowcap::loam::refusal("invalid private bridge witnesses"))?,
-		)
-		.map_err(|_| glowcap::loam::refusal("invalid private bridge witnesses"))?;
+		let snapshot = super::Snapshot::read(writer).await?;
 		if snapshot.owner != self.domain {
 			return Err(glowcap::loam::refusal("bridge credential owner changed"));
 		}
@@ -91,7 +85,7 @@ impl Credentials {
 	pub(super) async fn recover(&self, witnesses: &[Witness]) -> Result<()> {
 		let wanted = witnesses
 			.iter()
-			.map(|witness| (self.domain.clone(), key(witness), nonce(witness)))
+			.map(|witness| (self.domain.clone(), key(witness.id), nonce(witness)))
 			.collect::<Vec<_>>();
 		self.journal.recover(&wanted).await.map_err(error)?;
 		let wanted = wanted

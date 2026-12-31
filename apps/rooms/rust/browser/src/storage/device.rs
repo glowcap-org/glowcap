@@ -1,6 +1,6 @@
 //! Device deletion retains its plan and exact blocked browser request.
 //! Session databases go first, so a refused deletion keeps bootstrap metadata.
-use super::{Error, erase::Deletion, session, session::SESSION_PREFIX};
+use super::{Error, database::schema, erase::Deletion, session, session::SESSION_PREFIX};
 use glowcap::loam::{BrowserStorageFence, BrowserStoreLock, Store};
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{JsCast, prelude::*};
@@ -73,7 +73,7 @@ impl Plan {
 		for (name, lock) in ready {
 			self.erase_named(&name, Some(lock), profile.clone()).await?;
 		}
-		self.erase_named("rooms-history", None, profile.clone()).await?;
+		self.erase_named(schema::NAME, None, profile.clone()).await?;
 		Ok(profile)
 	}
 	async fn erase_named(

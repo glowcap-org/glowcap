@@ -54,9 +54,9 @@ use super::{
 use crate::{
 	engine::receipt::{self, Given, Receipt, Running},
 	error::Error,
-	group::{Presence, Verb},
 	identity,
 	ledger::{Ledger, TurnId, Unlisted},
+	process_identity::{Presence, VerbProcess},
 	rooms::{ActionSettled, Rooms, RoomsError, RoomsErrorKind, Standing},
 	store::Store,
 	words,
@@ -185,7 +185,7 @@ fn holder(action: &Action) -> Holder {
 	if action.outcome.is_some() {
 		return Holder::Nobody;
 	}
-	match action.verb.as_ref().map(Verb::presence) {
+	match action.verb.as_ref().map(VerbProcess::presence) {
 		Some(Presence::Alive) => Holder::Verb,
 		Some(Presence::Gone) => Holder::Nobody,
 		Some(Presence::Unknown(why)) => Holder::Unjudged(why),

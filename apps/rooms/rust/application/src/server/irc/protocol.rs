@@ -2,7 +2,6 @@
 //! never a CapTP netlayer: this knows nothing about sockets, rooms,
 //! capabilities, or reconnect policy. The 512-byte ceiling includes CRLF.
 use alloc::{
-	collections::BTreeMap,
 	string::{String, ToString},
 	vec::Vec,
 };
@@ -12,7 +11,6 @@ const MAX_PARAMS: usize = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-	pub tags: BTreeMap<String, Option<String>>,
 	pub prefix: Option<String>,
 	pub command: String,
 	pub params: Vec<String>,
@@ -36,7 +34,6 @@ pub enum Error {
 	ForbiddenByte,
 	TooLong,
 	TagsWithoutCommand,
-	TagKey,
 	PrefixWithoutCommand,
 	Prefix,
 	Command,
@@ -53,7 +50,6 @@ impl core::fmt::Display for Error {
 			Self::ForbiddenByte => "IRC line contains a forbidden byte",
 			Self::TooLong => "IRC line exceeds 512 bytes",
 			Self::TagsWithoutCommand => "IRC tags have no command",
-			Self::TagKey => "IRC tag key is malformed",
 			Self::PrefixWithoutCommand => "IRC prefix has no command",
 			Self::Prefix => "IRC prefix is malformed",
 			Self::Command => "IRC command is malformed",
@@ -67,38 +63,15 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
-fn unescape_tag(value: &str) -> String {
-	let mut out = String::with_capacity(value.len());
-	let mut chars = value.chars();
-	while let Some(c) = chars.next() {
-		if c != '\\' {
-			out.push(c);
-			continue;
-		}
-		match chars.next() {
-			Some(':') => out.push(';'),
-			Some('r') => out.push('\r'),
-			Some('n') => out.push('\n'),
-			Some('s') => out.push(' '),
-			Some('\\') => out.push('\\'),
-			Some(other) => {
-				out.push('\\');
-				out.push(other);
-			}
-			None => out.push('\\'),
-		}
-	}
-	out
-}
-
 fn valid_command(command: &str) -> bool {
 	!command.is_empty()
 		&& (command.bytes().all(|b| b.is_ascii_uppercase())
 			|| (command.len() == 3 && command.bytes().all(|b| b.is_ascii_digit())))
 }
 
-/// Parse one IRC payload without its CRLF. Unknown commands and tags remain
-/// data. Consumers decide which subset they understand.
+/// Parse one IRC payload without its CRLF. Rooms uses no message tags, so a
+/// line's tags are passed over. An unknown command remains data, and consumers
+/// decide which subset they understand.
 pub fn parse_line(line: &str) -> Result<Message, Error> {
 	if line.is_empty() || line.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
 		return Err(Error::ForbiddenByte);
@@ -107,25 +80,10 @@ pub fn parse_line(line: &str) -> Result<Message, Error> {
 		return Err(Error::TooLong);
 	}
 	let mut rest = line;
-	let mut tags = BTreeMap::new();
 	if let Some(tagged) = rest.strip_prefix('@') {
 		let (fields, after_tags) = tagged.split_once(' ').ok_or(Error::TagsWithoutCommand)?;
 		if fields.is_empty() {
 			return Err(Error::TagsWithoutCommand);
-		}
-		for field in fields.split(';') {
-			let (key, value) = match field.split_once('=') {
-				Some((key, value)) => (key, Some(unescape_tag(value))),
-				None => (field, None),
-			};
-			if key.is_empty()
-				|| !key
-					.bytes()
-					.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'/'))
-			{
-				return Err(Error::TagKey);
-			}
-			tags.insert(key.into(), value);
 		}
 		rest = after_tags;
 	}
@@ -169,7 +127,6 @@ pub fn parse_line(line: &str) -> Result<Message, Error> {
 		return Err(Error::TooManyParams);
 	}
 	Ok(Message {
-		tags,
 		prefix,
 		command,
 		params,
@@ -340,8 +297,6 @@ mod tests {
 	#[test]
 	fn a_tagged_prefixed_line_parses_and_encodes_back() {
 		let parsed = parse_line("@time=2024;x :nick!u@h PRIVMSG #room :hello there").unwrap();
-		assert_eq!(parsed.tags.get("time").cloned().flatten().as_deref(), Some("2024"));
-		assert_eq!(parsed.tags.get("x"), Some(&None));
 		assert_eq!(parsed.prefix.as_deref(), Some("nick!u@h"));
 		assert_eq!(parsed.command, "PRIVMSG");
 		assert_eq!(parsed.params, ["#room", "hello there"]);

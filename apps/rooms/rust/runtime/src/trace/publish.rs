@@ -74,6 +74,19 @@ impl Inner {
 			ended,
 		}
 	}
+	/// The endpoint closed the socket. A refusal of the capability is final.
+	fn closed(&self, code: u16, reason: String) {
+		if code != REFUSED {
+			return;
+		}
+		let reason = if reason.is_empty() {
+			"the endpoint refused this capability".into()
+		} else {
+			reason
+		};
+		self.stopped.set(true);
+		self.refusal.borrow_mut().replace(Error::refused(reason));
+	}
 }
 impl Publisher {
 	pub fn start<T: Transport>(transport: T, scope: String, swiss: String, on_refused: Rc<dyn Fn(String)>) -> Self {
@@ -250,11 +263,7 @@ async fn run<T: Transport>(
 						message = socket.next() => match message {
 							Ok(Input::Closed { code, reason }) => {
 								set_connected(&inner, false);
-								if code == REFUSED {
-									let reason = if reason.is_empty() { "the endpoint refused this capability".into() } else { reason };
-									inner.stopped.set(true);
-									inner.refusal.borrow_mut().replace(Error::refused(reason));
-								}
+								inner.closed(code, reason);
 								break;
 							}
 							Ok(Input::Text(_) | Input::Other) => {}
@@ -372,15 +381,7 @@ async fn await_ready(socket: &mut impl Socket, inner: &Inner) -> Result<(), Erro
 				return Ok(());
 			}
 			Input::Closed { code, reason } => {
-				if code == REFUSED {
-					let reason = if reason.is_empty() {
-						"the endpoint refused this capability".into()
-					} else {
-						reason
-					};
-					inner.stopped.set(true);
-					inner.refusal.borrow_mut().replace(Error::refused(reason));
-				}
+				inner.closed(code, reason);
 				return Err(Error::closed("visualization endpoint closed before admission"));
 			}
 			_ => {}

@@ -189,12 +189,20 @@ pub fn check_in(store: &Store, stem: &str) -> Result<Vec<ContextLine>, Error> {
 	Ok(recent)
 }
 
-fn bounded(mut line: ContextLine) -> ContextLine {
-	if line.text.len() > MAX_TEXT_BYTES {
-		line.text.truncate(line.text.floor_char_boundary(MAX_TEXT_BYTES));
-		line.text.push_str(" [cut]");
+/// The words a prompt keeps of a line, marked when they are not all of it.
+pub fn clipped(mut text: String) -> String {
+	if text.len() > MAX_TEXT_BYTES {
+		text.truncate(text.floor_char_boundary(MAX_TEXT_BYTES));
+		text.push_str(" [cut]");
 	}
-	line
+	text
+}
+
+fn bounded(line: ContextLine) -> ContextLine {
+	ContextLine {
+		text: clipped(line.text),
+		..line
+	}
 }
 
 /// Merge `incoming` into the ring. A line whose event the ring already holds

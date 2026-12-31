@@ -69,7 +69,7 @@ export interface Message {
 	 * whatever `attachments` this message carried. */
 	change?: "said" | "edited" | "refiled" | "withdrawn";
 	/** The files this message carried, in the order they were staged. Empty
-	 * for an ordinary line. Fetch the bytes with `Room.fetch`. */
+	 * for an ordinary line. Each one's `blob` reads its bytes. */
 	attachments: Attachment[];
 }
 

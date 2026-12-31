@@ -2,6 +2,8 @@
 //! refused rather than rewritten. Browser settings owns explicit deletion.
 use super::Error;
 use web_sys::{IdbDatabase, IdbIndexParameters, IdbObjectStoreParameters};
+/// The browser database that keeps history, and that device erasure deletes.
+pub const NAME: &str = "rooms-history";
 pub(super) const VERSION: u32 = 1;
 pub const RECORDS: &str = "archive-records";
 pub const BLOBS: &str = "archive-blobs";

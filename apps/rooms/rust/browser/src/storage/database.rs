@@ -53,9 +53,9 @@ impl Database {
 			.dyn_into()
 			.map_err(|_| Error::Unavailable)?;
 		let request = if create {
-			factory.open_with_u32("rooms-history", schema::VERSION)
+			factory.open_with_u32(schema::NAME, schema::VERSION)
 		} else {
-			factory.open("rooms-history")
+			factory.open(schema::NAME)
 		}?;
 		let opening = Opening::start(request, create);
 		while !opening.answered.get() {

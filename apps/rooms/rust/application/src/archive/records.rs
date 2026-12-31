@@ -63,6 +63,14 @@ pub enum Kind {
 	Standing,
 	Line,
 }
+impl Kind {
+	pub const fn wire(self) -> &'static str {
+		match self {
+			Self::Standing => "standing",
+			Self::Line => "line",
+		}
+	}
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineState {

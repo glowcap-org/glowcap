@@ -100,12 +100,7 @@ pub fn confirmed(root: &Path, scope: &Scope, operation: &str, text: &str, seq: S
 		}
 		let new = post.observed.is_none();
 		if new {
-			let end = text.floor_char_boundary(context::MAX_TEXT_BYTES.min(text.len()));
-			let mut kept = text.split_at(end).0.to_owned();
-			if end < text.len() {
-				kept.push_str(" [cut]");
-			}
-			post.text = Some(kept);
+			post.text = Some(context::clipped(text.to_owned()));
 			post.observed = Some(seq);
 			post.scope = scope.clone();
 		}

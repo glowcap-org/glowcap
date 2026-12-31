@@ -26,6 +26,7 @@ mod link;
 mod mcp;
 mod nonce;
 mod opens;
+mod process_identity;
 mod prompt;
 mod record;
 mod reminders;

@@ -10,6 +10,7 @@ use crate::{
 pub(super) use claim::with_refusal;
 use claim::{FILES_AFTER_EXIT, Report, act, decided, spent_line};
 pub use fetch::{FETCH, fetch};
+use rooms_application::content::session::workspace::Conversation;
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};
 use std::path::{Component, Path};
@@ -259,14 +260,18 @@ async fn post<D>(
 	with_view(turn, |live| async move {
 		let (conversation, opened, mut scope) = target(&live, turn, dm.as_ref(), conversation).await?;
 		if scope.is_none() && conversation != turn.conversation {
-			let snapshot=live.view.snapshot().await.map_err(|cause|failure::call(&cause))?;
-			if snapshot.intent.conversations.as_slice().iter().any(|row|matches!(row,rooms_application::content::session::workspace::Conversation::Direct(dm) if dm.id.text().as_str()==Some(conversation.as_str()))) {
-				scope=Some(direct::held(&live,&snapshot,&conversation)?);
+			let snapshot = live.view.snapshot().await.map_err(|cause| failure::call(&cause))?;
+			let private = snapshot.intent.conversations.as_slice().iter().any(
+				|row| matches!(row, Conversation::Direct(dm) if dm.id.text().as_str() == Some(conversation.as_str())),
+			);
+			if private {
+				scope = Some(direct::held(&live, &snapshot, &conversation)?);
 			}
 		}
-		if let Some(scope)=scope {
-			let grant=live.grant.clone();
-			live.view.require_snapshot(move|current|scope.matches_posting_route(&grant,current));
+		if let Some(scope) = scope {
+			let grant = live.grant.clone();
+			live.view
+				.require_snapshot(move |current| scope.matches_posting_route(&grant, current));
 		}
 		let (live, conversation) = (&live, &conversation);
 		let result = until_applied(turn, || async move {

@@ -24,7 +24,7 @@ use std::{
 	path::{Path, PathBuf},
 };
 
-/// The most `say`, `send`, and `command` effects one turn may have.
+/// The most places one turn may take.
 pub const MAX_ACTIONS_PER_TURN: usize = 12;
 
 const TURN: &str = "turn";

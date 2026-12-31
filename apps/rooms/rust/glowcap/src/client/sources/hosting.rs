@@ -32,7 +32,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 				job: job.clone(),
 			};
 			let clock = platform.clone();
-			let weak = state.clone();
 			let task = platform.spawn(async move {
 				let _completion = completion;
 				let work = async {
@@ -58,19 +57,13 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 					work.as_mut().poll(cx).map(Some)
 				})
 				.await;
-				let result = match result {
+				// best-effort: an answer that cannot be written costs its reader this
+				// one read, which ends with the connection or the reader's deadline.
+				let _ = match result {
 					None => return, // Resolver drop retires an already-closed answer.
 					Some(Ok(value)) => resolver.fulfill(&value),
 					Some(Err(reason)) => resolver.break_with(&reason),
 				};
-				if let (Err(error), Some(state)) = (result, weak.upgrade()) {
-					let mut failure = state.failure.borrow_mut();
-					if let Some(failure) = failure.as_mut() {
-						failure.count = failure.count.saturating_add(1);
-					} else {
-						*failure = Some(Failure { first: error, count: 1 });
-					}
-				}
 			});
 			if !job.done.get() {
 				owner.jobs.borrow_mut().push((job, task));

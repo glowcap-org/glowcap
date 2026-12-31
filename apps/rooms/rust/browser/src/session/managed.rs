@@ -445,7 +445,7 @@ impl RoomsManagedCommand {
 			command
 				.status()
 				.await
-				.map(|value| format!("{value:?}").to_lowercase().into())
+				.map(|value| value.wire().into())
 				.map_err(RuntimeError::from)
 		})
 	}
