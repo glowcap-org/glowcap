@@ -157,7 +157,9 @@ export abstract class HostLimits extends HostLifecycle {
 	 * can require a drain before the next I/O retry. It never releases the
 	 * callers waiting for that retry. Binding-internal. */
 	measureMemoryWait(): void {
-		if (this.released || this._driverLoop != null) return;
+		// RESUME may already be out of the core while a drain is still
+		// notifying writers. That drain supplies the next clock reading.
+		if (this.released || this._driverLoop != null || this._runningBatches !== 0) return;
 		const now = monotonicNowMs();
 		let wait: bigint;
 		try {

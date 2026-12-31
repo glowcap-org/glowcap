@@ -1,12 +1,13 @@
 // When this binding gives a Host the time, so the Host can measure how long
 // input has stayed refused for memory.
-import { DESIGNATOR_SCHEME_KEY, HOST_MEMORY_RETRY_MS, OK } from "@glowcap/abi";
+import { DESIGNATOR_SCHEME_KEY, HOST_ACTION_FLUSH, HOST_ACTION_RESUME, HOST_MEMORY_RETRY_MS, OK } from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
 import { Host, machineMemoryShare } from "../host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
+import { L } from "../internal/layout.ts";
 import { bareLocator } from "../locator.ts";
 import { Session } from "../session.ts";
-import { assert, assertEquals } from "../../test/assert.ts";
+import { assert, assertDeepEquals, assertEquals } from "../../test/assert.ts";
 import { BusyHost } from "../../test/ending_rig.ts";
 import { replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
@@ -175,4 +176,40 @@ Deno.test("overlapping drains share one retry after a refused pop", async () => 
 	});
 	await host.close();
 	assertEquals(host.failuresOf("host.drain"), 1);
+});
+
+Deno.test("an overlapping drain cannot start the writer clock halfway through a batch", async () => {
+	const { givenMs, calls } = memoryClock();
+	class BatchHost extends BusyHost {
+		readonly batch = [HOST_ACTION_FLUSH, HOST_ACTION_FLUSH, HOST_ACTION_RESUME];
+		readonly readingsAtFlush: number[] = [];
+
+		override nextAction(out: Uint8Array): number {
+			const kind = this.batch.shift();
+			if (kind == null) return super.nextAction(out);
+			new DataView(out.buffer, out.byteOffset).setUint32(L.HOST_ACTION_KIND_OFF, kind, true);
+			return OK;
+		}
+
+		override getSession(ptr: Ptr): Session | undefined {
+			this.readingsAtFlush.push(givenMs.length);
+			return super.getSession(ptr);
+		}
+	}
+	for (const failingPops of [0, 1]) {
+		const host = new BatchHost();
+		host.failingPops = failingPops;
+		givenMs.length = 0;
+		try {
+			await replacing(calls, async () => {
+				await Promise.all([host.tryActions(), host.tryActions()]);
+			});
+			assertDeepEquals(host.readingsAtFlush, [0, 0]);
+			assert(givenMs.length > 0, "the batch never gave the Host its clock");
+			await host.drainRetry;
+			assertEquals(host.failuresOf("host.drain"), failingPops);
+		} finally {
+			await host.close();
+		}
+	}
 });

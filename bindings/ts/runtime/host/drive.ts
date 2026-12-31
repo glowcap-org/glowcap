@@ -421,26 +421,31 @@ export abstract class HostDrive extends HostApplication {
 			// external action, so behaviors may run inside this call.
 			const { actions, yielded, failure } = parkActions(this);
 			if (actions.length === 0 && !yielded && failure == null) return this.measureMemoryWait();
-			// Publish the retry before yielding, even with actions still to run.
-			if (failure != null) this._drainFailed(failure.error);
 			this._runningBatches++;
-			for (const action of actions) {
-				if (this._raw === NULL) break;
-				// The pop consumed this action, so no retry runs it again. The
-				// actions behind it belong to other, live sessions.
-				try {
-					await runAction(this, action);
-				} catch (error) {
-					this.recordCallerlessBindingFailure("host.action", error);
+			try {
+				// Publish the retry before yielding, even with actions still to run.
+				if (failure != null) this._drainFailed(failure.error);
+				for (const action of actions) {
+					if (this._raw === NULL) break;
+					// The pop consumed this action, so no retry runs it again. The
+					// actions behind it belong to other, live sessions.
+					try {
+						await runAction(this, action);
+					} catch (error) {
+						this.recordCallerlessBindingFailure("host.action", error);
+					}
 				}
+			} finally {
+				this._runningBatches--;
 			}
-			this._runningBatches--;
 			// A drained batch may have advanced close-relevant state (FLUSH,
 			// CLOSE, SETTLE, dial retirement); wake any parked close driver.
 			// Signaling only when work ran keeps a close driver's own no-op
 			// kicks from waking the waiter it just armed.
 			if (actions.length > 0) this.signalCloseActivity();
-			if (failure != null) return;
+			// A failed pop here or in an overlapping drain pauses the loop.
+			// The last batch still owes the clock reading normally made at idle.
+			if (this._drainOwed) return this.measureMemoryWait();
 			if (yielded) {
 				if (this._raw === NULL) return;
 				this._drainWaiting = true;
