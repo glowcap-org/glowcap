@@ -218,6 +218,7 @@ fn tcp_config(state: std::path::PathBuf) -> Config {
 		readiness_file: None,
 		relay_url: None,
 		relay_alias_url: None,
+		onion_socks: None,
 		dial_transports: vec![Dial::Tcp],
 		ice_servers: vec![],
 	}

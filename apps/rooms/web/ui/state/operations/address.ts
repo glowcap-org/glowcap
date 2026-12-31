@@ -2,13 +2,14 @@
 // index, on a pane's segment, or on a page under one. `Layout` reads this to decide
 // what the content cell draws. The route owns what standing there does.
 import { pagePath } from "../../browser/base_path.ts";
+import { unescaped } from "../unescaped.ts";
 
 export function opsAddressOf(
 	pathname: string,
 ): { on: false } | { on: true; segment: string | null; page: string | null } {
 	const at = /^\/ops(?:\/([^/]+)(?:\/(.+?))?)?\/?$/.exec(pathname);
 	if (at === null) return { on: false };
-	const word = (part: string | undefined) => part === undefined ? null : decodeURIComponent(part);
+	const word = (part: string | undefined) => part === undefined ? null : unescaped(part);
 	return { on: true, segment: word(at[1]), page: word(at[2]) };
 }
 

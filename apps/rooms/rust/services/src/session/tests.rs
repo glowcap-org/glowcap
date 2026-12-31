@@ -19,6 +19,7 @@ fn tcp_config(state: PathBuf) -> Config {
 		readiness_file: None,
 		relay_url: None,
 		relay_alias_url: None,
+		onion_socks: None,
 		dial_transports: vec![transports::Dial::Tcp],
 		ice_servers: vec![],
 	}
@@ -83,8 +84,8 @@ fn session_relay_alias_requires_a_configured_registry_and_resolves_environment()
 	.unwrap()
 	.unwrap();
 	assert_eq!(config.relay_alias_url.as_deref(), Some("wss://rooms.example/relay"));
-	assert!(transports::Needs::configured(&[], config.relay_url, config.relay_alias_url, vec![]).is_ok());
-	assert!(transports::Needs::configured(&[], None, Some("wss://rooms.example/relay".into()), vec![]).is_err());
+	assert!(transports::Needs::configured(&[], config.relay_url, config.relay_alias_url, None, vec![]).is_ok());
+	assert!(transports::Needs::configured(&[], None, Some("wss://rooms.example/relay".into()), None, vec![]).is_err());
 	let webrtc = Config::parse(
 		[
 			"--state=place".into(),
@@ -96,14 +97,14 @@ fn session_relay_alias_requires_a_configured_registry_and_resolves_environment()
 	.unwrap()
 	.unwrap();
 	assert!(webrtc.ice_servers.is_empty());
-	let needs = transports::Needs::configured(&webrtc.dial_transports, None, None, webrtc.ice_servers).unwrap();
+	let needs = transports::Needs::configured(&webrtc.dial_transports, None, None, None, webrtc.ice_servers).unwrap();
 	assert!(needs.dials(transports::Family::Webrtc));
 	assert!(!needs.dials(transports::Family::Relay));
 	// `tcp` is the cleartext transport here as it is for `--transport`.
 	use glowcap::tcp::Profiles;
 	assert_eq!(needs.tcp().profiles, Profiles::NOISE_TCP.with(Profiles::TCP));
 	use transports::Dial;
-	let named = |dials: &[Dial]| transports::Needs::configured(dials, None, None, vec![]).unwrap();
+	let named = |dials: &[Dial]| transports::Needs::configured(dials, None, None, None, vec![]).unwrap();
 	assert_eq!(named(&[Dial::NoiseTcp]).tcp().profiles, Profiles::NOISE_TCP);
 	assert!(named(&[Dial::NoiseTcp]).dials(transports::Family::Tcp));
 	assert_eq!(
@@ -258,7 +259,7 @@ async fn a_sealed_session_dials_keyed_tcp_once_its_operator_names_it() {
 		for (seed, named) in [(65, false), (66, true)] {
 			let host = Host::from_seed([seed; 32]).unwrap();
 			let names: Vec<_> = named.then_some(transports::Dial::KeyedTcp).into_iter().collect();
-			let needs = transports::Needs::configured(&names, None, None, vec![]).unwrap();
+			let needs = transports::Needs::configured(&names, None, None, None, vec![]).unwrap();
 			let mut keys = rooms_platform::serving::onion::KeyFile(None);
 			let opened = transports::Transports::open(&host, &sealed, &needs, &mut keys, None)
 				.await

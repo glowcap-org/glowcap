@@ -18,6 +18,7 @@ import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { SessionFollowing, type Wanted } from "../../web/ui/session/following.ts";
 import { FIRST_LINK, linkPort } from "../../web/ui/session/link/link_port.ts";
 import * as state from "../../web/ui/state/all.ts";
+import type { RoomConv } from "../../web/ui/state/chat/conversation.ts";
 import type { RoomsStore } from "../../web/ui/state/store.ts";
 import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
@@ -95,8 +96,19 @@ export function LeaveCard({ store, directory }: { store: RoomsStore; directory: 
 			store.set({ activeKey });
 		};
 	}, [store, directory]);
+	const membership = (state: RoomConv["membership"]) => {
+		const [key, conv] = [...store.get().convs].find(([, conv]) =>
+			conv.type === "room" && conv.persistId === "attic"
+		)!;
+		if (conv.type !== "room") throw new Error("the attic is a room");
+		store.set({ convs: new Map(store.get().convs).set(key, { ...conv, held: true, membership: state }) });
+	};
 	return (
 		<MemoryRouter>
+			<button type="button" id="roomLost" onClick={() => membership({ state: "unavailable", issue: "" })}>
+				Lost
+			</button>
+			<button type="button" id="roomReturning" onClick={() => membership({ state: "joining" })}>Returning</button>
 			<SessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
 					<ConvCard />

@@ -369,11 +369,11 @@ async fn bring_up(host: &glowcap::Host, transport: Transport, ask: &Ask) -> Resu
 			serving::Transport::Relay { profile, address }
 		}
 		serving::Family::Iroh => serving::Transport::Iroh(match env.env("GLOWCAP_ROOMS_REACHABILITY").as_deref() {
-			None | Some("direct") => glowcap::iroh::Reachability::Direct,
-			Some("discovery") => glowcap::iroh::Reachability::Discovery,
+			None | Some("discovery") => glowcap::iroh::Reachability::Discovery,
+			Some("direct") => glowcap::iroh::Reachability::Direct,
 			Some(other) => {
 				return Err(Refusal::plain(format!(
-					"unknown reachability \"{other}\" (expected direct or discovery)"
+					"unknown reachability \"{other}\" (expected discovery or direct)"
 				)));
 			}
 		}),
