@@ -3,11 +3,11 @@ import "./support/match_media.ts";
 import { createElement } from "react";
 import { MemoryRouter } from "react-router";
 import { assertEquals } from "./assert.ts";
-import { drawnWith } from "./support/managed_markup.ts";
-import { fakeHandle } from "./support/managed_link.ts";
-import type { ManagedRoomsSession } from "../web/ui/session/managed/session.ts";
-import { type RoomsSessionController, RoomsSessionProvider } from "../web/ui/controller/session.ts";
-import type { PeeringState } from "../web/ui/ops/capabilities.ts";
+import { drawnWith } from "./support/session_markup.ts";
+import { fakeHandle } from "./support/attached_link.ts";
+import type { RoomsSession } from "../web/ui/session/session.ts";
+import { type SessionActs, SessionActsProvider } from "../web/ui/session/acts.ts";
+import type { PeeringState } from "../web/ui/state/operations/capabilities.ts";
 import { PeeringPane } from "../web/ui/ops/Peering.tsx";
 import { peeringFailed, peeringRevokeAsk } from "../lib/text/peering.ts";
 
@@ -15,10 +15,10 @@ Deno.test("a listing that failed says so and its Revoke asks nothing first", () 
 	const row = { id: "row", name: "annex", source: "elsewhere" };
 	const drawn = (phase: PeeringState["publications"][number]["phase"]) => {
 		const html = drawnWith(
-			fakeHandle<ManagedRoomsSession>({}),
+			fakeHandle<RoomsSession>({}),
 			createElement(
-				RoomsSessionProvider,
-				{ value: fakeHandle<RoomsSessionController>({}) },
+				SessionActsProvider,
+				{ value: fakeHandle<SessionActs>({}) },
 				createElement(
 					MemoryRouter,
 					null,

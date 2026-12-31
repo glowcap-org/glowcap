@@ -4,13 +4,13 @@
 // raised as a notice that names what it was about.
 import { useContext, useEffect, useRef, useState } from "react";
 import { type ActionRun, SurfaceShown, useAsyncAction } from "./async_action.ts";
-import { useRoomsProjection } from "../hooks.ts";
-import { toast } from "../store/chrome.ts";
+import { useRoomsStore } from "../state/use_state.ts";
+import { toast } from "../state/view/chrome.ts";
 
 /** What `useAsyncAction` calls once its control has gone. */
 export function useLateRefusal(say: (why: string) => string): (why: string) => void {
-	const projection = useRoomsProjection();
-	return (why) => toast(projection, "failure", say(why));
+	const store = useRoomsStore();
+	return (why) => toast(store, "failure", say(why));
 }
 
 /** A row's act that asks before it runs. Opening or closing the question puts
@@ -46,7 +46,7 @@ export function useAskedAction(
 export function useSayLate(
 	shown = true,
 ): (answer: string, say: (answer: string) => string, kind?: "failure" | "success") => void {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const surface = useContext(SurfaceShown);
 	const visible = surface && shown;
 	const drawn = useRef(true);
@@ -57,6 +57,6 @@ export function useSayLate(
 		};
 	}, [visible]);
 	return (answer, say, kind = "failure") => {
-		if (answer !== "" && !drawn.current) toast(projection, kind, say(answer));
+		if (answer !== "" && !drawn.current) toast(store, kind, say(answer));
 	};
 }

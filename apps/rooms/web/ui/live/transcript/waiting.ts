@@ -13,11 +13,11 @@ import {
 import { useContext, useMemo } from "react";
 import { sameName } from "../../../../lib/limits.ts";
 import { openRequest, parseTranscript, QUESTION, type Transcript } from "../../../../lib/live/transcript.ts";
-import type { Opened, Wanted } from "../../session/managed/following.ts";
+import type { Opened, Wanted } from "../../session/following.ts";
 import { useConversationPosting } from "../posting.ts";
 import { ActAvailable, askedBy, askersOf } from "../act.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
-import { useFollowed } from "../../session/managed/context.tsx";
+import { useFollowed } from "../../session/context.tsx";
 import { useThread } from "../session_thread.ts";
 
 /** What a waiting turn waits on: whether its open request is a question,

@@ -2,22 +2,22 @@
 // card it asks through, as the page draws them while the list is up.
 import { MemoryRouter } from "react-router";
 import { createRoot } from "react-dom/client";
-import { fixture } from "../support/managed_controller.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fixture } from "../support/session_acts.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { rememberJoinRefusal } from "../../web/ui/rooms/admission_feedback.ts";
+import { rememberJoinRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { Sidebar } from "../../web/ui/sidebar/Sidebar.tsx";
 import { JoinCard } from "../../web/ui/cards/JoinCard.tsx";
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Toasts } from "../../web/ui/controls/Toast.tsx";
-import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
+import { type AppActs, AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import { RoomsStoreProvider, useRoomsState } from "../../web/ui/state/use_state.ts";
 import { JoinFormProvider } from "../../web/ui/rooms/join_form.tsx";
-import * as store from "../../web/ui/store.ts";
+import * as state from "../../web/ui/state/all.ts";
 
 export interface PhonePage {
 	/** What the page was asked to do to the room it holds, in order. */
@@ -35,8 +35,8 @@ export interface PhonePage {
 }
 
 const f = fixture();
-f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
-const { projection } = f.page;
+f.tab.store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+const { store } = f.tab;
 const session = f.session;
 const kind = new URLSearchParams(location.search).get("kind");
 /** On a desktop, where the room asked for opens and takes the card away. */
@@ -60,42 +60,42 @@ const answer = () => {
 		? link.promise
 		: Promise.reject(kind === "wait" || carded ? limited() : new Error("the route broke"));
 };
-session.actions.publicRoom = answer;
-session.actions.createRoom = answer;
-session.actions.roomLink = () => {
+session.requests.publicRoom = answer;
+session.requests.createRoom = answer;
+session.requests.roomLink = () => {
 	phone.joins++;
 	return link.promise;
 };
-if (busy) session.actions.directory = () => Promise.reject(new RoomsError("admission-busy", ""));
+if (busy) session.requests.directory = () => Promise.reject(new RoomsError("admission-busy", ""));
 if (lands) {
 	session.navigation.selectAfterCommit = () => {
-		const conv = store.ensureRoom(projection, f.id, "plans", { persistId: "plans" });
-		store.setRoomMembership(projection, conv.key, { state: "joined" });
-		store.switchTo(projection, conv.key);
+		const conv = state.ensureRoom(store, f.id, "plans", { persistId: "plans" });
+		state.setRoomMembership(store, conv.key, { state: "joined" });
+		state.switchTo(store, conv.key);
 		return Promise.resolve();
 	};
 }
-store.openDir(projection, f.id, f.route);
-store.patchDir(projection, f.id, { nick: "ada", session: "connected" });
-const held = store.ensureRoom(projection, f.id, "lobby", { persistId: "lobby" });
-store.setRoomMembership(projection, held.key, { state: "joined" });
-store.deliver(projection, held.key, {
-	...store.chatItem(projection, "ada", "not sent", true, "failed"),
+state.openDir(store, f.id, f.route);
+state.patchDir(store, f.id, { nick: "ada", session: "connected" });
+const held = state.ensureRoom(store, f.id, "lobby", { persistId: "lobby" });
+state.setRoomMembership(store, held.key, { state: "joined" });
+state.deliver(store, held.key, {
+	...state.chatItem(store, "ada", "not sent", true, "failed"),
 	unsent: {
 		draft: { text: "not sent", files: [], previews: [] },
 		submitted: { kind: "send", original: "not sent", text: "not sent", files: [], previewUrls: [] },
 	},
 });
 const mobile = !lands && !busy && !carded && !moving;
-projection.set({ mobile, listScreen: mobile && !linked, homeDirectory: f.id, activeKey: null });
+store.set({ mobile, listScreen: mobile && !linked, homeDirectory: f.id, activeKey: null });
 // A room joined before, which a link pasted since does not name.
-if (linked) projection.set({ remembered: { ...projection.get().remembered, room: "lobby-before" } });
+if (linked) store.set({ remembered: { ...store.get().remembered, room: "lobby-before" } });
 const phone: PhonePage = {
 	asked: [],
 	joins: 0,
 	sent: 0,
 	list: (name) =>
-		store.setLiveRoom(projection, f.id, {
+		state.setLiveRoom(store, f.id, {
 			id: name,
 			name,
 			kind: "local",
@@ -105,11 +105,11 @@ const phone: PhonePage = {
 			offers: "participant",
 		}),
 	land: () => {
-		rememberJoinRefusal(projection, f.id, "annex", limited());
+		rememberJoinRefusal(store, f.id, "annex", limited());
 		opening.resolve("room");
 	},
 	refuseLink: () => {
-		projection.set({ listScreen: true });
+		store.set({ listScreen: true });
 		link.reject(new Error("the route broke"));
 	},
 };
@@ -119,43 +119,43 @@ new MutationObserver((changes) => {
 		if (oldValue === null && target instanceof HTMLElement && target.matches(".join-fields")) phone.sent++;
 	}
 }).observe(document, { subtree: true, attributeFilter: ["inert"], attributeOldValue: true });
-const browser = fakeHandle<RoomsBrowserController>({
-	controllerSelection: f.page.controllerSelection,
-	editJoin: (edit) => store.editJoin(projection, edit),
-	showRail: (shown) => store.showRail(projection, shown),
-	showJoinCard: () => store.showJoinCard(projection),
-	toast: (kind, text) => store.toast(projection, kind, text),
+const app = fakeHandle<AppActs>({
+	open: f.tab.open,
+	editJoin: (edit) => state.editJoin(store, edit),
+	showRail: (shown) => state.showRail(store, shown),
+	showJoinCard: () => state.showJoinCard(store),
+	toast: (kind, text) => state.toast(store, kind, text),
 	showActiveConversation: async (shown) => {
 		await shown;
 	},
 	aboutConversation: (pane, asking) => void phone.asked.push(`${pane} ${asking}`),
 });
-const controller = {
-	...f.controller,
+const acts = {
+	...f.acts,
 	showConv: (key: string) => {
-		store.switchTo(projection, key);
+		state.switchTo(store, key);
 		return Promise.resolve(true);
 	},
 	leaveRoom: () => {
 		phone.asked.push("left");
 		return Promise.resolve();
 	},
-} as typeof f.controller;
+} as typeof f.acts;
 
 function Page() {
-	const state = useRoomsState((held) => held);
-	const listed = store.railShown(state);
+	const now = useRoomsState((held) => held);
+	const listed = state.railShown(now);
 	return (
-		<JoinFormProvider shown={!(lands && state.activeKey !== null)}>
+		<JoinFormProvider shown={!(lands && now.activeKey !== null)}>
 			<div id="rail">
 				<Sidebar
-					activeKey={state.activeKey}
+					activeKey={now.activeKey}
 					railShown={listed}
 				/>
 			</div>
-			<SurfaceScope hidden={state.mobile && listed} returnTo="roomsRailToggle">
-				<div id="work" style={state.mobile && listed ? { visibility: "hidden" } : undefined}>
-					{!(lands && state.activeKey !== null) && <JoinCard />}
+			<SurfaceScope hidden={now.mobile && listed} returnTo="roomsRailToggle">
+				<div id="work" style={now.mobile && listed ? { visibility: "hidden" } : undefined}>
+					{!(lands && now.activeKey !== null) && <JoinCard />}
 				</div>
 			</SurfaceScope>
 			<Toasts />
@@ -165,19 +165,19 @@ function Page() {
 Object.assign(globalThis, { phone });
 
 createRoot(document.getElementById("app")!).render(
-	<RoomsProjectionProvider value={projection}>
-		<RoomsBrowserProvider value={browser}>
-			<RoomsSessionProvider value={controller}>
+	<RoomsStoreProvider value={store}>
+		<AppActsProvider value={app}>
+			<SessionActsProvider value={acts}>
 				<ModalProvider>
-					<ManagedSessionProvider value={session}>
+					<SessionProvider value={session}>
 						<MemoryRouter>
-							<CommitmentProvider unsavedForms={f.page.unsavedForms}>
+							<CommitmentProvider unsavedForms={f.tab.unsavedForms}>
 								<Page />
 							</CommitmentProvider>
 						</MemoryRouter>
-					</ManagedSessionProvider>
+					</SessionProvider>
 				</ModalProvider>
-			</RoomsSessionProvider>
-		</RoomsBrowserProvider>
-	</RoomsProjectionProvider>,
+			</SessionActsProvider>
+		</AppActsProvider>
+	</RoomsStoreProvider>,
 );

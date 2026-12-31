@@ -18,11 +18,11 @@ import { directReconnect, directReconnecting } from "../../../lib/text/direct_re
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { useJoinWait } from "../controls/ActionFeedback.tsx";
 import { Button } from "../controls/Button.tsx";
-import { type Conv, roomIssue, watcherRefused } from "../rooms/conversation.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace, useSessionPermission } from "../hooks.ts";
-import { type RoomPlace, type RoomWay, roomWay } from "../store/rooms.ts";
+import { type Conv, roomIssue, watcherRefused } from "../state/chat/conversation.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomPlace, useSessionPermission } from "../state/use_state.ts";
+import { type RoomPlace, type RoomWay, roomWay } from "../state/rooms/rooms.ts";
 import { ROOM_PRESS } from "../content/text.ts";
 import { useDirectAttempt } from "./direct_attempt.ts";
 import { useWriting, type Writing } from "./writing.tsx";
@@ -76,8 +76,8 @@ export function useComposerReconnect(
 ): { press: ReactNode; why: string; wait: ReactNode; writing: Writing } {
 	const writing = useWriting();
 	const canInteract = useSessionPermission("interactWorkspace");
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const [recovering, setRecovering] = useState<ReadonlySet<string>>(() => new Set());
 	const [started, setStarted] = useState<StartedJoin | null>(null);
 	const [refusal, setRefusal] = useState<{ room: string; why: string } | null>(null);
@@ -138,7 +138,7 @@ export function useComposerReconnect(
 				id="roomReconnect"
 				busy={false}
 				field={field}
-				onPress={() => browser.aboutConversation("bridge")}
+				onPress={() => app.aboutConversation("bridge")}
 			>
 				{composerLink(roomBridgeName(room.bridge))}
 			</ComposerPress>
@@ -155,20 +155,20 @@ export function useComposerReconnect(
 	const recover = () => {
 		if (recovering.has(room.key)) return;
 		if (restore) {
-			browser.aboutConversation("capabilities");
+			app.aboutConversation("capabilities");
 			return;
 		}
 		if (held || wait.holds()) return;
 		setRecovering((was) => new Set(was).add(room.key));
 		setRefusal(null);
 		setStarted({ room: room.key, issue, seen: false });
-		void actionRefusal(() => session.recoverRoom(room.key)).then((refused) => {
+		void actionRefusal(() => acts.recoverRoom(room.key)).then((refused) => {
 			setRecovering((was) => new Set([...was].filter((key) => key !== room.key)));
 			if (refused === "") return;
 			setStarted((was) => was?.room === room.key ? null : was);
 			const here = shown.current === room.key;
 			if (here) setRefusal({ room: room.key, why: refused });
-			if (!here || !surface.current) browser.toast("failure", composerJoinRefused(room.id, refused));
+			if (!here || !surface.current) app.toast("failure", composerJoinRefused(room.id, refused));
 		});
 	};
 	const press = (

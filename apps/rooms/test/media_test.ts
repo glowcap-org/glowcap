@@ -7,7 +7,7 @@
 // so the branch is pinned here rather than by carrying a video fixture through
 // a headless browser to learn the same fact.
 
-import { blobType, fetchesOnArrival, fileSize, kindOf, pictureOf, presentedKind } from "../web/ui/content/media.ts";
+import { blobType, fetchesOnArrival, fileSize, kindOf, pictureOf, presentedKind } from "../web/ui/state/chat/media.ts";
 import { attachmentRefusal } from "../lib/limits.ts";
 import { AUTO_IMAGE_BYTES, MAX_ATTACHMENT_BYTES } from "../lib/limits.ts";
 import { assertEquals } from "./assert.ts";

@@ -9,7 +9,7 @@ import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Said } from "../controls/Said.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { actionRefusal } from "../behavior/async_action.ts";
 import { useLateRefusal, useSayLate } from "../behavior/late_refusal.ts";
@@ -88,7 +88,7 @@ function Asked({ about, onCommit, ...controls }: {
 }
 
 export function useOperatorActs(selection: string): OperatorActs {
-	const session = useRoomsSession();
+	const sessionActs = useSessionActs();
 	const { sweeping } = useOperatorActivity();
 	const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
 	const [confirming, setConfirming] = useState<string | null>(null);
@@ -125,7 +125,7 @@ export function useOperatorActs(selection: string): OperatorActs {
 		setBusy((prior) => new Set(prior).add(key));
 		dropWhy([key]);
 		void (async () => {
-			const refused = await actionRefusal(() => session.runOperatorInventoryAction(selection, request));
+			const refused = await actionRefusal(() => sessionActs.runOperatorInventoryAction(selection, request));
 			running.current.delete(key);
 			setBusy((prior) => {
 				const next = new Set(prior);

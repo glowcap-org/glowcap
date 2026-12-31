@@ -1,9 +1,9 @@
 // The person chip. Initials on a stable tint. A custom picture would fill
 // the same box, so every place that names a person already has one owner for it.
 
-import { hueOf, initials } from "../rooms/member_identity.ts";
+import { hueOf, initials } from "../state/rooms/member_identity.ts";
 import { presenceTitle } from "../../../lib/text/conversation.ts";
-import type { DmConv } from "../rooms/conversation.ts";
+import type { DmConv } from "../state/chat/conversation.ts";
 
 export type PresenceState = "online" | "away" | "offline";
 

@@ -3,7 +3,7 @@
 import { kept } from "../behavior/lazy.ts";
 import { useEffect, useState } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import type { Opened } from "../session/managed/following.ts";
+import type { Opened } from "../session/following.ts";
 import type { PublishedSelection } from "./transcript/PublishedWithin.tsx";
 
 /** The opened view of a live object, with the kinds it draws. */

@@ -4,11 +4,11 @@ import { arriving, kept } from "../behavior/lazy.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import { type Conv, roomSeat } from "../rooms/conversation.ts";
+import { type Conv, roomSeat } from "../state/chat/conversation.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { noSubscription, useRoomsState } from "../hooks.ts";
-import { useManagedSessionOrNull } from "../session/managed/context.tsx";
-import { coordinate } from "../session/managed/model.ts";
+import { noSubscription, useRoomsState } from "../state/use_state.ts";
+import { useSessionOrNull } from "../session/context.tsx";
+import { coordinate } from "../session/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
 
 /** The list of a direct line's sessions, once its reader opens it. */
@@ -26,7 +26,7 @@ const answered = new WeakMap<object, Map<string, readonly StandingSession[]>>();
 /** Read through the seat we used to join this room, refreshing on its
  * publication notice, a restored session connection, or a fresh seat. */
 function useStandingSessions(conversation: string) {
-	const managed = useManagedSessionOrNull();
+	const session = useSessionOrNull();
 	const room = useRoomsState((state) => {
 		const row = state.convs.get(conversation);
 		return row?.type === "room" ? row : null;
@@ -34,30 +34,30 @@ function useStandingSessions(conversation: string) {
 	const id = room?.persistId;
 	const seat = room == null ? undefined : roomSeat(room);
 	const revision = room?.threadPublicationsRevision;
-	const generationOf = () => managed?.link?.generation ?? 0;
-	const generation = useSyncExternalStore(managed?.subscribe ?? noSubscription, generationOf, generationOf);
+	const generationOf = () => session?.link?.generation ?? 0;
+	const generation = useSyncExternalStore(session?.subscribe ?? noSubscription, generationOf, generationOf);
 	const [, redraw] = useReducer((answers: number) => answers + 1, 0);
 	useEffect(() => {
-		if (managed == null || id == null || seat == null) return;
+		if (session == null || id == null || seat == null) return;
 		let current = true;
-		const result = managed.reads.runWhenReady({ seat, generation, revision }, () => {
-			if (!current || (managed.link?.generation ?? 0) !== generation) {
+		const result = session.reads.runWhenReady({ seat, generation, revision }, () => {
+			if (!current || (session.link?.generation ?? 0) !== generation) {
 				return Promise.reject(new LocalRefusal("session-unread"));
 			}
-			return managed.request((workspace) => workspace.roomThreadPublications(coordinate("roomSeat", seat.key)));
+			return session.request((workspace) => workspace.roomThreadPublications(coordinate("roomSeat", seat.key)));
 		});
 		void result.then((encoded) => {
 			if (!current || typeof encoded !== "string") return;
 			// The workspace binding serializes only validated publication rows.
 			const standing: StandingSession[] = JSON.parse(encoded);
-			const last = answered.get(managed) ?? new Map<string, readonly StandingSession[]>();
+			const last = answered.get(session) ?? new Map<string, readonly StandingSession[]>();
 			last.delete(id);
 			last.set(id, standing.filter((row) => row.kind === THREAD_KIND));
 			for (const oldest of last.keys()) {
 				if (last.size <= MAX_ANSWERED) break;
 				last.delete(oldest);
 			}
-			answered.set(managed, last);
+			answered.set(session, last);
 			redraw();
 		}).catch(() => {
 			// tolerant: the row draws what this room last answered, and nothing
@@ -66,11 +66,11 @@ function useStandingSessions(conversation: string) {
 		return () => {
 			current = false;
 		};
-	}, [managed, id, seat, generation, revision]);
+	}, [session, id, seat, generation, revision]);
 	// A room's sessions stand through a reconnect, until the new seat answers.
 	// A room this session is no longer in shows none.
-	if (id == null || managed == null || room?.membership.state === "unavailable") return undefined;
-	return answered.get(managed)?.get(id);
+	if (id == null || session == null || room?.membership.state === "unavailable") return undefined;
+	return answered.get(session)?.get(id);
 }
 
 function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type: "room" }>; mobile: boolean }) {

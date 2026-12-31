@@ -6,7 +6,7 @@ import {
 	joinAddress,
 	joinAddressOf,
 	roomAddress,
-} from "../web/ui/rooms/route_address.ts";
+} from "../web/ui/state/route_address.ts";
 
 function joinFields(url: URL): { room: string | null; address: string | null; directory: string | null } {
 	const fields = addressFields(url);

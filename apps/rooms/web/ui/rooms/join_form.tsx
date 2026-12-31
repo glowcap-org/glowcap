@@ -7,9 +7,9 @@
 
 import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { invariant } from "../../../lib/invariant.ts";
-import { useRoomsController } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useOpenSession } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import {
 	type DirectoryDestinationContext,
 	directoryDestinationContext,
@@ -17,8 +17,8 @@ import {
 	joinAnswers,
 	type JoinResolution,
 	resolveJoin,
-} from "./joining.ts";
-import { relayAway } from "../store/projection.ts";
+} from "../state/joining/joining.ts";
+import { relayAway } from "../state/store.ts";
 
 interface JoinForm {
 	/** Every field, with the evidence behind it. */
@@ -39,8 +39,8 @@ const JoinPlaceContext = createContext<JoinPlace | null>(null);
 
 /** `shown` is whether the join card is the workarea, which the page decides. */
 export function JoinFormProvider({ shown, children }: { shown: boolean; children: ReactNode }) {
-	const session = useRoomsSession();
-	const { kind } = useRoomsController();
+	const acts = useSessionActs();
+	const { kind } = useOpenSession();
 	const home = useRoomsState((state) => state.homeDirectory);
 	const served = useRoomsState((state) => state.server?.directory ?? null);
 	const serverAway = useRoomsState(({ relay }) => relayAway(relay));
@@ -52,22 +52,22 @@ export function JoinFormProvider({ shown, children }: { shown: boolean; children
 	const destinations = useMemo(
 		() =>
 			directoryDestinationContext(
-				home == null ? null : { id: home, address: session.dirAddress(home) },
+				home == null ? null : { id: home, address: acts.dirAddress(home) },
 				served,
-				session.directoryId,
+				acts.directoryId,
 				serverAway,
 			),
 		// The home address lives on the session, where React cannot see it move.
 		// `dirs` and `kind` move when the session's directory list does, so they
 		// are the invalidation key though the body does not read them.
 		// oxlint-disable-next-line react/exhaustive-deps -- keyed on what moves the session's own directory list
-		[session, home, served, serverAway, dirs, kind],
+		[acts, home, served, serverAway, dirs, kind],
 	);
 	const form = useMemo(() => {
 		if (convs == null) return null;
 		const answers = joinAnswers(reaching, edits, remembered, destinations);
-		return { answers, resolved: resolveJoin(answers, { convs, dirs }, destinations, session.directoryId) };
-	}, [convs, dirs, reaching, edits, remembered, destinations, session]);
+		return { answers, resolved: resolveJoin(answers, { convs, dirs }, destinations, acts.directoryId) };
+	}, [convs, dirs, reaching, edits, remembered, destinations, acts]);
 	const place = useMemo(() => ({ destinations, form }), [destinations, form]);
 	return <JoinPlaceContext value={place}>{children}</JoinPlaceContext>;
 }

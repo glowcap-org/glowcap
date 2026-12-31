@@ -22,7 +22,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { factPending } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
@@ -38,7 +38,7 @@ const replyMs = 1600;
  * that was pressed, so the write can take a selection inside a modal rather
  * than on the inert document underneath it. */
 export function useCopy(text: string | null) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const [copied, setCopied] = useState(false);
 	const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(back.current), []);
@@ -55,7 +55,7 @@ export function useCopy(text: string | null) {
 		try {
 			await writeClipboard(text, root);
 		} catch (error) {
-			browser.toast("failure", refusalText(error));
+			app.toast("failure", refusalText(error));
 			return;
 		}
 		clearTimeout(back.current);

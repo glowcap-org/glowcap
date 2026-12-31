@@ -9,11 +9,11 @@ import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { type ChatItem, type Conv, type Item, type RoomSeat, roomSeat } from "../rooms/conversation.ts";
-import { noSubscription, useRoomsState } from "../hooks.ts";
-import type { State } from "../store/projection.ts";
-import { useManagedSessionOrNull } from "../session/managed/context.tsx";
-import { coordinate } from "../session/managed/model.ts";
+import { type ChatItem, type Conv, type Item, type RoomSeat, roomSeat } from "../state/chat/conversation.ts";
+import { noSubscription, useRoomsState } from "../state/use_state.ts";
+import type { State } from "../state/store.ts";
+import { useSessionOrNull } from "../session/context.tsx";
+import { coordinate } from "../session/model.ts";
 import { roomCalled } from "../content/text.ts";
 
 export interface LivePlace {
@@ -69,7 +69,7 @@ export function useLinePlace(poster: string, convKey: string, line: string, line
 }
 
 // A room with live objects reads its seat once. The cache follows the
-// projection seat's lifetime, even when a room's topic or roster changes.
+// seat's lifetime, even when a room's topic or roster changes.
 interface AuthorRead {
 	readonly generation: number;
 	readonly result: Promise<unknown>;
@@ -78,7 +78,7 @@ interface AuthorRead {
 const authors = new WeakMap<RoomSeat, AuthorRead>();
 
 function useSeatAuthor(convKey: string): string | undefined {
-	const session = useManagedSessionOrNull();
+	const session = useSessionOrNull();
 	const seat = useRoomsState((state) => {
 		const conv = state.convs.get(convKey);
 		return conv?.type === "room" ? roomSeat(conv) : undefined;

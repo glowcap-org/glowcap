@@ -46,13 +46,13 @@ import {
 	archiveWhatStandingSaid,
 	archiveWhatTitle,
 } from "../../../lib/text/archive.ts";
-import type { DmConv, RoomConv } from "../rooms/conversation.ts";
-import type { ArchiveShareView } from "../content/archive_model.ts";
+import type { DmConv, RoomConv } from "../state/chat/conversation.ts";
+import type { ArchiveShareView } from "../state/chat/archive_model.ts";
 import { useShallow } from "zustand/react/shallow";
-import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomsState } from "../state/use_state.ts";
 import { useArchiveShareBearer } from "../rooms/session_fact.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { Button } from "../controls/Button.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { Icon } from "../controls/icons.tsx";
@@ -150,7 +150,7 @@ function HowLong({ name, once, keeping, canKeep, busy, onChange }: {
  * already chosen has nothing left to choose, so it says why it can't. */
 function ArchiveNeedsPeer() {
 	const archive = useRoomsState((state) => state.archiveTarget);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	if (archive.kind === "peer") return archive.status === "denied" ? archive.error : archivePeerAway;
 	return (
@@ -162,8 +162,8 @@ function ArchiveNeedsPeer() {
 				variant="link"
 				onClick={() =>
 					commitments.request(() => {
-						browser.setSettingsTab("session");
-						browser.openSettings();
+						app.setSettingsTab("session");
+						app.openSettings();
 					})}
 			>
 				{archiveChoosePeer}
@@ -186,13 +186,13 @@ function IncomingShares({ shares, shown }: { shares: readonly ArchiveShareView[]
 }
 
 function IncomingShare({ offered, shown }: { offered: ArchiveShareView; shown: boolean }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	// Discarding drops a capability somebody handed over, and getting it back
 	// is theirs to do rather than the reader's. Its two siblings on the room
 	// card, the manager and the moderator, both ask before letting one go.
 	const [discarding, setDiscarding] = useState(false);
 	const read = useAsyncAction(
-		() => session.readArchiveShare(offered.id),
+		() => acts.readArchiveShare(offered.id),
 		useLateRefusal((why) => historyReadRefused(offered.from, why)),
 		shown,
 	);
@@ -220,7 +220,7 @@ function IncomingShare({ offered, shown }: { offered: ArchiveShareView; shown: b
 						onKeep={() => setDiscarding(false)}
 						onCommit={() => {
 							setDiscarding(false);
-							session.dropArchiveShare(offered.id);
+							acts.dropArchiveShare(offered.id);
 						}}
 					/>
 				)
@@ -254,7 +254,7 @@ export function DmArchiveHistory({ conv }: { conv: DmConv }) {
 	const shares = useRoomsState(
 		useShallow((state) => state.archiveShares.filter((share) => share.conversationKey === conv.key)),
 	);
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const openModalFrom = useOpenModal();
 	const archive = useRoomsState((state) => state.archiveTarget);
 	const [open, setOpen] = useState(false);
@@ -267,8 +267,7 @@ export function DmArchiveHistory({ conv }: { conv: DmConv }) {
 	const hand = useAsyncAction(
 		async () => {
 			setShared(false);
-			const refused =
-				await (keeping ? session.offerDurableArchive(conv.key) : session.shareArchiveHistory(conv.key));
+			const refused = await (keeping ? acts.offerDurableArchive(conv.key) : acts.shareArchiveHistory(conv.key));
 			setShared(refused === "");
 			return refused;
 		},
@@ -317,7 +316,7 @@ export function DmArchiveHistory({ conv }: { conv: DmConv }) {
 }
 
 export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const openModalFrom = useOpenModal();
 	const roster = useConversationMembers(conv.key);
 	const archive = useRoomsState((state) => state.archiveTarget);
@@ -341,8 +340,8 @@ export function RoomArchiveHistory({ conv, you }: { conv: RoomConv; you: string 
 			setShared("");
 			const refused =
 				await (keeping
-					? session.offerDurableArchive(conv.key, peer, records)
-					: session.shareArchiveHistory(conv.key, peer, records));
+					? acts.offerDurableArchive(conv.key, peer, records)
+					: acts.shareArchiveHistory(conv.key, peer, records));
 			if (refused === "") setShared(peer.trim());
 			return refused;
 		},

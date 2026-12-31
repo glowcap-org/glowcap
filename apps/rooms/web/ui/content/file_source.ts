@@ -1,7 +1,7 @@
 // A browser File projected onto the transport-neutral attachment source seam.
 
 import type { AttachmentSource } from "../../../lib/attachment.ts";
-import { isSvg } from "./media.ts";
+import { isSvg } from "../state/chat/media.ts";
 import { svgSize } from "./svg_picture.ts";
 
 /** One browser file as the shared attachment layer reads it. The description

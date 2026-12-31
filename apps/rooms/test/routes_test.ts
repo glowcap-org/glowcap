@@ -4,7 +4,7 @@ import { roomsIdentityRoute } from "./support/routes.ts";
 import { BROWSER_OWN_DOORS } from "../lib/doors.ts";
 import { HINT_RENDEZVOUS_RELAY } from "./support/relay_hint.ts";
 import { TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
-import { browserDoors, capabilityDoors } from "../web/ui/application.ts";
+import { browserDoors, capabilityDoors } from "../web/ui/rust/application.ts";
 import { parseRoomsSturdyref } from "../lib/locator.ts";
 import { formatRoomsSturdyref } from "./support/sturdyref.ts";
 import { cleartextOf } from "../lib/runtime.ts";

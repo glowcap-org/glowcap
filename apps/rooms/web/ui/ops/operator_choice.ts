@@ -28,7 +28,7 @@ import {
 	referenceKindLabels,
 } from "../../../lib/text/operator.ts";
 import { askedNothing, type FilterAnswers, offKey, type Question } from "../controls/list_filter.ts";
-import type { RoomsOperatorState } from "./capabilities.ts";
+import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 
 /** The lists whose rows can be ticked. Trouble is cleared as one. */
 export const CHOICE_CATEGORIES = [

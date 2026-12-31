@@ -5,12 +5,12 @@
 import { useLayoutEffect, useRef } from "react";
 import { directReconnectRefused } from "../../../lib/text/controls.ts";
 import { directDirectoryAway, directPeerUnavailable } from "../../../lib/text/direct_reconnect.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { directPeer, saidSession } from "../rooms/directory.ts";
-import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { toast } from "../store/chrome.ts";
-import { put } from "../store/convs.ts";
-import { type Conv, endedLine } from "../rooms/conversation.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { directPeer, saidSession } from "../state/rooms/directory.ts";
+import { useRoomsState, useRoomsStore, useSessionPermission } from "../state/use_state.ts";
+import { toast } from "../state/view/chrome.ts";
+import { put } from "../state/chat/convs.ts";
+import { type Conv, endedLine } from "../state/chat/conversation.ts";
 import { actionRefusal } from "../behavior/async_action.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
 
@@ -32,8 +32,8 @@ const IDLE = { busy: false, why: "" };
  * refusal is a notice as well once the reader is on another conversation, or
  * while the phone's rooms list covers it. */
 export function useDirectAttempt(conv: Conv | null): DirectAttempt {
-	const session = useRoomsSession();
-	const projection = useRoomsProjection();
+	const acts = useSessionActs();
+	const store = useRoomsStore();
 	const key = conv?.key;
 	const sayLate = useSayLate();
 	const shown = useRef(key);
@@ -61,23 +61,23 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 		why: barred || attempt.why,
 		reconnect: () => {
 			if (key == null) return;
-			const row = projection.get().convs.get(key);
+			const row = store.get().convs.get(key);
 			const line = row?.type === "dm" ? endedLine(row) : null;
 			if (row?.type !== "dm" || line == null || line.attempt?.busy) return;
 			const pending = { busy: true, why: "" };
 			// A retried opening stays busy until the membership report changes,
 			// which clears the press (`membershipStatus`).
 			const retried = line.state === "uncertain";
-			put(projection, { ...row, line: { ...line, attempt: pending } });
-			void actionRefusal(() => session.recoverDm(key)).then((why) => {
-				const current = projection.get().convs.get(key);
+			put(store, { ...row, line: { ...line, attempt: pending } });
+			void actionRefusal(() => acts.recoverDm(key)).then((why) => {
+				const current = store.get().convs.get(key);
 				if (current?.type !== "dm") return;
 				const now = endedLine(current);
 				if (now?.attempt !== pending || (retried && why === "")) return;
 				const attempt = why === "" ? undefined : { busy: false, why };
-				put(projection, { ...current, line: { ...now, attempt } });
+				put(store, { ...current, line: { ...now, attempt } });
 				const said = (why: string) => directReconnectRefused(current.id, why);
-				if (why !== "" && shown.current !== key) toast(projection, "failure", said(why));
+				if (why !== "" && shown.current !== key) toast(store, "failure", said(why));
 				else sayLate(why, said);
 			});
 		},

@@ -10,9 +10,9 @@ import { IconButton } from "../controls/IconButton.tsx";
 import { Said } from "../controls/Said.tsx";
 import { classNames } from "../controls/classes.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
-import type { OperationsCapability } from "../application_data.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
 import { opsRefresh, opsRefreshing, opsUnread } from "../../../lib/text/ops.ts";
 
 /** The pane whose Refresh left the page while it held focus, and the history
@@ -29,7 +29,7 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 	status?: boolean;
 	children: ReactNode;
 }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const why = useRoomsState((state) => state.opsRefused[cap]);
 	const [asking, setAsking] = useState(false);
 	const refresh = `opsRefresh-${cap}`;
@@ -62,7 +62,7 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 				onClick={() => {
 					setAsking(true);
 					// tolerant: the read records its own refusal, drawn above.
-					void session.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
+					void acts.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
 				}}
 			/>
 		</div>

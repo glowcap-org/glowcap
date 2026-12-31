@@ -1,7 +1,7 @@
 // Presence narration says who came and went in one notice per moment, without
 // changing roster authority.
 import { assertEquals } from "../assert.ts";
-import { PresenceNarration } from "../../web/ui/session/presence_narration.ts";
+import { PresenceNarration } from "../../web/ui/session/lines/presence_narration.ts";
 import type { Presence } from "../../lib/room/presence.ts";
 import { describePresence, type PresenceDescription, type PresenceOutcome } from "../../lib/text/admission.ts";
 import { MAX_ROSTER_SEEN } from "../../lib/limits.ts";

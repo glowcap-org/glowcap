@@ -8,14 +8,15 @@
 // keeps this page's locators and opens that same conversation for the directory
 // that served the page.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { memo, Suspense, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
-import { useRoomsState } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { directoryCardPart } from "../../../lib/text/conversation.ts";
-import { directoryName } from "../content/text.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
@@ -93,13 +94,13 @@ function DirectoryDialog(
 		askingLeave: boolean;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	// The hook owns the whole modal lifecycle (showing, Escape, the backdrop
 	// press, and where focus lands) so this component never opens a dialog by
 	// hand and never has a second way to close one.
-	const requestClose = useCloseForm(DIRECTORY_STANDING, () => browser.closeLayer("directory"));
+	const requestClose = useCloseForm(DIRECTORY_STANDING, () => app.closeLayer("directory"));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const name = directoryName(dir.id, homeDirectory);
 	return (

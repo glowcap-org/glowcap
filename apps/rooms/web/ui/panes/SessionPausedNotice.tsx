@@ -1,17 +1,17 @@
 // A blocked session keeps its reason visible until access changes. With no
 // conversation open, its recovery step takes the place of the join form.
-import { managedSessionText } from "../../../lib/text/managed_session.ts";
+import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { openSessionSettings, sessionAccessNext, sessionPausedSaid } from "../../../lib/text/page.ts";
 import { Button } from "../controls/Button.tsx";
 import { TextLine } from "../controls/TextLine.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
 
 export function SessionPausedNotice({ card = false }: { card?: boolean }) {
-	const status = useRoomsState((state) => state.managedAccess.status);
-	const browser = useRoomsBrowser();
+	const status = useRoomsState((state) => state.access.status);
+	const app = useAppActs();
 	if (status === "active") return null;
-	const reason = status === "paused" ? sessionPausedSaid : managedSessionText[status];
+	const reason = status === "paused" ? sessionPausedSaid : sessionNotices[status];
 	if (card) {
 		return (
 			<div className="join-wrap">
@@ -23,8 +23,8 @@ export function SessionPausedNotice({ card = false }: { card?: boolean }) {
 					<Button
 						variant="quiet"
 						onClick={() => {
-							browser.setSettingsTab("session");
-							browser.openSettings();
+							app.setSettingsTab("session");
+							app.openSettings();
 						}}
 					>
 						{openSessionSettings}

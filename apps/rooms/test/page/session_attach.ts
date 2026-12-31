@@ -11,7 +11,7 @@
 // read where it was shown rather than left on a page nobody looks at again.
 
 import type { Page } from "playwright";
-import { managedAccessText as text } from "../../lib/text/managed_access.ts";
+import { accessText as text } from "../../lib/text/access.ts";
 import { fail } from "../support/fail.ts";
 
 async function openAttachForm(page: Page, capability: string): Promise<void> {

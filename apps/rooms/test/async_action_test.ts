@@ -3,7 +3,7 @@
 // runs, the control keeps the keyboard and refuses the press.
 import "./support/match_media.ts";
 import { assert, assertEquals } from "./assert.ts";
-import { deferred } from "./support/managed_viewer.ts";
+import { deferred } from "./support/viewer.ts";
 import { ActionRun } from "../web/ui/behavior/async_action.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -11,10 +11,10 @@ import { Button } from "../web/ui/controls/Button.tsx";
 import { Switch } from "../web/ui/controls/Switch.tsx";
 import { IconButton } from "../web/ui/controls/IconButton.tsx";
 import { StandingMenu } from "../web/ui/rooms/Standing.tsx";
-import { RoomsProjectionProvider } from "../web/ui/hooks.ts";
-import { PageProjection } from "../web/ui/store/projection.ts";
+import { RoomsStoreProvider } from "../web/ui/state/use_state.ts";
+import { RoomsStore } from "../web/ui/state/store.ts";
 import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
-import { openRoomPolicy } from "../web/ui/rooms/room_policy.ts";
+import { openRoomPolicy } from "../web/ui/state/rooms/room_policy.ts";
 import { Input } from "../web/ui/controls/Input.tsx";
 import { Textarea } from "../web/ui/controls/Textarea.tsx";
 import { Checkbox } from "../web/ui/controls/Checkbox.tsx";
@@ -300,8 +300,8 @@ Deno.test("a busy control keeps the keyboard even when disabled, and an idle dis
 				: control === "switch"
 				? createElement(Switch, { id: "pressed", checked: false, label: "Save", busy, disabled })
 				: createElement(
-					RoomsProjectionProvider,
-					{ value: new PageProjection() },
+					RoomsStoreProvider,
+					{ value: new RoomsStore() },
 					createElement(StandingMenu, {
 						id: "pressed",
 						own: null,

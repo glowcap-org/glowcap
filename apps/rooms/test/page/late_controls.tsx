@@ -1,5 +1,6 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
+import type { DirId } from "../../web/ui/rust/directory_id.ts";
 import { type ComponentProps, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
@@ -16,10 +17,10 @@ import {
 	useChangeGroup,
 	useCommitments,
 } from "../../web/ui/behavior/commitment.tsx";
-import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { DmConv, RoomConv } from "../../web/ui/rooms/conversation.ts";
-import type { DirId, DirView } from "../../web/ui/rooms/directory.ts";
+import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import type { DmConv, RoomConv } from "../../web/ui/state/chat/conversation.ts";
+import type { DirView } from "../../web/ui/state/rooms/directory.ts";
 import {
 	operatorLinkRemove,
 	operatorLinkRemoveEffect,
@@ -29,21 +30,17 @@ import {
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { Deployment } from "../../web/ui/ops/Deployment.tsx";
-import type { RoomsOperatorState } from "../../web/ui/ops/capabilities.ts";
+import type { RoomsOperatorState } from "../../web/ui/state/operations/capabilities.ts";
 import { OperatorSweep } from "../../web/ui/ops/OperatorSweep.tsx";
 import { OperatorSearch } from "../../web/ui/ops/OperatorSearch.tsx";
-import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
+import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
-import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
-import {
-	type GrantView,
-	type ManagementView,
-	NO_MANAGEMENT,
-} from "../../web/ui/session/managed/access/access_powers.ts";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import type { DescribedControl } from "../../web/ui/session/managed/access/held_control.ts";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { EndingListener } from "../../web/ui/session/managed/changes/effects.ts";
+import type { AccessControls } from "../../web/ui/session/access/access.ts";
+import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/access/access_powers.ts";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
+import type { DescribedControl } from "../../web/ui/session/access/held_control.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import type { EndingListener } from "../../web/ui/session/changes/effects.ts";
 import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { HistorySettings } from "../../web/ui/settings/History.tsx";
@@ -51,13 +48,13 @@ import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { ShareControl } from "../../web/ui/settings/ShareControl.tsx";
 import { DirectMessages } from "../../web/ui/sidebar/dms.tsx";
-import { ensureRoom, put } from "../../web/ui/store/convs.ts";
-import { patchDir } from "../../web/ui/store/dirs.ts";
-import { closeLayer, closeLayers, type Layer, openLayer } from "../../web/ui/store/layers.ts";
-import type { PageProjection } from "../../web/ui/store/projection.ts";
-import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
+import { ensureRoom, put } from "../../web/ui/state/chat/convs.ts";
+import { patchDir } from "../../web/ui/state/rooms/dirs.ts";
+import { closeLayer, closeLayers, type Layer, openLayer } from "../../web/ui/state/view/layers.ts";
+import type { RoomsStore } from "../../web/ui/state/store.ts";
+import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { managedRoom } from "./notices_card.tsx";
 import { Choosing } from "./operator_choice.tsx";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
@@ -87,7 +84,7 @@ export type LateControl =
 	| "question"
 	| "choice";
 
-type Browser = ComponentProps<typeof RoomsBrowserProvider>["value"];
+type Browser = ComponentProps<typeof AppActsProvider>["value"];
 
 const form: BridgeForm = {
 	scope: "libera",
@@ -139,27 +136,27 @@ function SessionData() {
 }
 
 /** The card `layer` opens, which its own Close puts away. */
-function Opened({ projection, layer, children }: { projection: PageProjection; layer: Layer; children: ReactNode }) {
-	const [browser] = useState(() => fakeHandle<Browser>({ closeLayer: (kind) => closeLayer(projection, kind) }));
+function Opened({ store, layer, children }: { store: RoomsStore; layer: Layer; children: ReactNode }) {
+	const [app] = useState(() => fakeHandle<Browser>({ closeLayer: (kind) => closeLayer(store, kind) }));
 	const [first] = useState(layer);
 	useLayoutEffect(() => {
-		openLayer(projection, first);
-		return () => closeLayers(projection);
-	}, [projection, first]);
-	return <RoomsBrowserProvider value={browser}>{children}</RoomsBrowserProvider>;
+		openLayer(store, first);
+		return () => closeLayers(store);
+	}, [store, first]);
+	return <AppActsProvider value={app}>{children}</AppActsProvider>;
 }
 
 /** A room's card. */
-function Room({ projection, dir }: { projection: PageProjection; dir: DirView | null }) {
+function Room({ store, dir }: { store: RoomsStore; dir: DirView | null }) {
 	useState(() => {
 		if (dir == null) return;
-		const conv = managedRoom(projection, dir.id);
-		put(projection, conv);
-		projection.set({ activeKey: conv.key });
+		const conv = managedRoom(store, dir.id);
+		put(store, conv);
+		store.set({ activeKey: conv.key });
 	});
 	return (
 		<Opened
-			projection={projection}
+			store={store}
 			layer={{ kind: "conversation", pane: "capabilities", leaving: false, request: 0 }}
 		>
 			<ConvCard />
@@ -168,11 +165,11 @@ function Room({ projection, dir }: { projection: PageProjection; dir: DirView | 
 }
 
 /** The peering pane beside a room whose link it can publish. */
-function Peering({ projection, dir }: { projection: PageProjection; dir: DirId }) {
+function Peering({ store, dir }: { store: RoomsStore; dir: DirId }) {
 	useState(() => {
-		patchDir(projection, dir, { session: "connected" });
-		const room = ensureRoom(projection, dir, "library", { persistId: "library", policy: OPEN_ROOM_POLICY });
-		put(projection, { ...room, linkToken: "library-link" });
+		patchDir(store, dir, { session: "connected" });
+		const room = ensureRoom(store, dir, "library", { persistId: "library", policy: OPEN_ROOM_POLICY });
+		put(store, { ...room, linkToken: "library-link" });
 	});
 	return <PeeringPane state={{ publications: [] }} />;
 }
@@ -210,13 +207,13 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 	const verified = useRef(false);
 	const failing = useRef(false);
 	const approved = useRef(false);
-	const [session] = useState(() => {
+	const [acts] = useState(() => {
 		const ready = Object.fromEntries(
 			Object.entries(deploymentReview.conditions).map((
 				[key, row],
 			) => [key, { ...row, status: "current", messages: [], needs: [] }]),
 		);
-		return fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+		return fakeHandle<ComponentProps<typeof SessionActsProvider>["value"]>({
 			deploymentSnapshot: () =>
 				failing.current ? Promise.reject(new Error("the link dropped")) : Promise.resolve({
 					...deploymentReview,
@@ -237,7 +234,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 		});
 	});
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<Surface shown={!covered}>
 				{open && <Deployment link="directory" selection={looks ? null : selection} />}
 			</Surface>
@@ -251,7 +248,7 @@ function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
 				Approve it
 			</button>
 			<button type="button" id="deploymentVerify" onClick={() => void (verified.current = true)}>Verify</button>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }
 
@@ -266,7 +263,7 @@ function Recovery({ ask, changes }: { ask: () => Promise<void>; changes: readonl
 		const listeners = new Set<EndingListener>();
 		const watching = new Set<() => void>();
 		const pending = [...changes];
-		return fakeHandle<ManagedRoomsSession>({
+		return fakeHandle<RoomsSession>({
 			subscribe: (heard) => {
 				watching.add(heard);
 				return () => watching.delete(heard);
@@ -279,11 +276,11 @@ function Recovery({ ask, changes }: { ask: () => Promise<void>; changes: readonl
 				for (const heard of watching) heard();
 				return "released";
 			},
-			pendingOperations: fakeHandle<ManagedRoomsSession["pendingOperations"]>([]),
+			pendingOperations: fakeHandle<RoomsSession["pendingOperations"]>([]),
 			updatesRetrying: false,
 			updatesFailure: null,
-			actions: fakeHandle<ManagedRoomsSession["actions"]>({ pending: [], recoverable: [], diagnostics: [] }),
-			effects: fakeHandle<ManagedRoomsSession["effects"]>({
+			requests: fakeHandle<RoomsSession["requests"]>({ pending: [], recoverable: [], diagnostics: [] }),
+			effects: fakeHandle<RoomsSession["effects"]>({
 				diagnostics: [],
 				onEnded: (listener) => {
 					listeners.add(listener);
@@ -301,18 +298,18 @@ function Recovery({ ask, changes }: { ask: () => Promise<void>; changes: readonl
 		});
 	});
 	return (
-		<ManagedSessionProvider value={session}>
+		<SessionProvider value={session}>
 			<button type="button" id="recoveryOpen" onClick={() => setOpen(true)}>Unresolved changes</button>
 			<SessionRecoveryModal offered open={open} onClose={() => setOpen(false)} dismissWhenEmpty={false} />
-		</ManagedSessionProvider>
+		</SessionProvider>
 	);
 }
 
 /** The operator page's search, over a directory that holds every answer. */
 function Search({ ask }: { ask: () => Promise<void> }) {
 	const [held, setHeld] = useState("");
-	const [session] = useState(() =>
-		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+	const [acts] = useState(() =>
+		fakeHandle<ComponentProps<typeof SessionActsProvider>["value"]>({
 			operatorActivity: createOperatorActivity(),
 			searchOperator: (_selection, search) =>
 				ask().then(() => {
@@ -324,7 +321,7 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 	// New lists come with each search that is answered.
 	const lists = useMemo(() => ({ held }), [held]);
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<OperatorActivityProvider>
 				<OperatorSearch
 					selection="first"
@@ -333,14 +330,14 @@ function Search({ ask }: { ask: () => Promise<void> }) {
 					onSettled={noop}
 				/>
 			</OperatorActivityProvider>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }
 
 /** A sweep of the references a search matched, whose first batch leaves some. */
 function Sweep({ ask }: { ask: () => Promise<void> }) {
-	const [session] = useState(() =>
-		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+	const [acts] = useState(() =>
+		fakeHandle<ComponentProps<typeof SessionActsProvider>["value"]>({
 			operatorActivity: createOperatorActivity(),
 			operatorReach: {
 				hold: () => () => ask().then(() => ({ retired: 100, remaining: 500, refused: "" })),
@@ -350,7 +347,7 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 		})
 	);
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<OperatorActivityProvider>
 				<OperatorSweep
 					category="references"
@@ -365,18 +362,18 @@ function Sweep({ ask }: { ask: () => Promise<void> }) {
 					scopeReady
 				/>
 			</OperatorActivityProvider>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }
 
 /** A bridged room's identity form, whose first read has still to answer. */
 function BridgeRead({ ask }: { ask: () => Promise<void> }) {
-	const [session] = useState(() =>
-		fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({ bridgeForm: () => ask().then(() => form) })
+	const [acts] = useState(() =>
+		fakeHandle<ComponentProps<typeof SessionActsProvider>["value"]>({ bridgeForm: () => ask().then(() => form) })
 	);
 	const [seat, setSeat] = useState(0);
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<button type="button" id="seatMoves" onClick={() => setSeat((held) => held + 1)}>Move</button>
 			<BridgeIdentityForm
 				conv={fakeHandle<RoomConv>({ key: "irc", membership: { state: "joined" } })}
@@ -384,7 +381,7 @@ function BridgeRead({ ask }: { ask: () => Promise<void> }) {
 				connected
 				stateKey={String(seat)}
 			/>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }
 
@@ -403,20 +400,20 @@ function Question({ ask }: { ask: () => Promise<void> }) {
 	);
 }
 
-export function LateControls({ shown, projection, direct, ask }: {
+export function LateControls({ shown, store, direct, ask }: {
 	shown: LateControl;
-	projection: PageProjection;
+	store: RoomsStore;
 	direct: DmConv;
 	/** Starts an act the proof settles later. */
 	ask: () => Promise<void>;
 }) {
 	const [forms] = useState(() => new UnsavedForms());
 	const [session] = useState(() =>
-		fakeHandle<ManagedRoomsSession>({
+		fakeHandle<RoomsSession>({
 			permits: () => true,
 			current: null,
 			subscribe: () => () => {},
-			management: fakeHandle<ManagedAccess>({
+			management: fakeHandle<AccessControls>({
 				held: [revoked],
 				issue: null,
 				subscribe: () => () => {},
@@ -432,15 +429,15 @@ export function LateControls({ shown, projection, direct, ask }: {
 			}),
 		})
 	);
-	const { dirs, homeDirectory } = projection.get();
+	const { dirs, homeDirectory } = store.get();
 	const nothing = () => {};
 	const controls: Record<LateControl, () => React.ReactNode> = {
 		directory: () => (
-			<Opened projection={projection} layer={{ kind: "directory", dir: direct.dir, leaving: false }}>
+			<Opened store={store} layer={{ kind: "directory", dir: direct.dir, leaving: false }}>
 				<DirectoryCard />
 			</Opened>
 		),
-		room: () => <Room projection={projection} dir={dirs.get(direct.dir) ?? null} />,
+		room: () => <Room store={store} dir={dirs.get(direct.dir) ?? null} />,
 		direct: () => (
 			<DirectMessages
 				roomPanel={{ id: "newRoom", open: false, onOpen: nothing }}
@@ -468,7 +465,7 @@ export function LateControls({ shown, projection, direct, ask }: {
 				onAct={() => ask().then(() => "", (error: Error) => error.message)}
 			/>
 		),
-		peering: () => <Peering projection={projection} dir={direct.dir} />,
+		peering: () => <Peering store={store} dir={direct.dir} />,
 		accessRow: () => <SessionAccessModal open onClose={nothing} />,
 		accessCard: () => <SessionGrantEditModal control={revoked} open onClose={nothing} />,
 		accessName: () => <NamedAccess />,
@@ -493,12 +490,12 @@ export function LateControls({ shown, projection, direct, ask }: {
 	};
 	return (
 		<MemoryRouter>
-			<ManagedSessionProvider value={session}>
+			<SessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
 					<div id="late">{controls[shown]()}</div>
 					<CommitmentPrompt />
 				</CommitmentProvider>
-			</ManagedSessionProvider>
+			</SessionProvider>
 		</MemoryRouter>
 	);
 }

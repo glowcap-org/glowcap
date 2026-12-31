@@ -1,8 +1,13 @@
 // Why the room the join card names was refused last. The sidebar leaves that
 // room's refused join out while this card is up, so the card says it.
 import { RefusalSaid, saidFor, useActionCooldown } from "../controls/ActionFeedback.tsx";
-import { activeRefusal, joinRefusalKeys, type JoinTarget, standingRefusedJoin } from "../rooms/admission_feedback.ts";
-import { useRoomsState } from "../hooks.ts";
+import {
+	activeRefusal,
+	joinRefusalKeys,
+	type JoinTarget,
+	standingRefusedJoin,
+} from "../state/joining/admission_feedback.ts";
+import { useRoomsState } from "../state/use_state.ts";
 
 /** `answered` is true while the card tries again, or says a newer refusal. */
 export function JoinFeedback({ target, answered }: { target: JoinTarget; answered: boolean }) {

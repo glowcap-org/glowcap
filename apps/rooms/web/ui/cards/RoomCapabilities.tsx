@@ -6,7 +6,7 @@
 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useRoomBearer } from "../rooms/session_fact.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { useSession } from "../session/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
 import { Input } from "../controls/Input.tsx";
 import {
@@ -85,17 +85,17 @@ import { Confirm } from "../controls/Confirm.tsx";
 import { KeptLink } from "../rooms/KeptLink.tsx";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { useCommitments } from "../behavior/commitment.tsx";
 import { landsHere } from "../rooms/lands_here.ts";
 import { Said } from "../controls/Said.tsx";
-import type { RoomConv } from "../rooms/conversation.ts";
+import type { RoomConv } from "../state/chat/conversation.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
-import { roomIsListed } from "../rooms/room_policy.ts";
+import { roomIsListed } from "../state/rooms/room_policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
-import { useRoomCapabilityActs } from "../rooms/room_capability_acts.ts";
+import { useRoomCapabilityActs } from "./room_capability_acts.ts";
 
 export function RoomCapabilities(
 	{ conv, available, authoritySource }: {
@@ -104,8 +104,8 @@ export function RoomCapabilities(
 		authoritySource: "local" | "foreign" | "bridge" | "unknown";
 	},
 ) {
-	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
+	const acts = useSessionActs();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	const { pathname } = useLocation();
 	const navigate = useNavigate();
@@ -149,7 +149,7 @@ export function RoomCapabilities(
 	// with no link text behind it, so the room link well draws from the string
 	// the session can read, not from the access the row holds. The well has its
 	// full shape while that read is on its way, since most answer with a link.
-	const sharing = useManagedSession().permits("shareCustody");
+	const sharing = useSession().permits("shareCustody");
 	const roomLinkHeld = conv.linkToken != null && (!sharing || !roomLink.none);
 	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
 	// Rooms goes back into a room by itself, after its link is replaced for one,
@@ -184,7 +184,7 @@ export function RoomCapabilities(
 										const bridges = opsAddress(paneForCap("irc"));
 										const there = pathname === bridges;
 										commitments.request(() => {
-											browser.closeLayer("conversation");
+											app.closeLayer("conversation");
 											if (!there) return navigate(bridges);
 										}, there ? {} : { leaving: "everything" });
 									}}
@@ -281,7 +281,7 @@ export function RoomCapabilities(
 												onCommit={() =>
 													changeAuthority(
 														confirming,
-														() => session.dropRoomManager(conv.key, confirming.token),
+														() => acts.dropRoomManager(conv.key, confirming.token),
 														roomManagerDiscarded,
 													)}
 											/>
@@ -298,7 +298,7 @@ export function RoomCapabilities(
 												onCommit={() =>
 													changeAuthority(
 														confirming,
-														() => session.unregisterManagedRoom(conv.key),
+														() => acts.unregisterManagedRoom(conv.key),
 														roomNameReleased(conv.id),
 													)}
 											/>
@@ -521,7 +521,7 @@ export function RoomCapabilities(
 											onCommit={() =>
 												changeAuthority(
 													confirming,
-													() => session.dropRoomModerator(conv.key, confirming.token),
+													() => acts.dropRoomModerator(conv.key, confirming.token),
 													roomModeratorDiscarded,
 												)}
 										/>

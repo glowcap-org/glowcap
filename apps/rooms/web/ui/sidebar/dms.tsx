@@ -6,6 +6,8 @@
 // says it in words. Its sibling rooms.tsx holds the same for the rooms section,
 // and the rail itself only decides which sections there are.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import { type DirId, dirId } from "../rust/directory_id.ts";
 import { useShallow } from "zustand/react/shallow";
 import { closeDmRefused, dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
@@ -26,16 +28,16 @@ import {
 	railReconnectTitle,
 } from "../../../lib/text/rail.ts";
 import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
-import { NO_MEMBERS } from "../store/projection.ts";
-import { MAX_NICK } from "../limits.ts";
+import { NO_MEMBERS } from "../state/store.ts";
+import { MAX_NICK } from "../rust/limits.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
-import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
+import { dirCaptionSaid, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import {
 	awayOf,
@@ -45,8 +47,8 @@ import {
 	type DmConv,
 	type Standing,
 	type Unread,
-} from "../rooms/conversation.ts";
-import { directPeer, type DirId, dirId, type DirView, saidSession, type SessionPhase } from "../rooms/directory.ts";
+} from "../state/chat/conversation.ts";
+import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
@@ -113,9 +115,9 @@ function DmRow(
 	const ended = closed && peer === "left";
 	// Choosing a new conversation gives up the one on its way, so that row holds
 	// still. A reconnect carries on, and its row leads back to it.
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const reconnecting = useRoomsState((page) => state !== "live" && page.opening.has(conv.key));
-	const stop = reconnecting ? () => session.stopReconnect(conv.key) : stopOpening;
+	const stop = reconnecting ? () => acts.stopReconnect(conv.key) : stopOpening;
 	const lineMark = stop !== null
 		? null
 		: again
@@ -257,7 +259,7 @@ function DmRows(
 		const shown = state.opening.get(null)?.target;
 		return shown?.kind === "direct" ? shown : null;
 	});
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	// A nickname granted again is somebody else, so the registration being
 	// reached names the row, and the name does when nothing says which it is.
 	const reached = target === null
@@ -312,7 +314,7 @@ function DmRows(
 			home={home}
 			phase={saidSession(dirs.get(conv.dir))}
 			here={conv.key === activeKey}
-			stopOpening={conv === drawn && conv.line.state !== "live" ? browser.cancelConversationOpening : null}
+			stopOpening={conv === drawn && conv.line.state !== "live" ? app.cancelConversationOpening : null}
 			onOpen={onOpen}
 			onClose={onClose}
 			onAbout={onAbout}
@@ -329,7 +331,7 @@ function DmRows(
 				status={rowOpeningStatus}
 				quiet={target === null || dirWhere(dirId(target.directory), home, dirs).name === null}
 				stop={rowStopOpening(opening)}
-				onCancel={browser.cancelConversationOpening}
+				onCancel={app.cancelConversationOpening}
 			/>,
 		);
 	}

@@ -9,11 +9,11 @@ import { MovingRows } from "../controls/MovingRows.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Tick, TickAll, TickBar, TickName } from "../controls/TickBar.tsx";
-import { useManagedSession } from "../session/managed/context.tsx";
-import type { OpenChange } from "../session/managed/changes/open_changes.ts";
-import { isRetainedCommandIntent } from "../session/managed/rooms/admission.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { sentLineShown } from "../store.ts";
+import { useSession } from "../session/context.tsx";
+import type { OpenChange } from "../session/changes/open_changes.ts";
+import { isRetainedCommandIntent } from "../session/rooms/admission.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { sentLineShown } from "../state/all.ts";
 import { recoveryFinish, recoveryLetGoAsk, recoveryStatus } from "../../../lib/text/recovery.ts";
 import {
 	recoveryFinishAll,
@@ -60,8 +60,8 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 	/** The row or the question that held the focus is gone. */
 	onLeft(): void;
 }) {
-	const session = useManagedSession();
-	const projection = useRoomsProjection();
+	const session = useSession();
+	const store = useRoomsStore();
 	const convs = useRoomsState((state) => state.convs);
 	/** `row` is the change whose row asks, or null when the ticked ones do, of
 	 * which `rest` cannot be let go. */
@@ -73,7 +73,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 		return null;
 	};
 	const diagnostics = new Map(
-		[...session.effects.diagnostics, ...session.actions.diagnostics].map((row) => [row.operation, row]),
+		[...session.effects.diagnostics, ...session.requests.diagnostics].map((row) => [row.operation, row]),
 	);
 	const intents = new Map<string, readonly unknown[] | Record<string, unknown>>();
 	for (const operation of session.pendingOperations) intents.set(operation.id, operation.request.originalIntent());
@@ -96,7 +96,7 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 	};
 	const words = (id: string) => {
 		const original = intents.get(id);
-		if (!isRetainedCommandIntent(original) || sentLineShown(projection, id)) return null;
+		if (!isRetainedCommandIntent(original) || sentLineShown(store, id)) return null;
 		if (!original[3].every((arg): arg is string => typeof arg === "string")) return null;
 		return recoveryWords(original[2], original[3]);
 	};
@@ -110,8 +110,8 @@ export function SessionRecoveryList({ items, reading, acts: { acting, said, run 
 			const here = [...of.values()].filter((held) => held === state).length;
 			return here === 0 ? [] : [recoveryLetGoMany[state](here)];
 		});
-		if (sends.some((id) => sentLineShown(projection, id))) said.push(one ? recoveryLetGoSend : recoveryLetGoSends);
-		if (sends.some((id) => !sentLineShown(projection, id))) {
+		if (sends.some((id) => sentLineShown(store, id))) said.push(one ? recoveryLetGoSend : recoveryLetGoSends);
+		if (sends.some((id) => !sentLineShown(store, id))) {
 			said.push(one ? recoveryLetGoSendUnshown : recoveryLetGoSendsUnshown);
 		}
 		if (rest > 0) said.push(recoveryLetGoRest(rest));

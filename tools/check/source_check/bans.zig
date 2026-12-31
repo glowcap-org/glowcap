@@ -431,14 +431,14 @@ test "bans: an attached Rooms controller cannot absorb browser authority" {
     var t = try TestRun.init();
     defer t.deinit();
     const io = std.testing.io;
-    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/session/managed");
+    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/session");
     try t.tmp.dir.writeFile(io, .{
-        .sub_path = "apps/rooms/web/ui/session/managed/controller.ts",
-        .data = "export function attachedSession(browser: RoomsBrowserController) { return { ...browser }; }\n",
+        .sub_path = "apps/rooms/web/ui/session/session_acts.ts",
+        .data = "export function attachedSession(app: AppActs) { return { ...app }; }\n",
     });
     try t.run(&rooms.attached_session_authority);
     try t.expectMessages(&.{
-        "apps/rooms/web/ui/session/managed/controller.ts: contains `...browser` — an attached session may call its explicit browser dependencies, never absorb browser or local-session authority",
+        "apps/rooms/web/ui/session/session_acts.ts: contains `...app` — an attached session may call its explicit app dependencies, never absorb the app's or local-session authority",
     });
 }
 

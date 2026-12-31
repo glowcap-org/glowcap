@@ -24,8 +24,8 @@ import {
 	joinStopOpening,
 	joinWatchRoom,
 } from "../../../lib/text/join.ts";
-import type { JoinAct } from "../rooms/joining.ts";
-import { useSessionPermission } from "../hooks.ts";
+import type { JoinAct } from "../state/joining/joining.ts";
+import { useSessionPermission } from "../state/use_state.ts";
 import { WorkingAction } from "../controls/WorkingAction.tsx";
 
 /** The form field a press on Watch sends. */

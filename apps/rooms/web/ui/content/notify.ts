@@ -6,10 +6,10 @@
 // that toggles the first and the subscriber that writes the second are the only
 // authorities for either.
 
-import type { PageProjection } from "../store/projection.ts";
+import type { RoomsStore } from "../state/store.ts";
 
-export function maybeNotify(projection: PageProjection, title: string, text: string): void {
-	const { notifyOn, visible } = projection.get();
+export function maybeNotify(store: RoomsStore, title: string, text: string): void {
+	const { notifyOn, visible } = store.get();
 	if (!notifyOn || visible) return;
 	if (!("Notification" in globalThis) || Notification.permission !== "granted") return;
 	try {

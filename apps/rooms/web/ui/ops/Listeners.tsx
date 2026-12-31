@@ -28,7 +28,7 @@ import {
 	listenerUpRefused,
 	opsListenerServingThisPage,
 } from "../../../lib/text/listeners.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { CopyField } from "../controls/Copy.tsx";
 import { Field } from "../controls/Field.tsx";
 import { Said } from "../controls/Said.tsx";
@@ -71,7 +71,7 @@ export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null })
 
 /** One transport's listener: its switch, and the knobs it starts with. */
 function Listener({ row }: { row: ListenerRow }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	/** A knob whose value cannot be sent, by name. */
 	const [knobRefused, setKnobRefused] = useState<Partial<Record<string, string>>>({});
 	/** Edits to the knob fields, by name. An untouched field shows its start
@@ -115,7 +115,7 @@ function Listener({ row }: { row: ListenerRow }) {
 		// refresh puts there.
 		const id = row.id;
 		refused.current = id === null ? listenerUpRefused : listenerDownRefused;
-		if (id !== null) return void flip.run(() => session.listenerDown(id));
+		if (id !== null) return void flip.run(() => acts.listenerDown(id));
 		// Collect the filled knobs; a blank field is the server's own default.
 		const options: Record<string, string | number> = {};
 		for (const knob of row.takes) {
@@ -138,7 +138,7 @@ function Listener({ row }: { row: ListenerRow }) {
 		}
 		const sent = Object.fromEntries(row.takes.map((knob) => [knob.name, fieldValue(knob)]));
 		void flip.run(async () => {
-			const why = await session.listenerUp(
+			const why = await acts.listenerUp(
 				row.transport,
 				Object.keys(options).length === 0 ? undefined : options,
 			);

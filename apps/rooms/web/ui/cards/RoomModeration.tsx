@@ -29,11 +29,11 @@ import { useState } from "react";
 import { useAskedAction } from "../behavior/late_refusal.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { useConversationMembers } from "../hooks.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useConversationMembers } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { RoomConv, Standing } from "../rooms/conversation.ts";
+import type { AdministeredBridge } from "../state/operations/capabilities.ts";
+import type { RoomConv, Standing } from "../state/chat/conversation.ts";
 
 function membersToModerate(members: ReadonlyMap<string, Standing>, you: string): string[] {
 	return [...members]
@@ -98,11 +98,11 @@ function Member({ conv, name, kicking, onKicking }: {
 	kicking: boolean;
 	onKicking: (kicking: boolean) => void;
 }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { asking, ask, act: kick, question } = useAskedAction(
 		() => {
 			onKicking(true);
-			return session.askRoomMemberOut(conv.key, name).finally(() => onKicking(false));
+			return acts.askRoomMemberOut(conv.key, name).finally(() => onKicking(false));
 		},
 		(why) => kickRefused(name, conv.id, why),
 	);
@@ -136,9 +136,9 @@ function Member({ conv, name, kicking, onKicking }: {
 
 /** The room's bridge, with the act that takes it down. */
 function Bridge({ conv, bridge }: { conv: RoomConv; bridge: AdministeredBridge }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { asking, ask, act: unbridge, question } = useAskedAction(
-		() => session.removeBridgeLease(bridge.connectionId, bridge.leaseId),
+		() => acts.removeBridgeLease(bridge.connectionId, bridge.leaseId),
 		(why) => unbridgeRefused(conv.id, why),
 	);
 	const badge = roomBridgeName(conv.bridge);

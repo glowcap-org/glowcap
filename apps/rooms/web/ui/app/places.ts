@@ -1,11 +1,11 @@
 // Puts a room, a directory or the join card on screen, for an address or a
 // control that names one.
-import * as store from "../store.ts";
-import { actAddress } from "../store/directory_address.ts";
-import type { RoomsPageContext } from "../page.ts";
-import type { DirId } from "../rooms/directory.ts";
-import type { Reach } from "../store/intent.ts";
-import type { RoomsSessionController } from "../controller/session.ts";
+import type { DirId } from "../rust/directory_id.ts";
+import * as state from "../state/all.ts";
+import { actAddress } from "../state/rooms/directory_address.ts";
+import type { RoomsTabParts } from "../session/tab.ts";
+import type { Reach } from "../state/joining/intent.ts";
+import type { SessionActs } from "../session/acts.ts";
 import { openedWhileTyping } from "../../../lib/text/page.ts";
 
 /** Pick a room a cold address names, once there is a nickname to enter it
@@ -14,43 +14,43 @@ import { openedWhileTyping } from "../../../lib/text/page.ts";
  * the card's own route reads that address and files the act. One route files
  * acts, so an address and the card under it cannot say two different things. */
 export function showRoom(
-	page: RoomsPageContext,
-	session: RoomsSessionController,
+	tab: RoomsTabParts,
+	acts: SessionActs,
 	dir: DirId,
 	name: string,
 ): boolean {
-	const existing = store.existingRoom(page.projection.get(), dir, name);
-	if (existing == null && store.requestedDirNick(page.projection, dir) === "") return false;
-	session.pickRoom(dir, name, existing?.key);
+	const existing = state.existingRoom(tab.store.get(), dir, name);
+	if (existing == null && state.requestedDirNick(tab.store, dir) === "") return false;
+	acts.pickRoom(dir, name, existing?.key);
 	return true;
 }
 
-export function reachFor(page: RoomsPageContext, act: Reach): void {
-	page.managedSession?.openings.dismiss();
+export function reachFor(tab: RoomsTabParts, act: Reach): void {
+	tab.session?.openings.dismiss();
 	// The card is all that opens. On a phone a press steps back from the list
 	// screen to the conversation column the card fills; on a wide layout the
 	// rail is a column beside it and closing it would take the rooms away at the
 	// moment the reader most wants to see which ones they have.
-	store.showJoinFor(page.projection, { ...act, address: act.address && actAddress(page, act.address) });
+	state.showJoinFor(tab.store, { ...act, address: act.address && actAddress(tab.store, act.address) });
 }
 
 /** Put a directory on the page, as an address does. Settings and the cards that
  * are not the open conversation's stay open over it. */
-export function selectDirectory(page: RoomsPageContext, dir: DirId): void {
-	const projection = page.projection;
-	if (!projection.get().dirs.has(dir)) return;
-	page.managedSession?.openings.dismiss();
-	const conv = store.ensureDirectory(projection, dir);
-	store.switchTo(projection, conv.key);
-	store.closeLayer(projection, "conversation");
+export function selectDirectory(tab: RoomsTabParts, dir: DirId): void {
+	const store = tab.store;
+	if (!store.get().dirs.has(dir)) return;
+	tab.session?.openings.dismiss();
+	const conv = state.ensureDirectory(store, dir);
+	state.switchTo(store, conv.key);
+	state.closeLayer(store, "conversation");
 }
 
 /** Go to a directory from a control, which may sit on any of them. */
-export function showDirectory(page: RoomsPageContext, dir: DirId): void {
-	const projection = page.projection;
-	if (!projection.get().dirs.has(dir)) return;
-	selectDirectory(page, dir);
-	store.closeLayers(projection);
+export function showDirectory(tab: RoomsTabParts, dir: DirId): void {
+	const store = tab.store;
+	if (!store.get().dirs.has(dir)) return;
+	selectDirectory(tab, dir);
+	state.closeLayers(store);
 }
 
 /** Called as a press starts to open a conversation. What it returns is called
@@ -58,14 +58,14 @@ export function showDirectory(page: RoomsPageContext, dir: DirId): void {
  * since. The page then keeps their words, calls `kept`, and says in a notice
  * where to look. */
 export function keepsTyped(
-	page: Pick<RoomsPageContext, "projection" | "unsavedForms">,
+	tab: Pick<RoomsTabParts, "store" | "unsavedForms">,
 	kept: () => void = () => {},
 ): () => boolean {
-	const typed = page.unsavedForms.since();
-	const written = store.writtenSince(page.projection);
+	const typed = tab.unsavedForms.since();
+	const written = state.writtenSince(tab.store);
 	return () => {
 		if (!typed() && !written()) return false;
-		store.toast(page.projection, "success", openedWhileTyping);
+		state.toast(tab.store, "success", openedWhileTyping);
 		kept();
 		return true;
 	};

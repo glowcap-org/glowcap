@@ -11,7 +11,7 @@ import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } fr
 import { refusalText } from "../../../lib/text/failure.ts";
 import { actBody, type LineAct } from "../../../lib/room/thread_line.ts";
 import { SurfaceShown, useAsyncAction } from "../behavior/async_action.ts";
-import { RoomsSessionContext } from "../controller/session.ts";
+import { SessionActsContext } from "../session/acts.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useThreadWord } from "./session_thread.ts";
 import type { ControlPress } from "./control.tsx";
@@ -91,7 +91,7 @@ export function useAct(
 	} = {},
 ): ControlPress | null {
 	const place = useLivePlace();
-	const session = useContext(RoomsSessionContext);
+	const acts = useContext(SessionActsContext);
 	const available = useContext(ActAvailable);
 	const canPost = useConversationPosting(place?.conv);
 	const active = available && allowed && canPost;
@@ -102,7 +102,7 @@ export function useAct(
 	const word = knownWord ?? linkedWord;
 	const conv = place?.conv;
 	const line = place?.line;
-	const ready = active && session != null && conv != null && line != null && (place?.room == null || word != null);
+	const ready = active && acts != null && conv != null && line != null && (place?.room == null || word != null);
 	const drawn = useRef(ready);
 	drawn.current = ready;
 	const surface = useRef(true);
@@ -114,7 +114,7 @@ export function useAct(
 		if (!ready || current.current?.(taken)) return;
 		if (current.current != null) target.current = taken;
 		try {
-			await session.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
+			await acts.act(conv, { on: line, verb, body: actBody(body(taken)) }, word);
 		} catch (error) {
 			target.current = null;
 			const draws = drawn.current && !signal.aborted;
@@ -143,7 +143,7 @@ export function useAct(
 			target.current = null;
 			press.cancel();
 		};
-	}, [press, asks, session, conv, line, verb, through]);
+	}, [press, asks, acts, conv, line, verb, through]);
 	useEffect(() => {
 		current.current = confirms;
 		if (target.current == null || !confirms?.(target.current)) return;

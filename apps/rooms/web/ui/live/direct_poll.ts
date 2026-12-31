@@ -1,7 +1,7 @@
 // The read loop behind a direct session watch: one read in flight, the next
 // after a wait that grows while reads fail.
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import type { LaterScheduler } from "../session/managed/following.ts";
+import type { LaterScheduler } from "../session/following.ts";
 
 export const AGAIN_MS = 5000;
 /** The most a run of failed reads waits between tries. */

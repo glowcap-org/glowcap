@@ -3,7 +3,7 @@
 //! `layers` lists them from the top. A file imports from its own layer or a
 //! lower one, so a reader follows the page downward from `main.tsx` and never
 //! meets a part that reaches back up into what assembles it. Files and folders
-//! the table does not name share the layer between the two ends.
+//! the table does not name share the layer under `app`.
 
 const std = @import("std");
 const source_tree = @import("source_tree.zig");
@@ -24,7 +24,10 @@ const layers = [_]Layer{
     .{ .names = &.{"main.tsx"}, .is = "starts the page" },
     .{ .names = &.{"app"}, .is = "assembles the page" },
     .{ .names = &.{}, .is = "is a part of the page" },
-    .{ .names = &.{"browser"}, .is = "knows only the browser tab" },
+    .{ .names = &.{"session"}, .is = "talks to the open session" },
+    .{ .names = &.{"content"}, .is = "reads what a message holds" },
+    .{ .names = &.{"state"}, .is = "holds what the page knows" },
+    .{ .names = &.{ "rust", "server", "browser" }, .is = "knows nothing of the page" },
 };
 const between = 2;
 
@@ -91,7 +94,7 @@ test "a Rooms page file imports from its own layer or a lower one" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    for ([_][]const u8{ "app/start", "browser", "cards" }) |dir| {
+    for ([_][]const u8{ "app/start", "browser", "cards", "content", "rust", "server", "session", "state" }) |dir| {
         var buffer: [64]u8 = undefined;
         try tmp.dir.createDirPath(io, try std.mem.print(&buffer, ui_dir ++ "/{s}", .{dir}));
     }
@@ -99,6 +102,7 @@ test "a Rooms page file imports from its own layer or a lower one" {
         .{ "main.tsx", "import { a } from \"./app/a.ts\";\nimport { b } from \"./browser/b.ts\";\n" },
         .{ "app/start/session.ts", "import { a } from \"../a.ts\";\nimport { c } from \"../../cards/c.ts\";\n" },
         .{ "cards/c.ts", "import { b } from \"../browser/b.ts\";\nconst late = () => import(\"../app/a.ts\");\n" },
+        .{ "state/s.ts", "import { b } from \"../browser/b.ts\";\nimport { t } from \"../session/t.ts\";\n" },
         .{ "browser/b.ts", "import { t } from \"../../../lib/t.ts\";\nexport {\n\tc,\n} from \"../cards/c.ts\";\nimport \"react\";\nimport \"../main.tsx\";\n" },
     }) |file| {
         var buffer: [96]u8 = undefined;
@@ -110,12 +114,13 @@ test "a Rooms page file imports from its own layer or a lower one" {
         violations.deinit(gpa);
     }
     try checkRoomsFolders(io, gpa, tmp.dir, &violations);
-    try std.testing.expectEqual(3, violations.items.len);
-    var found: [3]bool = @splat(false);
+    try std.testing.expectEqual(4, violations.items.len);
+    var found: [4]bool = @splat(false);
     for (violations.items) |violation| {
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/cards/c.ts imports `../app/a.ts`")) found[0] = true;
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/browser/b.ts imports `../cards/c.ts`")) found[1] = true;
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/browser/b.ts imports `../main.tsx`")) found[2] = true;
+        if (std.mem.startsWith(u8, violation, ui_dir ++ "/state/s.ts imports `../session/t.ts`")) found[3] = true;
     }
-    try std.testing.expectEqual([3]bool{ true, true, true }, found);
+    try std.testing.expectEqual([4]bool{ true, true, true, true }, found);
 }

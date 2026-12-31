@@ -2,7 +2,7 @@
 // from, which rows of a roster are arrivals, and how an opened view's record
 // takes the same moves.
 import { ownPost, planTravel, type TravelRow } from "../web/ui/panes/log_travel.tsx";
-import { arrivals } from "../web/ui/rooms/conversation.ts";
+import { arrivals } from "../web/ui/state/chat/conversation.ts";
 import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../web/ui/behavior/motion.ts";
 import { PRESENTATION } from "../web/ui/behavior/presentation.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";

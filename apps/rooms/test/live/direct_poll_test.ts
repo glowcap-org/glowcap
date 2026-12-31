@@ -7,8 +7,8 @@ import {
 	type DirectRecoveryView,
 	updateDirectRecovery,
 } from "../../web/ui/live/direct_recovery.ts";
-import { observeDirectRoute } from "../../web/ui/session/managed/rooms/direct_route.ts";
-import { snapshot } from "../support/managed_viewer.ts";
+import { observeDirectRoute } from "../../web/ui/session/rooms/direct_route.ts";
+import { snapshot } from "../support/viewer.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { PRESENTATION } from "../../web/ui/behavior/presentation.ts";
 import { assert } from "../assert.ts";

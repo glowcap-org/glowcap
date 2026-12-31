@@ -41,8 +41,8 @@ import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
 import { useAskAgain } from "../rooms/KeptLink.tsx";
 import { ReadRefused } from "../controls/ReadRefused.tsx";
 import { Said } from "../controls/Said.tsx";
-import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { BotLinkFailure, forgetBot, saveBot } from "../session/bots.ts";
+import { useSession } from "../session/context.tsx";
 import { BOT_LINK_GROUP } from "./change_groups.ts";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
@@ -102,7 +102,7 @@ export function KeptBot(
 }
 
 export function BotOperator() {
-	const session = useManagedSession();
+	const session = useSession();
 	const permission = () => {
 		if (!session.permits("shareCustody")) return "hidden";
 		return session.permits("replaceWorkspace") ? "edit" : "read";
@@ -121,7 +121,7 @@ export function BotOperator() {
 }
 
 function BotList({ mayEdit }: { mayEdit: boolean }) {
-	const session = useManagedSession();
+	const session = useSession();
 	const rows = () => session.current?.intent.bots;
 	const bots = useSyncExternalStore(session.subscribe, rows, rows);
 	const [typed, setTyped] = useState("");

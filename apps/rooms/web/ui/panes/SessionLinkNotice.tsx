@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from "react";
 import { Button } from "../controls/Button.tsx";
 import { reloadPage } from "../browser/base_path.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { useSession } from "../session/context.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
-import type { LinkNotice } from "../session/managed/link/link.ts";
+import type { LinkNotice } from "../session/link/link.ts";
 import { failureView, renderFailure, tryNowCanHelp } from "../../../lib/text/failure.ts";
 import {
 	sessionOffline,
@@ -21,7 +21,7 @@ import {
 } from "../../../lib/text/page.ts";
 
 export function SessionLinkNotice() {
-	const session = useManagedSession();
+	const session = useSession();
 	const link = session.link;
 	const notice = useSyncExternalStore(session.subscribe, () => link?.notice ?? null);
 	const message = link == null || notice == null ? null : told(notice, link.cause);

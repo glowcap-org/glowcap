@@ -7,22 +7,22 @@
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 
-const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const state = await import("../../web/ui/state/all.ts");
+const store = new state.RoomsStore();
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 
 Deno.test("a retired room generation cannot retarget a reused line number", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "generation", { persistId: "generation" });
-	const oldLine = { ...store.chatItem(projection, "alice", "old generation", false), lineId: 1 };
-	store.deliver(projection, room.key, oldLine);
-	store.retireRoomLineIds(projection, room.key);
-	const newLine = { ...store.chatItem(projection, "alice", "new generation", false), lineId: 1 };
-	store.deliver(projection, room.key, newLine);
-	const named = store.lineByLineId(store.historyOf(projection, room.key), 1);
+	const room = state.ensureRoom(store, dirId("test-dir"), "generation", { persistId: "generation" });
+	const oldLine = { ...state.chatItem(store, "alice", "old generation", false), lineId: 1 };
+	state.deliver(store, room.key, oldLine);
+	state.retireRoomLineIds(store, room.key);
+	const newLine = { ...state.chatItem(store, "alice", "new generation", false), lineId: 1 };
+	state.deliver(store, room.key, newLine);
+	const named = state.lineByLineId(state.historyOf(store, room.key), 1);
 	assertEquals(named?.id, newLine.id);
-	store.updateItem(projection, room.key, newLine.id, { text: "new generation edited", edited: true });
+	state.updateItem(store, room.key, newLine.id, { text: "new generation edited", edited: true });
 
-	const history = store.historyOf(projection, room.key);
+	const history = state.historyOf(store, room.key);
 	const oldAfter = history.find((item) => item.id === oldLine.id);
 	const newAfter = history.find((item) => item.id === newLine.id);
 	assertEquals(oldAfter?.kind === "chat" ? oldAfter.text : null, "old generation");
@@ -30,5 +30,5 @@ Deno.test("a retired room generation cannot retarget a reused line number", () =
 		"new generation edited",
 		true,
 	]);
-	store.forgetConv(projection, room.key);
+	state.forgetConv(store, room.key);
 });

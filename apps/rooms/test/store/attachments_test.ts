@@ -9,37 +9,37 @@
 
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { fakeHandle } from "../support/managed_link.ts";
-import type { RoomsPageContext } from "../../web/ui/page.ts";
+import { fakeHandle } from "../support/attached_link.ts";
+import type { RoomsTabParts } from "../../web/ui/session/tab.ts";
 
-const store = await import("../../web/ui/store.ts");
-const projection = new store.PageProjection();
-const types = await import("../../web/ui/rooms/conversation.ts");
+const state = await import("../../web/ui/state/all.ts");
+const store = new state.RoomsStore();
+const types = await import("../../web/ui/state/chat/conversation.ts");
 const { isUnsent } = types;
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
 const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 
 Deno.test("parallel attachment progress is one immutable store update", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "batch-progress", { persistId: "batch-progress" });
-	const untouched = store.chatItem(projection, "alice", "before the files", false);
-	store.deliver(projection, room.key, untouched);
-	const first = store.attachmentView(projection, { name: "first.bin", mime: "application/octet-stream", size: 100 });
-	const second = store.attachmentView(projection, {
+	const room = state.ensureRoom(store, dirId("test-dir"), "batch-progress", { persistId: "batch-progress" });
+	const untouched = state.chatItem(store, "alice", "before the files", false);
+	state.deliver(store, room.key, untouched);
+	const first = state.attachmentView(store, { name: "first.bin", mime: "application/octet-stream", size: 100 });
+	const second = state.attachmentView(store, {
 		name: "second.bin",
 		mime: "application/octet-stream",
 		size: 200,
 	});
-	const files = store.chatItem(projection, "alice", "two files", false, undefined, [first, second]);
-	store.deliver(projection, room.key, files);
+	const files = state.chatItem(store, "alice", "two files", false, undefined, [first, second]);
+	state.deliver(store, room.key, files);
 
-	const beforeConv = store.getConv(projection, room.key)!;
-	const before = store.historyOf(projection, room.key);
+	const beforeConv = state.getConv(store, room.key)!;
+	const before = state.historyOf(store, room.key);
 	let notifications = 0;
-	const unsubscribe = projection.subscribe(() => notifications++);
-	store.updateAttachments(
-		projection,
+	const unsubscribe = store.subscribe(() => notifications++);
+	state.updateAttachments(
+		store,
 		room.key,
 		new Map([
 			[first.id, { got: 64 }],
@@ -48,8 +48,8 @@ Deno.test("parallel attachment progress is one immutable store update", () => {
 	);
 	unsubscribe();
 
-	const afterConv = store.getConv(projection, room.key)!;
-	const after = store.historyOf(projection, room.key);
+	const afterConv = state.getConv(store, room.key)!;
+	const after = state.historyOf(store, room.key);
 	assert(notifications === 1, `one batch notified readers ${notifications} times`);
 	assert(afterConv === beforeConv, "updating files replaced the conversation");
 	assert(after !== before, "the changed history kept its old identity");
@@ -61,86 +61,86 @@ Deno.test("parallel attachment progress is one immutable store update", () => {
 });
 
 Deno.test("the viewer steps through conversation images in message order", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "viewer-order", { persistId: "viewer-order" });
-	const first = store.attachmentView(projection, { name: "first.png", mime: "image/png", size: 1 });
-	const documentFile = store.attachmentView(projection, { name: "notes.txt", mime: "text/plain", size: 1 });
-	const second = store.attachmentView(projection, { name: "second.jpg", mime: "image/jpeg", size: 1 });
-	const video = store.attachmentView(projection, { name: "clip.mp4", mime: "video/mp4", size: 1 });
-	const third = store.attachmentView(projection, { name: "third.gif", mime: "image/gif", size: 1 });
-	store.deliver(projection, room.key, store.chatItem(projection, "alice", "standalone", false, undefined, [first]));
-	store.deliver(
-		projection,
+	const room = state.ensureRoom(store, dirId("test-dir"), "viewer-order", { persistId: "viewer-order" });
+	const first = state.attachmentView(store, { name: "first.png", mime: "image/png", size: 1 });
+	const documentFile = state.attachmentView(store, { name: "notes.txt", mime: "text/plain", size: 1 });
+	const second = state.attachmentView(store, { name: "second.jpg", mime: "image/jpeg", size: 1 });
+	const video = state.attachmentView(store, { name: "clip.mp4", mime: "video/mp4", size: 1 });
+	const third = state.attachmentView(store, { name: "third.gif", mime: "image/gif", size: 1 });
+	state.deliver(store, room.key, state.chatItem(store, "alice", "standalone", false, undefined, [first]));
+	state.deliver(
+		store,
 		room.key,
-		store.chatItem(projection, "alice", "mixed gallery", false, undefined, [documentFile, second, video, third]),
+		state.chatItem(store, "alice", "mixed gallery", false, undefined, [documentFile, second, video, third]),
 	);
 
 	// A withdrawn line past the gallery: its picture leaves the walk the way it
 	// left the log, so the arrows cannot step onto a message that is gone.
-	const gone = store.chatItem(projection, "alice", "taken back", false, undefined, [
-		store.attachmentView(projection, { name: "gone.png", mime: "image/png", size: 1 }),
+	const gone = state.chatItem(store, "alice", "taken back", false, undefined, [
+		state.attachmentView(store, { name: "gone.png", mime: "image/png", size: 1 }),
 	]);
-	store.deliver(projection, room.key, gone);
-	store.updateItem(projection, room.key, gone.id, { lineId: 77 });
-	store.updateItem(projection, room.key, gone.id, { withdrawn: true });
+	state.deliver(store, room.key, gone);
+	state.updateItem(store, room.key, gone.id, { lineId: 77 });
+	state.updateItem(store, room.key, gone.id, { withdrawn: true });
 
-	store.openViewer(projection, room.key, second.id);
+	state.openViewer(store, room.key, second.id);
 	assert(
-		store.stepViewer(projection, "previous") === first,
+		state.stepViewer(store, "previous") === first,
 		"Left did not cross from a gallery to the standalone image",
 	);
-	assert(store.stepViewer(projection, "previous") === null, "Left wrapped past the first image");
-	assert(store.viewedAttachment(projection.get()) === first, "the viewer moved at its leading edge");
-	assert(store.stepViewer(projection, "next") === second, "Right did not return to the gallery image");
-	assert(store.stepViewer(projection, "next") === third, "Right did not skip non-image attachments");
-	assert(store.stepViewer(projection, "next") === null, "Right stepped onto a withdrawn line's picture");
-	assert(store.viewedAttachment(projection.get()) === third, "the viewer moved at its trailing edge");
-	store.closeViewer(projection);
+	assert(state.stepViewer(store, "previous") === null, "Left wrapped past the first image");
+	assert(state.viewedAttachment(store.get()) === first, "the viewer moved at its leading edge");
+	assert(state.stepViewer(store, "next") === second, "Right did not return to the gallery image");
+	assert(state.stepViewer(store, "next") === third, "Right did not skip non-image attachments");
+	assert(state.stepViewer(store, "next") === null, "Right stepped onto a withdrawn line's picture");
+	assert(state.viewedAttachment(store.get()) === third, "the viewer moved at its trailing edge");
+	state.closeViewer(store);
 });
 
 Deno.test("a draft changing a line keeps hold of which line while it is emptied", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "changing-draft", { persistId: "changing-draft" });
-	store.switchTo(projection, room.key);
-	const mine = store.chatItem(projection, "me", "frist post", true);
-	store.deliver(projection, room.key, mine);
-	store.startChange(projection, mine.id, "frist post");
-	assert(store.draftFor(projection).changing === mine.id, "the draft did not take the line it is changing");
-	assert(store.draftFor(projection).text === "frist post", "the line's words did not reach the composer");
+	const room = state.ensureRoom(store, dirId("test-dir"), "changing-draft", { persistId: "changing-draft" });
+	state.switchTo(store, room.key);
+	const mine = state.chatItem(store, "me", "frist post", true);
+	state.deliver(store, room.key, mine);
+	state.startChange(store, mine.id, "frist post");
+	assert(state.draftFor(store).changing === mine.id, "the draft did not take the line it is changing");
+	assert(state.draftFor(store).text === "frist post", "the line's words did not reach the composer");
 	// Selecting everything and retyping empties the box for a moment. A draft
 	// dropped there would leave the words being retyped belonging to nothing,
 	// and the next Enter would post them as a new message instead.
-	store.setDraft(projection, "");
-	assert(store.draftFor(projection).changing === mine.id, "emptying the box forgot which line was being changed");
-	store.resumeDraft(projection);
-	assert(store.draftFor(projection).changing === undefined, "cancelling left the line attached to the draft");
-	assert(store.draftFor(projection).text === "", "cancelling left words in the composer");
+	state.setDraft(store, "");
+	assert(state.draftFor(store).changing === mine.id, "emptying the box forgot which line was being changed");
+	state.resumeDraft(store);
+	assert(state.draftFor(store).changing === undefined, "cancelling left the line attached to the draft");
+	assert(state.draftFor(store).text === "", "cancelling left words in the composer");
 });
 
 Deno.test("an authoritative withdrawal settles only the matching edit intent", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "withdrawal-reconciliation", {
+	const room = state.ensureRoom(store, dirId("test-dir"), "withdrawal-reconciliation", {
 		persistId: "withdrawal-reconciliation",
 	});
-	store.switchTo(projection, room.key);
-	const mine = store.chatItem(projection, "me", "file caption", true);
-	store.deliver(projection, room.key, mine);
-	store.updateItem(projection, room.key, mine.id, { lineId: 91 });
+	state.switchTo(store, room.key);
+	const mine = state.chatItem(store, "me", "file caption", true);
+	state.deliver(store, room.key, mine);
+	state.updateItem(store, room.key, mine.id, { lineId: 91 });
 
-	store.startRefile(projection, mine.id, "file caption", []);
-	store.setDraft(projection, "");
-	store.updateItem(projection, room.key, mine.id, { withdrawn: true });
+	state.startRefile(store, mine.id, "file caption", []);
+	state.setDraft(store, "");
+	state.updateItem(store, room.key, mine.id, { withdrawn: true });
 	assert(
-		store.draftFor(projection).changing === undefined,
+		state.draftFor(store).changing === undefined,
 		"the completed withdrawal left its edit intent active",
 	);
 
-	const another = store.chatItem(projection, "me", "older line", true);
-	store.deliver(projection, room.key, another);
-	store.updateItem(projection, room.key, another.id, { lineId: 92 });
-	store.startChange(projection, another.id, "older line");
-	store.setDraft(projection, "new message after the race");
-	store.updateItem(projection, room.key, another.id, { withdrawn: true });
-	assert(store.draftFor(projection).changing === undefined, "a withdrawn target stayed attached to newer input");
+	const another = state.chatItem(store, "me", "older line", true);
+	state.deliver(store, room.key, another);
+	state.updateItem(store, room.key, another.id, { lineId: 92 });
+	state.startChange(store, another.id, "older line");
+	state.setDraft(store, "new message after the race");
+	state.updateItem(store, room.key, another.id, { withdrawn: true });
+	assert(state.draftFor(store).changing === undefined, "a withdrawn target stayed attached to newer input");
 	assert(
-		store.draftFor(projection).text === "new message after the race",
+		state.draftFor(store).text === "new message after the race",
 		"retiring the withdrawn target erased the reader's newer words",
 	);
 });
@@ -153,32 +153,32 @@ Deno.test("a message is unsent once it failed or nobody confirmed it", () => {
 });
 
 Deno.test("room history progress says what the membership actually learned", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir-history-state"), "archive", { persistId: "archive" });
+	const room = state.ensureRoom(store, dirId("test-dir-history-state"), "archive", { persistId: "archive" });
 	assert(room.earlierHistory === "unasked", "a room invented a history answer before asking");
-	store.setEarlierHistory(projection, room.key, "loading");
-	const loading = store.getConv(projection, room.key);
+	state.setEarlierHistory(store, room.key, "loading");
+	const loading = state.getConv(store, room.key);
 	assert(loading?.type === "room" && loading.earlierHistory === "loading", "the history wait was not visible");
-	store.setEarlierHistory(projection, room.key, "empty");
-	const empty = store.getConv(projection, room.key);
+	state.setEarlierHistory(store, room.key, "empty");
+	const empty = state.getConv(store, room.key);
 	assert(empty?.type === "room" && empty.earlierHistory === "empty", "an empty answer stayed in progress");
 });
 
 Deno.test("a saved room remains distinct from its live membership", () => {
-	const room = store.ensureRoom(projection, dirId("membership-directory"), "saved-room", { persistId: "saved-room" });
+	const room = state.ensureRoom(store, dirId("membership-directory"), "saved-room", { persistId: "saved-room" });
 	assert(room.membership.state === "joining", "a new room intent claimed a live membership");
-	store.setRoomMembership(projection, room.key, { state: "joined" });
-	const joined = store.getConv(projection, room.key);
+	state.setRoomMembership(store, room.key, { state: "joined" });
+	const joined = state.getConv(store, room.key);
 	assert(
 		joined?.type === "room" && joined.membership.state === "joined",
 		"join was lost",
 	);
-	store.setRoomMembership(projection, room.key, { state: "unavailable", issue: "" });
-	const unavailable = store.getConv(projection, room.key);
+	state.setRoomMembership(store, room.key, { state: "unavailable", issue: "" });
+	const unavailable = state.getConv(store, room.key);
 	assert(
 		unavailable?.type === "room" && unavailable.membership.state === "unavailable",
 		"a failed realization erased or stayed joined",
 	);
-	store.forgetConv(projection, room.key);
+	state.forgetConv(store, room.key);
 });
 
 Deno.test("a conversation keeps its scrollback bounded, and says what left", () => {
@@ -188,26 +188,26 @@ Deno.test("a conversation keeps its scrollback bounded, and says what left", () 
 	// the capability its bytes come from are held elsewhere, and nothing else
 	// would ever tell that side the line is gone.
 	const dir = dirId("test-dir-scrollback");
-	const room = store.ensureRoom(projection, dir, "long-running", { persistId: "long-running" });
-	store.switchTo(projection, room.key);
+	const room = state.ensureRoom(store, dir, "long-running", { persistId: "long-running" });
+	state.switchTo(store, room.key);
 	const dropped: number[] = [];
-	projection.onLinesDropped((key, gone) => {
+	store.onLinesDropped((key, gone) => {
 		if (key === room.key) { for (const item of gone) dropped.push(item.id); }
 	});
 
-	const first = store.chatItem(projection, "alice", "the first thing said", false);
-	store.deliver(projection, room.key, first);
+	const first = state.chatItem(store, "alice", "the first thing said", false);
+	state.deliver(store, room.key, first);
 	for (let at = 1; at < MAX_SCROLLBACK; at++) {
-		store.deliver(projection, room.key, store.chatItem(projection, "alice", `line ${at}`, false));
+		state.deliver(store, room.key, state.chatItem(store, "alice", `line ${at}`, false));
 	}
-	const full = store.historyOf(projection, room.key);
+	const full = state.historyOf(store, room.key);
 	assert(full.length === MAX_SCROLLBACK, `a full log holds ${full.length}`);
 	const earlyLosses = dropped.length;
 	assert(earlyLosses === 0, "a log at its bound dropped a line it could still hold");
 
-	const newest = store.chatItem(projection, "alice", "the newest thing said", false);
-	store.deliver(projection, room.key, newest);
-	const after = store.historyOf(projection, room.key);
+	const newest = state.chatItem(store, "alice", "the newest thing said", false);
+	state.deliver(store, room.key, newest);
+	const after = state.historyOf(store, room.key);
 	assert(after.length === MAX_SCROLLBACK, `one line past the bound left ${after.length}`);
 	const left = [...dropped];
 	assert(left.length === 1 && left[0] === first.id, `what left was ${JSON.stringify(left)}`);
@@ -221,14 +221,14 @@ Deno.test("a conversation keeps its scrollback bounded, and says what left", () 
 	);
 
 	// Nobody is left holding a rule against a line nobody can scroll to.
-	const anchored = store.unreadOf(projection, room.key);
+	const anchored = state.unreadOf(store, room.key);
 	if (anchored.kind === "unread" || anchored.kind === "rule-only") {
 		assert(
 			after.some((item) => item.id === anchored.from),
 			"the unread rule hangs on a line that has left the log",
 		);
 	}
-	projection.onLinesDropped(() => {});
+	store.onLinesDropped(() => {});
 });
 
 Deno.test("an ignored line does not count at the reader, and their own always does", () => {
@@ -241,34 +241,34 @@ Deno.test("an ignored line does not count at the reader, and their own always do
 	// to stop trusting the badge.
 	const { silencedByIgnore } = types;
 	const ignored = new Set(["alice"]);
-	const theirs = store.chatItem(projection, "Alice", "from the other alice", false);
-	const mine = store.chatItem(projection, "Alice", "my own line", true);
+	const theirs = state.chatItem(store, "Alice", "from the other alice", false);
+	const mine = state.chatItem(store, "Alice", "my own line", true);
 	assert(silencedByIgnore(theirs, ignored), "a stranger's line under an ignored name is heard");
 	assert(!silencedByIgnore(mine, ignored), "the reader's own line is silenced by their own ignore");
 	assert(
-		!silencedByIgnore(store.sysItem(projection, "alice joined"), ignored),
+		!silencedByIgnore(state.sysItem(store, "alice joined"), ignored),
 		"a system line is silenced by an ignore",
 	);
 
 	// And the unread count follows the same answer. The conversation is not the
 	// active one, so a counted line would light its badge.
-	projection.set({ ignored });
-	const room = store.ensureRoom(projection, dirId("test-dir"), "ignored-count", { persistId: "ignored-count" });
-	store.switchTo(
-		projection,
-		store.ensureRoom(projection, dirId("test-dir"), "elsewhere", { persistId: "elsewhere" }).key,
+	store.set({ ignored });
+	const room = state.ensureRoom(store, dirId("test-dir"), "ignored-count", { persistId: "ignored-count" });
+	state.switchTo(
+		store,
+		state.ensureRoom(store, dirId("test-dir"), "elsewhere", { persistId: "elsewhere" }).key,
 	);
-	store.deliver(projection, room.key, store.chatItem(projection, "Alice", "never drawn", false));
+	state.deliver(store, room.key, state.chatItem(store, "Alice", "never drawn", false));
 	assert(
-		store.unreadOf(projection, room.key).kind === "caught-up",
+		state.unreadOf(store, room.key).kind === "caught-up",
 		"a line the reader will never see lit the unread badge",
 	);
-	store.deliver(projection, room.key, store.chatItem(projection, "Alice", "my own, echoed back", true));
+	state.deliver(store, room.key, state.chatItem(store, "Alice", "my own, echoed back", true));
 	assert(
-		store.unreadOf(projection, room.key).kind === "unread",
+		state.unreadOf(store, room.key).kind === "unread",
 		"the reader's own line stopped counting because their name is on their ignore list",
 	);
-	projection.set({ ignored: new Set() });
+	store.set({ ignored: new Set() });
 });
 
 Deno.test("clearing a conversation hands back what its lines were holding", () => {
@@ -276,16 +276,16 @@ Deno.test("clearing a conversation hands back what its lines were holding", () =
 	// the same door: the release seam that the scrollback trim and a closing
 	// conversation use to give back object URLs, blob capabilities, and the
 	// references governing our own lines.
-	const room = store.ensureRoom(projection, dirId("test-dir"), "clear-release", { persistId: "clear-release" });
+	const room = state.ensureRoom(store, dirId("test-dir"), "clear-release", { persistId: "clear-release" });
 	let released: readonly unknown[] = [];
-	projection.onLinesDropped((key, gone) => {
+	store.onLinesDropped((key, gone) => {
 		if (key === room.key) released = gone;
 	});
-	store.deliver(projection, room.key, store.chatItem(projection, "alice", "one", false));
-	store.deliver(projection, room.key, store.chatItem(projection, "alice", "two", false));
-	store.clearHistory(projection, room.key);
+	state.deliver(store, room.key, state.chatItem(store, "alice", "one", false));
+	state.deliver(store, room.key, state.chatItem(store, "alice", "two", false));
+	state.clearHistory(store, room.key);
 	assert(released.length === 2, `clearing did not hand its lines to the release seam: ${released.length}`);
-	assert(store.historyOf(projection, room.key).length === 0, "the history was not actually cleared");
+	assert(state.historyOf(store, room.key).length === 0, "the history was not actually cleared");
 });
 
 Deno.test("forgetting a conversation hands its lines back, while it can still be found", () => {
@@ -299,58 +299,58 @@ Deno.test("forgetting a conversation hands its lines back, while it can still be
 	// that listens finds the session by asking the store which directory the
 	// conversation was on, so a conversation deleted first is one whose lines
 	// cannot be given back.
-	const room = store.ensureRoom(projection, dirId("test-dir"), "forget-release", { persistId: "forget-release" });
+	const room = state.ensureRoom(store, dirId("test-dir"), "forget-release", { persistId: "forget-release" });
 	let released: readonly unknown[] = [];
 	let foundWhileReleasing = false;
-	projection.onLinesDropped((key, gone) => {
+	store.onLinesDropped((key, gone) => {
 		if (key !== room.key) return;
 		released = gone;
-		foundWhileReleasing = store.getConv(projection, key) !== null;
+		foundWhileReleasing = state.getConv(store, key) !== null;
 	});
-	store.deliver(projection, room.key, store.chatItem(projection, "alice", "one", false));
-	store.deliver(projection, room.key, store.chatItem(projection, "alice", "two", false));
-	store.forgetConv(projection, room.key);
+	state.deliver(store, room.key, state.chatItem(store, "alice", "one", false));
+	state.deliver(store, room.key, state.chatItem(store, "alice", "two", false));
+	state.forgetConv(store, room.key);
 	assert(released.length === 2, `forgetting did not hand its lines to the release seam: ${released.length}`);
 	assert(foundWhileReleasing, "the conversation was already gone when its lines were handed back");
-	assert(store.getConv(projection, room.key) === null, "the conversation was not actually forgotten");
+	assert(state.getConv(store, room.key) === null, "the conversation was not actually forgotten");
 });
 
 Deno.test("the last submitted line is recalled per conversation, including a command", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "recall-here", { persistId: "recall-here" });
-	const other = store.ensureRoom(projection, dirId("test-dir"), "recall-there", { persistId: "recall-there" });
-	store.rememberLastSent(projection, room.key, "/ignore alice");
-	store.rememberLastSent(projection, other.key, "hello");
-	assert(store.lastSentFor(projection, room.key) === "/ignore alice", "a command was not kept to recall");
-	assert(store.lastSentFor(projection, other.key) === "hello", "a later room overwrote the first");
-	store.forgetConv(projection, room.key);
-	assert(store.lastSentFor(projection, room.key) === undefined, "leaving a room kept its last line");
-	assert(store.lastSentFor(projection, other.key) === "hello", "forgetting one room forgot another");
+	const room = state.ensureRoom(store, dirId("test-dir"), "recall-here", { persistId: "recall-here" });
+	const other = state.ensureRoom(store, dirId("test-dir"), "recall-there", { persistId: "recall-there" });
+	state.rememberLastSent(store, room.key, "/ignore alice");
+	state.rememberLastSent(store, other.key, "hello");
+	assert(state.lastSentFor(store, room.key) === "/ignore alice", "a command was not kept to recall");
+	assert(state.lastSentFor(store, other.key) === "hello", "a later room overwrote the first");
+	state.forgetConv(store, room.key);
+	assert(state.lastSentFor(store, room.key) === undefined, "leaving a room kept its last line");
+	assert(state.lastSentFor(store, other.key) === "hello", "forgetting one room forgot another");
 });
 
 Deno.test("a direct line is not opened with yourself", () => {
 	const dir = dirId("self-dm");
-	store.openDir(projection, dir, "self-dm-route");
-	store.patchDir(projection, dir, { nick: "alice" });
-	assert(store.isSelf(projection, dir, "Alice"), "own nick is compared the way the directory grants it");
-	assert(!store.isSelf(projection, dir, "bo"), "somebody else counted as you");
+	state.openDir(store, dir, "self-dm-route");
+	state.patchDir(store, dir, { nick: "alice" });
+	assert(state.isSelf(store, dir, "Alice"), "own nick is compared the way the directory grants it");
+	assert(!state.isSelf(store, dir, "bo"), "somebody else counted as you");
 	assert(
-		store.restoreDm(projection, dir, "alice", registrationId(1), "self-line", false) == null,
+		state.restoreDm(store, dir, "alice", registrationId(1), "self-line", false) == null,
 		"a restored line opened a conversation with yourself",
 	);
-	const other = store.restoreDm(projection, dir, "bo", registrationId(2), "bo-line", false);
+	const other = state.restoreDm(store, dir, "bo", registrationId(2), "bo-line", false);
 	assert(other !== null && other.type === "dm", "a line to somebody else was not opened");
 });
 
 Deno.test("error detail stacks without discarding the modal that opened it", () => {
-	const projection = new store.PageProjection();
+	const store = new state.RoomsStore();
 	const directory = dirId("stacked-directory");
-	store.openDir(projection, directory, "stacked-directory-route");
-	store.openLayer(projection, { kind: "directory", dir: directory, leaving: false });
-	store.openLayer(projection, { kind: "error", title: "What went wrong", text: "the complete refusal" });
-	const drawn = (kind: "directory" | "error") => store.inFront(projection.get().layers, kind);
+	state.openDir(store, directory, "stacked-directory-route");
+	state.openLayer(store, { kind: "directory", dir: directory, leaving: false });
+	state.openLayer(store, { kind: "error", title: "What went wrong", text: "the complete refusal" });
+	const drawn = (kind: "directory" | "error") => state.inFront(store.get().layers, kind);
 	assert(drawn("directory"), "opening error detail discarded its underlying directory card");
 	assert(drawn("error"), "the error detail did not open");
-	store.closeLayer(projection, "error");
+	state.closeLayer(store, "error");
 	assert(drawn("directory") && !drawn("error"), "closing error detail did not return to its underlying card");
 });
 
@@ -358,7 +358,7 @@ Deno.test("a direct row relays the rooms' word on who is away", () => {
 	const dir = dirId("ocapn://abc.iroh");
 	const other = dirId("ocapn://other.iroh");
 	const room = (key: string, at: typeof dir) =>
-		({ type: "room", dir: at, key }) as unknown as import("../../web/ui/rooms/conversation.ts").Conv;
+		({ type: "room", dir: at, key }) as unknown as import("../../web/ui/state/chat/conversation.ts").Conv;
 	const roster = (members: Record<string, { online: boolean; away: string }>) => new Map(Object.entries(members));
 	const convs = new Map([
 		// Away in one room, present in another: present wins, because a direct
@@ -383,9 +383,9 @@ Deno.test("a direct row relays the rooms' word on who is away", () => {
 
 Deno.test("room listings preserve exact local, foreign and bridge publication identity", () => {
 	const dir = dirId("test-dir-entered-pub");
-	store.openDir(projection, dir, "test-dir-entered-pub-route");
+	state.openDir(store, dir, "test-dir-entered-pub-route");
 	// Presentation preserves the directory's exact publication for every kind.
-	store.setLiveRoom(projection, dir, {
+	state.setLiveRoom(store, dir, {
 		id: "gen-1",
 		name: "lobby",
 		kind: "local",
@@ -394,7 +394,7 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		proof: "local",
 		offers: "participant",
 	});
-	store.setLiveRoom(projection, dir, {
+	state.setLiveRoom(store, dir, {
 		id: "gen-2",
 		name: "annex",
 		kind: "foreign",
@@ -403,7 +403,7 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		proof: "session",
 		offers: "participant",
 	});
-	store.setLiveRoom(projection, dir, {
+	state.setLiveRoom(store, dir, {
 		id: "gen-3",
 		name: "network-channel",
 		kind: "bridge",
@@ -413,45 +413,45 @@ Deno.test("room listings preserve exact local, foreign and bridge publication id
 		offers: "participant",
 	});
 	assert(
-		projection.get().dirs.get(dir)?.liveRooms.get("lobby")?.id === "gen-1",
+		store.get().dirs.get(dir)?.liveRooms.get("lobby")?.id === "gen-1",
 		"a local listing lost its publication identity",
 	);
 	assert(
-		projection.get().dirs.get(dir)?.liveRooms.get("unlisted") == null,
+		store.get().dirs.get(dir)?.liveRooms.get("unlisted") == null,
 		"an unlisted name was offered a publication",
 	);
 	// Bridge presentation follows the exact publication, independently of entry.
 	assert(
-		projection.get().dirs.get(dir)?.liveRooms.get("annex")?.id === "gen-2",
+		store.get().dirs.get(dir)?.liveRooms.get("annex")?.id === "gen-2",
 		"a foreign room did not enter by its publication",
 	);
 	assert(
-		projection.get().dirs.get(dir)?.liveRooms.get("network-channel")?.id === "gen-3",
+		store.get().dirs.get(dir)?.liveRooms.get("network-channel")?.id === "gen-3",
 		"a bridge room did not enter by its publication",
 	);
 	assert(
-		store.bridgedOrigin(projection.get().dirs.get(dir), "gen-3") === "irc.example:6697",
+		state.bridgedOrigin(store.get().dirs.get(dir), "gen-3") === "irc.example:6697",
 		"the exact bridge publication lost its origin",
 	);
 	assert(
-		store.bridgedOrigin(projection.get().dirs.get(dir), "gen-2") === null,
+		state.bridgedOrigin(store.get().dirs.get(dir), "gen-2") === null,
 		"a foreign publication was presented as an IRC bridge",
 	);
 	assert(
-		store.bridgedOrigin(projection.get().dirs.get(dir), undefined) === null,
+		state.bridgedOrigin(store.get().dirs.get(dir), undefined) === null,
 		"a name-only room inherited IRC presentation",
 	);
-	store.forgetDir(projection, dir);
+	state.forgetDir(store, dir);
 });
 
 Deno.test("files kept on a line being changed count toward the files it may hold", () => {
-	const room = store.ensureRoom(projection, dirId("test-dir"), "kept-files", { persistId: "kept-files" });
-	projection.set({ convs: new Map(projection.get().convs).set(room.key, { ...room, grants: new Set(["files"]) }) });
-	store.switchTo(projection, room.key);
+	const room = state.ensureRoom(store, dirId("test-dir"), "kept-files", { persistId: "kept-files" });
+	store.set({ convs: new Map(store.get().convs).set(room.key, { ...room, grants: new Set(["files"]) }) });
+	state.switchTo(store, room.key);
 	const named = (name: string) => ({ name, mime: "text/plain", size: 1 });
-	const kept = ["one", "two"].map((name) => store.attachmentView(projection, named(name)));
-	store.startRefile(projection, 1, "", kept);
+	const kept = ["one", "two"].map((name) => state.attachmentView(store, named(name)));
+	state.startRefile(store, 1, "", kept);
 	const picked = Array.from({ length: MAX_MESSAGE_FILES }, (_, at) => new File(["x"], `${at}.txt`));
-	addFiles(fakeHandle<RoomsPageContext>({ projection }), picked);
-	assertEquals(store.draftFor(projection, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
+	addFiles(fakeHandle<RoomsTabParts>({ store }), picked);
+	assertEquals(state.draftFor(store, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
 });

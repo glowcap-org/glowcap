@@ -4,10 +4,10 @@ import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
-import type { Conv } from "../rooms/conversation.ts";
-import { useRoomsState } from "../hooks.ts";
+import type { Conv } from "../state/chat/conversation.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { ConversationColumnContext } from "../panes/conversation_column.ts";
-import type { State } from "../store/projection.ts";
+import type { State } from "../state/store.ts";
 import { roomNameOf } from "./place.ts";
 
 /** A conversation's agent session chips, once it holds a bot's turn. */

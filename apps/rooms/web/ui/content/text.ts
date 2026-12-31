@@ -2,11 +2,13 @@
 // Markdown structure and mention effects live in the shared application path.
 // This module retains presentation vocabulary such as emoji and mentions.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { dayKey } from "../../../lib/text/log.ts";
-import type { Conv } from "../rooms/conversation.ts";
-import { type DirId, dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "../rooms/directory.ts";
-import { lineCost, MAX_LINE, MAX_NICK } from "../limits.ts";
+import type { Conv } from "../state/chat/conversation.ts";
+import { dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "../state/rooms/directory.ts";
+import { lineCost, MAX_LINE, MAX_NICK } from "../rust/limits.ts";
 import {
 	factDmDirect,
 	factDmRelay,
@@ -22,10 +24,8 @@ import {
 	dayYesterday,
 	dmBlockedWhile,
 	footHere,
-	homeDirectoryName,
 	lineFromNameTooLong,
 	lineTooLong,
-	peerFallback,
 	phaseConnected,
 	phaseConnecting,
 	phaseDisconnected,
@@ -54,7 +54,7 @@ import {
 	composerRestoreAccess,
 	composerRetryJoining,
 } from "../../../lib/text/controls.ts";
-import type { RoomWay } from "../store/rooms.ts";
+import type { RoomWay } from "../state/rooms/rooms.ts";
 import { BROWSER_OWN_DOORS } from "../../../lib/doors.ts";
 
 /** How a directory's connection reads in words. The dot beside it carries the
@@ -246,41 +246,6 @@ export function footState(session: SessionPhase, standing: string): FootState {
 	return { said: footHere, away: false };
 }
 
-/** A locator is escaped for a wire, and what comes back out of one is not a name:
- * a port reads as `127.0.0.1%3A6000` until the escaping is undone. Undone only
- * for the name: the locator itself is copied and dialled exactly as it arrived,
- * from `DirId`, never from this. A malformed escape is left as it is rather than
- * throwing, because a directory that named itself badly still has to appear. */
-function readable(text: string): string {
-	try {
-		return decodeURIComponent(text);
-	} catch {
-		return text;
-	}
-}
-
-/** What to call a directory in the interface.
- *
- * A locator is an address, not a name. Forty characters of designator cannot be
- * read aloud and two of them cannot be told apart at a glance, so a directory
- * is named by whatever part of it a person could actually say, and the exact
- * locator stays one copy away in Settings.
- *
- * The session's home directory is called that, and its address stays one copy
- * away in Settings. An empty locator names it too. */
-export function directoryName(id: DirId, home: DirId | null): string {
-	if (home !== null && id === home) return homeDirectoryName;
-	const locator = id as string;
-	if (locator === "") return homeDirectoryName;
-	if (!locator.includes("://")) return readable(locator);
-	const authority = readable(locator.slice(locator.indexOf("://") + 3).split("/")[0]);
-	const dot = authority.lastIndexOf(".");
-	const designator = dot < 0 ? authority : authority.slice(0, dot);
-	const transport = dot < 0 ? "" : authority.slice(dot + 1);
-	if (designator.length <= 24) return designator;
-	return (transport || peerFallback) + " " + designator.slice(0, 4);
-}
-
 /** How a room is named in speech and in the tab title. A public room is its
  * hash-name. A private one is only its label, because that label is not a name
  * anybody can enter. The lock that stands in for the hash is drawn, not spelled. */
@@ -424,7 +389,7 @@ export const MENTION_QUERY = new RegExp(String.raw`^[${NAME_CHARS}]*$`);
  * called one: the directory refuses to grant any of them (`nickRefusal`), so
  * the words stay vocabulary. The list itself lives beside that reservation in
  * `lib/limits.ts`, one authority for both readings. */
-export { ROOM_MENTIONS } from "../limits.ts";
+export { ROOM_MENTIONS } from "../rust/limits.ts";
 
 /** The two the composer offers.
  *

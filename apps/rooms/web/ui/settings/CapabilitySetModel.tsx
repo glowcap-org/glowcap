@@ -2,11 +2,11 @@ import { invariant } from "../../../lib/invariant.ts";
 import { createContext, type ReactNode, type RefObject, useContext, useEffect, useReducer, useRef } from "react";
 import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/operation_answers.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { OPS_CATALOG } from "../ops/catalog.ts";
-import { formatOpsBundle, type OpsBundleDraft, parseOpsBundleDraft } from "../ops/bundle.ts";
-import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
-import type { OperationsCapability } from "../application_data.ts";
-import { useSessionPaused } from "../hooks.ts";
+import { OPS_CATALOG } from "../state/operations/catalog.ts";
+import { formatOpsBundle, type OpsBundleDraft, parseOpsBundleDraft } from "../state/operations/bundle.ts";
+import { type SessionActs, useSessionActs } from "../session/acts.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
+import { useSessionPaused } from "../state/use_state.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { operationsLinksRefused } from "../../../lib/text/controls.ts";
@@ -88,7 +88,7 @@ type CapabilitySetAction =
 	| { kind: "commitStarted" }
 	| {
 		kind: "commitSaved";
-		result: Awaited<ReturnType<RoomsSessionController["replaceOpsBundle"]>>;
+		result: Awaited<ReturnType<SessionActs["replaceOpsBundle"]>>;
 		wanted: OpsBundleDraft;
 	}
 	| { kind: "commitFailed"; message: string }
@@ -238,14 +238,14 @@ export function capabilitySetReducer(state: CapabilitySetState, action: Capabili
 }
 
 /** Each access link the session refused, by name. */
-function refusalsOf({ failures }: Awaited<ReturnType<RoomsSessionController["replaceOpsBundle"]>>): string[] {
+function refusalsOf({ failures }: Awaited<ReturnType<SessionActs["replaceOpsBundle"]>>): string[] {
 	return failures.map(({ capability, reason }) =>
 		capability == null ? reason : `${OPS_CATALOG[capability].label}: ${reason}`
 	);
 }
 
 export function CapabilitySetProvider({ children }: { children: ReactNode }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [state, dispatch] = useReducer(capabilitySetReducer, initialCapabilitySetState);
 	const loadGeneration = useRef(0);
 	const committing = useRef(false);
@@ -263,7 +263,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		let current = true;
 		const load = () => {
 			const generation = ++loadGeneration.current;
-			return session.readOpsBundle().then((bundle) => {
+			return acts.readOpsBundle().then((bundle) => {
 				if (!current || generation !== loadGeneration.current) return;
 				dispatch({ kind: "bundle", bundle });
 			}, (cause) => {
@@ -277,7 +277,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		// notification can arrive before that outcome and must not publish a
 		// competing "saved bundle changed" notice over a partial refusal. The
 		// set is read again after it, because another tab may have changed it.
-		const stop = session.watchOpsBundle(() => {
+		const stop = acts.watchOpsBundle(() => {
 			if (committing.current) changed.current = true;
 			else void load();
 		});
@@ -286,7 +286,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 			loadGeneration.current += 1;
 			stop();
 		};
-	}, [session]);
+	}, [acts]);
 
 	// A read that failed while the session was away is made again on its return.
 	const paused = useSessionPaused();
@@ -316,7 +316,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		dispatch({ kind: "commitStarted" });
 		let refusals: readonly string[] = [];
 		try {
-			const result = await session.replaceOpsBundle(formatOpsBundle(wanted));
+			const result = await acts.replaceOpsBundle(formatOpsBundle(wanted));
 			refusals = refusalsOf(result);
 			dispatch({ kind: "commitSaved", result, wanted });
 		} catch (cause) {

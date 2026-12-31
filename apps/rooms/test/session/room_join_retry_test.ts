@@ -3,17 +3,18 @@
 // room's failure names that press, and pressing it asks the session to retry
 // that one room's join over the workspace link, whatever the room's privacy,
 // link, or seat.
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import { createElement as h, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "@std/assert";
-import { fakeHandle } from "../support/managed_link.ts";
-import { snapshot, viewer } from "../support/managed_viewer.ts";
+import { fakeHandle } from "../support/attached_link.ts";
+import { snapshot, viewer } from "../support/viewer.ts";
 import { initializeApplication } from "../support/application.ts";
 import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { rememberJoinRefusal } from "../../web/ui/rooms/admission_feedback.ts";
+import { rememberJoinRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN, NICK_NEEDED, NICK_TAKEN, NO_SUCH_ROOM } from "../../lib/failure_data.ts";
 import { failureSaid, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import {
@@ -25,23 +26,22 @@ import {
 } from "../../lib/text/conversation_card.ts";
 import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
+import type { SessionActs } from "../../web/ui/session/acts.ts";
 import { WritingProvider } from "../../web/ui/panes/writing.tsx";
-import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { followStartedJoin, type StartedJoin, useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
-import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
-import { managedRoomActions } from "../../web/ui/session/managed/rooms/rooms.ts";
-import { membershipStatus } from "../../web/ui/session/managed/rooms/membership_status.ts";
-import { RoomsPage } from "../../web/ui/page.ts";
-import * as store from "../../web/ui/store.ts";
-import { roomIssue } from "../../web/ui/rooms/conversation.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
-import { privateRoomPolicy } from "../../web/ui/rooms/room_policy.ts";
+import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
+import { roomActs } from "../../web/ui/session/rooms/rooms.ts";
+import { membershipStatus } from "../../web/ui/session/rooms/membership_status.ts";
+import { RoomsTab } from "../../web/ui/session/tab.ts";
+import * as state from "../../web/ui/state/all.ts";
+import { roomIssue } from "../../web/ui/state/chat/conversation.ts";
+import { privateRoomPolicy } from "../../web/ui/state/rooms/room_policy.ts";
 await initializeApplication();
 
 const reason = "the membership admission's outcome is unknown";
@@ -57,10 +57,10 @@ const uncertain = {
 /** A page holding room `general`, public with no seat or private by
  * invitation, and a session that records each join retry it is asked for. */
 async function opened(invited: boolean, workspace: Record<string, unknown> = {}) {
-	const page = new RoomsPage();
+	const tab = new RoomsTab();
 	const directory = dirId("directory");
-	store.openDir(page.projection, directory, "127.0.0.1:1");
-	const room = store.ensureRoom(page.projection, directory, "general", {
+	state.openDir(tab.store, directory, "127.0.0.1:1");
+	const room = state.ensureRoom(tab.store, directory, "general", {
 		persistId: "general-id",
 	});
 	const held = snapshot();
@@ -94,16 +94,16 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		},
 	});
 	await session.readNow();
-	if (invited) store.setRoomPolicy(page.projection, room.key, privateRoomPolicy());
+	if (invited) state.setRoomPolicy(tab.store, room.key, privateRoomPolicy());
 	const journal: unknown[] = [];
-	const report = membershipStatus(page.projection, (_source, error) => journal.push(error));
-	const controller = fakeHandle<RoomsSessionController>({
-		recoverRoom: managedRoomActions(page, session).recoverRoom,
+	const report = membershipStatus(tab.store, (_source, error) => journal.push(error));
+	const acts = fakeHandle<SessionActs>({
+		recoverRoom: roomActs(tab, session).recoverRoom,
 	});
-	page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
-	page.projection.api.getInitialState = page.projection.api.getState;
+	tab.store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+	tab.store.api.getInitialState = tab.store.api.getState;
 	const current = () => {
-		const conv = store.getConv(page.projection, room.key);
+		const conv = state.getConv(tab.store, room.key);
 		assert(conv?.type === "room");
 		return conv;
 	};
@@ -111,14 +111,14 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	const render = (node: ReactNode) =>
 		renderToStaticMarkup(
 			h(
-				RoomsProjectionProvider,
-				{ value: page.projection },
+				RoomsStoreProvider,
+				{ value: tab.store },
 				h(
-					RoomsBrowserProvider,
-					{ value: fakeHandle<RoomsBrowserController>({ toast() {} }) },
+					AppActsProvider,
+					{ value: fakeHandle<AppActs>({ toast() {} }) },
 					h(
-						RoomsSessionProvider,
-						{ value: controller },
+						SessionActsProvider,
+						{ value: acts },
 						h(CommitmentProvider, { unsavedForms: new UnsavedForms() }, node),
 					),
 				),
@@ -144,11 +144,11 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		}
 	};
 	const close = async () => {
-		page.projection.dispose();
+		tab.store.dispose();
 		await session.close();
 	};
-	const place = () => store.roomPlace(page.projection.get(), current());
-	return { page, room, session, retried, journal, report, current, place, render, press, settled, close };
+	const place = () => state.roomPlace(tab.store.get(), current());
+	return { tab, room, session, retried, journal, report, current, place, render, press, settled, close };
 }
 
 Deno.test("a workspace outage keeps Retry joining until a fresh membership report arrives", async () => {
@@ -207,7 +207,7 @@ Deno.test("a wait on joining counts down beside each retry, which sends nothing 
 	const opening = await opened(false);
 	const wait = (room: string, ms: number) =>
 		rememberJoinRefusal(
-			opening.page.projection,
+			opening.tab.store,
 			opening.room.dir,
 			room,
 			new RoomsError("rate-limited", `retry-after-ms=${ms}; scope=join; owner=directory`),
@@ -225,7 +225,7 @@ Deno.test("a wait on joining counts down beside each retry, which sends nothing 
 			assert(markup.includes(retryCountdown(60)), markup);
 			assert(markup.includes('aria-disabled="true"'), markup);
 		}
-		opening.page.projection.set({ actionRefusals: new Map() });
+		opening.tab.store.set({ actionRefusals: new Map() });
 		wait("general", 1);
 		await new Promise((resolve) => setTimeout(resolve, 5));
 		assert(!opening.press().markup.includes("aria-disabled"), "the wait is over");
@@ -288,8 +288,8 @@ Deno.test("a join its directory stopped for want of a name says so and offers th
 Deno.test("a watcher whose name was refused is asked for another when they press Join", async () => {
 	const opening = await opened(false);
 	try {
-		const { projection } = opening.page;
-		store.setRoomMembership(projection, opening.room.key, { state: "joined" });
+		const { store } = opening.tab;
+		state.setRoomMembership(store, opening.room.key, { state: "joined" });
 		opening.report({
 			failures: [{
 				target: { kind: "room", id: "general-id" },
@@ -298,9 +298,9 @@ Deno.test("a watcher whose name was refused is asked for another when they press
 				failure: { status: -12, reason: NICK_TAKEN, code: NICK_TAKEN, detail: "" },
 			}],
 		});
-		const joining = managedRoomActions(opening.page, opening.session).recoverRoom(opening.room.key, "");
-		assertEquals(projection.get().nameAsk?.why, failureSaid(NICK_TAKEN));
-		projection.get().nameAsk?.dismissed();
+		const joining = roomActs(opening.tab, opening.session).recoverRoom(opening.room.key, "");
+		assertEquals(store.get().nameAsk?.why, failureSaid(NICK_TAKEN));
+		store.get().nameAsk?.dismissed();
 		assertEquals(await joining, refusalText(new LocalRefusal("name-needed")));
 		assertEquals(opening.retried, [], "the refused name is not sent again");
 	} finally {
@@ -324,7 +324,7 @@ Deno.test("a directory that refused its reader's name says so in its rooms, whic
 		assertEquals(roomIssue(room), failureSaid(NICK_TAKEN));
 		assertEquals(opening.press().props.busy, false, "nothing spins");
 		assertEquals(
-			opening.page.projection.get().dirs.get(room.dir)?.statusText,
+			opening.tab.store.get().dirs.get(room.dir)?.statusText,
 			failureSaid(NICK_TAKEN),
 			"the directory is not said to be out of reach",
 		);
@@ -398,7 +398,7 @@ Deno.test("a join from an ended membership frees the press when its outcome is u
 	const opening = await opened(false);
 	try {
 		const { key } = opening.room;
-		store.setRoomMembership(opening.page.projection, key, { state: "unavailable", issue: "Membership ended" });
+		state.setRoomMembership(opening.tab.store, key, { state: "unavailable", issue: "Membership ended" });
 		const pressed: StartedJoin = { room: key, issue: roomIssue(opening.current()), seen: false };
 		const follow = () => {
 			const room = opening.current();
@@ -478,7 +478,7 @@ Deno.test("a spent invitation has one way on: by name when the directory lists t
 		},
 	});
 	const spent = "invitation-ended: this room invitation has ended";
-	const recover = managedRoomActions(opening.page, opening.session).recoverRoom;
+	const recover = roomActs(opening.tab, opening.session).recoverRoom;
 	const card = () => opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
 	try {
 		opening.report({
@@ -496,7 +496,7 @@ Deno.test("a spent invitation has one way on: by name when the directory lists t
 		assertEquals(pressState(shown, "convcardRecoverRoom"), "disabled", "until a link is typed");
 		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("needs-invitation")));
 		// Listed for invitation only: still a new link.
-		store.setLiveRoom(opening.page.projection, opening.room.dir, listing(null));
+		state.setLiveRoom(opening.tab.store, opening.room.dir, listing(null));
 		assert(card().includes(recoveryUseCurrent), "a listing that needs an invitation is no way in by name");
 		named = [listing(null)];
 		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("needs-invitation")));
@@ -504,7 +504,7 @@ Deno.test("a spent invitation has one way on: by name when the directory lists t
 		assertEquals(await recover(opening.room.key, ""), refusalText(new LocalRefusal("name-ambiguous")));
 		assertEquals(intents, [], "a refused press changes nothing");
 		// Listed and open: one press, by name, and it rewrites the row's entrance.
-		store.setLiveRoom(opening.page.projection, opening.room.dir, listing("participant"));
+		state.setLiveRoom(opening.tab.store, opening.room.dir, listing("participant"));
 		shown = card();
 		assert(shown.includes(recoverySpentListed) && shown.includes(recoveryRejoinByName), shown);
 		assert(!shown.includes("convcardRecoveryLink") && !shown.includes(recoveryUseCurrent), shown);

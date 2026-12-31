@@ -3,9 +3,9 @@
 // stopped, or was refused. This turns that into one of four things to draw,
 // and the line and the opened view only choose how each is drawn. A control
 // is drawn only for a copy whose hold calls one.
-import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
+import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { livePaused, liveRefused, liveUndialed, liveUnreachable, liveUnread } from "../../../lib/text/live.ts";
-import type { Copy, Followed, StopWord } from "../session/managed/following.ts";
+import type { Copy, Followed, StopWord } from "../session/following.ts";
 import type { LiveCall, LiveKind, LiveLineReading, LiveReading, LiveUnder } from "./kind.ts";
 
 /** A frame of a whole reading by default, or of a line's reading as `Reading`. */
@@ -26,7 +26,11 @@ export type Frame<Reading extends LiveLineReading = LiveReading> =
 	 * one without, like an opened view, says so. */
 	| { readonly form: "gone" };
 
-const UNREADABLE: Extract<Frame, { form: "note" }> = { form: "note", note: managedText.followUnreadable, retry: false };
+const UNREADABLE: Extract<Frame, { form: "note" }> = {
+	form: "note",
+	note: sessionNotices.followUnreadable,
+	retry: false,
+};
 
 /** What a stop says, and whether asking again may help. */
 interface Said {

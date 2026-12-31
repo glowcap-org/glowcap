@@ -53,19 +53,9 @@ const dom_needles = [_][]const u8{
 
 const bans = [_]Ban{
     .{
-        .file = ui_dir ++ "/session/managed/projection.ts",
+        .file = ui_dir ++ "/session/state_writer.ts",
         .needles = &dom_needles,
         .because = "Rust observations update the presentation store without reading the DOM",
-    },
-    .{
-        .file = ui_dir ++ "/store.ts",
-        .needles = &dom_needles,
-        .because = "the store is the one authority for what the page shows, so reading the page back would make it the second",
-    },
-    .{
-        .file = ui_dir ++ "/rooms/member_identity.ts",
-        .needles = &dom_needles,
-        .because = "member identity is a pure projection shared by the roster, messages, mentions, and avatars; it must not read the rendered page back",
     },
     .{
         .file = ui_dir ++ "/content/notify.ts",
@@ -76,7 +66,7 @@ const bans = [_]Ban{
 
 const tree_bans = [_]Ban{
     .{
-        .file = ui_dir ++ "/store",
+        .file = ui_dir ++ "/state",
         .needles = &dom_needles,
         .because = "the store is the one authority for what the page shows, so reading the page back would make it the second",
     },
@@ -103,8 +93,7 @@ fn checkBanSource(
     }
 }
 
-/// The layers that must not touch the document, and the one that must not touch
-/// a component.
+/// The files that must not touch the document.
 pub fn checkRoomsLayerBans(
     io: std.Io,
     gpa: std.mem.Allocator,
@@ -139,25 +128,6 @@ pub fn checkRoomsLayerBans(
             defer gpa.free(source);
             try checkBanSource(gpa, violations, path, source, ban);
         }
-    }
-
-    // The store's own field is exempt from nothing above, but the one writer of
-    // it lives in hooks.ts, which is allowed the document. What the projection may not
-    // do is import a component.
-    const net = root.readFileAlloc(io, ui_dir ++ "/session/managed/projection.ts", gpa, .limited(1 << 20)) catch |err| {
-        try appendViolation(gpa, violations, "{s}/session/managed/projection.ts: cannot be read for the rooms UI check ({s})", .{ ui_dir, @errorName(err) });
-        return;
-    };
-    defer gpa.free(net);
-    const net_code = try codeOnly(gpa, net);
-    defer gpa.free(net_code);
-    if (std.mem.find(u8, net_code, ".tsx\"") != null) {
-        try appendViolation(
-            gpa,
-            violations,
-            "{s}/session/managed/projection.ts imports a component; the interface reads the store, and the data layer must not know the interface exists",
-            .{ui_dir},
-        );
     }
 }
 
@@ -384,7 +354,7 @@ fn checkLayoutBreakpoint(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const store_path = ui_dir ++ "/store/projection.ts";
+    const store_path = ui_dir ++ "/state/store.ts";
     const sheet_path = styles_dir ++ "/stream.css";
     const store = root.readFileAlloc(io, store_path, gpa, .limited(1 << 20)) catch |err| {
         try appendViolation(gpa, violations, "{s}: cannot be read for the layout breakpoint ({s})", .{ store_path, @errorName(err) });

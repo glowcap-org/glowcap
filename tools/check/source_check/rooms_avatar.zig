@@ -28,7 +28,7 @@ pub fn checkAvatarRamp(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const identity_ts = root.readFileAlloc(io, ui_dir ++ "/rooms/member_identity.ts", gpa, .limited(1 << 20)) catch |err| {
+    const identity_ts = root.readFileAlloc(io, ui_dir ++ "/state/rooms/member_identity.ts", gpa, .limited(1 << 20)) catch |err| {
         try appendViolation(gpa, violations, "{s}/rooms/member_identity.ts: could not be read for the avatar-ramp check with {s}", .{ ui_dir, @errorName(err) });
         return;
     };

@@ -20,7 +20,7 @@ import {
 } from "react";
 import { refusalText } from "../../../lib/text/failure.ts";
 
-/** Settle one UI action into the controller convention: an empty string is
+/** Settle one UI action the way every act does: an empty string is
  * success and any other string is a refusal. Expected failures already arrive
  * that way. Adapter/runtime failures can still reject, and a gesture boundary
  * must turn those into something the control can draw instead of leaving an

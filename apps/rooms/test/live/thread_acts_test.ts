@@ -10,8 +10,8 @@ import { actBody, actText, type LineAct, readPrepare } from "../../lib/room/thre
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { liveSettingRefused, liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
-import { type RoomsSessionController } from "../../web/ui/controller/session.ts";
-import type { Conv } from "../../web/ui/rooms/conversation.ts";
+import { type SessionActs } from "../../web/ui/session/acts.ts";
+import type { Conv } from "../../web/ui/state/chat/conversation.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
@@ -21,10 +21,10 @@ import { useStop } from "../../web/ui/live/transcript/Stop.tsx";
 import { holdsSetting, setBody } from "../../web/ui/live/thread/Settings.tsx";
 import { answerAct } from "../../web/ui/live/transcript/Request.tsx";
 import { liveKind } from "../../web/ui/live/kinds.ts";
-import { postAct } from "../../web/ui/session/managed/changes/act.ts";
-import type { ManagedRoomsSession, Sending } from "../../web/ui/session/managed/session.ts";
-import type { PageProjection } from "../../web/ui/store/projection.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { postAct } from "../../web/ui/session/changes/act.ts";
+import type { RoomsSession, Sending } from "../../web/ui/session/session.ts";
+import type { RoomsStore } from "../../web/ui/state/store.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { useAct } from "../../web/ui/live/act.ts";
 import type { ControlPress } from "../../web/ui/live/control.tsx";
 import { useLinePlace } from "../../web/ui/live/place.ts";
@@ -105,7 +105,7 @@ Deno.test("stop shows to the turn's asker as its mark, and not to another member
 /** What `postAct` says to post `act` in `row` under the bot builder. */
 async function posted(row: Conv, thread: string | null, act: LineAct): Promise<unknown[]> {
 	const said: unknown[][] = [];
-	const press: ManagedRoomsSession["press"] = async (_operation, prepare) => {
+	const press: RoomsSession["press"] = async (_operation, prepare) => {
 		await prepare(fakeHandle<Sending>({
 			command: (...asked) => {
 				said.push(asked);
@@ -114,7 +114,7 @@ async function posted(row: Conv, thread: string | null, act: LineAct): Promise<u
 		}));
 		throw new Error("the command settles the press");
 	};
-	await postAct(fakeHandle<ManagedRoomsSession>({ press }), row, thread, act).catch((error) => {
+	await postAct(fakeHandle<RoomsSession>({ press }), row, thread, act).catch((error) => {
 		if (!(error instanceof Error) || error.message !== "held") throw error;
 	});
 	assertEquals(said.length, 1);
@@ -145,7 +145,7 @@ Deno.test("an act posts as a line on the line's public link, into the bot's thre
 function actPress(
 	verb: LineAct["verb"],
 	place: LivePlace | null,
-	session: Partial<RoomsSessionController>,
+	acts: Partial<SessionActs>,
 	confirms?: (taken: string) => boolean,
 ): ControlPress | null {
 	const held: { press: ControlPress | null } = { press: null };
@@ -157,7 +157,7 @@ function actPress(
 		const at = useLinePlace("builder", room.key, PUBLIC);
 		return h(LivePlaceProvider, { value: place ?? at }, h(Probe));
 	}
-	onPage(h(Placed), at("bo"), HISTORY, session);
+	onPage(h(Placed), at("bo"), HISTORY, acts);
 	return held.press;
 }
 
@@ -309,7 +309,7 @@ Deno.test("a setting press keeps one posted act and settles on the observed valu
 Deno.test("an act refused after its view closed is said in a notice, unless the copy already shows it", async () => {
 	for (const shown of [false, true]) {
 		const posting = Promise.withResolvers<void>();
-		const held: { press: ControlPress | null; page: PageProjection | null } = { press: null, page: null };
+		const held: { press: ControlPress | null; page: RoomsStore | null } = { press: null, page: null };
 		let shows = false;
 		let late = 0;
 		const Probe = () => {
@@ -336,10 +336,10 @@ Deno.test("an act refused after its view closed is said in a notice, unless the 
 });
 
 Deno.test("an act whose result expired was posted, and one that was refused says so", async () => {
-	const { ResultExpired } = await import("../../web/ui/session/managed/changes/operation.ts");
+	const { ResultExpired } = await import("../../web/ui/session/changes/operation.ts");
 	const row = fakeHandle<Conv>({ type: "dm", persistId: "direct" });
 	const ending = (error: Error) =>
-		postAct(fakeHandle<ManagedRoomsSession>({ press: () => Promise.reject(error) }), row, null, act("stop", ""));
+		postAct(fakeHandle<RoomsSession>({ press: () => Promise.reject(error) }), row, null, act("stop", ""));
 	await ending(new ResultExpired());
 	const refused = await ending(new Error("refused")).then(() => null, (error) => error);
 	assertEquals(refused instanceof Error && refused.message, "refused");

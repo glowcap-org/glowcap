@@ -3,7 +3,7 @@
 
 import { Fragment } from "react";
 import { keyLabel } from "../composer/keys.ts";
-import type { HelpTab } from "../store/projection.ts";
+import type { HelpTab } from "../state/store.ts";
 import {
 	helpAbout,
 	helpAboutCredit,

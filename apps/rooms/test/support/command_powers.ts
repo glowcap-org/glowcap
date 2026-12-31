@@ -1,4 +1,4 @@
-import type { CommandPowers } from "../../web/ui/commands/types.ts";
+import type { CommandPowers } from "../../web/ui/state/commands/types.ts";
 import { noDirectoryToGiveBack, noLineToChange, noLineToTakeBack, notOnADirectory } from "../../lib/text/commands.ts";
 
 /** Powers that answer without acting, for running every command to see what it

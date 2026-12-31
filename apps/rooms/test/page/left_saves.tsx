@@ -11,21 +11,21 @@ import {
 	useChangeGroup,
 	useCommitments,
 } from "../../web/ui/behavior/commitment.tsx";
-import { RoomsBrowserProvider, useRoomsBrowser } from "../../web/ui/controller/browser.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { RoomConv } from "../../web/ui/rooms/conversation.ts";
-import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
-import type { GrantView, ManagementView } from "../../web/ui/session/managed/access/access_powers.ts";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { AppActsProvider, useAppActs } from "../../web/ui/state/app_acts.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import type { RoomConv } from "../../web/ui/state/chat/conversation.ts";
+import type { AccessControls } from "../../web/ui/session/access/access.ts";
+import type { GrantView, ManagementView } from "../../web/ui/session/access/access_powers.ts";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider } from "../../web/ui/settings/CapabilitySetModel.tsx";
 import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { SessionMoves } from "../../web/ui/settings/SessionMoves.tsx";
-import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { LEFT_LINK, UNANSWERED } from "./left_saves.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
@@ -100,12 +100,12 @@ export function LeftSaves({ shown, room, ask }: {
 	ask: () => Promise<void>;
 }) {
 	const [forms] = useState(() => new UnsavedForms());
-	const outer = useRoomsBrowser();
+	const outer = useAppActs();
 	const answered = () => ask().then(() => "", (error: Error) => error.message);
 	/** The operations links the session keeps, and who hears that they moved. */
 	const [kept] = useState(() => ({ bundle: "", changed: () => {} }));
-	const [session] = useState(() =>
-		fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
+	const [acts] = useState(() =>
+		fakeHandle<Parameters<typeof SessionActsProvider>[0]["value"]>({
 			managerRoom: answered,
 			recoverRoom: answered,
 			takeArchivePeer: answered,
@@ -122,22 +122,22 @@ export function LeftSaves({ shown, room, ask }: {
 				),
 		})
 	);
-	const [browser] = useState(() =>
-		fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
+	const [app] = useState(() =>
+		fakeHandle<Parameters<typeof AppActsProvider>[0]["value"]>({
 			toast: outer.toast,
 			attachRoomsSession: answered,
 			closeLayer: () => setClosed((was) => was + 1),
-			controllerSelection: fakeHandle<typeof outer.controllerSelection>({
+			open: fakeHandle<typeof outer.open>({
 				getSnapshot: () => ({ kind: "attached", sturdyref: LEFT_LINK }),
 			}),
 		})
 	);
-	const [managed] = useState(() =>
-		fakeHandle<ManagedRoomsSession>({
+	const [session] = useState(() =>
+		fakeHandle<RoomsSession>({
 			permits: () => true,
 			current: null,
 			subscribe: () => () => {},
-			management: fakeHandle<ManagedAccess>({
+			management: fakeHandle<AccessControls>({
 				held: [],
 				issue: null,
 				subscribe: () => () => {},
@@ -225,16 +225,16 @@ export function LeftSaves({ shown, room, ask }: {
 	};
 	return (
 		<MemoryRouter initialEntries={[shown]}>
-			<RoomsSessionProvider value={session}>
-				<RoomsBrowserProvider value={browser}>
-					<ManagedSessionProvider value={managed}>
+			<SessionActsProvider value={acts}>
+				<AppActsProvider value={app}>
+					<SessionProvider value={session}>
 						<CommitmentProvider unsavedForms={forms}>
 							<div id="left" data-closed={closed}>{saves[shown]()}</div>
 							<CommitmentPrompt />
 						</CommitmentProvider>
-					</ManagedSessionProvider>
-				</RoomsBrowserProvider>
-			</RoomsSessionProvider>
+					</SessionProvider>
+				</AppActsProvider>
+			</SessionActsProvider>
 		</MemoryRouter>
 	);
 }

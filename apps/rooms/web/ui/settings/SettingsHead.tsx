@@ -7,8 +7,8 @@ import { themeToggle } from "../../../lib/text/controls.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { useOpenModal } from "../behavior/modal.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
@@ -54,7 +54,7 @@ export function SettingsHead(
 	},
 ) {
 	const openModalFrom = useOpenModal();
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const theme = useRoomsState((state) => state.theme);
 	const notifyOn = useRoomsState((state) => state.notifyOn);
 	const [notifyErr, setNotifyErr] = useState<string | null>(null);
@@ -85,7 +85,7 @@ export function SettingsHead(
 					icon={theme === "dark" ? "sun" : "moon"}
 					label={themeToggle}
 					title={theme === "dark" ? themeToLight : themeToDark}
-					onClick={() => browser.setTheme(theme === "dark" ? "light" : "dark")}
+					onClick={() => app.setTheme(theme === "dark" ? "light" : "dark")}
 				/>
 				<IconButton
 					id={id("notifyToggle")}
@@ -98,7 +98,7 @@ export function SettingsHead(
 					onClick={() => {
 						setNotifyErr(null);
 						setNotifyBusy(true);
-						void browser.toggleNotify()
+						void app.toggleNotify()
 							.then(setNotifyErr, (error) => {
 								setNotifyErr(refusalText(error));
 							})
@@ -111,9 +111,7 @@ export function SettingsHead(
 					label={helpTitle}
 					aria-pressed={helpOpen}
 					onClick={(event) =>
-						helpOpen
-							? browser.closeLayer("help")
-							: openModalFrom(event.currentTarget, () => browser.openHelp())}
+						helpOpen ? app.closeLayer("help") : openModalFrom(event.currentTarget, () => app.openHelp())}
 				/>
 			</div>
 			{

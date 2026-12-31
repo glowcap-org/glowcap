@@ -4,6 +4,7 @@ import { type Browser, chromium, errors, type Page, type Route } from "playwrigh
 import { Buffer } from "node:buffer";
 import {
 	liveOpenedFallback,
+	liveOpenedLoadFailed,
 	liveProgressWords,
 	liveSessionsLabel,
 	liveThreadStatusWords,
@@ -12,7 +13,7 @@ import { liveSessionPrepare, liveSessionSetup } from "../../lib/text/live_opened
 import { composerSend } from "../../lib/text/controls.ts";
 import { proveAgentHeader } from "../page/agent_header.ts";
 import { logActLine } from "../../lib/text/log.ts";
-import { liveLoading, liveOpenedLoadFailed } from "../../lib/text/live_parts.ts";
+import { liveLoading } from "../../lib/text/live_parts.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";

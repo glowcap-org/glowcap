@@ -2,10 +2,10 @@
 // shows the control's edit as it stands now, whoever moved it last, and offers
 // what `access_card.ts` says can work. Every answer it shows derives from the
 // access owner's state, and its rows are `SessionGrantRows.tsx`'s.
-import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
+import { accessText as text } from "../../../lib/text/access.ts";
 import { useEffect, useState } from "react";
-import type { EditIntent, EditState } from "../session/managed/access/edit_state.ts";
-import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/access/held_control.ts";
+import type { EditIntent, EditState } from "../session/access/edit_state.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/access/held_control.ts";
 import { controlName, knownPermissions } from "./control_facts.ts";
 import {
 	askListing,
@@ -15,9 +15,9 @@ import {
 	type ListingAnswer,
 	listingAsk,
 	pressRefused,
-} from "../session/managed/access/access_card.ts";
-import type { ManagedAccess } from "../session/managed/access/access.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+} from "../session/access/access_card.ts";
+import type { AccessControls } from "../session/access/access.ts";
+import { useSession } from "../session/context.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
@@ -45,7 +45,7 @@ type Reach = ReturnType<typeof listingAsk>;
 // Reading a page belongs to the open card. React can detach and reattach
 // its observer while the same read is pending. A button press, by contrast,
 // is cancelled on detach and must never be replayed.
-function useListing(management: ManagedAccess, control: DescribedControl, reach: Reach, open: boolean) {
+function useListing(management: AccessControls, control: DescribedControl, reach: Reach, open: boolean) {
 	function request(page: Page | null) {
 		let pending: Promise<ListingAnswer> | undefined;
 		return {
@@ -85,7 +85,7 @@ export function SessionGrantEditModal({ control, open, onClose, onExited }: {
 	onClose(): void;
 	onExited?(): void;
 }) {
-	const { management } = useManagedSession();
+	const { management } = useSession();
 	const commitments = useCommitments();
 	const commit = useCommitSettling();
 	// The edit as the card found it, so one that ends later shows how it ended.

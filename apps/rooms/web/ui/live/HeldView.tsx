@@ -10,13 +10,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
-import { liveOpenedLoadFailed } from "../../../lib/text/live_parts.ts";
+import { liveOpenedFallback, liveOpenedLoadFailed, liveOpenedPart } from "../../../lib/text/live.ts";
 import { reloadNow } from "../browser/opening_screen.ts";
 import { CrashCard, ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { useRoomsProjection } from "../hooks.ts";
+import { useRoomsStore } from "../state/use_state.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import type { Opened, Wanted } from "../session/managed/following.ts";
+import type { Opened, Wanted } from "../session/following.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
 import type { Frame } from "./frame.ts";
@@ -68,7 +67,7 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 		[],
 	);
 	const openFrom = useOpenModal();
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const place = useLivePlace();
 	const conversation = place?.conv;
 	const room = place?.room != null;
@@ -77,7 +76,7 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 		(opened: Opened, opener: HTMLElement, turn?: TurnPlace | null, publicWatch?: boolean) => {
 			const publicTurn = publicWatch === true && turn?.line != null && conversation != null
 				? turnLink(
-					projection.get().histories.get(conversation) ?? [],
+					store.get().histories.get(conversation) ?? [],
 					turn.line,
 					room,
 					standing ? turn.actLink : undefined,
@@ -85,7 +84,7 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 				: undefined;
 			openFrom(opener, () => setBeneath({ view: { opened, turn, publicTurn }, open: true }));
 		},
-		[openFrom, projection, conversation, room, standing],
+		[openFrom, store, conversation, room, standing],
 	);
 	const openPublication = useCallback(
 		(publication: PublishedSelection, opener: HTMLElement) =>

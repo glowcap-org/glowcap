@@ -1,5 +1,5 @@
 // What the page says of an access and its changes before any access card has
-// loaded. The cards' own copy is in `managed_access.ts`.
+// loaded. The cards' own copy is in `access.ts`.
 import type { RoomsErrorCode } from "../error_codes.ts";
 import type { FailureWords } from "./failure.ts";
 import { sessionTryNow } from "./page.ts";

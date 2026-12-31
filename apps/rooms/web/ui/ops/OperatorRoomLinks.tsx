@@ -8,7 +8,7 @@
 // and it has no Forget well.
 
 import { type ReactNode, useEffect, useEffectEvent } from "react";
-import type { StewardshipView } from "./capabilities.ts";
+import type { StewardshipView } from "../state/operations/capabilities.ts";
 import {
 	operatorBridgedManagerHint,
 	operatorCopyManager,
@@ -35,14 +35,14 @@ import {
 	operatorRoomNamed,
 } from "../../../lib/text/operator.ts";
 import { managerLinkPower, moderatorLinkPower } from "../../../lib/text/room_authority.ts";
-import { roomAuthorityToken } from "../application.ts";
+import { roomAuthorityToken } from "../rust/application.ts";
 import { Button } from "../controls/Button.tsx";
 import { CopyField } from "../controls/Copy.tsx";
 import { useFocusHeir } from "../behavior/focus_heir.ts";
 import { Submodal } from "../controls/Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { listRow } from "./operator_choice.ts";
 
 /** One part of the card, titled over its own well. */
@@ -64,7 +64,7 @@ export function OperatorRoomLinksCard(
 		acts: OperatorActs;
 	},
 ) {
-	const session = useRoomsSession();
+	const sessionActs = useSessionActs();
 	const title = operatorRoomNamed(row.label, row.name);
 	const keyOf = (kind: string) => `${kind}:${row.name}`;
 	const forgetKey = keyOf("forget");
@@ -79,7 +79,7 @@ export function OperatorRoomLinksCard(
 			copy: operatorCopyManager(title),
 			effect: operatorManagerRevokeEffect,
 			revoke: operatorManagerRevoke,
-			give: () => session.giveRoomManager(row.name),
+			give: () => sessionActs.giveRoomManager(row.name),
 		},
 		{
 			kind: "moderator",
@@ -91,7 +91,7 @@ export function OperatorRoomLinksCard(
 			copy: operatorCopyModerator(title),
 			effect: operatorModeratorRevokeEffect,
 			revoke: operatorModeratorRevoke,
-			give: () => session.giveRoomStewardship(row.name),
+			give: () => sessionActs.giveRoomStewardship(row.name),
 		},
 	];
 	// A question or a refusal belongs to the card that raised it, and closing
@@ -131,7 +131,7 @@ export function OperatorRoomLinksCard(
 										say: part.effect,
 										label: part.revoke,
 										request: () =>
-											session.revokeRoomAuthority(
+											sessionActs.revokeRoomAuthority(
 												kind === "manager" ? "manager" : "steward",
 												roomAuthorityToken(link),
 											),
@@ -169,7 +169,8 @@ export function OperatorRoomLinksCard(
 					{acts.confirm(forgetKey, {
 						say: operatorForgetRoomEffect,
 						label: operatorForgetRoom,
-						request: () => session.retireOperatorRoom("stewardships", listRow("stewardships", row).args),
+						request: () =>
+							sessionActs.retireOperatorRoom("stewardships", listRow("stewardships", row).args),
 						about: title,
 					})}
 				</Part>

@@ -1,4 +1,5 @@
 // The directory is remote. Only a complete report describes a saved target.
+import type { Approval } from "../../state/operations/deployment.ts";
 export const states = {
 	failed: "blocked",
 	unknown: "unknown",
@@ -47,7 +48,7 @@ export type Target = {
 	>;
 	rooms: Room[];
 };
-export type Approval = { request: string; node: string };
+
 export const REVIEW_FORMAT = "rooms.review.v2";
 export type Report = {
 	format: typeof REVIEW_FORMAT;

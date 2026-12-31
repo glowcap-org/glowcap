@@ -16,19 +16,19 @@ import { composerJoinRefused, sturdyrefPlaceholder } from "../../../lib/text/con
 import { useJoinWait } from "../controls/ActionFeedback.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { Button } from "../controls/Button.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";
-import { joinStop, type RoomConv, roomIssue } from "../rooms/conversation.ts";
-import { roomInvitationEnded, roomWay, spentInvitationListed } from "../store/rooms.ts";
-import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { joinStop, type RoomConv, roomIssue } from "../state/chat/conversation.ts";
+import { roomInvitationEnded, roomWay, spentInvitationListed } from "../state/rooms/rooms.ts";
+import { useRoomPlace, useRoomsState } from "../state/use_state.ts";
 import { ROOM_PRESS } from "../content/text.ts";
 import { useChangeGroup } from "../behavior/commitment.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Input } from "../controls/Input.tsx";
 
 export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boolean }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [link, setLink] = useState("");
 	const place = useRoomPlace(conv);
 	const way = place == null ? null : roomWay(place);
@@ -43,7 +43,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	// join stopped, so a public room is found by its name alone.
 	const named = byName || (!conv.held && way === "join" && joinStop(conv) == null);
 	const { save: recover, settling } = useFormSave(async () => {
-		const why = await session.recoverRoom(conv.key, linked ? link : undefined);
+		const why = await acts.recoverRoom(conv.key, linked ? link : undefined);
 		if (why === "") setLink("");
 		return why;
 	}, (why) => composerJoinRefused(conv.id, why));

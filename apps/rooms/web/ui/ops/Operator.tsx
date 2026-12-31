@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Button } from "../controls/Button.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { listRow } from "./operator_choice.ts";
 import type { OperatorCategory, OperatorResetScope } from "../../../lib/operator_vocabulary.ts";
-import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
+import type { RoomsOperatorState, StewardshipView } from "../state/operations/capabilities.ts";
 import { OperatorReferences } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
 import { standingParts } from "../rooms/standing_parts.ts";
@@ -133,7 +133,7 @@ const WORDS = {
 } satisfies Partial<Record<OperatorCategory, InventoryWords>>;
 
 export function OperatorBody({ state }: { state: RoomsOperatorState }) {
-	const session = useRoomsSession();
+	const sessionActs = useSessionActs();
 	const acts = useOperatorActs(state.selection);
 	/** The search box shows the search these rows answer. */
 	const [scopeReady, setScopeReady] = useState(true);
@@ -151,7 +151,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 	// The lists follow their directory while no row is ticked or asked about,
 	// which a list read again could move off the page.
 	const questioned = acts.asking || choice.holding || (card?.open ?? false);
-	useEffect(() => questioned ? undefined : session.followOperator(), [session, questioned]);
+	useEffect(() => questioned ? undefined : sessionActs.followOperator(), [sessionActs, questioned]);
 	const inventory = { state, acts, scopeReady };
 	return (
 		<div className="ops-pane" ref={standingParts}>
@@ -186,7 +186,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: operatorLinkRemoveEffect,
 									label: operatorLinkRemove,
-									request: () => session.revokeRoomLink(row.name, row.version),
+									request: () => sessionActs.revokeRoomLink(row.name, row.version),
 									about: name,
 								})}
 							</li>
@@ -230,7 +230,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: operatorNickRemoveEffect,
 									label: operatorNickRemove,
-									request: () => session.revokeNick(row.nick, row.sessionId),
+									request: () => sessionActs.revokeNick(row.nick, row.sessionId),
 									about: row.nick,
 								})}
 							</li>
@@ -276,7 +276,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: operatorSessionDisconnectEffect,
 									label: operatorSessionDisconnect,
-									request: () => session.disconnectSession(row.id),
+									request: () => sessionActs.disconnectSession(row.id),
 									about: operatorSessionNamed(name, row.id),
 								})}
 							</li>
@@ -319,7 +319,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: effect,
 									label: action,
-									request: () => session.retireOperatorRoom("rooms", listRow("rooms", row).args),
+									request: () => sessionActs.retireOperatorRoom("rooms", listRow("rooms", row).args),
 									about: name,
 								})}
 							</li>
@@ -393,7 +393,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 				{acts.confirm("trouble:all", {
 					say: operatorTroubleClearEffect,
 					label: operatorTroubleClear,
-					request: () => session.clearOperatorTrouble(),
+					request: () => sessionActs.clearOperatorTrouble(),
 				})}
 			</OperatorInventory>
 			<Section id="operatorReset" title={operatorResetTitle}>
@@ -410,7 +410,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 								{acts.confirm(key, {
 									say: effect,
 									label,
-									request: () => session.resetOperatorScope(scope),
+									request: () => sessionActs.resetOperatorScope(scope),
 									done,
 								})}
 							</li>

@@ -6,7 +6,7 @@
 // then says why on it.
 
 import { addressOfActive, navigateTo } from "./app/navigate.ts";
-import { createRoomsBrowserController } from "./app/browser_actions.ts";
+import { createAppActs } from "./app/app_acts.ts";
 import { finishBrowserDataDeletion, reloadWhenAnotherTabDeletes } from "./app/browser_data.ts";
 import { loadRooms } from "./app/start/load_rooms.ts";
 import { takeSessionOffer } from "./app/start/take_session_offer.ts";
@@ -20,18 +20,18 @@ import { watchTab } from "./app/start/watch_tab.ts";
 import { noteBootPhase } from "./browser/opening_note.ts";
 import { startOpeningMark } from "./browser/opening_screen.ts";
 import { servedPageBuild } from "./browser/served_build.ts";
-import { RoomsPage } from "./page.ts";
-import { syncWorkspaceReset } from "./rooms/workspace_choice.ts";
-import { bindViewPreferences } from "./store/view_preferences.ts";
+import { RoomsTab } from "./session/tab.ts";
+import { syncWorkspaceReset } from "./session/workspace/workspace_choice.ts";
+import { bindViewPreferences } from "./state/view/view_preferences.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 
-const page = new RoomsPage();
-const report = troubleReport(page.projection);
+const tab = new RoomsTab();
+const report = troubleReport(tab.store);
 const build = servedPageBuild(document);
-const buildReload = watchTab(page, build);
-const sessions = createSessionStart(page, report);
-const browser = createRoomsBrowserController(page, navigateTo, addressOfActive, () => sessions.open("local"));
-const screen = createScreen(page.projection, browser);
+const buildReload = watchTab(tab, build);
+const sessions = createSessionStart(tab, report);
+const app = createAppActs(tab, navigateTo, addressOfActive, () => sessions.open("local"));
+const screen = createScreen(tab.store, app);
 
 async function start(): Promise<void> {
 	const offer = takeSessionOffer();
@@ -44,12 +44,12 @@ async function start(): Promise<void> {
 	// storage and writes back nothing it held in memory.
 	const deleted = await finishBrowserDataDeletion();
 	const resetProblem = syncWorkspaceReset();
-	addEventListener("pagehide", bindViewPreferences(page.projection), { once: true });
+	addEventListener("pagehide", bindViewPreferences(tab.store), { once: true });
 	reloadWhenAnotherTabDeletes();
 
 	// A session keeps the server it opens with, so a link that offers a server
 	// is answered first.
-	await answerServerOffer(page.projection, screen);
+	await answerServerOffer(tab.store, screen);
 
 	// Setup stays reachable before storage opens, including when what is saved
 	// there cannot be read.
@@ -66,7 +66,7 @@ async function start(): Promise<void> {
 		return;
 	}
 	const { session, local } = chosen.opened;
-	await showApp({ page, browser, screen, report, buildReload, session, local });
+	await showApp({ tab, app, screen, report, buildReload, session, local });
 }
 
 void start().catch(sayDidNotOpen);

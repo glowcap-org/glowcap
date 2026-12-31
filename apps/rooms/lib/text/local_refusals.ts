@@ -14,7 +14,7 @@ import {
 	settingsHoldingsTab,
 } from "./session_places.ts";
 import { notARoomEntryLink } from "./commands.ts";
-import { managedSessionText } from "./managed_session.ts";
+import { sessionNotices } from "./session_notices.ts";
 import { storageBlocked } from "./page.ts";
 import { recoverManagerJoinFirst } from "./room_link_answers.ts";
 import { accessAnswers } from "./access_answers.ts";
@@ -109,7 +109,7 @@ export const LOCAL_REFUSALS = {
 		summary: "Rooms couldn’t read these operations links.",
 		retry: "after-request-change",
 	},
-	"result-needs-recovery": { summary: managedSessionText.resultAcquisition, retry: "after-state-change" },
+	"result-needs-recovery": { summary: sessionNotices.resultAcquisition, retry: "after-state-change" },
 	"session-closed": { summary: "This session has closed. Reload the page to continue.", retry: "never" },
 	"still-working": { summary: "Rooms is still working on this. Try again once it finishes.", retry: "soon" },
 	"busy": { summary: "Rooms is still working on earlier requests. Try again once they finish.", retry: "soon" },
@@ -148,7 +148,7 @@ export const LOCAL_REFUSALS = {
 		summary: "This directory is no longer in the session. Paste its address to reach it again.",
 		retry: "never",
 	},
-	"conflict": { summary: managedSessionText.workspaceConflict, retry: "after-state-change" },
+	"conflict": { summary: sessionNotices.workspaceConflict, retry: "after-state-change" },
 	"name-needed": { summary: "Choose a name to join this room.", retry: "after-state-change" },
 	"room-gone": { summary: "This room is no longer in the session. Pick another from the sidebar.", retry: "never" },
 	"conversation-gone": {
@@ -354,15 +354,15 @@ export const LOCAL_REFUSALS = {
 	"manager-recovery-needs-membership": { summary: recoverManagerJoinFirst, retry: "after-state-change" },
 	"conversation-not-open": { summary: conversationNoLongerOpen, retry: "after-state-change" },
 	"registration-ended": { summary: cannotSendRegistrationEnded, retry: "after-request-change" },
-	"acquisition-conflict": { summary: managedSessionText.acquisitionConflict, retry: "after-state-change" },
-	"result-expired": { summary: managedSessionText.resultExpired, retry: "never" },
-	"receipt-retired": { summary: managedSessionText.receiptRetired, retry: "never" },
+	"acquisition-conflict": { summary: sessionNotices.acquisitionConflict, retry: "after-state-change" },
+	"result-expired": { summary: sessionNotices.resultExpired, retry: "never" },
+	"receipt-retired": { summary: sessionNotices.receiptRetired, retry: "never" },
 	"operations-acquisition-refused": {
-		summary: managedSessionText.operationsAcquisitionRefused,
+		summary: sessionNotices.operationsAcquisitionRefused,
 		retry: "after-state-change",
 	},
-	"composer-busy": { summary: managedSessionText.composerBusy, retry: "soon" },
-	"acquisition-unknown": { summary: managedSessionText.acquisitionUnknown, retry: "after-state-change" },
+	"composer-busy": { summary: sessionNotices.composerBusy, retry: "soon" },
+	"acquisition-unknown": { summary: sessionNotices.acquisitionUnknown, retry: "after-state-change" },
 	"access-issue-unknown": { summary: accessAnswers.missingIssue, retry: "after-state-change" },
 	"access-edit-unknown": { summary: accessAnswers.missingEdit, retry: "after-state-change" },
 	"access-issue-conflict": { summary: accessAnswers.conflictIssue, retry: "after-state-change" },

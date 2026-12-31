@@ -1,5 +1,5 @@
 // What a live view reads from the objects the page follows for it.
-import type { Copy, DisplayStamp, Followed, Wanted } from "../session/managed/following.ts";
+import type { Copy, DisplayStamp, Followed, Wanted } from "../session/following.ts";
 
 /** Keep the parent display bound to a nested object chosen by the reader. */
 export function selectedFrom(wanted: Wanted, selected: DisplayStamp | undefined): Wanted {

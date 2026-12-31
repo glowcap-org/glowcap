@@ -21,7 +21,7 @@ import { useTypingSaid } from "./bits.tsx";
 import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
 import { useTextArrival } from "../behavior/text_arrival.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { composerHint, composerHintFormatting } from "../../../lib/text/writing.ts";
 
@@ -47,7 +47,7 @@ export function ComposerStatus(
 	const said = useTypingSaid(convKey, nick);
 	const typing = useTextArrival<HTMLDivElement>(said, true);
 	const scope = useContext(ComposerScope);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const openModalFrom = useOpenModal();
 	// Which standing line holds its end of the row. Whether the two furniture
 	// lines have earned it is still the stylesheet's call, because that is a
@@ -100,7 +100,7 @@ export function ComposerStatus(
 									className="hint-link"
 									onMouseDown={(event) => event.preventDefault()}
 									onClick={(event) =>
-										openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
+										openModalFrom(event.currentTarget, () => app.openHelp("writing"))}
 								>
 									{composerHintFormatting}
 								</button>

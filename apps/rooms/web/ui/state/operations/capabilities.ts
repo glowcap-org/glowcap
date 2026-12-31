@@ -1,0 +1,124 @@
+// The operations-capability vocabulary: which capabilities the page can hold,
+// what each one's possession rows look like, and where a remembered swiss is
+// keyed. Its own file beside the panes that draw it.
+
+import type {
+	OperatorLinkRow,
+	OperatorReferenceRow,
+	OperatorRegistrationRow,
+	OperatorRoomRow,
+	OperatorSessionRow,
+	OperatorTroubleRow,
+	StewardshipRow,
+} from "../../../../lib/operator_rows.ts";
+import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../rust/application_data.ts";
+
+/** One durable room this tab published into this directory while it holds the
+ * peering capability. The lease behind the row lives in the data layer. What
+ * the pane needs is the words and where the publication stands. */
+interface PeeringPublication {
+	/** The row's handle for revoking, minted by the data layer. */
+	id: string;
+	/** The name the destination lists the room under. */
+	name: string;
+	/** The directory the room lives on, as the address this tab used. */
+	source: string;
+	/** Publishing is in flight, live at the destination, or `failed` when the
+	 * destination does not list it. The press that published takes a failed one
+	 * back, so its row stays only when that could not finish. */
+	phase: "publishing" | "live" | "failed";
+}
+
+/** What this tab holds while the peering capability is in hand: the durable
+ * rooms it has published here, oldest first. Possession is this row being
+ * non-null. */
+export interface PeeringState {
+	readonly publications: readonly PeeringPublication[];
+}
+
+/** One room this tab could publish into this directory: a room it has joined
+ * on some other directory it also holds. Derived from the conversations, so
+ * the pane's choices are exactly what the tab can actually reach. */
+export interface PeeringSource {
+	/** The conversation to publish, which is how the verb names it. */
+	key: string;
+	/** The room's name on its own directory, which prefills the published name. */
+	room: string;
+	/** The source directory, in the words the rail uses for it. */
+	directory: string;
+}
+
+/** What this session knows about timeline publishing while it holds the
+ * trace capability: where it publishes, whether the socket is up, and the
+ * endpoint's sentence when that swiss is dead. Unlike the others this
+ * capability is presented to the timeline endpoint rather than fetched on the
+ * directory session, so it survives a directory reconnect and dies only by
+ * the reader's drop or the endpoint's refusal. */
+export interface TracePublishState {
+	/** The endpoint this session publishes to: Settings' URL, or the page's own. */
+	readonly url: string;
+	/** Whether the publish socket is connected. False while it redials, and
+	 * after a refusal, `refusal` is how those two differ. */
+	readonly connected: boolean;
+	/** Why the endpoint refused this swiss. A refusal is final. It is not a redial. */
+	readonly refusal: string | null;
+}
+
+export interface TroubleRow {
+	readonly source: string;
+	readonly reason: string;
+	readonly count: number;
+}
+
+/** One bridged room a room operator administers: the connection and lease it
+ * belongs to, so the room's moderation surface can retire it. */
+export interface AdministeredBridge {
+	readonly connectionId: string;
+	readonly leaseId: string;
+}
+
+/** One stewardship as the operator pane can act on. The server answers a
+ * swiss. The data layer composes its copyable sturdyref with this directory's
+ * actual route before it reaches the store. */
+export interface StewardshipView extends Omit<StewardshipRow, "steward" | "manager"> {
+	readonly stewardLink: string | null;
+	readonly managerLink: string | null;
+}
+
+export interface RoomsOperatorState {
+	/** The operator selection that returned this inventory. */
+	readonly selection: string;
+	/** The directory's revision when the read of these lists began. A change
+	 * to any of them moves the directory past it. */
+	readonly revision: string;
+	readonly stewardships: readonly StewardshipView[];
+	readonly links: readonly OperatorLinkRow[];
+	readonly registrations: readonly OperatorRegistrationRow[];
+	readonly sessions: readonly OperatorSessionRow[];
+	readonly rooms: readonly OperatorRoomRow[];
+	readonly references: readonly OperatorReferenceRow[];
+	readonly trouble: readonly OperatorTroubleRow[];
+	/** Where each list's next page starts, as the directory wrote it, or null
+	 * at the list's end. */
+	readonly next: Readonly<Record<OperatorCategory, string | null>>;
+	/** How many rows each inventory holds that match the search in force. The
+	 * row arrays above are one page of that. A directory holding a hundred
+	 * thousand references sends thirty-two of them. */
+	readonly totals: Readonly<Record<OperatorCategory, number>>;
+	/** The search these rows and totals answer, empty when the pane is showing
+	 * the whole directory. */
+	readonly search: string;
+	/** What narrows each list beside the search. */
+	readonly filter: OperatorFilter;
+}
+
+export type OperatorInventoryScope = Pick<RoomsOperatorState, "selection" | "search" | "filter">;
+
+/** Scalar possession read from the workspace's custody intent. */
+export type OpsHeld = Readonly<Record<OperationsCapability, boolean>>;
+
+/** Whether any operations capability is held, which offers the Operations page. */
+export function anyOpsHeld(held: OpsHeld): boolean {
+	return OPERATIONS_CAPABILITIES.some((cap) => held[cap]);
+}

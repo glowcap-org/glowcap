@@ -17,14 +17,14 @@
 // element without removing it, the notice also keeps its focus, its hover,
 // and its entrance where it was.
 
-import * as store from "../store.ts";
+import * as state from "../state/all.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons.tsx";
 import { IconButton } from "./IconButton.tsx";
-import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "../toast.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "../state/view/toast.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { useOpenModal, useTopModalLayer } from "../behavior/modal.ts";
 import { move, still, TRAVEL } from "../behavior/motion.ts";
 import { errorDetailTitle, needsErrorDetail } from "../../../lib/text/failure.ts";
@@ -57,7 +57,7 @@ export function ToastCard(
 		cameFrom?: () => HTMLElement | null;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const openModalFrom = useOpenModal();
 	const expandable = needsErrorDetail(text);
 	return (
@@ -74,7 +74,7 @@ export function ToastCard(
 						onClick={(event) =>
 							openModalFrom(cameFrom?.() ?? event.currentTarget, () => {
 								// The card first, so a new build never finds neither.
-								browser.showError({ title: errorDetailTitle(kind), text });
+								app.showError({ title: errorDetailTitle(kind), text });
 								onExpand?.();
 							})}
 					>
@@ -121,7 +121,7 @@ function moveInto(parent: Element, host: HTMLElement): void {
 
 export const Toasts = memo(function Toasts() {
 	const toasts = useRoomsState((state) => state.toasts);
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const modal = useTopModalLayer();
 	// The raise each leaving notice is leaving from. One raised again on its way
 	// out has something to say, so it comes back.
@@ -139,9 +139,9 @@ export const Toasts = memo(function Toasts() {
 	}, []);
 
 	const gone = useCallback((id: number, raised: number) => {
-		const standing = projection.get().toasts.find((notice) => notice.id === id);
-		if (standing?.raised === raised) store.dismissToast(projection, id);
-	}, [projection]);
+		const standing = store.get().toasts.find((notice) => notice.id === id);
+		if (standing?.raised === raised) state.dismissToast(store, id);
+	}, [store]);
 
 	const [host] = useState(() => typeof document === "undefined" ? null : stackHost());
 	const anchor = useRef<HTMLDivElement>(null);
@@ -186,7 +186,7 @@ function ToastSlot(
 		onGone: (id: number, raised: number) => void;
 	},
 ) {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const slot = useRef<HTMLDivElement>(null);
 	const focusOrigin = useRef<HTMLElement | null>(null);
 	// Whether it began to leave. One raised again on its way out takes its room
@@ -310,7 +310,7 @@ function ToastSlot(
 						onDismiss(notice.id, notice.raised);
 					}}
 					cameFrom={cameFrom}
-					onExpand={() => store.dismissToast(projection, notice.id)}
+					onExpand={() => state.dismissToast(store, notice.id)}
 				/>
 			</div>
 		</div>

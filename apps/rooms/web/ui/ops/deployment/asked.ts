@@ -4,11 +4,12 @@
 // while a phone's rooms list covers it, is a notice, whichever visit made it.
 // What the host decided later is said on this page. A reader with no operator
 // link asks for nothing, so there is nothing to keep.
+import type { Interaction } from "../../state/operations/deployment.ts";
 import { useCallback, useContext, useEffect } from "react";
 import { SurfaceShown } from "../../behavior/async_action.ts";
-import { useRoomsProjection, useRoomsState } from "../../hooks.ts";
-import { toast } from "../../store/chrome.ts";
-import { type Interaction, resumed } from "./interaction.ts";
+import { useRoomsState, useRoomsStore } from "../../state/use_state.ts";
+import { toast } from "../../state/view/chrome.ts";
+import { resumed } from "./interaction.ts";
 
 type Next = Interaction | ((current: Interaction) => Interaction);
 
@@ -17,24 +18,24 @@ export function useInteraction(selection: string | null): {
 	readonly setInteraction: (next: Next) => void;
 	readonly sayAway: (why: string) => void;
 } {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const interaction = useRoomsState(({ deploymentAsked: held }) => held?.selection === selection ? held.at : null);
 	const set = useCallback((next: Next) => {
 		if (selection === null) return;
-		const { deploymentAsked: held } = projection.get();
+		const { deploymentAsked: held } = store.get();
 		const current = held?.selection === selection ? held.at : null;
 		const at = typeof next === "function" ? next(current) : next;
-		if (at !== current) projection.set({ deploymentAsked: at === null ? null : { selection, at } });
-	}, [projection, selection]);
+		if (at !== current) store.set({ deploymentAsked: at === null ? null : { selection, at } });
+	}, [store, selection]);
 	const sayAway = useCallback((why: string) => {
-		if (projection.get().deploymentShown !== selection) toast(projection, "failure", why);
-	}, [projection, selection]);
+		if (store.get().deploymentShown !== selection) toast(store, "failure", why);
+	}, [store, selection]);
 	useEffect(() => set(resumed), [set]);
 	const surface = useContext(SurfaceShown);
 	useEffect(() => {
 		if (!surface) return;
-		projection.set({ deploymentShown: selection });
-		return () => projection.set({ deploymentShown: null });
-	}, [projection, selection, surface]);
+		store.set({ deploymentShown: selection });
+		return () => store.set({ deploymentShown: null });
+	}, [store, selection, surface]);
 	return { interaction, setInteraction: set, sayAway };
 }

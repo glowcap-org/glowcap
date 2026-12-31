@@ -1,6 +1,6 @@
-// The controller choice the browser remembers for a Rooms session.
+// Which kind of session the browser remembers for a Rooms session.
 
-export type RoomsControllerSelection =
+export type OpenSessionKind =
 	| { readonly kind: "none" }
 	| { readonly kind: "local" }
 	/** An attached session's link is null until the session first answers.
@@ -14,4 +14,4 @@ export type RoomsControllerSelection =
 	};
 
 /** The session elsewhere that this browser is attached to. */
-export type AttachedRoomsControllerSelection = Extract<RoomsControllerSelection, { kind: "attached" }>;
+export type AttachedSessionKind = Extract<OpenSessionKind, { kind: "attached" }>;

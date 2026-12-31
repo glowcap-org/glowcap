@@ -4,19 +4,19 @@
 import "../support/match_media.ts";
 const {
 	AttachedSessionFiles,
-} = await import("../../web/ui/session/attached_files.ts");
-type FileSources = import("../../web/ui/session/attached_files.ts").FileSources<Attachment>;
+} = await import("../../web/ui/session/lines/attached_files.ts");
+type FileSources = import("../../web/ui/session/lines/attached_files.ts").FileSources<Attachment>;
 type ArchiveLine = import("../../lib/archive/record.ts").ArchiveLine;
 type Attachment = import("../../lib/attachment.ts").Attachment;
-const store = await import("../../web/ui/store.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { RoomsTab } = await import("../../web/ui/session/tab.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 const { assertEquals } = await import("../assert.ts");
-const { reconcileAttachedHistory } = await import("../../web/ui/session/history_reconciliation.ts");
+const { reconcileAttachedHistory } = await import("../../web/ui/session/lines/history_reconciliation.ts");
 
 Deno.test("archive rereads reconcile the exact retained link-preview selection", () => {
-	const page = new RoomsPage();
-	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	const tab = new RoomsTab();
+	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	const first = "https://example.com/first";
 	const second = "https://example.com/second";
@@ -40,30 +40,30 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 		attachments: [],
 	};
 	const drawn = () => {
-		const item = store.historyOf(page.projection, conv.key).find((candidate) => candidate.kind === "chat");
+		const item = state.historyOf(tab.store, conv.key).find((candidate) => candidate.kind === "chat");
 		if (item?.kind !== "chat") throw new Error("archive line missing");
 		return item;
 	};
 	try {
-		reconcileAttachedHistory(page, conv.key, [record], null);
+		reconcileAttachedHistory(tab, conv.key, [record], null);
 		const identity = drawn().id;
 		assertEquals(drawn().previewUrls, [first, second]);
 		assertEquals(drawn().links, [["transcript", transcript]]);
-		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
+		reconcileAttachedHistory(tab, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
 		assertEquals([drawn().id, drawn().edited, drawn().previewUrls], [identity, true, [second]]);
 		assertEquals(drawn().links, [["transcript", transcript]]);
 		reconcileAttachedHistory(
-			page,
+			tab,
 			conv.key,
 			[{ ...record, state: "edited", previewUrls: [second], links: [] }],
 			null,
 		);
 		assertEquals(drawn().links, undefined);
-		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
+		reconcileAttachedHistory(tab, conv.key, [{ ...record, state: "edited", previewUrls: [second] }], null);
 		assertEquals(drawn().links, [["transcript", transcript]]);
-		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "edited", previewUrls: [], links: [] }], null);
+		reconcileAttachedHistory(tab, conv.key, [{ ...record, state: "edited", previewUrls: [], links: [] }], null);
 		assertEquals(drawn().previewUrls, undefined);
-		reconcileAttachedHistory(page, conv.key, [{ ...record, state: "withdrawn", text: "", previewUrls: [] }], null);
+		reconcileAttachedHistory(tab, conv.key, [{ ...record, state: "withdrawn", text: "", previewUrls: [] }], null);
 		assertEquals([drawn().id, drawn().withdrawn, drawn().previewUrls, drawn().links], [
 			identity,
 			true,
@@ -71,16 +71,16 @@ Deno.test("archive rereads reconcile the exact retained link-preview selection",
 			undefined,
 		]);
 	} finally {
-		store.forgetConv(page.projection, conv.key);
+		state.forgetConv(tab.store, conv.key);
 	}
 });
 
 Deno.test("archive rereads replace same-metadata files by digest and preserve unchanged custody", async () => {
-	const page = new RoomsPage();
-	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	const tab = new RoomsTab();
+	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	const fetched: string[] = [];
-	const files = new AttachedSessionFiles({} as unknown as FileSources, page.projection);
+	const files = new AttachedSessionFiles({} as unknown as FileSources, tab.store);
 	const held = {
 		files,
 		source: (record: ArchiveLine, index: number) => ({
@@ -112,19 +112,19 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		attachments: [{ name: "file.txt", mime: "text/plain", size: 1, width: 0, height: 0, blob: "a".repeat(64) }],
 	};
 	const drawn = () => {
-		const item = store.historyOf(page.projection, conv.key).find((item) => item.kind === "chat");
+		const item = state.historyOf(tab.store, conv.key).find((item) => item.kind === "chat");
 		if (item?.kind !== "chat") throw new Error("archive line missing");
 		return item;
 	};
 	try {
-		reconcileAttachedHistory(page, conv.key, [record], held);
+		reconcileAttachedHistory(tab, conv.key, [record], held);
 		const firstId = drawn().attachments![0].id;
 		files.open(conv.key, firstId);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		const loaded = drawn();
 		const oldUrl = loaded.attachments![0].url!;
 		assertEquals(typeof oldUrl, "string");
-		reconcileAttachedHistory(page, conv.key, [record], held);
+		reconcileAttachedHistory(tab, conv.key, [record], held);
 		assertEquals(drawn() === loaded, true, "an unchanged read must not redraw or replace file custody");
 		const replacement: ArchiveLine = {
 			...record,
@@ -133,7 +133,7 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 			order: 2,
 			attachments: [{ ...record.attachments[0], blob: "b".repeat(64) }],
 		};
-		reconcileAttachedHistory(page, conv.key, [replacement], held);
+		reconcileAttachedHistory(tab, conv.key, [replacement], held);
 		const changed = drawn();
 		assertEquals(changed.id, loaded.id, "the message keeps its identity");
 		assertEquals([changed.from, changed.mine, changed.order], ["bob", true, 2]);
@@ -142,18 +142,18 @@ Deno.test("archive rereads replace same-metadata files by digest and preserve un
 		files.open(conv.key, changed.attachments![0].id);
 		await new Promise((resolve) => setTimeout(resolve, 0));
 		assertEquals(fetched, ["a".repeat(64), "b".repeat(64)]);
-		reconcileAttachedHistory(page, conv.key, [{ ...replacement, state: "withdrawn", attachments: [] }], held);
+		reconcileAttachedHistory(tab, conv.key, [{ ...replacement, state: "withdrawn", attachments: [] }], held);
 		assertEquals(drawn().withdrawn, true);
 		assertEquals(drawn().attachments, undefined);
 	} finally {
 		files.close();
-		store.forgetConv(page.projection, conv.key);
+		state.forgetConv(tab.store, conv.key);
 	}
 });
 
 Deno.test("archive hydration adopts content identity without replacing live file custody", async () => {
-	const page = new RoomsPage();
-	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	const tab = new RoomsTab();
+	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	let released = 0;
 	let archivedFetches = 0;
@@ -162,7 +162,7 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		releaseAttachment: () => {
 			released += 1;
 		},
-	} as unknown as FileSources, page.projection);
+	} as unknown as FileSources, tab.store);
 	const held = {
 		files,
 		source: () => ({
@@ -184,14 +184,14 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		blob: {},
 	} as unknown as Attachment;
 	const view = files.hold(attachment);
-	const item = store.chatItem(page.projection, "alice", "live", false, undefined, [view], 1);
-	store.deliver(page.projection, conv.key, {
+	const item = state.chatItem(tab.store, "alice", "live", false, undefined, [view], 1);
+	state.deliver(tab.store, conv.key, {
 		...item,
 		history: { source: "source", generation: "generation", id: "live" },
 	});
 	files.open(conv.key, view.id);
 	await new Promise((resolve) => setTimeout(resolve, 0));
-	const loaded = store.historyOf(page.projection, conv.key)[0];
+	const loaded = state.historyOf(tab.store, conv.key)[0];
 	if (loaded?.kind !== "chat") throw new Error("the live file was not projected");
 	const url = loaded.attachments?.[0]?.url;
 	const record: ArchiveLine = {
@@ -212,8 +212,8 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		links: [],
 		attachments: [{ name: "live.png", mime: "image/png", size: 1, width: 1, height: 1, blob: "a".repeat(64) }],
 	};
-	reconcileAttachedHistory(page, conv.key, [record], held);
-	const adopted = store.historyOf(page.projection, conv.key)[0];
+	reconcileAttachedHistory(tab, conv.key, [record], held);
+	const adopted = state.historyOf(tab.store, conv.key)[0];
 	assertEquals(adopted?.kind === "chat" ? adopted.attachments?.[0] : null, {
 		...loaded.attachments?.[0],
 		archiveDigest: "a".repeat(64),
@@ -226,8 +226,8 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		name: "waiting.txt",
 		mime: "text/plain",
 	} as unknown as Attachment);
-	const waitingItem = store.chatItem(page.projection, "alice", "waiting", false, undefined, [waiting], 2);
-	store.deliver(page.projection, conv.key, {
+	const waitingItem = state.chatItem(tab.store, "alice", "waiting", false, undefined, [waiting], 2);
+	state.deliver(tab.store, conv.key, {
 		...waitingItem,
 		history: { source: "source", generation: "generation", id: "waiting" },
 	});
@@ -245,13 +245,13 @@ Deno.test("archive hydration adopts content identity without replacing live file
 			blob: "b".repeat(64),
 		}],
 	};
-	reconcileAttachedHistory(page, conv.key, [record, waitingRecord], held);
+	reconcileAttachedHistory(tab, conv.key, [record, waitingRecord], held);
 	files.markLost("the live connection ended");
-	const durable = store.historyOf(page.projection, conv.key)[1];
+	const durable = state.historyOf(tab.store, conv.key)[1];
 	assertEquals(durable?.kind === "chat" ? durable.attachments?.[0]?.lost : true, undefined);
 	files.open(conv.key, waiting.id);
 	await new Promise((resolve) => setTimeout(resolve, 0));
 	assertEquals(archivedFetches, 1, "the adopted view did not fetch from durable custody");
 	files.close();
-	store.forgetConv(page.projection, conv.key);
+	state.forgetConv(tab.store, conv.key);
 });

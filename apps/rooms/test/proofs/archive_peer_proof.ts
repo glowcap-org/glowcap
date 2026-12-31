@@ -23,7 +23,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { confirmTitleLeave, directOpened } from "../page/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
-import { managedSessionText } from "../../lib/text/managed_session.ts";
+import { sessionNotices } from "../../lib/text/session_notices.ts";
 import { historyKeptByPeer } from "../../lib/text/session_settings.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
@@ -294,7 +294,7 @@ try {
 	// A selected peer going away is a visible recording failure, never a reason
 	// to fork the member's history into this fresh profile. Sending still belongs
 	// to the direct session and must continue independently.
-	const afterArchiveEnds = returned.tab.locator(".toast").filter({ hasText: managedSessionText.archiveUnavailable });
+	const afterArchiveEnds = returned.tab.locator(".toast").filter({ hasText: sessionNotices.archiveUnavailable });
 	if (await afterArchiveEnds.isVisible()) fail("the selected archive peer was unavailable before shutdown");
 	const dialsBeforeShutdown = archiveDials;
 	const notice = afterArchiveEnds.waitFor({

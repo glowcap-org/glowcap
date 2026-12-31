@@ -3,7 +3,7 @@
 // Size, label, and pressed state are stated once so the two cannot drift.
 
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { useCommitments } from "../behavior/commitment.tsx";
 import { useLayerOpen } from "../behavior/use_layer.ts";
 import { settingsTitle } from "../../../lib/text/settings.ts";
@@ -11,7 +11,7 @@ import { settingsTitle } from "../../../lib/text/settings.ts";
 export function SettingsButton(
 	{ id, mobile }: { id?: string; mobile: boolean },
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	const open = useLayerOpen("settings");
 	return (
@@ -21,7 +21,7 @@ export function SettingsButton(
 			label={settingsTitle}
 			size={mobile ? "large" : "normal"}
 			aria-pressed={open}
-			onClick={() => open ? commitments.request(() => browser.closeLayer("settings")) : browser.openSettings()}
+			onClick={() => open ? commitments.request(() => app.closeLayer("settings")) : app.openSettings()}
 		/>
 	);
 }

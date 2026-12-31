@@ -6,22 +6,22 @@
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 
-const store = await import("../../web/ui/store.ts");
+const state = await import("../../web/ui/state/all.ts");
 
 Deno.test("trouble: a new entry writes one console warning and a repeat writes none", () => {
 	const warned: unknown[][] = [];
 	const warn = console.warn;
 	console.warn = (...said: unknown[]) => void warned.push(said);
 	try {
-		const projection = new store.PageProjection();
-		store.noteTrouble(projection, "Read a result", "refused effect-result: unknown effect");
-		store.noteTrouble(projection, "Read a result", "refused effect-result: unknown effect");
-		store.noteTrouble(projection, "Leave a room", "the room is gone");
+		const store = new state.RoomsStore();
+		state.noteTrouble(store, "Read a result", "refused effect-result: unknown effect");
+		state.noteTrouble(store, "Read a result", "refused effect-result: unknown effect");
+		state.noteTrouble(store, "Leave a room", "the room is gone");
 		assertEquals(warned, [
 			["rooms: trouble: Read a result: refused effect-result: unknown effect"],
 			["rooms: trouble: Leave a room: the room is gone"],
 		]);
-		assertEquals(projection.get().trouble.map((row) => row.count), [1, 2]);
+		assertEquals(store.get().trouble.map((row) => row.count), [1, 2]);
 	} finally {
 		console.warn = warn;
 	}

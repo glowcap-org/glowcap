@@ -1,9 +1,9 @@
 import {
-	managedAccessText as text,
+	accessText as text,
 	permissionDependency,
 	permissionMatch,
 	unavailablePermissions,
-} from "../../../lib/text/managed_access.ts";
+} from "../../../lib/text/access.ts";
 // Preset mode is local editing state. Saved authority is explicit values.
 import { type CSSProperties, useId, useState } from "react";
 import { ROOMS_PERMISSIONS, type RoomsPermission, SESSION_CONTENT } from "../../../lib/session_content_data.ts";

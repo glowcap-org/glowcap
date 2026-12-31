@@ -22,7 +22,7 @@ import { liveAnswerOpen } from "../../../../lib/text/live_opened.ts";
 import { Button } from "../../controls/Button.tsx";
 import { useConversationPosting } from "../posting.ts";
 import { Icon } from "../../controls/icons.tsx";
-import type { Opened } from "../../session/managed/following.ts";
+import type { Opened } from "../../session/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";
 import { LiveChipFace } from "../LiveChip.tsx";
 import { LiveStatus } from "../LiveStatus.tsx";

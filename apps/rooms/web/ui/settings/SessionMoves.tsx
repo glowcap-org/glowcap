@@ -42,13 +42,13 @@ import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { useServerGate } from "../hooks.ts";
-import { linkNeedsServer } from "../application.ts";
-import { withSessionOffer } from "../rooms/session_offer.ts";
+import { useServerGate } from "../state/use_state.ts";
+import { linkNeedsServer } from "../rust/application.ts";
+import { withSessionOffer } from "../session/session_offer.ts";
 import { savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/session.ts";
 import { browseWorkspaces } from "../../../lib/text/workspaces.ts";
 import { Said } from "../controls/Said.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { useRequestReload } from "./request_reload.ts";
@@ -60,7 +60,7 @@ import { WorkspaceChoiceModal } from "./WorkspaceChoice.tsx";
 
 export function SessionMoves({ attached }: { attached: boolean }) {
 	const openModalFrom = useOpenModal();
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const requestReload = useRequestReload();
 	const confirmed = useConfirmedAct();
 	const [open, setOpen] = useState(false);
@@ -95,7 +95,7 @@ export function SessionMoves({ attached }: { attached: boolean }) {
 							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
 							onCommit={() =>
-								requestReload(() => move.run(() => browser.useLocalRoomsSession()), {
+								requestReload(() => move.run(() => app.useLocalRoomsSession()), {
 									act: confirmed.act,
 								})}
 						/>
@@ -111,7 +111,7 @@ export function SessionMoves({ attached }: { attached: boolean }) {
 							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
 							onCommit={() =>
-								requestReload(() => move.run(() => browser.leaveRoomsSession()), {
+								requestReload(() => move.run(() => app.leaveRoomsSession()), {
 									act: confirmed.act,
 								})}
 						/>
@@ -164,14 +164,14 @@ function AttachModal(
 		onClose(): void;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
 	const [link, setLink] = useState("");
 	const { save, settling } = useFormSave(
 		async (candidate: string) => {
-			const refusal = sessionCapabilityRefusal(candidate) || await browser.attachRoomsSession(candidate);
+			const refusal = sessionCapabilityRefusal(candidate) || await app.attachRoomsSession(candidate);
 			if (refusal === "") setLink("");
 			return refusal;
 		},
@@ -189,7 +189,7 @@ function AttachModal(
 	const submit = () => {
 		if (save.busy) return;
 		const candidate = link.trim();
-		const current = browser.controllerSelection.getSnapshot();
+		const current = app.open.getSnapshot();
 		// A link no session has is refused where it was pasted, and the session's
 		// own leaves the page and its drafts in place. Neither reloads.
 		if (

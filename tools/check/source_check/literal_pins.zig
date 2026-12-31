@@ -22,7 +22,7 @@ pub const pins = [_]Pin{
     .{
         .what = "the browser key the website and the Rooms page keep the theme under",
         .literal = "\"glowcap-theme\"",
-        .owner = "apps/rooms/web/ui/store/view_preferences.ts",
+        .owner = "apps/rooms/web/ui/state/view/view_preferences.ts",
         .mirrors = &.{ "apps/rooms/web/ui/page.html", "site/layouts/templates/base.shtml" },
     },
     .{

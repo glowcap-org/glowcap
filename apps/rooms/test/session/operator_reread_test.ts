@@ -1,12 +1,12 @@
 // Which read owns the operator lists shown when a reread, a page asked for,
 // and a search cross each other over a directory that may have changed.
 import { assert, assertEquals } from "../assert.ts";
-import { deferred } from "../support/managed_viewer.ts";
-import { fakeHandle, linkedWorkspace } from "../support/managed_link.ts";
+import { deferred } from "../support/viewer.ts";
+import { fakeHandle, linkedWorkspace } from "../support/attached_link.ts";
 import "../support/match_media.ts";
-import { lossyOperations, managedOperations, RoomsPage } from "../support/managed_operations.ts";
+import { lossyOperations, operationsActs, RoomsTab } from "../support/operations.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
-import { operationSelection } from "../../web/ui/session/managed/operations/operations_selection.ts";
+import { operationSelection } from "../../web/ui/session/operations/operations_selection.ts";
 
 const PAGE = 2;
 
@@ -86,10 +86,10 @@ function operator(held: number) {
 	current.intent.operators = ["held"];
 	const selection = operationSelection(current.intent, "operator");
 	if (selection == null) throw new Error("the test operator is not held");
-	const page = new RoomsPage();
-	const operations = managedOperations(page, session);
+	const tab = new RoomsTab();
+	const operations = operationsActs(tab, session);
 	const shown = () => {
-		const state = page.projection.get().operator;
+		const state = tab.store.get().operator;
 		if (state == null) throw new Error("no operator inventory is shown");
 		return state;
 	};
@@ -99,7 +99,7 @@ function operator(held: number) {
 		selection,
 		shown,
 		sources: () => shown().trouble.map((row) => row.source),
-		noted: () => page.projection.get().trouble.map((row) => row.count),
+		noted: () => tab.store.get().trouble.map((row) => row.count),
 	};
 }
 

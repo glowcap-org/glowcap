@@ -4,7 +4,7 @@
 // line loads (`opened_module.ts`), only fills a card that already stands.
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import type { Opened, Wanted } from "../session/managed/following.ts";
+import type { Opened, Wanted } from "../session/following.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
 import type { Frame } from "./frame.ts";
 import { HeldView } from "./HeldView.tsx";

@@ -1,11 +1,11 @@
 // Automatic mentions change one room's private selection and reject stale or partial writes.
+import { dirId } from "../web/ui/rust/directory_id.ts";
 import "./support/match_media.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
-import { setRoomMentions } from "../web/ui/session/managed/lines/mentions.ts";
+import { setRoomMentions } from "../web/ui/session/lines/mentions.ts";
 // A room member changes saved mentions privately against the current roster.
-import { type CommandPowers, known } from "../web/ui/commands/commands.ts";
-import { dirId } from "../web/ui/rooms/directory.ts";
-import { ensureRoom, PageProjection, setRoomMembership } from "../web/ui/store.ts";
+import { type CommandPowers, known } from "../web/ui/state/commands/commands.ts";
+import { ensureRoom, RoomsStore, setRoomMembership } from "../web/ui/state/all.ts";
 import { initializeApplication } from "./support/application.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
 import { fail } from "./support/fail.ts";
@@ -16,7 +16,7 @@ Deno.test("/mentions reports privately and changes only the named room selection
 	const mentions = known().find((command) => command.name === "mentions");
 	if (!mentions) fail("the command catalog omitted /mentions");
 	const room = {
-		...ensureRoom(new PageProjection(), dirId("local"), "test", { persistId: "test" }),
+		...ensureRoom(new RoomsStore(), dirId("local"), "test", { persistId: "test" }),
 		audience: ["Saved"],
 	};
 	const said: string[] = [];
@@ -52,11 +52,11 @@ Deno.test("/mentions reports privately and changes only the named room selection
 });
 
 Deno.test("a partial or newly offline mention selection cannot overwrite the saved mentions", async () => {
-	const projection = new PageProjection();
-	const row = ensureRoom(projection, dirId("local"), "room", { persistId: "room" });
-	setRoomMembership(projection, row.key, { state: "joined" });
+	const store = new RoomsStore();
+	const row = ensureRoom(store, dirId("local"), "room", { persistId: "room" });
+	setRoomMembership(store, row.key, { state: "joined" });
 	const roster = (online: boolean) =>
-		projection.set({
+		store.set({
 			members: new Map([[row.key, new Map([["Ana", { online: true, away: "" }], ["Bo", { online, away: "" }]])]]),
 		});
 	roster(true);
@@ -76,17 +76,17 @@ Deno.test("a partial or newly offline mention selection cannot overwrite the sav
 		}
 		fail("an invalid selection reached the saved mentions");
 	}
-	await setRoomMentions(projection, row.key, ["ana"], write);
-	await refused(setRoomMentions(projection, row.key, ["Bo", "missing"], write), "mentions-offline");
+	await setRoomMentions(store, row.key, ["ana"], write);
+	await refused(setRoomMentions(store, row.key, ["Bo", "missing"], write), "mentions-offline");
 	await refused(
-		setRoomMentions(projection, row.key, ["Ana", "Bo"], (id, names, validate) => {
+		setRoomMentions(store, row.key, ["Ana", "Bo"], (id, names, validate) => {
 			roster(false);
 			return write(id, names, validate);
 		}),
 		"mentions-offline",
 	);
-	setRoomMembership(projection, row.key, { state: "unavailable", issue: "" });
-	await refused(setRoomMentions(projection, row.key, ["Ana"], write), "mentions-room");
-	await setRoomMentions(projection, row.key, [], write);
+	setRoomMembership(store, row.key, { state: "unavailable", issue: "" });
+	await refused(setRoomMentions(store, row.key, ["Ana"], write), "mentions-room");
+	await setRoomMentions(store, row.key, [], write);
 	if (JSON.stringify(written) !== JSON.stringify([["Ana"], []])) fail("a refusal partly replaced the old mentions");
 });

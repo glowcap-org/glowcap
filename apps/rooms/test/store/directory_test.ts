@@ -5,10 +5,10 @@ import { assert } from "../assert.ts";
 // How this page names and colors directories, and how an address field treats
 // this directory as the empty destination rather than a second address.
 
-const types = await import("../../web/ui/rooms/directory.ts");
+const types = await import("../../web/ui/state/rooms/directory.ts");
 const text = await import("../../web/ui/content/text.ts");
-const joining = await import("../../web/ui/rooms/joining.ts");
-const { dirId } = types;
+const joining = await import("../../web/ui/state/joining/joining.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 
 Deno.test("empty and this directory's locator are one destination", () => {
 	const home = dirId("ocapn://abc.iroh");
@@ -84,8 +84,8 @@ Deno.test("a directory is named in words however many are held, and colored only
 				return [id, { id, slot: i + 1 }];
 			}),
 		) as unknown as ReadonlyMap<
-			import("../../web/ui/rooms/directory.ts").DirId,
-			import("../../web/ui/rooms/directory.ts").DirView
+			import("../../web/ui/rust/directory_id.ts").DirId,
+			import("../../web/ui/state/rooms/directory.ts").DirView
 		>;
 
 	const alone = held(1);
@@ -145,30 +145,30 @@ Deno.test("an empty address means home, and a different served directory is offe
 });
 
 Deno.test("a missing person has left only once their directory's whole list says so", async () => {
-	const { PageProjection } = await import("../../web/ui/store/projection.ts");
-	const dirs = await import("../../web/ui/store/dirs.ts");
+	const { RoomsStore } = await import("../../web/ui/state/store.ts");
+	const dirs = await import("../../web/ui/state/rooms/dirs.ts");
 	const { registrationId } = await import("../support/registration.ts");
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	const home = dirId("127.0.0.1:1");
 	const [alice, me, later] = [registrationId(1), registrationId(2), registrationId(3)];
-	const reads = () => types.directPeer(projection.get().dirs.get(home), "Alice", alice);
+	const reads = () => types.directPeer(store.get().dirs.get(home), "Alice", alice);
 	const list = (peers: { name: string; registrationId: string }[], omitted = 0) =>
-		dirs.resetDirectoryDiscovery(projection, home, [], peers, omitted);
+		dirs.resetDirectoryDiscovery(store, home, [], peers, omitted);
 	assert(reads() === "unknown", "a directory nobody holds answered for somebody");
-	dirs.openDir(projection, home, "127.0.0.1:1");
-	dirs.patchDir(projection, home, { session: "connected" });
+	dirs.openDir(store, home, "127.0.0.1:1");
+	dirs.patchDir(store, home, { session: "connected" });
 	assert(reads() === "unknown", "a list not read yet said somebody had left");
 	list([{ name: "alice", registrationId: alice }, { name: "me", registrationId: me }]);
 	assert(reads() === "here", "somebody listed was not here");
-	dirs.patchDir(projection, home, { session: "reconnecting" });
+	dirs.patchDir(store, home, { session: "reconnecting" });
 	assert(reads() === "here", "a directory that dropped took everybody it listed with it");
-	dirs.patchDir(projection, home, { session: "connected" });
+	dirs.patchDir(store, home, { session: "connected" });
 	list([{ name: "me", registrationId: me }], 1);
 	assert(reads() === "unknown", "a list that left rows out said somebody had left");
 	list([{ name: "alice", registrationId: later }, { name: "me", registrationId: me }]);
 	assert(reads() === "left", "a newcomer by the same name was taken for the one who left");
-	dirs.patchDir(projection, home, { session: "reconnecting" });
+	dirs.patchDir(store, home, { session: "reconnecting" });
 	assert(reads() === "left", "a drop that may end at once took back that somebody had left");
-	dirs.patchDir(projection, home, { overdue: true });
+	dirs.patchDir(store, home, { overdue: true });
 	assert(reads() === "unknown", "a directory out of reach said somebody had left");
 });

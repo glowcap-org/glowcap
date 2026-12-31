@@ -4,8 +4,8 @@
 // and says when the session's updates stopped. The rest of what it says
 // (`SessionRecoveryBody.tsx`) loads as its own part.
 import { Suspense, useEffect, useRef } from "react";
-import { useManagedSession } from "../session/managed/context.tsx";
-import { useOpenChanges } from "../session/managed/changes/open_changes.ts";
+import { useSession } from "../session/context.tsx";
+import { useOpenChanges } from "../session/changes/open_changes.ts";
 import { recoveryRetryUpdates, recoveryTitle, recoveryUpdatesStopped } from "../../../lib/text/recovery.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRecoveryActs } from "./recovery_acts.ts";
@@ -30,7 +30,7 @@ export function SessionRecoveryModal(
 		dismissWhenEmpty?: boolean;
 	},
 ) {
-	const session = useManagedSession();
+	const session = useSession();
 	const close = useRef<HTMLButtonElement>(null);
 	const acts = useRecoveryActs(session, open);
 	useEffect(() => {

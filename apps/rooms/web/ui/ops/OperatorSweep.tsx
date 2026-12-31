@@ -9,8 +9,8 @@ import { type MatchingWords, opsSweepKeep, sweepConfirmation } from "../../../li
 import { asking } from "../../../lib/text/ops.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import type { RoomsOperatorState } from "./capabilities.ts";
+import { useSessionActs } from "../session/acts.ts";
+import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { type OperatorSweepPlan, planSweep } from "./operator_retiring.ts";
 import { useOperatorRun } from "./operator_run.tsx";
@@ -24,7 +24,7 @@ export function OperatorSweep(
 		scopeReady: boolean;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const activity = useOperatorActivity();
 	const askId = `operatorSweepAsk-${category}`;
 	const run = useOperatorRun(words, askId);
@@ -77,7 +77,7 @@ export function OperatorSweep(
 								// Held in place while another act runs, so the page does not move.
 								disabled={!scopeReady || activity.sweeping || activity.reading}
 								onClick={() => {
-									const next = planSweep(session.operatorReach, category, inventory);
+									const next = planSweep(acts.operatorReach, category, inventory);
 									clear();
 									if (typeof next === "string") run.refuse(next);
 									else setPlan(next);

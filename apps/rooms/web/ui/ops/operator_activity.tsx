@@ -1,13 +1,13 @@
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, type ReactNode, useContext, useMemo, useSyncExternalStore } from "react";
-import { useRoomsSession } from "../controller/session.ts";
-import type { OperatorActivity } from "../session/operator_activity.ts";
+import { useSessionActs } from "../session/acts.ts";
+import type { OperatorActivity } from "../session/operations/operator_activity.ts";
 
 type ActivityView = Pick<OperatorActivity, "beginSweep" | "endSweep"> & ReturnType<OperatorActivity["snapshot"]>;
 const OperatorActivityContext = createContext<ActivityView | null>(null);
 
 export function OperatorActivityProvider({ children }: { children: ReactNode }) {
-	const { operatorActivity } = useRoomsSession();
+	const { operatorActivity } = useSessionActs();
 	const status = useSyncExternalStore(
 		operatorActivity.subscribe,
 		operatorActivity.snapshot,

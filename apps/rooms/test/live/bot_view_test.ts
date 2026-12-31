@@ -16,7 +16,7 @@ import type { LiveCall, LiveKind, LiveUnder } from "../../web/ui/live/kind.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
-import type { Opened } from "../../web/ui/session/managed/following.ts";
+import type { Opened } from "../../web/ui/session/following.ts";
 import { initializeApplication } from "../support/application.ts";
 import { page } from "../support/held_access_page.ts";
 import { holdingsBotForget, holdingsBotHidden } from "../../lib/text/session_settings.ts";
@@ -98,20 +98,20 @@ Deno.test("a bot's view says at its foot whether the bot runs", () => {
 
 const { BotOperator, KeptBot } = await import("../../web/ui/settings/BotOperator.tsx");
 const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
-const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
-const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
+const { UnsavedForms } = await import("../../web/ui/state/view/unsaved_forms.ts");
+const { SessionProvider } = await import("../../web/ui/session/context.tsx");
+const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
+const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 
 Deno.test("a bot kept in Settings stands on one line with its Forget, as a saved link and its acts do", async () => {
 	const f = await page();
 	try {
 		const html = renderToStaticMarkup(
 			createElement(
-				RoomsProjectionProvider,
-				{ value: new RoomsPage().projection },
+				RoomsStoreProvider,
+				{ value: new RoomsTab().store },
 				createElement(
-					ManagedSessionProvider,
+					SessionProvider,
 					{ value: f.session },
 					createElement(KeptBot, { id: "bot", onForget: () => Promise.resolve() }),
 				),
@@ -146,9 +146,9 @@ Deno.test("Your bots only accepts links on a page that can read and update them"
 					CommitmentProvider,
 					{ unsavedForms: new UnsavedForms() },
 					createElement(
-						RoomsProjectionProvider,
-						{ value: new RoomsPage().projection },
-						createElement(ManagedSessionProvider, { value: f.session }, createElement(BotOperator)),
+						RoomsStoreProvider,
+						{ value: new RoomsTab().store },
+						createElement(SessionProvider, { value: f.session }, createElement(BotOperator)),
 					),
 				),
 			);

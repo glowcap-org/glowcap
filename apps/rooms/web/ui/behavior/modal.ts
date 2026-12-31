@@ -30,7 +30,7 @@ import {
 	useState,
 	useSyncExternalStore,
 } from "react";
-import { noSubscription } from "../hooks.ts";
+import { noSubscription } from "../state/use_state.ts";
 
 interface ModalCoordinator {
 	readonly nextOpener: RefObject<HTMLElement | null>;

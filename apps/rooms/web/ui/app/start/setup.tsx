@@ -1,7 +1,7 @@
 // Asks which session to open, when this tab has none to go back to.
 import { ModalProvider } from "../../behavior/modal.ts";
 import { markAssembled, standAtFrontOfPrivilegedAddress } from "../../browser/opening_screen.ts";
-import { pinnedWorkspace } from "../../rooms/workspace_choice.ts";
+import { pinnedWorkspace } from "../../session/workspace/workspace_choice.ts";
 import type { Screen } from "./screen.tsx";
 import type { SessionStart } from "./session.ts";
 

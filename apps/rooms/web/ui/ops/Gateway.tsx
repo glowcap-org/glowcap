@@ -31,9 +31,9 @@ import {
 import { asking as askingFor } from "../../../lib/text/ops.ts";
 import { BridgeFormView } from "../cards/BridgeFormView.tsx";
 import { useLeavePage } from "../behavior/commitment.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
-import { roomAddress } from "../rooms/route_address.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { roomAddress } from "../state/route_address.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
 import { standingParts } from "../rooms/standing_parts.ts";
@@ -63,7 +63,7 @@ function primaryOnly(form: BridgeForm, action: string, send: () => Promise<strin
 }
 
 export function GatewayPane({ state }: { state: BridgeGateway | null }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const watching = state?.connections.some((row) => row.status.tone === "pending") ?? false;
 	/** The connection the form opened, as the gateway named it, and whether its
 	 * row has been drawn. The answer under the form stands from then until
@@ -93,7 +93,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 			if (!document.hidden) {
 				asking = true;
 				try {
-					await session.refreshOpsCap("irc");
+					await acts.refreshOpsCap("irc");
 				} catch {
 					// The pane's head says the refusal. A gateway that keeps refusing is
 					// asked less often.
@@ -117,7 +117,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 			clearTimeout(timer);
 			document.removeEventListener("visibilitychange", shown);
 		};
-	}, [session, watching, state]);
+	}, [acts, watching, state]);
 
 	if (state === null) return null;
 
@@ -157,7 +157,7 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 						onAct={(action, answers, secrets) =>
 							primaryOnly(state.connectionForm, action, async () => {
 								setFresh(null);
-								const opened = await session.openBridgeConnection({ ...answers, ...secrets });
+								const opened = await acts.openBridgeConnection({ ...answers, ...secrets });
 								if (typeof opened === "string") return opened;
 								setFresh({ id: opened.id, drawn: false });
 								return "";
@@ -172,9 +172,9 @@ export function GatewayPane({ state }: { state: BridgeGateway | null }) {
 
 /** One connection, its leases, and the acts that end either. */
 function Connection({ gateway, connection }: { gateway: BridgeGateway; connection: GatewayConnection }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { asking, ask, act: close, question } = useAskedAction(
-		() => session.closeBridgeConnection(connection.id),
+		() => acts.closeBridgeConnection(connection.id),
 		(why) => gatewayCloseRefused(connection.title, why),
 	);
 	return (
@@ -240,7 +240,7 @@ function Connection({ gateway, connection }: { gateway: BridgeGateway; connectio
 						layout="row"
 						onAct={(action, answers, secrets) =>
 							primaryOnly(gateway.leaseForm, action, () =>
-								session.addBridgeLease(connection.id, {
+								acts.addBridgeLease(connection.id, {
 									...answers,
 									...secrets,
 								}))}
@@ -290,24 +290,24 @@ function Lease(
 		closing: boolean;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const navigate = useNavigate();
 	const leavePage = useLeavePage();
 	// The gateway's rooms live on the directory the gateway was minted on.
 	const bridged = useRoomsState((current) => current.opsDirs.irc ?? null);
 	const homeDirectory = useRoomsState((current) => current.homeDirectory);
 	const { asking, ask, act: remove, question } = useAskedAction(
-		() => session.removeBridgeLease(connection.id, lease.id),
+		() => acts.removeBridgeLease(connection.id, lease.id),
 		(why) => gatewayRemoveRefused(lease.title, connection.title, why),
 	);
 	const openRoom = () => {
 		const { roomName } = lease;
 		if (bridged === null || roomName === null) return;
 		leavePage(() => {
-			session.pickRoom(bridged, roomName);
+			acts.pickRoom(bridged, roomName);
 			// The router's own rule: an address names its directory unless it is home.
 			return navigate(
-				roomAddress(roomName, bridged === homeDirectory ? {} : { directory: session.dirAddress(bridged) }),
+				roomAddress(roomName, bridged === homeDirectory ? {} : { directory: acts.dirAddress(bridged) }),
 			);
 		});
 	};

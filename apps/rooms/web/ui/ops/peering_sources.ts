@@ -1,8 +1,9 @@
 // The rooms the peering pane offers to publish.
-import type { Conv } from "../rooms/conversation.ts";
-import type { DirId, DirView } from "../rooms/directory.ts";
-import { directoryName } from "../content/text.ts";
-import type { PeeringSource } from "./capabilities.ts";
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
+import type { Conv } from "../state/chat/conversation.ts";
+import type { DirView } from "../state/rooms/directory.ts";
+import type { PeeringSource } from "../state/operations/capabilities.ts";
 
 /** The rooms this tab could publish into the peering capability's directory:
  * rooms with held durable entrances on another connected directory, in

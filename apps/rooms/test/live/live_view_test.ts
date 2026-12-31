@@ -15,7 +15,7 @@ import {
 	TRANSCRIPT_STOP_VERB,
 } from "../../lib/application_data.ts";
 import type { LineLink } from "../../lib/archive/record.ts";
-import { managedSessionText } from "../../lib/text/managed_session.ts";
+import { sessionNotices } from "../../lib/text/session_notices.ts";
 import {
 	liveOpenName,
 	livePaused,
@@ -63,7 +63,7 @@ import {
 	withProse,
 } from "../../web/ui/live/sample.ts";
 import { readsEnd } from "../../web/ui/behavior/end_scroll.ts";
-import type { Followed } from "../../web/ui/session/managed/following.ts";
+import type { Followed } from "../../web/ui/session/following.ts";
 import { assertEquals } from "../assert.ts";
 import { count, frame, noop, ok, opened, withEntries } from "../support/live_view.ts";
 import { initializeApplication } from "../support/application.ts";
@@ -280,7 +280,7 @@ Deno.test("a refusal says why and offers to ask again, and an unreadable copy of
 	const refused = line({ phase: "refused", reason: "The session said no." });
 	ok(refused.includes("The session said no.") && refused.includes(liveRetry), refused);
 	const unreadable = line({ phase: "following", copy: { revision: "1", state: "not json" }, calls: false });
-	ok(unreadable.includes(managedSessionText.followUnreadable), unreadable);
+	ok(unreadable.includes(sessionNotices.followUnreadable), unreadable);
 	ok(!unreadable.includes("<button"), unreadable);
 });
 

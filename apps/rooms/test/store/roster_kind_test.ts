@@ -3,36 +3,36 @@
 // the word from the first presence that names it, before it has said a line, and a member whose
 // lines link an agent's turn wears no word it did not declare.
 /// <reference lib="dom" />
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import "../support/browser_application.ts";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assertEquals } from "../assert.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { applyRoomPresence, type RoomMemberState } from "../../lib/room/presence.ts";
 import { memberProfileLabels } from "../../lib/text/conversation.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
+import type { SessionActs } from "../../web/ui/session/acts.ts";
 
-const { PageProjection } = await import("../../web/ui/store/projection.ts");
-const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
+const { RoomsStore } = await import("../../web/ui/state/store.ts");
+const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
+const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
+const { SessionActsProvider } = await import("../../web/ui/session/acts.ts");
 const { Members } = await import("../../web/ui/panes/Members.tsx");
-const { openDir } = await import("../../web/ui/store/dirs.ts");
-const { ensureRoom } = await import("../../web/ui/store/convs.ts");
+const { openDir } = await import("../../web/ui/state/rooms/dirs.ts");
+const { ensureRoom } = await import("../../web/ui/state/chat/convs.ts");
 const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 
 const home = dirId("127.0.0.1:1");
 
 /** The second line of each roster row, by member, as the pane draws it. */
 function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, string> {
-	const projection = new PageProjection();
-	openDir(projection, home, "127.0.0.1:1");
-	const conv = ensureRoom(projection, home, "general", { persistId: "general" });
-	projection.set({
+	const store = new RoomsStore();
+	openDir(store, home, "127.0.0.1:1");
+	const conv = ensureRoom(store, home, "general", { persistId: "general" });
+	store.set({
 		members: new Map([[conv.key, members]]),
 		// sam's line links an agent's turn, and sam declares nothing.
 		histories: new Map([[conv.key, [{
@@ -45,17 +45,17 @@ function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, strin
 			links: [[TRANSCRIPT_KIND, "turn"]],
 		}]]]),
 	});
-	projection.api.getInitialState = projection.api.getState;
+	store.api.getInitialState = store.api.getState;
 	const markup = renderToStaticMarkup(
 		h(
-			RoomsProjectionProvider,
-			{ value: projection },
+			RoomsStoreProvider,
+			{ value: store },
 			h(
-				RoomsBrowserProvider,
-				{ value: fakeHandle<RoomsBrowserController>({}) },
+				AppActsProvider,
+				{ value: fakeHandle<AppActs>({}) },
 				h(
-					RoomsSessionProvider,
-					{ value: fakeHandle<RoomsSessionController>({}) },
+					SessionActsProvider,
+					{ value: fakeHandle<SessionActs>({}) },
 					h(
 						ModalProvider,
 						null,
@@ -68,7 +68,7 @@ function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, strin
 			),
 		),
 	);
-	projection.dispose();
+	store.dispose();
 	const rows = new Map<string, string>();
 	for (const [, name, said] of markup.matchAll(/class="name"[^>]*>([^<]*)<.*?class="member-said"[^>]*>([^<]*)</g)) {
 		rows.set(name, said);
