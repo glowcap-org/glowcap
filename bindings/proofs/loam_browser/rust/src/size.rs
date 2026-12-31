@@ -29,9 +29,13 @@ pub async fn size() -> Result<(), JsValue> {
 	assert!(held.used > opened.used, "a commit counts the bytes it put");
 
 	// A capacity below what the Store holds is taken, and adds are refused.
-	store.resize(64).map_err(message)?;
+	let least = store.least_capacity().map_err(message)?;
+	assert!(least > 0);
+	assert!(store.resize(least - 1).is_err());
+	assert_eq!(store.size().map_err(message)?, Some(held));
+	store.resize(least).map_err(message)?;
 	let full = store.size().map_err(message)?.expect("the capacity is the limit");
-	assert_eq!(full.limit, 64);
+	assert_eq!(full.limit, least as u64);
 	assert!(full.adds_refused());
 	assert!(
 		store

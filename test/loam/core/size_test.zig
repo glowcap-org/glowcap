@@ -420,8 +420,8 @@ test "a prepared final collection returns its loan only when the write lands" {
     }
 }
 
-test "the collection floor is the first page count whose reserve covers the loan" {
-    for (1..65) |loan| {
+test "the collection floor is the first valid page count whose reserve covers the loan" {
+    for (0..65) |loan| {
         var account = try size.Account.init(.under(1024));
         try account.admit(.collects, account.limits.soft - 1 + loan);
         for ([_]usize{ 0, 8, 32, 1024 }) |reserve| {
@@ -430,7 +430,7 @@ test "the collection floor is the first page count whose reserve covers the loan
                 try std.testing.expectEqual(0, floor % page);
                 try account.takes(.underReserving(floor, reserve));
                 const below = size.Limits.underReserving(floor - page, reserve);
-                try std.testing.expect(below.limit - below.removal < loan);
+                try std.testing.expect(below.soft == below.hard or below.limit - below.removal < loan);
             }
         }
     }

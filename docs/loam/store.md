@@ -239,7 +239,8 @@ run.
 A store whose records are driven through the C work interface over your own
 key-value storage has no engine to measure it. Give it your measure with
 `glowcap_loam_store_report_size`, and it refuses adds and keeps room the
-same way.
+same way. `glowcap_loam_store_least_capacity` reads the smallest limit you
+can report, including any space a collection has borrowed.
 
 ## What a commit costs
 

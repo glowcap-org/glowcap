@@ -35,11 +35,15 @@ pub const Limits = struct {
     /// delete needs. One batch has `Account.held_back_share` of them.
     held_back: u64 = 0,
 
+    const growth_divisor = 8;
+    /// One byte for growth is enough to keep the soft and hard limits apart.
+    pub const least_capacity = growth_divisor;
+
     /// The limits for a store of `max_bytes`. An eighth is kept for one
     /// batch's growth, a sixteenth for removals and a sixteenth for
     /// collection.
     pub fn under(max_bytes: u64) Limits {
-        const eighth = max_bytes / 8;
+        const eighth = max_bytes / growth_divisor;
         return .{
             .soft = max_bytes -| 2 * eighth,
             .hard = max_bytes - eighth,
@@ -157,12 +161,18 @@ pub const Account = struct {
         self.pending = null;
     }
 
+    /// The smallest capacity `Limits.under` can divide while covering the
+    /// collection's loan. One sixteenth goes to collection.
+    pub fn leastCapacity(self: *const Account) u64 {
+        return @max(Limits.least_capacity, self.limiter.collecting *| (2 * Limits.growth_divisor));
+    }
+
     /// The first whole page capacity whose standard collection room
-    /// covers today's loan. Invert the sixteenth first, then the reserve
-    /// of at most a quarter. Saturate if a custom limit allowed a loan
-    /// no standard capacity on this target can cover.
+    /// covers today's loan, allowing for a reserve of at most a quarter.
+    /// Saturate if a custom limit allowed a loan no standard capacity on
+    /// this target can cover.
     pub fn collectionFloor(self: *const Account, reserve: usize, page: usize) usize {
-        const need: usize = @intCast(@min(std.math.maxInt(usize), self.limiter.collecting *| 16));
+        const need: usize = @intCast(@min(std.math.maxInt(usize), self.leastCapacity()));
         const bytes = need +| @min(reserve, (need -| 1) / 3);
         return bytes +| ((page - bytes % page) % page);
     }

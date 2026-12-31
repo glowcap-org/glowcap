@@ -73,9 +73,11 @@ impl Store {
 		self.inner.backend.set_capacity(self.inner.store, capacity_bytes as u64)
 	}
 
-	/// The least capacity [`Store::resize`] takes now. For a disk engine it
-	/// is the size of the file until the store is compacted. A browser store
-	/// takes any capacity, so its least is zero.
+	/// The least capacity [`Store::resize`] takes now. A disk store must fit
+	/// its file. A browser store can shrink below current usage. Both must
+	/// cover any space a collection has borrowed. A browser store returns
+	/// [`super::WOULD_BLOCK`] while a write awaits settlement or the minimum
+	/// exceeds the available quota or the size a caller can specify.
 	pub fn least_capacity(&self) -> Result<usize> {
 		self.inner.live()?;
 		#[cfg(not(target_arch = "wasm32"))]
@@ -86,7 +88,7 @@ impl Store {
 			Ok(least)
 		}
 		#[cfg(target_arch = "wasm32")]
-		Ok(0)
+		self.inner.backend.least_capacity(self.inner.store)
 	}
 }
 

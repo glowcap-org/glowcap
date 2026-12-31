@@ -118,6 +118,16 @@ pub fn glowcap_loam_store_size(raw: ?*c.GlowcapLoamStore, out_used: ?*u64, out_s
     limit.* = size.limits.limit;
     return shared.GLOWCAP_OK;
 }
+/// Read the least capacity an embedding can report for its storage.
+pub fn glowcap_loam_store_least_capacity(raw: ?*c.GlowcapLoamStore, out_bytes: ?*u64) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const out = out_bytes orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    out.* = 0;
+    const owner = owners.store(raw) catch |err| return refusal.code(err);
+    if (owner.backend_owned) return refusal.code(error.BackendOwned);
+    out.* = owner.size.leastCapacity() catch |err| return refusal.code(err);
+    return shared.GLOWCAP_OK;
+}
 /// Report the bytes the embedding's storage holds and the most it allows.
 pub fn glowcap_loam_store_report_size(raw: ?*c.GlowcapLoamStore, used_bytes: u64, max_bytes: u64) callconv(.c) i32 {
     shared.lastErrorClear();

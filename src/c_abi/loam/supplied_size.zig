@@ -58,6 +58,14 @@ pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64) error{ Invalid
     return true;
 }
 
+/// The smallest capacity the embedding can report, even for its first report.
+pub fn leastCapacity(self: *SuppliedSize) error{Busy}!u64 {
+    self.lock();
+    defer self.guard.unlock();
+    if (self.state == .planned) return error.Busy;
+    return if (self.account) |*account| account.leastCapacity() else core.size.Limits.least_capacity;
+}
+
 /// Where the store stands, or null before the first report.
 pub fn standing(self: *SuppliedSize) ?core.size.Standing {
     self.lock();
