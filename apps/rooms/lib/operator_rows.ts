@@ -6,9 +6,11 @@ import {
 	MAX_OPERATOR_PAGE,
 	MAX_TROUBLE_REASON_BYTES,
 	MAX_TROUBLE_SOURCE_BYTES,
-} from "./limits.ts";
+	OPERATOR_REFERENCE_KINDS,
+	OPERATOR_ROOM_KINDS,
+	OPERATOR_VISIBILITIES,
+} from "./application_data.ts";
 import { boundedText, nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "./schema.ts";
-import { OPERATOR_REFERENCE_KINDS, OPERATOR_ROOM_KINDS, OPERATOR_VISIBILITIES } from "./application_data.ts";
 import type { OperatorCategory } from "./operator_vocabulary.ts";
 
 const MAX_OPERATOR_TEXT_CHARS = 64 * 1024;

@@ -11,7 +11,7 @@ import type { Reach } from "./joining/intent.ts";
 import type { HelpTab } from "./store.ts";
 import type { AttachmentView } from "./chat/conversation.ts";
 import type { MemberRef } from "./rooms/member_ref.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ToastKind } from "./view/toast.ts";
 import type { DraftKey } from "./chat/convs.ts";

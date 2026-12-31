@@ -115,8 +115,7 @@ it, and the running `rooms-web` serves the module by content hash while
 keeping the previous generation for pages already loading. After a Rust change
 during development, rebuild and the web server notices the new content.
 
-`lib/application_data.ts`, `web/ui/rust/application_data.ts`, and
-`lib/failure_data.ts` are generated from the Rust limits, boot capability
+`lib/application_data.ts` and `lib/failure_data.ts` are generated from the Rust limits, boot capability
 catalog, browser timing, and failure definitions by the `browser_metadata`
 example in `rooms-application`. `zig build
 rooms-browser-metadata-check` refuses a stale copy. Regenerate with:

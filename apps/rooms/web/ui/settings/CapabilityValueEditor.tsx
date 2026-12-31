@@ -5,7 +5,7 @@ import {
 	capabilitySetUriRefused,
 	capabilityUriLabel,
 } from "../../../lib/text/holdings.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import { Button } from "../controls/Button.tsx";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { Field } from "../controls/Field.tsx";

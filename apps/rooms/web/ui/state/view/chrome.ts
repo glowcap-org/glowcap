@@ -14,7 +14,7 @@ import type { DiagnosticRow } from "../../../../lib/diagnostics.ts";
 import type { ListenerRow } from "../../../../lib/listeners.ts";
 import type { PeeringState, RoomsOperatorState, TracePublishState } from "../operations/capabilities.ts";
 import type { BridgeGateway } from "../../../../lib/bridge/gateway.ts";
-import type { OperationsCapability } from "../../rust/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import type { ToastKind, ToastNotice } from "./toast.ts";
 import type { ArchiveTargetView } from "../chat/archive_model.ts";
 import { presentedKind } from "../chat/media.ts";

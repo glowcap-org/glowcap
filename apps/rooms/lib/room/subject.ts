@@ -3,7 +3,7 @@
 // `rooms_application::room::subject`, and this mirror keeps its rules.
 
 import * as z from "zod/mini";
-import { MAX_SUBJECT_DESCRIPTION, MAX_SUBJECT_LINK, SUBJECT_LINK_SCHEME } from "../limits.ts";
+import { MAX_SUBJECT_DESCRIPTION, MAX_SUBJECT_LINK, SUBJECT_LINK_SCHEME } from "../application_data.ts";
 
 /** A room's subject. A description alone is a whole subject. A link is the
  * sturdyref of an object the room is about, hosted by whoever set it, and it

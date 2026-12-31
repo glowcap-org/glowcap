@@ -13,6 +13,7 @@ import {
 	MAX_ARCHIVE_CONVERSATION_BYTES,
 	MAX_ARCHIVE_FILING_BYTES,
 	MAX_ARCHIVE_ID_BYTES,
+	MAX_LINE,
 	MAX_LINE_LINKS,
 	MAX_LINE_LINKS_BYTES,
 	MAX_LINK_PREVIEW_URL_BYTES,
@@ -20,7 +21,7 @@ import {
 	MAX_SUBJECT_LINK,
 	MAX_WORD_BYTES,
 } from "../application_data.ts";
-import { MAX_LINE, nickRefusal, utf8Fits } from "../limits.ts";
+import { nickRefusal, utf8Fits } from "../limits.ts";
 import type { ArchiveConversationKind } from "./scope.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";

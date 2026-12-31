@@ -1,54 +1,16 @@
-// Transport-neutral wire shapes the rooms app shares: the caps a room enforces
-// on names, lines, files, and the bring-ups it carries between members, the
-// waits it will not exceed, and the presence-change shape a room line carries.
-// These belong to the room vocabulary, not to any one carrier, so the rendering
-// layer (ui/) and the CapTP client (lib/room/client.ts) read them directly.
-//
-// A few rules that apply a cap live here too, where no single module owns the
-// subject. A name is granted by a room, registered by the directory, and offered
-// an inbox by a member, and a line is measured by the composer that warns and
-// the room that refuses. Written in each place, they would be one rule with
-// several authorities. A cap whose subject has an owning module keeps its rule
-// there.
+// The rules that apply a limit, and the few display choices the page shares
+// with the Deno client. The limits themselves are generated from Rust into
+// `application_data.ts`, and each one's reason is beside its Rust definition.
 
 import { utf8ByteLengthUpTo } from "@glowcap/runtime/text";
-import * as APPLICATION_DATA from "./application_data.ts";
-
-/** Hard length caps a room enforces, so an oversize name or line is refused at
- * the edge instead of silently truncated (which would deliver half a line as
- * if it were whole). */
-export const MAX_NICK = APPLICATION_DATA.MAX_NICK;
-export const MAX_ROOM = APPLICATION_DATA.MAX_ROOM;
-/** How many bytes of entropy identify a managed room independently of its
- * human name and admission policy. Sixteen is the size of a swissnum. This is
- * opaque application identity, never a directory lookup key. */
-export const ROOM_ID_BYTES = APPLICATION_DATA.ROOM_ID_BYTES;
-
-/** Whether a durable room identifier is in the opaque managed-room namespace.
- * Length decides it: public names are at least one character shorter, so a
- * baseline room beginning with `~` cannot be mistaken for managed identity. */
-export function isManagedRoomId(value: string): boolean {
-	if (value.length !== 1 + ROOM_ID_BYTES * 2 || value[0] !== "~") return false;
-	for (let at = 1; at < value.length; at += 1) {
-		const code = value.charCodeAt(at);
-		if (!((code >= 48 && code <= 57) || (code >= 97 && code <= 102))) return false;
-	}
-	return true;
-}
-
-/** Create opaque identity for one managed-room creation. Repeating a private
- * open with this value recovers the same room. Ordinary managed opens create
- * it inside the directory. */
-export function newManagedRoomId(): string {
-	const bytes = crypto.getRandomValues(new Uint8Array(ROOM_ID_BYTES));
-	return "~" + [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-}
-export const MAX_LINE = APPLICATION_DATA.MAX_LINE;
-
-/** The names a line addresses a whole room by. Mentions understand every
- * spelling, completion proposes two of them, and granting reserves all of
- * them, so the words stay vocabulary and never become people. */
-export const ROOM_MENTIONS = APPLICATION_DATA.ROOM_MENTIONS;
+import {
+	MAX_ACCESS_LABEL_BYTES,
+	MAX_ATTACHMENT_BYTES,
+	MAX_FILE_NAME,
+	MAX_MIME,
+	MAX_NICK,
+	ROOM_MENTIONS,
+} from "./application_data.ts";
 
 /** A control character, or a direction character that reorders the text
  * around it. Letters of every script, combining marks, and the emoji joiners
@@ -145,6 +107,7 @@ export function nickRefusal(nick: string): string | null {
 export function lineCost(text: string): number {
 	return utf8ByteLengthUpTo(text);
 }
+
 /** How many lines of one conversation this window keeps.
  *
  * Without a cap, a log grows with whatever arrives for as long as the tab is
@@ -159,117 +122,11 @@ export function lineCost(text: string): number {
  * of our own. */
 export const MAX_SCROLLBACK = 2000;
 
-/** Live room messages awaiting a consumer. The web client normally has one
- * read pending, so this is outage and flood protection, not scrollback. */
-export const MAX_ROOM_MESSAGE_BACKLOG = APPLICATION_DATA.MAX_ROOM_MESSAGE_BACKLOG;
-
-/** The longest subject description a room keeps, in UTF-16 units. Shorter
- * than a line because a subject is read at a glance, above every message, on a
- * phone as well as a screen. The room bounds only what it keeps: the object a
- * subject links to lives with its host. */
-export const MAX_SUBJECT_DESCRIPTION = APPLICATION_DATA.MAX_SUBJECT_DESCRIPTION;
-/** The longest subject link a room keeps, in bytes. */
-export const MAX_SUBJECT_LINK = APPLICATION_DATA.MAX_SUBJECT_LINK;
-/** The scheme every subject link carries. */
-export const SUBJECT_LINK_SCHEME = APPLICATION_DATA.SUBJECT_LINK_SCHEME;
-/** The longest reason a member may leave when they step away. Short because it
- * sits beside a name in the member list, where a sentence would push the names
- * off the edge. */
-export const MAX_AWAY = APPLICATION_DATA.MAX_AWAY;
-
-/** Maximum UTF-16 units in a room member’s introduction. */
-export const MAX_PROFILE_ABOUT = APPLICATION_DATA.MAX_PROFILE_ABOUT;
-export const MAX_PROFILE_BATCH = APPLICATION_DATA.MAX_PROFILE_BATCH;
-
-/** The longest attribution prefix a bridge may claim on this room's roster.
- *
- * A prefix is a namespace, not a decoration. `irc/bo` is a name in the room's
- * namespace and `bo` is a name in the service's, and the prefix keeps a foreign
- * member from taking a Rooms member's name. Short because it is carried on
- * every roster row a reader sees. */
-export const MAX_SEAT_PREFIX = APPLICATION_DATA.MAX_SEAT_PREFIX;
-
-/** What a bridge may write into a form it asks Rooms to draw.
- *
- * A form is a peer's description of an interface, so every part of it is
- * admitted the way inbound text is. The bounds come from what the real form
- * needs and a little over. A bridge that wants a longer label is asking for a
- * different interface and should say so instead of discovering the ceiling.
- *
- * A value is bounded well above a nick because a token or a passphrase is a
- * credential for somebody else's service, and this is not the place that
- * decides what shape those take. */
-export const MAX_FORM_TITLE = APPLICATION_DATA.MAX_FORM_TITLE;
-export const MAX_FORM_SAID = APPLICATION_DATA.MAX_FORM_SAID;
-/** A label sits on a control, so it is short. Sixty instead of forty because
- * the real case names its service inside the label ("Disconnect from libera")
- * and a service name is itself bounded at `MAX_ROOM`. A bridge that shortened
- * that to fit would truncate the word telling a reader where they are about to
- * stop appearing. */
-export const MAX_FORM_LABEL = APPLICATION_DATA.MAX_FORM_LABEL;
-export const MAX_FORM_HINT = APPLICATION_DATA.MAX_FORM_HINT;
-export const MAX_FORM_VALUE = APPLICATION_DATA.MAX_FORM_VALUE;
-export const MAX_FORM_FIELDS = APPLICATION_DATA.MAX_FORM_FIELDS;
-export const MAX_FORM_ACTIONS = APPLICATION_DATA.MAX_FORM_ACTIONS;
-
-/** What a bridge may name as the reach of one form's answers. Sized like a
- * room or a network name, because on every bridge so far it is one of those. */
-export const MAX_FORM_SCOPE = APPLICATION_DATA.MAX_FORM_SCOPE;
-/** The longest badge a bridge may put on one of its members, and the longest
- * sentence it may say under their name.
- *
- * A bridge writes its own words, so they are untrusted inbound text. They are
- * bounded here and rendered as text, never markup. The badge is short because
- * it sits in a chip beside a name that must not be pushed out of the sidebar.
- * The sentence has the second roster line to itself and is capped near an away
- * reason, the neighbouring line it must not out-shout. */
-export const MAX_SEAT_BADGE = APPLICATION_DATA.MAX_SEAT_BADGE;
-export const MAX_SEAT_SAID = APPLICATION_DATA.MAX_SEAT_SAID;
-/** How many features one `carries` statement may name, and how long one name
- * may be. These bound a peer's line, not the vocabulary, which is shorter. A
- * room naming more than this has said something malformed. */
-export const MAX_ROOM_FEATURES = APPLICATION_DATA.MAX_ROOM_FEATURES;
-export const MAX_ROOM_FEATURE = APPLICATION_DATA.MAX_ROOM_FEATURE;
-
-/** Maximum online and disconnected names in one room's display roster.
- *
- * Explicit leaves remove names. Connection loss retains bounded offline rows
- * while the room remains occupied. At the display ceiling, offline rows give
- * way to live membership. Online rows are never evicted. */
-export const MAX_ROSTER_SEEN = APPLICATION_DATA.MAX_ROSTER_SEEN;
-/** Disconnected display names one occupied room keeps, oldest first. */
-export const MAX_ROOM_OFFLINE = APPLICATION_DATA.MAX_ROOM_OFFLINE;
-export const MAX_DIRECTORY_DISCOVERY_ROWS = APPLICATION_DATA.MAX_DIRECTORY_DISCOVERY_ROWS;
-/** The most UTF-16 units a `listPublications` page cursor holds. */
-export const MAX_DIRECTORY_CURSOR = APPLICATION_DATA.MAX_DIRECTORY_CURSOR;
 /** What a reader who steps away without writing a reason is away for.
  *
  * Both the menu that sets a standing and the `/away` command use this word, so
  * the two mean the same thing. */
 export const PLAIN_AWAY = "away";
-
-export const MAX_TROUBLE_SOURCE_BYTES = APPLICATION_DATA.MAX_TROUBLE_SOURCE_BYTES;
-export const MAX_TROUBLE_REASON_BYTES = APPLICATION_DATA.MAX_TROUBLE_REASON_BYTES;
-export const MAX_OPERATOR_PAGE = APPLICATION_DATA.MAX_OPERATOR_PAGE;
-/** How long the cursor of an operator list's next page may be. */
-export const MAX_OPERATOR_CURSOR = APPLICATION_DATA.MAX_OPERATOR_CURSOR;
-/** How many rows one bulk retire may take in a single call. The operator's
- * client runs again for what remains, so this bounds the turn, not the act,
- * and keeps a hundred-thousand-row sweep interruptible. */
-export const MAX_OPERATOR_RETIRE_BATCH = APPLICATION_DATA.MAX_OPERATOR_RETIRE_BATCH;
-
-/** Attachment caps.
- *
- * A blob read and an upload write each carry at most `BLOB_CHUNK` bytes, well
- * under the 1 MiB session frame, so a file of any admitted size crosses in
- * bounded frames. `MAX_ATTACHMENT_BYTES` is the largest single file a message
- * accepts, and it is also what a reader will allocate for a size the record
- * claims, so the reader holds that bound instead of trusting the number.
- * `MAX_FILE_NAME` and `MAX_MIME` cap the describing strings. */
-export const BLOB_CHUNK = APPLICATION_DATA.BLOB_CHUNK;
-export const MAX_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_ATTACHMENT_BYTES;
-export const MAX_FILE_NAME = APPLICATION_DATA.MAX_FILE_NAME;
-export const MAX_MIME = APPLICATION_DATA.MAX_MIME;
 
 /** How large a picture will load itself when it arrives.
  *
@@ -280,83 +137,9 @@ export const MAX_MIME = APPLICATION_DATA.MAX_MIME;
  * component that draws the offer share this constant so they agree. */
 export const AUTO_IMAGE_BYTES = 2 * 1024 * 1024;
 
-/** The largest pixel dimension a sender may declare for a picture. The number
- * only reserves layout space, so this is a sanity bound on a claim, not a
- * limit on anything real. */
-export const MAX_IMAGE_DIM = APPLICATION_DATA.MAX_IMAGE_DIM;
-
-/** What one room will hold in media, and how many files that may be spread
- * across. The room hosts the bytes so a picture outlives the tab that posted
- * it, so the room needs a ceiling it enforces. Passing either bound drops the
- * oldest file. Its reference then breaks on `read` with `blob-expired`,
- * because a stale reference that answered zero bytes would look like an empty
- * file. */
-export const MAX_ROOM_ATTACHMENT_BYTES = APPLICATION_DATA.MAX_ROOM_ATTACHMENT_BYTES;
-
-/** How many files one message may carry, which is also how many uploads one
- * connection may stage into its next message. Published uploads may still be
- * streaming independently, and their declared bytes remain covered by the
- * server-wide pending budget. */
-export const MAX_MESSAGE_FILES = APPLICATION_DATA.MAX_MESSAGE_FILES;
-
-/** How many arguments one file record spans in a message. */
-export const ATTACHMENT_RECORD_SPAN = APPLICATION_DATA.ATTACHMENT_RECORD_SPAN;
-
-/** How long one chunk of a transfer may take before the side waiting on it
- * gives up.
- *
- * A read for bytes the room does not have yet waits instead of answering
- * short, so a parked read is ordinary and this deadline has to sit above the
- * longest legitimate one. The room's upload window (`UPLOAD_IDLE_MS` in
- * `rust/application/src/files.rs`) makes that finite: a conforming room
- * settles every parked read within it, by finishing the upload or by dropping
- * one that has gone quiet. This sits well above that, so it never fires
- * against a well-behaved room.
- *
- * The deadline must exist because neither side of a transfer is trusted. A
- * room is whatever directory a reader typed, and the blob behind a file on a
- * direct line is hosted by the peer who sent it. Either can accept a read and
- * never answer, and the waiting side has no other way out: the row is drawn as
- * still arriving, and nothing restarts a row that is arriving. The same bound
- * covers the writing direction, where an answer that never comes would make
- * Stop a promise the composer cannot keep. A stop is checked between chunks,
- * so a chunk that never lands is never between. */
-export const TRANSFER_STALL_MS = APPLICATION_DATA.TRANSFER_STALL_MS;
-
-/** How long a request to a room or directory may go unanswered.
- *
- * Every verb this client sends is answered in one round trip. No handler on
- * the other side waits on anything before answering, except the two that
- * wait: a read parked on bytes that have not arrived, and the write behind it.
- * Those are transfers and carry `TRANSFER_STALL_MS` instead. So a request
- * still pending this long belongs to a partner that is not going to answer.
- * Nothing else recovers the states that leaves behind: a line that says it is
- * sending, a Join that says it is joining, an edit that never lands. */
-export const REQUEST_TIMEOUT_MS = APPLICATION_DATA.REQUEST_TIMEOUT_MS;
-/** The longest one call through an attached session takes to settle:
- * one request bound for the answer, then the rest for asking once whether
- * the session is there. */
-export const CALL_BOUND_MS = APPLICATION_DATA.CALL_BOUND_MS;
-/** The longest a receipt's job runs after the session answers a release with
- * `running`. The job settles or pauses by itself within it, and a release
- * asked after that is answered `released`. An upload still moving its files
- * can run longer. */
-export const RUNNING_BOUND_MS = APPLICATION_DATA.RUNNING_BOUND_MS;
-
-/** How many direct-message inboxes one member will hold live. Each inbox costs
- * a Host publication and an export on every session that projects it. Leaving
- * retires the alias, and already-issued capabilities keep their old actor
- * until their roots disappear. The peer asking chose the name, so the count
- * needs a ceiling that peer cannot argue with. The shared application owns
- * this bound, and the Goblins fixture checks the same contract. */
-export const MAX_DM_INBOXES = APPLICATION_DATA.MAX_DM_INBOXES;
-
 export function utf8Fits(text: string, maxBytes: number): boolean {
 	return utf8ByteLengthUpTo(text, maxBytes) <= maxBytes;
 }
-
-/** The longest label an issued access carries, in UTF-8 bytes. */
-export const MAX_ACCESS_LABEL_BYTES = APPLICATION_DATA.MAX_ACCESS_LABEL_BYTES;
 
 /** Whether the session process will take `label` as an access label, which it
  * counts in UTF-8 bytes as Rust's `access_label_fits` does, and the browser
@@ -364,22 +147,3 @@ export const MAX_ACCESS_LABEL_BYTES = APPLICATION_DATA.MAX_ACCESS_LABEL_BYTES;
 export function accessLabelFits(label: string): boolean {
 	return label.isWellFormed() && utf8Fits(label, MAX_ACCESS_LABEL_BYTES);
 }
-
-/** What a client allows one introduction: the directory's wait, then
- * redeeming the handoff it answers with. */
-export const INTRODUCTION_TIMEOUT_MS = APPLICATION_DATA.INTRODUCTION_TIMEOUT_MS;
-/** A directory exchange that has not been explicitly retired by its offerer
- * cannot retain routing capability state forever. */
-export const SIGNAL_EXCHANGE_TIMEOUT_MS = APPLICATION_DATA.SIGNAL_EXCHANGE_TIMEOUT_MS;
-/** How long an offerer waits for a route once the answer is applied before
- * its Host moves to the next route. */
-export const SIGNAL_CONNECT_TIMEOUT_MS = APPLICATION_DATA.SIGNAL_CONNECT_TIMEOUT_MS;
-
-/** How long a member may pause mid-draft before a client says they stopped
- * typing. The application crate's `room::membership` owns the three typing
- * durations and the reason for each. */
-export const TYPING_IDLE_MS = APPLICATION_DATA.TYPING_IDLE_MS;
-/** How often a client says again that its member is still typing. */
-export const TYPING_RENEW_MS = APPLICATION_DATA.TYPING_RENEW_MS;
-/** How long a typing flag stands with no renewal before a reader clears it. */
-export const TYPING_CLEAR_MS = APPLICATION_DATA.TYPING_CLEAR_MS;

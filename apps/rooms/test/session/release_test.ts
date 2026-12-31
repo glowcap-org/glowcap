@@ -6,7 +6,7 @@ import { settle, until } from "../support/wait.ts";
 import { deferred, snapshot, viewer } from "../support/viewer.ts";
 import { closed, FakeClock, fakeHandle, linkedWorkspace } from "../support/attached_link.ts";
 import { failureView } from "../../lib/text/failure.ts";
-import { RUNNING_BOUND_MS } from "../../lib/limits.ts";
+import { RUNNING_BOUND_MS } from "../../lib/application_data.ts";
 import { RELEASE_ASK_MS } from "../../web/ui/session/changes/release.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 

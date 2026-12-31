@@ -1,6 +1,7 @@
 // Archive attachment metadata is a durable record projection. Blob bytes and
 // their capability authority remain owned by the archive blob protocol.
-import { attachmentRefusal, MAX_IMAGE_DIM, MAX_MESSAGE_FILES, MAX_ROOM_ATTACHMENT_BYTES } from "../limits.ts";
+import { MAX_IMAGE_DIM, MAX_MESSAGE_FILES, MAX_ROOM_ATTACHMENT_BYTES } from "../application_data.ts";
+import { attachmentRefusal } from "../limits.ts";
 
 /** The durable fact that a file occupied one place on a line. */
 export interface ArchivedAttachment {

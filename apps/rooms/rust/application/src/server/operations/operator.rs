@@ -24,7 +24,8 @@ pub use filter::Filter;
 pub const MAX_PAGE: u64 = 32;
 /// A search, in characters.
 pub const MAX_QUERY: usize = 128;
-/// Rows one retire batch acts on.
+/// Rows one retire batch acts on. The operator's client asks again for what
+/// remains, so this bounds one turn and keeps a long sweep interruptible.
 pub const MAX_RETIRE_BATCH: u64 = 256;
 
 /// Members one room row names before `membersMore`.

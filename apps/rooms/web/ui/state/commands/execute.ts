@@ -2,9 +2,9 @@
 // Text formatting reads state. It cannot manufacture live authority.
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
+import { COMMAND_EFFECT_OPS } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import * as z from "zod/mini";
-import { COMMAND_EFFECT_OPS } from "../../rust/application_data.ts";
 import { applicationModule } from "../../rust/application.ts";
 import type { Conv } from "../chat/conversation.ts";
 import type { CommandOutcome, CommandPowers, CommandResult, HeldDirectory } from "./types.ts";

@@ -9,8 +9,12 @@ use super::{
 use alloc::{string::String, vec::Vec};
 use core::{fmt, mem};
 
-// Shared Rooms wire bounds.
+/// The longest line a room takes. A longer one is refused, never delivered in
+/// part as if it were whole.
 pub const MAX_LINE_BYTES: usize = 8192;
+/// How many files one message may carry, which is also how many uploads one
+/// connection may stage into its next message. The host's pending budget covers
+/// uploads that are still arriving.
 pub const MAX_MESSAGE_FILES: usize = 8;
 
 /// A committed mutation, borrowing its text and surviving file resources.

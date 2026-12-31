@@ -20,7 +20,7 @@ import {
 	roomIssue,
 	type SessionConv,
 } from "../state/chat/conversation.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../rust/application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../lib/application_data.ts";
 import type { ArchiveShareView } from "../state/chat/archive_model.ts";
 import type { RoomsSession } from "./session.ts";
 import type { SessionOperation } from "./changes/operation.ts";

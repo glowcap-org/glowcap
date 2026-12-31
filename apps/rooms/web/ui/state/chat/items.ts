@@ -4,7 +4,7 @@
 // Callers reach these through `all.ts`. History and unread are maps on the
 // store, not fields on the conversation: a line is not identity.
 
-import { MAX_SCROLLBACK } from "../../rust/limits.ts";
+import { MAX_SCROLLBACK } from "../../../../lib/limits.ts";
 import {
 	type AttachmentView,
 	CAUGHT_UP,

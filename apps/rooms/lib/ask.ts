@@ -2,7 +2,7 @@ import { type Argument, Ref, type Session } from "@glowcap/runtime";
 import { hasCapability, refuseCapabilityArguments, releaseCapabilityArguments } from "./argument_custody.ts";
 import { settleCapabilityCleanup } from "./capability_cleanup.ts";
 import { claimWithin } from "./deadline.ts";
-import { REQUEST_TIMEOUT_MS } from "./limits.ts";
+import { REQUEST_TIMEOUT_MS } from "./application_data.ts";
 
 export type RequestSession = Pick<Session, "send" | "release">;
 

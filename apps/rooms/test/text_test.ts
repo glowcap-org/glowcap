@@ -16,7 +16,8 @@ import { tooLong } from "../lib/text/directory.ts";
 import { peeringSourcesOf } from "../web/ui/operations/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/session/lines/submission.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
-import { lineCost, MAX_LINE } from "../lib/limits.ts";
+import { MAX_LINE } from "../lib/application_data.ts";
+import { lineCost } from "../lib/limits.ts";
 import type { Conv } from "../web/ui/state/chat/conversation.ts";
 import { type DirView } from "../web/ui/state/rooms/directory.ts";
 

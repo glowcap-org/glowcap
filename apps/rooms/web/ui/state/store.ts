@@ -37,7 +37,7 @@ import type {
 	TroubleRow,
 } from "./operations/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import { type Layers, NO_LAYERS } from "./view/layers.ts";
 import type { ToastNotice } from "./view/toast.ts";
 

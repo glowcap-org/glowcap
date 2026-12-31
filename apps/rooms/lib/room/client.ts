@@ -30,7 +30,7 @@ import { RoomMessageStream } from "./message_stream.ts";
 import { settleCapabilityCleanup } from "../capability_cleanup.ts";
 import { roomInboxBehavior } from "./inbox.ts";
 import { answerWithin } from "../deadline.ts";
-import { REQUEST_TIMEOUT_MS } from "../limits.ts";
+import { REQUEST_TIMEOUT_MS } from "../application_data.ts";
 
 // The client's public names are reachable through this module. This file owns
 // Room, and the exports module owns its sibling clients.

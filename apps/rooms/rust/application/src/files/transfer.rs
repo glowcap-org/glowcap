@@ -1,6 +1,11 @@
 //! Client transfer progress. An unobserved write cannot safely be repeated:
 //! the server may already have appended it. Discard and stage afresh instead.
 use super::{CHUNK_BYTES, MAX_FILE_BYTES};
+/// How long one chunk may take before the side waiting on it gives up. A read
+/// for bytes that have not arrived waits, and a conforming room settles that
+/// read within [`UPLOAD_IDLE_MS`](super::UPLOAD_IDLE_MS), so this sits well above
+/// it. Neither side of a transfer is trusted: a room or a peer can accept a read
+/// and never answer, and a stop is only checked between chunks.
 pub const STALL_MS: u64 = 60_000;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {

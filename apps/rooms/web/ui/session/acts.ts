@@ -19,7 +19,7 @@ import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
 import type { LineAct } from "../../../lib/room/thread_line.ts";
 import type { RoomPolicy } from "../state/rooms/room_policy.ts";
 import type { DmConv, ViewerDirection } from "../state/chat/conversation.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import type { DmMode } from "../server/dm_transport.ts";
 import type { RoomDestination } from "../state/joining/joining.ts";
 import type { RefusedJoin } from "../state/joining/admission_feedback.ts";

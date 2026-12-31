@@ -9,7 +9,7 @@ import type { RoomsTabParts } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { SessionRequests } from "../requests.ts";
 import type { OperationsActs, OperatorReach } from "../acts.ts";
-import type { OperationsCapability } from "../../rust/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../../../lib/text/operation_answers.ts";
 import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
 import type { OperatorInventoryScope, RoomsOperatorState } from "../../state/operations/capabilities.ts";

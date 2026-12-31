@@ -12,6 +12,11 @@ pub const FORGET_ROOM: &str = "forgetRoom";
 pub const REVOKE_ROOM_LINK: &str = "revokeRoomLink";
 pub const UNREGISTER_ROOM: &str = "unregisterRoom";
 pub const SET_POLICY: &str = "setRoomPolicy";
+/// How long a request to a room or directory may go unanswered. Every request
+/// is answered in one round trip, except a file read waiting for bytes and the
+/// write behind it, which carry
+/// [`STALL_MS`](crate::files::transfer::STALL_MS). A request still pending this
+/// long belongs to a partner that is not going to answer.
 pub const REQUEST_TIMEOUT_MS: u64 = 15_000;
 /// The longest one call through an attached session takes to settle.
 /// The call waits one request bound for its answer. A call that misses it

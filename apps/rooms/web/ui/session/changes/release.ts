@@ -2,7 +2,7 @@
 // `running` answer is asked again until the receipt's job ends or its bound
 // passes. `released` and `kept` end the wait.
 import { RoomsError, SESSION_UNREACHABLE } from "../../../../lib/error_codes.ts";
-import { RUNNING_BOUND_MS } from "../../../../lib/limits.ts";
+import { RUNNING_BOUND_MS } from "../../../../lib/application_data.ts";
 import { isReceiptRelease, type ReceiptRelease } from "../../../../lib/session_content_data.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
