@@ -34,7 +34,7 @@
 //!     debt.
 //!   * `lendActive(c) bool`, whether the row still lends bytes to the loop.
 //!   * `borrowFailure(backend, c) Borrowed`, `prepareFinish(backend, c,
-//!     inner_failed) bool`, `closeCause(c) ?anyerror`, and
+//!     inner_failed) ?anyerror`, and
 //!     `hasBorrowedFailure(backend, c) bool`, the failure a close result
 //!     carries and whether it is still lent.
 //!   * `retireRow(backend, c) void` and `deinitRow(backend, inner, c) void`,
@@ -81,10 +81,6 @@ pub fn Lifecycle(
                 } else if (c.inner_close == .open) {
                     beginInnerClose(backend, inner, c);
                 }
-            }
-            if (c.inner_close == .failed and c.pending.count() == 0) {
-                inner.closeFd(c.inner_fd);
-                c.inner_close = .closed;
             }
             maybeFinish(backend, inner, c);
         }
@@ -202,26 +198,18 @@ pub fn Lifecycle(
                 c.inner_close == .in_flight or
                 Access.owesClose(backend, c)) return;
             if (c.pending.count() != 0 or Access.lendActive(c)) return;
-            const inner_failed = c.inner_close == .failed;
-            if (inner_failed) {
-                inner.closeFd(c.inner_fd);
-                c.inner_close = .closed;
-            }
-            const close_failed = Access.prepareFinish(backend, c, inner_failed);
+            const failure = Access.prepareFinish(backend, c, c.inner_close == .failed);
             if (c.external_close_ud) |ud| {
-                var borrowed: contract.Borrowed = if (close_failed)
+                var borrowed: contract.Borrowed = if (failure != null)
                     Access.borrowFailure(backend, c)
                 else
                     .{};
-                const cause: ?anyerror = if (borrowed.failureChain()) |chain|
-                    chain.cause
-                else
-                    Access.closeCause(c) orelse (if (close_failed) error.CloseFailed else null);
+                const cause: ?anyerror = if (borrowed.failureChain()) |chain| chain.cause else failure;
                 if (cause != null and borrowed.carrierPhase() == null)
                     borrowed = borrowed.withPhase(.shutdown);
                 backend.ready.appendAssumeCapacity(.{
                     .user_data = ud,
-                    .result = if (close_failed) -1 else 0,
+                    .result = if (cause != null) -1 else 0,
                     .failure = cause,
                     .borrowed = borrowed,
                 });

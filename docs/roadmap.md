@@ -88,13 +88,14 @@ A review or an external requirement can still block a small change.
     refusal. Record the setup and completed run beside the
     [cleartext result](https://glowcap.org/performance/#live-sessions)
     ([plan to plan](planning/plan-to-plan.md)).
-10. **Stay within memory and storage.** A Host takes one memory limit, and
-    a store keeps part of its size so it can still delete, revoke and
-    collect when it is full. What is left starts with a run in a small
-    container, then the rules as laws and settings pages for Rooms. See the [pressure plan](planning/resource-pressure.md).
+10. **Adjust a running Rooms service's memory limit.** Show operators how
+    much the Host uses and let them change its limit within the ceiling set
+    at startup. Keep a way back if the Host can no longer take a call
+    ([Rooms memory settings](planning/rooms-memory-settings.md)).
 11. **A browser store without Rust.** Loam in a browser links through the
     Rust binding, which holds the IndexedDB transaction driver, the rows a
-    suspended batch waits on, the Web Lock and the quota policy. Move those
+    suspended batch waits on and the Web Lock. Loam already decides when
+    to measure storage again. Move the remaining driver responsibilities
     behind the Loam C surface as a store companion for WebAssembly whose I/O
     is one JavaScript module, as LMDB and SQLite have companions. Require
     the TypeScript browser binding to open a store through it and the Rust

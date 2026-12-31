@@ -4,6 +4,7 @@ description: How Rust stores Loam resources in the browser with IndexedDB so the
 audience: human
 sources:
   - resource: /bindings/rust/src/loam/
+  - resource: /src/c_abi/loam/supplied_size.zig
   - resource: /apps/rooms/rust/browser/src/storage/
 ---
 
@@ -78,9 +79,12 @@ replace a root another tab has already saved.
   capacity of the application's own. You can set that capacity below
   current usage. `Store::least_capacity` tells you how far you can shrink
   it. The minimum includes any space a collection has borrowed.
-- The store counts its own writes and reads the origin's usage again as that
-  count moves or the store fills. The usage covers the whole origin and the
-  browser updates it late, so room a delete frees can take a moment to show.
+- Loam counts writes between browser estimates. After a write, the Rust
+  binding asks `glowcap_loam_store_measure_needed` whether to read the
+  estimate again. Loam asks for a reading if the browser refused that
+  write for space, the store reached its soft limit, or counted usage
+  changed by at least a sixty-fourth of capacity since the last report.
+  The estimate covers the whole origin and can lag behind a delete.
 - A write the browser still refuses for quota aborts the whole owner, grant,
   and content batch, and nothing falls back to memory.
 - The browser can still evict an origin's storage, and any script in the same

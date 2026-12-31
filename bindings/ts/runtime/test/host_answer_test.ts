@@ -289,9 +289,9 @@ Deno.test("a feed refused under pressure is made again before the next read, and
 				return read();
 			};
 			const { write } = dialSide;
-			dialSide.write = (data) => {
+			dialSide.write = (data, delivered) => {
 				sent += data.length;
-				return write(data);
+				return write(data, delivered);
 			};
 			const refusedAt: number[] = [];
 			const refusing = refusingFeeds(refusal, refusedAt, (fed) => fed === session);

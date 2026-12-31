@@ -641,7 +641,8 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 	}
 
 	guardOpen(): void {
-		if (this.#released) {
+		if (this.#released || this.transportClosing) {
+			this.throwWireFailure();
 			throw new GlowcapError(CLOSED, "connection closed");
 		}
 	}

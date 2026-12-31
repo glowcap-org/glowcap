@@ -7,7 +7,7 @@
 //! are shared, and a heap whose lent blocks are freed on its own thread
 //! uses `Sharing.one_thread`.
 
-const Block = @import("heap_layout.zig").Block;
+const Block = @import("layout.zig").Block;
 
 pub const Sharing = struct {
     /// Put `block` first in the list at `head`.

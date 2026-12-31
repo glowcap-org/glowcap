@@ -118,10 +118,9 @@ pub fn releaseOutbound(self: *Session, id: model.AnswerPosition) session.Error!v
 /// Presence is certain because `prepareFreshInboundNamed` in the same
 /// prepare/rollback pair reserved the pending row for this name.
 pub fn abandonUnsharedInboundNamed(self: *Session, id: model.AnswerName) void {
-    const entry = self.inbound_answers.getPtr(id) orelse unreachable;
+    var entry = self.inbound_answers.take(id);
     std.debug.assert(entry.status() == .pending and entry.count == 1);
-    releaseInboundCell(self, entry);
-    self.inbound_answers.remove(id);
+    releaseInboundCell(self, &entry);
 }
 
 /// Retire one inbound cell and release its exact retained charges.

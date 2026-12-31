@@ -20,6 +20,7 @@
 //! the same one. `Allocator` feeds one owner's real allocations into a
 //! limiter, which makes that limiter a memory limit.
 
+const layout = @import("pressure/heap/layout.zig");
 const limiter = @import("pressure/limiter.zig");
 
 pub const Marks = limiter.Marks;
@@ -28,11 +29,11 @@ pub const Answer = limiter.Answer;
 pub const Limiter = limiter.Limiter;
 pub const Allocator = @import("pressure/allocator.zig").Allocator;
 pub const Heap = @import("pressure/heap.zig").Heap;
-pub const HeapBlock = @import("pressure/heap_layout.zig").Block;
-pub const heap_cost = @import("pressure/heap.zig").cost;
-pub const heap_large_len_under = @import("pressure/heap_layout.zig").largeLenUnder;
-pub const HeapChild = @import("pressure/heap_layout.zig").Child;
-pub const heap_small_reach_past = @import("pressure/heap_layout.zig").smallReachPast;
-pub const heap_sure_room = @import("pressure/heap.zig").sureRoom;
-pub const heap_pool_room = @import("pressure/heap.zig").pool_room;
-pub const heap_pool_unit = @import("pressure/heap.zig").pool_unit;
+pub const HeapBlock = layout.Block;
+pub const heap_cost = layout.cost;
+pub const heap_large_len_under = layout.largeLenUnder;
+pub const HeapChild = layout.Child;
+pub const heap_small_reach_past = layout.smallReachPast;
+pub const heap_sure_room = layout.sureRoom;
+pub const heap_pool_room = layout.pool_room;
+pub const heap_pool_unit = layout.pool_unit;

@@ -6,9 +6,9 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
 
 const actors = glowcap.actors;
 const Host = glowcap.driver.core.Host;
@@ -98,7 +98,7 @@ const Rig = struct {
     }
 };
 
-test "memory pressure gives back only a drained stream buffer before starting a wait" {
+test "memory pressure revisits a drained stream buffer after its last wait clears" {
     var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
     {
         var rig: Rig = undefined;
@@ -118,6 +118,12 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         try rig.server.feedBytes(session, rig.stream.items[cut..]);
         try rig.settle();
         try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+        // This session no longer waits, but the next clock reading
+        // still owes its newly idle tail a visit.
+        const slot = glowcap.foundation.handle_table.index(session.peer_handle);
+        try std.testing.expect(session.room.wait.isIdle());
+        try std.testing.expect(rig.server.memory_state.observed().isSet(slot));
+        try std.testing.expectEqual(0, rig.server.memoryStanding().sessions_held);
         const idle = session.feed_tail.buf.len;
         try std.testing.expect(idle > 0 and !session.feed_tail.isActive());
 
@@ -133,6 +139,7 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         try std.testing.expectEqual(now, rig.server.memory_state.recovery.clear_since);
         try std.testing.expectEqual(before - idle, limit.allocated());
         try std.testing.expect(!limit.refusesNew() and session.room.wait.isIdle());
+        try std.testing.expect(!rig.server.memory_state.observed().isSet(slot));
         try std.testing.expect(session.sessionOpen());
     }
     try std.testing.expectEqual(0, limit.allocated());
@@ -310,7 +317,7 @@ test "a memory limit keeps room for the largest frame an open session may send" 
     {
         var host = try Host.initLimited(&limit, @splat(0x97), @splat(0x68), Host.Options.init(.unchecked, fixture.wide_cap));
         defer host.deinit();
-        _ = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
+        const first = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
         // The session keeps the cap it was made with.
         try host.setSessionLimits(frame_cap, null, null, null, null);
         const m = limit.allocated() + 1;
@@ -324,10 +331,18 @@ test "a memory limit keeps room for the largest frame an open session may send" 
         try std.testing.expectEqual(kept, limit.limitsNow().?);
         try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * wide));
         try std.testing.expectEqual(kept, limit.limitsNow().?);
-        // No number removes the limit, and the Host still counts.
+        // Removing the limit keeps the old cap in force. A later, smaller
+        // session must neither hide it nor retain it after release.
         try host.setMemoryLimit(null);
         try std.testing.expectEqual(null, limit.limitsNow());
-        try std.testing.expect(limit.allocated() != 0);
+        const second = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7352", &.{});
+        try std.testing.expectEqual(@max(limit.inUse(), 2 * wide + 1), host.leastMemoryLimit().?);
+        try host.releaseSession(first);
+        try std.testing.expectEqual(@max(limit.inUse(), 2 * fixture.band + 1), host.leastMemoryLimit().?);
+        try host.setMemoryLimit(host.leastMemoryLimit().?);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setSessionLimits(fixture.wide_cap, null, null, null, null));
+        try std.testing.expectEqual(frame_cap, host.opts.limits.max_frame_bytes);
+        try host.releaseSession(second);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

@@ -51,20 +51,20 @@ pub fn Machine(
                 retryPlatformRecvStarvation(backend);
             }
 
+            const batch = backend.ready.begin(out);
+            const room = batch.room(pass_records);
             const has_ready = backend.ready.len() > 0;
             // One consumed platform completion can fail a pending connect,
             // recv, and send together, and the resolver's wake can settle
             // every dial still pending. Reserve the complete projection of a
             // full pass before asking the platform to surrender any terminal
             // record.
-            const pass_room = pass_records * 3 + backend.pending_dials.count() * 2;
+            const pass_room = room.len * 3 + backend.pending_dials.count() * 2;
             backend.ready.ensureUnusedCapacity(backend.allocator, pass_room) catch {
                 if (has_ready) return backend.ready.drain(out);
                 return error.OutOfMemory;
             };
 
-            const owed = backend.ready.drain(out);
-            const room = out[owed..];
             const n = if (wait_ms) |timeout_ms|
                 try backend.platform.poll(room, effectiveTimeout(backend, has_ready, timeout_ms))
             else
@@ -72,7 +72,7 @@ pub fn Machine(
             const kept = try completion.keepForeign(room, n, @This(), backend);
             // A completion may have promoted or retired a registration leg.
             Access.serviceRegistration(backend);
-            return owed + kept + backend.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. Every completion this adapter owns

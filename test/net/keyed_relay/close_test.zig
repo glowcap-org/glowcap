@@ -577,7 +577,7 @@ test "keyed-relay shuts the socket down under a close whose answer to the relay'
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
-test "keyed-relay reports a wrapped fd close failure after retiring it" {
+test "close ownership: a failed wrapped close consumes the descriptor" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -590,11 +590,12 @@ test "keyed-relay reports a wrapped fd close failure after retiring it" {
     try std.testing.expectEqual(@as(u64, 10), completions[0].user_data);
     try std.testing.expectEqual(@as(i32, -1), completions[0].result);
     try std.testing.expectEqual(error.CloseFailed, completions[0].failure.?);
-    try std.testing.expectEqual(@as(usize, 1), backend.platform.close_calls);
+    try std.testing.expectEqual(@as(usize, 0), backend.platform.close_calls);
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.close_submits);
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
-test "keyed-relay reports failed close only after receive retires" {
+test "close ownership: a failed wrapped close waits for the pending receive" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -620,7 +621,8 @@ test "keyed-relay reports failed close only after receive retires" {
     try std.testing.expectEqual(@as(usize, 1), backend.conns.count());
 
     try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
-    try std.testing.expectEqual(@as(usize, 1), backend.platform.close_calls);
+    try std.testing.expectEqual(@as(usize, 0), backend.platform.close_calls);
+    try std.testing.expectEqual(@as(usize, 1), backend.platform.close_submits);
     try std.testing.expectEqual(@as(u64, 54), completions[0].user_data);
     try std.testing.expectEqual(@as(i32, -1), completions[0].result);
     try std.testing.expectEqual(error.CloseFailed, completions[0].failure.?);

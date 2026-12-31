@@ -50,7 +50,7 @@ fn reach(state: State, whole_host: bool) !*Rig {
     const session = rig.session;
     const widget = try holdWidget(rig);
     for (0..2) |_| _ = try rig.step();
-    try std.testing.expect(!session.owesOutput() and rig.wire().link.pending == null);
+    try std.testing.expect(!session.owesOutput() and rig.wire().link.output == .idle);
 
     switch (state) {
         .idle, .failed, .partner_aborted, .dropped, .finished, .cut, .cut_failed => {},
@@ -63,7 +63,7 @@ fn reach(state: State, whole_host: bool) !*Rig {
     rig.resident.write_open = false;
     if (state == .output_unwritten or state == .finishing_unwritten or state == .cut_unwritten or state == .cut_finishing_unwritten) {
         _ = try rig.step();
-        try std.testing.expect(rig.wire().link.pending != null);
+        try std.testing.expect(rig.wire().link.output == .pending);
     }
     switch (state) {
         // A prefix that promises nine bytes, and two of them.
@@ -130,7 +130,7 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
     const own = rig.session.lastAbort();
     try std.testing.expectEqual(state.hostFailed(), own != null);
     try std.testing.expect(!wire.closed);
-    const unwritten = @intFromBool(wire.link.pending != null);
+    const unwritten = @intFromBool(wire.link.output.unwritten());
     const expected = table.expected(state, how);
     try std.testing.expectEqual(expected, rig.session.transportVerdict(how, unwritten, &.{}).end);
 
@@ -144,6 +144,9 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         .read_failed => testing.carrier.closeWireForFailedRead(&rig.runtime, wire, transport.?),
         .abandoned => testing.carrier.abandonWire(&rig.runtime, wire),
     }
+    try std.testing.expect(wire.link.output != .pending);
+    try std.testing.expectEqual(0, rig.session.transport_held_bytes);
+    try std.testing.expectEqual(0, rig.session.transport_input_bytes);
     switch (expected) {
         .clean => try expectFailure(rig, null, null),
         .transport => try expectFailure(rig, transport, null),
@@ -158,6 +161,19 @@ fn expectCell(state: State, how: TransportEnd, whole_host: bool) !void {
         else
             try expectFailure(rig, state.discard(how), transport orelse state.alsoDiscarded(how)),
     }
+}
+
+test "a closed wire gives back parked input and unfinished output before session release" {
+    const rig = try Rig.createWith(std.testing.allocator, 20, false, @import("pressure_rig.zig").waterline);
+    defer rig.destroy();
+    try rig.parkAndPressure(20);
+    const wire = rig.wire();
+    try std.testing.expect(rig.session.transport_input_bytes != 0 and rig.session.transport_held_bytes != 0);
+    testing.carrier.abandonWire(&rig.runtime, wire);
+    try std.testing.expect(wire.closed);
+    try std.testing.expectEqual(0, wire.link.parked.capacity);
+    try std.testing.expectEqual(0, rig.session.transport_input_bytes);
+    try std.testing.expectEqual(0, rig.session.transport_held_bytes);
 }
 
 test "a closed wire reports what the table says for every state and every end of its transport" {

@@ -18,9 +18,7 @@ const driver = glowcap.driver;
 const driver_core = driver.core;
 const HostRuntime = driver.HostRuntime;
 const fixtures = @import("../host_runtime_multiplexed/residents.zig");
-const AcceptOwnershipResident = fixtures.AcceptOwnershipResident;
 const ObservedOpen = fixtures.ObservedOpen;
-const SteppedClock = @import("../../support/stepped_clock.zig").SteppedClock;
 const fx = @import("open_fixture.zig");
 const Fixture = fx.Fixture;
 const refuseDial = fx.refuseDial;
@@ -331,22 +329,35 @@ test "a shortage of memory at the sweep's drain retains the consequences and doe
     try std.testing.expectEqual(@as(?i64, null), f.runtime.core.memory_retry_due_ms);
 }
 
-test "startDial reports an immediate refusal and leaves its cleanup queued for the next step" {
-    var f: Fixture = undefined;
-    try f.start(.{ .ms = 10_000 });
-    defer f.stop();
-    refuseDial(&f.resident);
+test "startDial reports an immediate refusal without draining another dial or leaving a false wake" {
+    for ([_]bool{ false, true }) |other| {
+        var f: Fixture = undefined;
+        try f.start(.{ .ms = 10_000 });
+        defer f.stop();
+        refuseDial(&f.resident);
+        // Only a live operation can tell us whether startDial drained the
+        // queue. The refused session's own flush retires with the session.
+        if (other) {
+            var peer = Fixture.locator();
+            peer.designator = "another.test:1";
+            _ = try f.runtime.core.enlivenSelectOrDial(.{ .peer = peer, .swissnum = "other" });
+        }
 
-    try f.startDial();
-    try std.testing.expectEqual(@as(?anyerror, error.ProviderIo), f.observed.failure);
-    try std.testing.expectEqual(@as(usize, 0), f.observed.reservations);
-    try std.testing.expectEqual(@as(usize, 0), f.runtime.pending_opens.items.len);
-    // The refusal drained nothing beneath its caller: the cleanup waits.
-    try std.testing.expect(f.runtime.core.hasRunnableWork());
+        try f.startDial();
+        try std.testing.expectEqual(@as(?anyerror, error.ProviderIo), f.observed.failure);
+        try std.testing.expectEqual(0, f.observed.reservations);
+        try std.testing.expectEqual(0, f.runtime.pending_opens.items.len);
+        try std.testing.expectEqual(0, f.runtime.core.sessions.count());
+        try std.testing.expectEqual(1, f.resident.dial_starts);
+        try std.testing.expectEqual(0, f.sink.takes);
+        try std.testing.expectEqual(other, f.runtime.core.hasRunnableWork());
 
-    _ = try f.runtime.stepAny(0);
-    try std.testing.expect(!f.runtime.core.hasRunnableWork());
-    try std.testing.expect(f.runtime.terminal_failure == null);
+        _ = try f.runtime.stepAny(0);
+        try std.testing.expectEqual(@as(usize, 1) + @intFromBool(other), f.resident.dial_starts);
+        try std.testing.expectEqual(@as(usize, @intFromBool(other)), f.sink.takes);
+        try std.testing.expect(!f.runtime.core.hasRunnableWork());
+        try std.testing.expect(f.runtime.terminal_failure == null);
+    }
 }
 
 const retry_interval_ms = 30;

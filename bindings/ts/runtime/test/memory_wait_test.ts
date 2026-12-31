@@ -22,24 +22,6 @@ import { replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 import { pressureChoices } from "../../test/pressure.ts";
 
-/** Give the server the least memory limit it accepts, and return it. */
-function leastLimit(server: Host): number {
-	let low = server.memoryAllocated();
-	let high = low + 2 ** 30;
-	while (low < high) {
-		const middle = Math.floor((low + high) / 2);
-		try {
-			server.setMemoryLimit(middle);
-			high = middle;
-		} catch (error) {
-			if (!(error instanceof GlowcapError)) throw error;
-			low = middle + 1;
-		}
-	}
-	server.setMemoryLimit(low);
-	return low;
-}
-
 /** Two Hosts with one session between them, the server publishing `echo`. */
 async function withPair(
 	body: (server: Host, accepted: Session, dialed: Session) => Promise<void>,
@@ -74,7 +56,7 @@ const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 Deno.test("a session whose call stays refused for memory is ended when memory patience runs out", async () => {
 	await withPair(async (server, accepted, dialed) => {
 		const dialedServing = dialed.serve().catch(() => {});
-		leastLimit(server);
+		server.setMemoryLimit(server.leastMemoryLimit());
 		server.setMemoryPatience(20);
 		const asking = dialed.fetch("echo").catch(() => {});
 		// The default of five seconds would outlast this bound.
@@ -100,7 +82,7 @@ Deno.test("a floor set while a call waits lets the Host read it", async () => {
 		// larger by what the server holds refuses new work from exactly
 		// that much, and has room under it for one call.
 		const held = server.memoryAllocated();
-		server.setMemoryLimit(leastLimit(server) + held - 1);
+		server.setMemoryLimit(server.leastMemoryLimit() + held - 1);
 		let served = false;
 		const asking = dialed.fetch("echo").then(() => served = true);
 		await pause(HOST_MEMORY_RETRY_MS + 100);

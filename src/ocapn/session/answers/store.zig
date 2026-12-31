@@ -483,6 +483,11 @@ pub const InboundAnswerTable = struct {
         self.rows.putAssumeCapacity(position, cell);
     }
 
+    /// Transfer a known live answer and its payload to the caller.
+    pub fn take(self: *InboundAnswerTable, position: Id) AnswerCell {
+        return (self.rows.fetchRemove(position) orelse unreachable).value;
+    }
+
     pub fn remove(self: *InboundAnswerTable, position: Id) void {
         // idempotent: this wrapper's contract is ensure-gone; callers remove a
         // position without knowing (or caring) whether a row was present.

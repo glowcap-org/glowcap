@@ -21,7 +21,6 @@ import {
 	HOST_ACTION_RESUME,
 	HOST_ACTION_SETTLE,
 	INTERNAL,
-	INVALID_ARGUMENT,
 } from "@glowcap/abi";
 import type { RawBreakCause } from "@glowcap/abi";
 import { readBreakCause } from "./break_cause.ts";
@@ -87,55 +86,5 @@ export function decodeHostAction(dv: DataView): HostAction {
 				INTERNAL,
 				`glowcap ABI returned unknown host action kind ${kind}`,
 			);
-	}
-}
-
-/** Exhaustive dispatch over `HostAction`: a new kind fails compile.
- * Bindings supply the per-arm I/O; this switch is the generated inventory. */
-export type HostActionHandlers = {
-	dial: (action: Extract<HostAction, { kind: typeof HOST_ACTION_DIAL }>) => void | Promise<void>;
-	flush: (action: Extract<HostAction, { kind: typeof HOST_ACTION_FLUSH }>) => void | Promise<void>;
-	needGiftId: (action: Extract<HostAction, { kind: typeof HOST_ACTION_NEED_GIFT_ID }>) => void | Promise<void>;
-	settle: (action: Extract<HostAction, { kind: typeof HOST_ACTION_SETTLE }>) => void | Promise<void>;
-	fail: (action: Extract<HostAction, { kind: typeof HOST_ACTION_FAIL }>) => void | Promise<void>;
-	close: (action: Extract<HostAction, { kind: typeof HOST_ACTION_CLOSE }>) => void | Promise<void>;
-	resume: (action: Extract<HostAction, { kind: typeof HOST_ACTION_RESUME }>) => void | Promise<void>;
-	cancelDial: (action: Extract<HostAction, { kind: typeof HOST_ACTION_CANCEL_DIAL }>) => void | Promise<void>;
-};
-
-export async function dispatchHostAction(
-	action: HostAction,
-	handlers: HostActionHandlers,
-): Promise<void> {
-	switch (action.kind) {
-		case HOST_ACTION_DIAL:
-			await handlers.dial(action);
-			return;
-		case HOST_ACTION_FLUSH:
-			await handlers.flush(action);
-			return;
-		case HOST_ACTION_NEED_GIFT_ID:
-			await handlers.needGiftId(action);
-			return;
-		case HOST_ACTION_SETTLE:
-			await handlers.settle(action);
-			return;
-		case HOST_ACTION_FAIL:
-			await handlers.fail(action);
-			return;
-		case HOST_ACTION_CLOSE:
-			await handlers.close(action);
-			return;
-		case HOST_ACTION_RESUME:
-			await handlers.resume(action);
-			return;
-		case HOST_ACTION_CANCEL_DIAL:
-			await handlers.cancelDial(action);
-			return;
-		default: {
-			const _exhaustive: never = action;
-			void _exhaustive;
-			throw new GlowcapError(INVALID_ARGUMENT, "unknown host action");
-		}
 	}
 }

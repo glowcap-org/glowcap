@@ -122,7 +122,8 @@ test "keyed-relay buffered work still services delegated platform completions" {
 }
 
 test "keyed-relay allocator pressure does not hide earned completions" {
-    var backend = try admissionBackend(std.testing.allocator);
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .resize_fail_index = 0 });
+    var backend = try admissionBackend(failing.allocator());
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
     const conn = backend.conns.get(1).?;
@@ -130,14 +131,13 @@ test "keyed-relay allocator pressure does not hide earned completions" {
     try backend.submitRecv(26, fd);
     backend.platform.pending_send = .{ .user_data = 27, .result = 1 };
 
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
-    var completions: [1]net.completion.Completion = undefined;
-    {
-        const original = backend.allocator;
-        backend.allocator = failing.allocator();
-        defer backend.allocator = original;
-        try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
-    }
+    // A one-slot poll can deliver the earned record without growing.
+    // Leave room for more so the adapter must reserve before polling.
+    var completions: [64]net.completion.Completion = undefined;
+    failing.fail_index = failing.alloc_index;
+    try std.testing.expectEqual(@as(usize, 1), try backend.poll(&completions, 0));
+    failing.fail_index = std.math.maxInt(usize);
+    try std.testing.expect(failing.has_induced_failure);
 
     try std.testing.expectEqual(@as(u64, 26), completions[0].user_data);
     try std.testing.expectEqual(@as(usize, 0), backend.platform.poll_calls);

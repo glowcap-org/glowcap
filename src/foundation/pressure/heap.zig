@@ -56,30 +56,36 @@ const std = @import("std");
 
 const Alignment = std.mem.Alignment;
 
-const layout = @import("heap_layout.zig");
-const large = @import("heap_large.zig");
-const lists = @import("heap_lists.zig");
+const layout = @import("heap/layout.zig");
+const large = @import("heap/large.zig");
+const lists = @import("heap/lists.zig");
 
-pub const pool_unit = layout.pool_unit;
-pub const cost = layout.cost;
-pub const sureRoom = layout.sureRoom;
-/// The bytes of small blocks and their headers one pool holds.
-pub const pool_room = layout.largest_small + layout.Block.header;
+const pool_unit = layout.pool_unit;
 const Block = layout.Block;
 const Pool = layout.Pool;
 const corrupt = layout.corrupt;
-const first_level_count = layout.first_level_count;
-const classOf = layout.classOf;
 const cut = lists.Free.cut;
-const holds = layout.holds;
-const largeLen = layout.largeLen;
-const largeOffset = layout.largeOffset;
 const kept_limit = layout.kept_limit;
 const largest_small = layout.largest_small;
 const pool_len = layout.pool_len;
-const searchSize = layout.searchSize;
-const sizeFor = layout.sizeFor;
 const unit = layout.unit;
+
+/// Only the owning allocator has the heap vtable. An allocator returned
+/// by lend shares the pointer but has no access to owner operations.
+pub fn owner(held: std.mem.Allocator) ?*Heap {
+    if (held.vtable != &Heap.vtable) return null;
+    return @ptrCast(@alignCast(held.ptr));
+}
+
+/// Install the header once the child has granted a pool. Both kinds
+/// enter the same list and get the same ownership check on release.
+pub fn linkPool(self: *Heap, memory: [*]u8, len: usize, alignment: usize) *Pool {
+    const pool: *Pool = @ptrCast(@alignCast(memory));
+    pool.* = .{ .next = self.pools, .prev = null, .len = len, .tag = self.tagOf(pool), .alignment = alignment };
+    if (self.pools) |next| next.prev = pool;
+    self.pools = pool;
+    return pool;
+}
 
 pub const Heap = struct {
     /// The empty pools a heap keeps whatever it has in use.
@@ -119,7 +125,7 @@ pub const Heap = struct {
     /// are not on, so a holder's free does not slow the owner's next call.
     shared: Shared align(layout.shared_line) = .{},
 
-    pub const Sharing = @import("heap_sharing.zig").Sharing;
+    pub const Sharing = @import("heap/sharing.zig").Sharing;
 
     const Shared = struct {
         /// Lent blocks their holders freed, until the owner takes them back.
@@ -178,14 +184,13 @@ pub const Heap = struct {
     /// place in a pool when `held` is a heap's allocator, and `len` for any
     /// other allocator.
     pub fn costOf(held: std.mem.Allocator, len: usize, alignment: Alignment) usize {
-        return if (held.vtable == &vtable) layout.cost(len, alignment) else len;
+        return if (owner(held) != null) layout.cost(len, alignment) else len;
     }
 
     /// Set the most the heap may hold, when `held` is a heap's allocator.
     /// A heap that holds more gives back what it does not use.
     pub fn setCeiling(held: std.mem.Allocator, ceiling: usize) void {
-        if (held.vtable != &vtable) return;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        const self = owner(held) orelse return;
         self.ceiling = ceiling;
         self.shed();
     }
@@ -194,21 +199,23 @@ pub const Heap = struct {
     /// says use fell for good, so the heap gives back the empty pools past
     /// `keep_least` now.
     pub fn settle(held: std.mem.Allocator) void {
-        if (held.vtable != &vtable) return;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        const self = owner(held) orelse return;
         self.takeBack();
-        self.peak = self.held - self.empty_bytes;
+        self.peak = self.inUse();
         self.shed();
+    }
+
+    fn inUse(self: *const Heap) usize {
+        return self.held - self.empty_bytes;
     }
 
     /// The bytes the pools in use hold, when `held` is a heap's allocator.
     /// The owner asks, and lent blocks their holders have freed are taken
     /// back first.
     pub fn holding(held: std.mem.Allocator) ?usize {
-        if (held.vtable != &vtable) return null;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        const self = owner(held) orelse return null;
         self.takeBack();
-        return self.held - self.empty_bytes;
+        return self.inUse();
     }
 
     /// Whether an allocation of `len` bytes has a place now: a free block
@@ -217,27 +224,25 @@ pub const Heap = struct {
     /// first, as an allocation takes them. Any other allocator has a place
     /// for everything.
     pub fn places(held: std.mem.Allocator, len: usize) bool {
-        if (held.vtable != &vtable) return true;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        const self = owner(held) orelse return true;
         self.takeBack();
-        const size = sizeFor(len) orelse return false;
+        const size = layout.sizeFor(len) orelse return false;
         if (layout.smallReach(size, unit)) |reach| {
             if (size < kept_limit and self.kept.bins[size / unit] != null) return true;
             if (self.free_blocks.find(reach) != null or self.empty_bytes != 0 or pool_unit <= self.ceiling -| self.held) return true;
             self.join(std.math.maxInt(usize));
             return self.free_blocks.find(reach) != null;
         }
-        const pool_bytes = largeLen(largeOffset(unit), size) orelse return false;
-        return layout.child.charge(pool_bytes) <= self.ceiling -| (self.held - self.empty_bytes);
+        const pool_bytes = layout.largeLen(layout.largeOffset(unit), size) orelse return false;
+        return layout.child.charge(pool_bytes) <= self.ceiling -| self.inUse();
     }
 
     /// Whether an allocation of `first` bytes and then one of `second`
     /// both have a place now. The first is allocated and freed to ask about
     /// the second, so one place is never counted for both.
     pub fn placesBoth(held: std.mem.Allocator, first: usize, second: usize) bool {
-        if (held.vtable != &vtable) return true;
+        const self = owner(held) orelse return true;
         const trial = held.rawAlloc(first, .of(usize), @returnAddress()) orelse return false;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
         defer self.freeBlock(Block.from(trial), first, .probe);
         return places(held, second);
     }
@@ -247,8 +252,7 @@ pub const Heap = struct {
     /// on. Its holder frees it once, on any thread, and may do so after the
     /// owner is done. Any other allocator is returned as it is.
     pub fn lend(held: std.mem.Allocator, memory: []u8) std.mem.Allocator {
-        if (held.vtable != &vtable) return held;
-        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        const self = owner(held) orelse return held;
         if (!self.owns(memory)) corrupt();
         Block.from(memory.ptr).tagged_size |= Block.lent_bit;
         self.sharing.add(&self.shared.holders);
@@ -261,7 +265,7 @@ pub const Heap = struct {
         const tagged = block.tagged();
         if (tagged & (Block.lent_bit | Block.free_bit) != Block.lent_bit) corrupt();
         if (tagged & Block.large_bit == 0) {
-            if (!holds(tagged & ~Block.flags, memory.len)) corrupt();
+            if (!layout.holds(tagged & ~Block.flags, memory.len)) corrupt();
         } else if (!large.spans(@ptrCast(@alignCast(block.before orelse corrupt())), block, memory.len)) corrupt();
         // The one bit of the header a holder writes marks the block given
         // back. A holder that frees it twice finds the bit set and stops
@@ -289,7 +293,7 @@ pub const Heap = struct {
     /// and its empty pools.
     pub fn trim(self: *Heap) void {
         self.takeBack();
-        self.peak = self.held - self.empty_bytes;
+        self.peak = self.inUse();
         while (self.returnEmpty()) {}
     }
 
@@ -306,7 +310,7 @@ pub const Heap = struct {
     /// whether they do. None is returned for a request that cannot fit.
     pub fn makeRoom(self: *Heap, bytes: usize) bool {
         self.takeBack();
-        if (bytes > self.ceiling -| (self.held - self.empty_bytes)) return false;
+        if (bytes > self.ceiling -| self.inUse()) return false;
         while (bytes > self.ceiling -| self.held and self.returnEmpty()) {}
         return bytes <= self.ceiling -| self.held;
     }
@@ -353,10 +357,10 @@ pub const Heap = struct {
 
     /// Count a block of a pool as in use.
     fn use(self: *Heap, block: *Block) void {
-        const pool = poolOf(block);
+        const pool = block.smallPool();
         if (pool.live == 0) {
             self.empty_bytes -= pool_unit;
-            self.peak = @max(self.peak, self.held - self.empty_bytes);
+            self.peak = @max(self.peak, self.inUse());
         }
         pool.live += 1;
     }
@@ -364,7 +368,7 @@ pub const Heap = struct {
     /// Count a large block that was taken or grew in the recent peak, and
     /// give back the empty pools it leaves the heap no claim to.
     pub fn rose(self: *Heap) void {
-        self.peak = @max(self.peak, self.held - self.empty_bytes);
+        self.peak = @max(self.peak, self.inUse());
         self.shed();
     }
 
@@ -392,7 +396,7 @@ pub const Heap = struct {
         self.frees += 1;
         if (self.frees < peak_frees) return;
         self.frees = 0;
-        self.peak = @max(self.peak -| pool_unit, self.held - self.empty_bytes);
+        self.peak = @max(self.peak -| pool_unit, self.inUse());
         self.shed();
     }
 
@@ -412,7 +416,7 @@ pub const Heap = struct {
             var prev: ?*Block = null;
             var block = head;
             while (block) |free_block| : (block = free_block.links().next) {
-                const class = classOf(free_block.size());
+                const class = layout.classOf(free_block.size());
                 if (!free_block.isFree() or free_block.links().prev != prev) return false;
                 if (class.first != first or class.second != second) return false;
                 prev = free_block;
@@ -458,10 +462,6 @@ pub const Heap = struct {
         return free_blocks == listed and empty_bytes == self.empty_bytes;
     }
 
-    fn poolOf(block: *Block) *Pool {
-        return @ptrFromInt(@intFromPtr(block) & ~(pool_unit - 1));
-    }
-
     pub fn tagOf(self: *const Heap, pool: *const Pool) usize {
         return self.key ^ @intFromPtr(pool);
     }
@@ -474,18 +474,18 @@ pub const Heap = struct {
         // An unsplittable tail can put a trial block in a larger cache
         // bin. Leave it searchable or the first real allocation may take
         // the only block that could serve the second.
-        self.freeSmall(pool, block, mode == .release or block.size() == sizeFor(len.?).?);
+        self.freeSmall(pool, block, mode == .release or block.size() == layout.sizeFor(len.?).?);
     }
 
     /// The pool of a small block in use, or null when the block is not one
     /// this heap would free: its pool is not this heap's, it is free or
     /// lent, it is not `len` bytes, or it disagrees with a block beside it.
     fn smallPool(self: *const Heap, block: *Block, len: ?usize) ?*Pool {
-        const pool = poolOf(block);
+        const pool = block.smallPool();
         if (pool.tag != self.tagOf(pool)) return null;
         const size = block.tagged();
         if (size & Block.flags != 0 or size > largest_small) return null;
-        if (len) |said| if (!holds(size, said)) return null;
+        if (len) |said| if (!layout.holds(size, said)) return null;
         const first = @intFromPtr(pool.first());
         if (@intFromPtr(block) < first or @intFromPtr(block) + Block.header + size >= @intFromPtr(pool) + pool_len) return null;
         if (block.after().before != block) return null;
@@ -498,14 +498,6 @@ pub const Heap = struct {
     pub fn listsPool(self: *const Heap, pool: *const Pool) bool {
         if (pool.next) |next| if (next.prev != pool) return false;
         return if (pool.prev) |prev| prev.next == pool else self.pools == pool;
-    }
-
-    pub fn link(self: *Heap, pool: *Pool) void {
-        pool.tag = self.tagOf(pool);
-        pool.prev = null;
-        pool.next = self.pools;
-        if (self.pools) |next| next.prev = pool;
-        self.pools = pool;
     }
 
     fn unlink(self: *Heap, pool: *Pool) *Pool {
@@ -525,10 +517,7 @@ pub const Heap = struct {
             const memory = self.child.rawAlloc(pool_len, layout.poolAlignment(self.child, pool_unit).?, @returnAddress()) orelse return false;
             self.held += pool_unit;
             self.empty_bytes += pool_unit;
-            const fresh: *Pool = @ptrCast(@alignCast(memory));
-            fresh.* = .{ .next = null, .prev = null, .len = pool_len, .tag = 0, .alignment = pool_unit };
-            self.link(fresh);
-            break :taken fresh;
+            break :taken linkPool(self, memory, pool_len, pool_unit);
         };
         self.listEmpty(pool);
         const block = pool.first();
@@ -558,7 +547,7 @@ pub const Heap = struct {
 
     fn alloc(context: *anyopaque, len: usize, alignment: Alignment, _: usize) ?[*]u8 {
         const self: *Heap = @ptrCast(@alignCast(context));
-        const size = sizeFor(len) orelse return null;
+        const size = layout.sizeFor(len) orelse return null;
         const aligned_to = alignment.toByteUnits();
         if (size < kept_limit and aligned_to <= unit) {
             if (self.kept.take(size)) |kept_block| {
@@ -600,7 +589,7 @@ pub const Heap = struct {
 
     fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, _: usize) bool {
         const self: *Heap = @ptrCast(@alignCast(context));
-        const size = sizeFor(new_len) orelse return false;
+        const size = layout.sizeFor(new_len) orelse return false;
         const block = Block.from(memory.ptr);
         if (block.isLarge()) return large.resize(self, block, memory.len, size, false) != null;
         _ = self.smallPool(block, memory.len) orelse corrupt();
@@ -636,7 +625,7 @@ pub const Heap = struct {
         const self: *Heap = @ptrCast(@alignCast(context));
         const block = Block.from(memory.ptr);
         if (!block.isLarge()) return if (resize(context, memory, alignment, new_len, return_address)) memory.ptr else null;
-        return large.resize(self, block, memory.len, sizeFor(new_len) orelse return null, true);
+        return large.resize(self, block, memory.len, layout.sizeFor(new_len) orelse return null, true);
     }
 
     fn free(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {

@@ -27,10 +27,7 @@ const inline_uniqueness_stack_cap = 8;
 
 /// The record the inbound argument walk hands to apply: every far mention the
 /// message introduces, plus the distinct-new tally the import cap is enforced
-/// against. One walk serves both consumers, so an inbound deliver/resolve's
-/// argument bytes are walked once here and never re-walked by apply
-/// (`applyRecvShared` consumes `mentions` instead of traversing the borrowed
-/// view again).
+/// against. Apply consumes `mentions` without walking the arguments again.
 ///
 /// The import cap must hold at *validate* time: apply commits the answer row
 /// before it installs imports, so an `ImportCapExceeded` first discovered in

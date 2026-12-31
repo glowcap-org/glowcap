@@ -39,7 +39,8 @@ fn expectRecv(backend: *Backend, fd: Backend.Fd, user_data: u64, expected: []con
 
 test "inproc completion: dial, bounded transfer both ways, backpressure, and end of stream" {
     const allocator = std.testing.allocator;
-    var exchange = Exchange.init(allocator);
+    var traffic = std.testing.FailingAllocator.init(allocator, .{});
+    var exchange = Exchange.init(traffic.allocator());
     defer exchange.deinit();
     exchange.ring_bytes = ring_bytes;
     var server = try Backend.init(allocator, .{ .exchange = &exchange }, 32, 4, 64);
@@ -48,18 +49,22 @@ test "inproc completion: dial, bounded transfer both ways, backpressure, and end
     defer client.deinit();
 
     const listen = try server.openListener(.{ .inproc = "alpha" });
+    const listening = traffic.allocated_bytes - traffic.freed_bytes;
     // The exchange has delivered the first end when its descriptor map refuses it.
+    server.fds.next = completion.AdapterNamespace(net.Backend).max_fd_id;
     var refusing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 0 });
     server.conns.allocator = refusing.allocator();
     try server.submitAccept(80, listen);
     const refused_fd = try client.startDial(81, .{ .inproc = "alpha" });
     try std.testing.expectEqual(@as(i32, 0), (try pollOne(&client, 81)).result);
+    client.closeFd(refused_fd);
     const refused = try pollOne(&server, 80);
     server.conns.allocator = allocator;
     try std.testing.expect(refused.failure_origin == .retired_arrival);
     try std.testing.expectEqual(error.OutOfMemory, refused.failure.?);
-    client.closeFd(refused_fd);
+    try std.testing.expectEqual(listening, traffic.allocated_bytes - traffic.freed_bytes);
 
+    // The refused accept must have left the last descriptor available.
     try server.submitAccept(1, listen);
     const client_fd = try client.startDial(2, .{ .inproc = "alpha" });
     try std.testing.expectEqual(@as(i32, 0), (try pollOne(&client, 2)).result);
@@ -96,7 +101,10 @@ test "inproc completion: a dial to a designator nobody serves is refused" {
     defer exchange.deinit();
     var client = try Backend.init(allocator, .{ .exchange = &exchange }, 32, 4, 64);
     defer client.deinit();
+    const last = completion.AdapterNamespace(net.Backend).max_fd_id;
+    client.fds.next = last;
     try std.testing.expectError(error.ConnectionRefused, client.startDial(1, .{ .inproc = "nobody" }));
+    try std.testing.expectEqual(last, client.fds.next);
 }
 
 /// A nudge counted under a link lock and sent after a delay, as a writer
@@ -163,6 +171,29 @@ fn connectOne(server: anytype, peer: anytype, listen: anytype, designator: []con
     const remote = try peer.startDial(2, .{ .inproc = designator });
     try std.testing.expectEqual(@as(i32, 0), (try pollOne(peer, 2)).result);
     return .{ .local = (try pollOne(server, 1)).accepted_fd.?, .remote = remote };
+}
+
+test "inproc completion: the exchange pays for both rings until the last end closes" {
+    const allocator = std.testing.allocator;
+    var traffic = std.testing.FailingAllocator.init(allocator, .{});
+    {
+        var exchange = Exchange.init(traffic.allocator());
+        defer exchange.deinit();
+        var server = try Backend.init(allocator, .{ .exchange = &exchange }, 32, 4, 64);
+        defer server.deinit();
+        var client = try Backend.init(allocator, .{ .exchange = &exchange }, 32, 4, 64);
+        defer client.deinit();
+        const listen = try server.openListener(.{ .inproc = "local" });
+        const first = try connectOne(&server, &client, listen, "local");
+        server.closeFd(first.local);
+        client.closeFd(first.remote);
+        const second = try connectOne(&server, &client, listen, "local");
+        client.closeFd(second.remote);
+        server.closeFd(second.local);
+        // Leave the last pair to backend teardown.
+        _ = try connectOne(&server, &client, listen, "local");
+    }
+    try std.testing.expectEqual(traffic.allocated_bytes, traffic.freed_bytes);
 }
 
 fn expectWakeAfterConsumed(comptime Platform: type) !void {

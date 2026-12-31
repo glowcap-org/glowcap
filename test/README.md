@@ -24,7 +24,7 @@ behavior exercised on each wire profile.
 | [Notation](codec/syrup/notation_laws/LAWS.bend) | Framing composes across continuations. The [canonical ordering model](codec/syrup/notation_laws/order.bend) compares adjacent and all-pairs checks on encoded spans. | [Syrup decoding](codec/syrup/decode_test.zig) |
 | [Handoff](engine/handoff_laws/LAWS.bend) | Both authorizations, session binding and freshness govern a gift. Deposit and claim can arrive in either order. | [Handoff](session/handoff_test.zig) and [gift order](driver/core_host/gift_order_test.zig) |
 | [Pipelining](session/forward_laws/LAWS.bend) | Queue transfers conserve every occurrence across arbitrary chains. A terminal outcome owns later work. | [Remote forwarding](engine/peer/pipeline_remote_forward_test.zig) and [failure](engine/peer/pipeline_undeliverable_test.zig) |
-| [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Prepared GC](session/gc_prepared_test.zig) |
+| [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Answer release](session/answer_notification_test.zig) |
 
 ### Rooms bot management
 
@@ -161,6 +161,11 @@ retry, another drain cannot spend that delay. The
 [writer](../bindings/proofs/memory_wait/WRITER.bend) must register before
 it reads the clock because that very call can deliver the FLUSH it needs.
 
+The [Rust transport tests](../bindings/rust/src/session_tests/pressure_close.rs)
+exercise the handoff after a pressure abort. Once the last write has
+flushed, the writer must be able to reclaim a parked reader even if the
+peer stays silent. A peer that keeps sending cannot extend the deadline.
+
 ### Binding secondary failures
 
 Cleanup preserves the primary error and retains the earliest eligible
@@ -228,7 +233,12 @@ A route must reach the right
 incarnation within the hop budget. A stale intermediate link cannot deliver
 to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
-[Answer laws](session/answer_laws/LAWS.bend)
+
+The [answer laws](session/answer_laws/LAWS.bend) also cover how the collector
+divides work between the answer table and its queue. The
+[projection test](session/answers_slot_test.zig) checks which promises survive
+for all 512 ways to link three promises to one another or a terminal value
+and give any subset of them outside owners.
 
 ### Loam collection schedule
 
@@ -285,10 +295,11 @@ check node assignment and the bounds on fresh exports.
 
 ### Handle generations
 
-Within one owner’s row, a freed generation stays stale through any number
-of reuses. Bend checks advancement and retirement. The Zig test exercises
-ordinary reuse and the final two generations.
-[Generation law](foundation/handle_generation_laws/LAWS.bend)
+The [handle laws](foundation/handle_generation_laws/LAWS.bend) show why
+reusing a slot can’t wake its new occupant and why retries wait for the
+next pass. The [Zig tests](foundation/handle_table_test.zig) cover the
+final two generations and all 4,096 combinations of replacement and retry
+across six registrations.
 
 ### Pressure limiter
 
@@ -499,7 +510,14 @@ Sessions that wait for memory are offered room in one pass that starts at
 the turn. Bend proves that the pass offers every session once, and that the
 session offered first is the last one the next pass offers. Zig reads the
 order of four sessions from the Host's flush actions.
-[Memory turn laws](driver/memory_turn_laws/LAWS.bend)
+
+At expiry the Host can skip sessions with no work left. The
+[memory turn laws](driver/memory_turn_laws/LAWS.bend) compare that walk
+with a full pass. Both must visit the same sessions in the same order for
+each job, checking waits, tracking queued output and reclaiming buffers.
+A session can need all three. Zig checks the actual iterator against the
+history of refusals and retries. Choosing a session to close still takes
+every live session into account.
 
 A session waits for memory when the Host's limit refuses its input, the
 buffer its transport reads into, or the buffer for its next sealed frame.
@@ -528,8 +546,9 @@ in order. A release needs no room for a reply.
 The [wait laws](driver/memory_wait_laws/LAWS.bend) cover the retry order.
 The [final decision](driver/memory_wait_laws/FINAL.bend) depends on which
 waits survive that retry. If the last one clears, nobody closes on that
-deadline. Zig checks that when the last writer succeeds, the Host still
-finds a reader waiting in an earlier slot.
+deadline. Zig replays a read buffer arriving between expiry and the next
+action, both alone and with other input still waiting. If the last writer
+succeeds, the Host must still find a reader waiting in an earlier slot.
 
 The [history laws](driver/memory_wait_laws/HISTORY.bend) follow every
 finite sequence of callbacks, clock readings, drains and releases over
@@ -579,6 +598,9 @@ comparison on identifiers that differ at the first and last bytes.
 Only the next sequence can start a new operation before exhaustion.
 Eviction moves the floor and shifts the surviving receipt indices. Bend
 checks those rules. Zig checks the exact receipt for each retained sequence.
+The [mutation test](loam/access/mutation_test.zig) disconnects a caller at
+four points from submission to reply. Whether the first write reached the
+store or not, recovery and two retries together must leave one committed edit.
 [Retry laws](loam/access/retry_laws/LAWS.bend)
 
 ## Pressure histories

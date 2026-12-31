@@ -41,6 +41,7 @@ pub const symbols = [_]shared.symbols.Symbol{
     .{ .name = "glowcap_loam_store_size", .out_params = &.{ 1, 2, 3, 4 } },
     .{ .name = "glowcap_loam_store_least_capacity", .out_params = &.{1} },
     .{ .name = "glowcap_loam_store_report_size" },
+    .{ .name = "glowcap_loam_store_measure_needed", .out_params = &.{2} },
     .{ .name = "glowcap_loam_work_kind", .out_params = &.{1} },
     .{ .name = "glowcap_loam_work_plan" },
     .{ .name = "glowcap_loam_work_finish" },

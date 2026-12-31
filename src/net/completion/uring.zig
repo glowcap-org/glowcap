@@ -627,11 +627,8 @@ pub const Backend = struct {
         _ = linux.close(fd);
     }
 
-    /// Unblock an armed recv so `Loop.closeAndDrain` does not wait on a quiet peer.
-    pub fn shutdownFd(self: *Backend, fd: Fd) void {
-        _ = self;
-        _ = linux.shutdown(fd, linux.SHUT.RDWR);
-    }
+    pub const finishWrites = socket_tcp.Shutdown(tcp_os, Backend).finishWrites;
+    pub const shutdownFd = socket_tcp.Shutdown(tcp_os, Backend).shutdownFd;
 };
 
 /// Narrow test seam for the backend internals the tests drive. Empty in every

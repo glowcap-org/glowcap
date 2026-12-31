@@ -24,6 +24,7 @@ class _Owner:
         self.gate: asyncio.Event | None = None
         self.events: list[str] = []
         self.tasks: list[asyncio.Task[None]] = []
+        self.closed_after_flush: list[bool] = []
 
     async def flush_outbound(self) -> None:
         self.events.append("flush")
@@ -33,8 +34,9 @@ class _Owner:
             self.events.append("retired")
             raise self.failure
 
-    def close_transport(self) -> None:
+    def close_transport(self, *, after_flush: bool = False) -> None:
         self.events.append("close_transport")
+        self.closed_after_flush.append(after_flush)
 
     def _finish_close(self, result: int) -> None:
         self.events.append(f"finish_close {result}")
@@ -573,6 +575,7 @@ class SessionWriterTest(unittest.TestCase):
             owner.gate.set()
             await outbound.exited()
             self.assertEqual(owner.events, ["flush", "flush", "close_transport", "finish_close 0"])
+            self.assertEqual(owner.closed_after_flush, [True])
 
         asyncio.run(run())
 
@@ -584,6 +587,7 @@ class SessionWriterTest(unittest.TestCase):
             await outbound.exited()
             outbound.close_after_flush(5)
             self.assertEqual(owner.events, ["flush", "retired", "close_transport", "finish_close 5"])
+            self.assertEqual(owner.closed_after_flush, [False])
 
         asyncio.run(run())
 

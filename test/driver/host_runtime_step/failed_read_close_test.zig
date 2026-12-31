@@ -69,7 +69,7 @@ fn expectClosed(rig: *Rig, cause: ?anyerror, consequence: ?[]const u8) !void {
 fn awaitAnswer(rig: *Rig) !void {
     _ = try rig.runtime.core.fetch(rig.session, "treasure");
     for (0..4) |_| _ = try rig.step();
-    try std.testing.expect(rig.wire().link.pending == null and !rig.session.owesOutput());
+    try std.testing.expect(rig.wire().link.output == .idle and !rig.session.owesOutput());
 }
 
 test "a read that fails under a finish with nothing left to send ends the session clean" {
@@ -99,7 +99,7 @@ test "a read that fails under a finish loses the output still queued, which is i
         rig.resident.write_open = false;
         _ = try rig.runtime.core.fetch(rig.session, "treasure");
         for (0..4) |_| _ = try rig.step();
-        try std.testing.expect(rig.wire().link.pending != null);
+        try std.testing.expect(rig.wire().link.output == .pending);
         try beginClose(rig, scope, .{ .finish = .unbounded });
         for (0..4) |_| _ = try rig.step();
         try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
@@ -117,7 +117,7 @@ test "a stream cut inside a frame under a finish ends the session as a whole str
         rig.resident.write_open = written;
         _ = try rig.runtime.core.fetch(rig.session, "treasure");
         for (0..4) |_| _ = try rig.step();
-        try std.testing.expectEqual(written, rig.wire().link.pending == null);
+        try std.testing.expectEqual(written, rig.wire().link.output == .idle);
         try beginClose(rig, scope, .{ .finish = .unbounded });
         for (0..4) |_| _ = try rig.step();
         try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);

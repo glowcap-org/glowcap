@@ -4,26 +4,20 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
 
 const driver = glowcap.driver;
 const Wait = driver.core.HostSession.Wait;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
-const model = glowcap.ocapn.model;
-const openWidgetPair = @import("vow/widget_pair.zig").open;
-const sealed_pair = @import("../../support/sealed_pair.zig");
+const openWidgetPair = @import("../vow/widget_pair.zig").open;
+const sealed_pair = @import("../../../support/sealed_pair.zig");
 
 const patience_ms: i64 = driver.core.transport_close_ms;
 
-fn options() Host.Options {
-    var set = Host.Options.init(.unchecked, harness.frame_cap);
-    set.captp_version = .next;
-    set.features = model.FeatureSet.full().forCaptpVersion(.next);
-    return set;
-}
+const options = harness.nextRouteOptions;
 
 test "a wait that ran out as room came back ends no one when the Host refuses again" {
     const allocator = std.testing.allocator;
@@ -138,11 +132,7 @@ test "a call the Host began with room is read at the next offer once it fits, th
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(pair.a, "nothing");
-        while (try pair.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, pair.a, &read);
         const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
         try std.testing.expect(first < read.items.len);
 
@@ -194,11 +184,7 @@ test "held input its embedder resumed leaves no wait behind" {
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(pair.a, "nothing");
-        while (try pair.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, pair.a, &read);
         const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
 
         // The Host keeps a call it began with room, and measures its wait.
@@ -249,15 +235,7 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         const kept = try sealed_pair.openSealedPair(allocator, &a, seed_a, &server, seed_b, null, null);
 
         // One partner's unread answers fill the server.
-        for (0..60) |_| {
-            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
-            while (try client.nextAction()) |_| {}
-            while (try opened.pair.a.takeOutbound()) |taken| {
-                var call = taken;
-                defer call.deinit();
-                try server.feed(opened.pair.b, call.view());
-            }
-        }
+        try fixture.flood(opened, 60);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(kept.b));
 
@@ -267,11 +245,7 @@ test "input the Host holds itself keeps its wait when another session is ended" 
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(kept.a, "nothing");
-        while (try kept.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, kept.a, &read);
         const full = limit.allocated() + fixture.band;
         try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + fixture.band });
         try server.feedBytes(kept.b, read.items);
@@ -490,15 +464,7 @@ test "no session is ended when input the Host holds can be read as its wait runs
         const kept = try sealed_pair.openSealedPair(allocator, &a, seed_a, &server, seed_b, null, null);
 
         // One partner's unread answers fill the server.
-        for (0..60) |_| {
-            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
-            while (try client.nextAction()) |_| {}
-            while (try opened.pair.a.takeOutbound()) |taken| {
-                var call = taken;
-                defer call.deinit();
-                try server.feed(opened.pair.b, call.view());
-            }
-        }
+        try fixture.flood(opened, 60);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(kept.b));
 
@@ -508,11 +474,7 @@ test "no session is ended when input the Host holds can be read as its wait runs
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(kept.a, "nothing");
-        while (try kept.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, kept.a, &read);
         try server.setMemorySessionFloor(1 << 30);
         const full = limit.allocated() + 2048;
         try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + fixture.band });
@@ -556,15 +518,7 @@ test "input refused late in a wait that runs out joins the next one" {
         const kept = try sealed_pair.openSealedPair(allocator, &a, seed_a, &server, seed_b, null, null);
 
         // One partner's unread answers fill the server.
-        for (0..60) |_| {
-            _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
-            while (try client.nextAction()) |_| {}
-            while (try opened.pair.a.takeOutbound()) |taken| {
-                var call = taken;
-                defer call.deinit();
-                try server.feed(opened.pair.b, call.view());
-            }
-        }
+        try fixture.flood(opened, 60);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(kept.b));
 
@@ -574,11 +528,7 @@ test "input refused late in a wait that runs out joins the next one" {
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(kept.a, "nothing");
-        while (try kept.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, kept.a, &read);
         try server.setMemorySessionFloor(1 << 30);
         const full = limit.allocated() + 2048;
         try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full + fixture.band });

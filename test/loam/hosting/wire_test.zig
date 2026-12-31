@@ -366,7 +366,7 @@ test "loam publication retirement completion survives host close admission" {
             // behind fixture teardown's busy guard.
             fixture.host.lifecycle = .active;
             if (fixture.attached.writing != null) fixture.attached.completeWrite(slot.request.write.ticket, slot.result.?.land().write) catch unreachable;
-            if (slot.active and slot.completed) worker.release(slot) catch unreachable;
+            if (slot.active() and slot.completed) worker.release(slot) catch unreachable;
             if (fixture.attached.hasPendingWork()) fixture.drain() catch unreachable;
         }
         fixture.host.beginClose(if (cancel) .cancel else .{ .finish = .unbounded }, 0);

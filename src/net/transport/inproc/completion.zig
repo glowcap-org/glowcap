@@ -97,7 +97,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         accept_ud: ?u64 = null,
         ready: completion.ReadyQueue = .{},
         wake_armed: bool = false,
-        next_id: u32 = 1,
+        fds: Namespace.FdIssuer = .{},
         buffer_pool: completion.BufferPool,
 
         pub fn init(
@@ -137,7 +137,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         pub fn deinit(self: *Self) void {
             self.stopListening();
             var it = self.conns.valueIterator();
-            while (it.next()) |entry| entry.end.release(self.allocator);
+            while (it.next()) |entry| self.exchange.?.release(entry.end);
             self.conns.deinit();
             self.platform.deinit();
             self.sink.destroy(self.allocator);
@@ -248,9 +248,8 @@ pub fn CompletionBackend(comptime Platform: type) type {
             try self.ready.reserve(self.allocator, 1);
             errdefer self.ready.release(1);
             const fd = try self.reserveFd();
-            try self.conns.ensureUnusedCapacity(1);
             const end = try exchange.connect(designator, self.sink, Namespace.fdId(fd));
-            self.conns.putAssumeCapacity(fd, .{ .end = end, .pending = .{} });
+            self.publish(fd, end);
             self.ready.appendReserved(.{ .user_data = user_data, .result = 0 });
             return fd;
         }
@@ -300,6 +299,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             if (!Namespace.ownsFd(fd)) self.platform.shutdownFd(fd);
         }
 
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (Namespace.ownsFd(fd)) return false;
+            if (@hasDecl(Platform, "finishWrites")) return self.platform.finishWrites(fd);
+            return false;
+        }
+
         pub fn submitClose(self: *Self, user_data: u64, fd: Fd) !void {
             if (!Namespace.ownsFd(fd)) return self.platform.submitClose(user_data, fd);
             // Pending operations already own their seats; reserve the close's.
@@ -339,7 +344,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const removed = self.conns.fetchRemove(fd) orelse return;
             const pending = removed.value.pending;
             self.ready.release(@as(usize, @intFromBool(pending.read_ud != null)) + @intFromBool(pending.write_ud != null));
-            removed.value.end.release(self.allocator);
+            self.exchange.?.release(removed.value.end);
         }
 
         pub fn recycleBorrowed(self: *Self, comp: completion.Completion) void {
@@ -364,12 +369,13 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// every pass settles the ends with news whether or not a nudge came.
         fn collect(self: *Self, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (self.idle()) return completion.passThrough(&self.platform, out, wait_ms);
+            errdefer self.sink.look();
             try self.sink.wake_failure.check();
             try self.armWake();
-            const owed = self.ready.drain(out);
-            const room = out[owed..];
+            const batch = self.ready.begin(out);
+            const room = batch.room(out.len);
             const count = if (wait_ms) |timeout_ms| blk: {
-                const wait = if (owed > 0) 0 else timeout_ms;
+                const wait = if (self.ready.len() != 0) 0 else timeout_ms;
                 if (wait != 0) self.sink.park();
                 break :blk try self.platform.poll(room, wait);
             } else try self.platform.peek(room);
@@ -378,7 +384,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             // Every record the harvest publishes sits on a seat its row
             // reserved, so the pass needs no room of its own.
             self.harvest();
-            return owed + kept + self.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. The wake read is the one completion
@@ -435,7 +441,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const end = listener.take() orelse return;
             self.accept_ud = null;
             const fd = self.bindAccepted(end) catch |err| {
-                end.release(self.allocator);
+                self.exchange.?.release(end);
                 self.ready.appendReserved(.{ .user_data = ud, .result = -1, .failure = err, .failure_origin = .retired_arrival });
                 return;
             };
@@ -444,9 +450,8 @@ pub fn CompletionBackend(comptime Platform: type) type {
 
         fn bindAccepted(self: *Self, end: *End) !Fd {
             const fd = try self.reserveFd();
-            try self.conns.ensureUnusedCapacity(1);
             end.bind(self.sink, Namespace.fdId(fd));
-            self.conns.putAssumeCapacity(fd, .{ .end = end, .pending = .{} });
+            self.publish(fd, end);
             return fd;
         }
 
@@ -458,10 +463,16 @@ pub fn CompletionBackend(comptime Platform: type) type {
         }
 
         fn reserveFd(self: *Self) !Fd {
-            if (self.next_id == 0 or self.next_id > Namespace.max_fd_id) return error.OutOfFds;
-            const id = self.next_id;
-            self.next_id += 1;
-            return Namespace.fdFromId(id);
+            const fd = try self.fds.peek();
+            try self.conns.ensureUnusedCapacity(1);
+            return fd;
+        }
+
+        // A refused dial or accept never published an id. Spend it only
+        // when the end has a row and no further work can fail.
+        fn publish(self: *Self, fd: Fd, end: *End) void {
+            self.conns.putAssumeCapacity(fd, .{ .end = end, .pending = .{} });
+            self.fds.commit(fd);
         }
     };
 }

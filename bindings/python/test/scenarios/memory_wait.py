@@ -12,21 +12,6 @@ from held_channel import accept, dial, held_pair, retire, turns
 from .transport_ends import raised, with_pair
 
 
-def _least_limit(server: Host) -> int:
-    """Give the server the least memory limit it accepts, and return it."""
-    low = server.memory_allocated()
-    high = low + (1 << 30)
-    while low < high:
-        middle = (low + high) // 2
-        try:
-            server.set_memory_limit(middle)
-            high = middle
-        except GlowcapError:
-            low = middle + 1
-    server.set_memory_limit(low)
-    return low
-
-
 async def run_floor() -> None:
     """A floor set while a call waits lets the Host read that call, with the
     limit still refusing new work."""
@@ -41,7 +26,7 @@ async def run_floor() -> None:
         # larger by what the server holds refuses new work from exactly that
         # much, and has room under it for one call.
         held = server.memory_allocated()
-        server.set_memory_limit(_least_limit(server) + held - 1)
+        server.set_memory_limit(server.least_memory_limit() + held - 1)
         with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5):
             asking = asyncio.ensure_future(dialed.fetch("echo"))
             done, _ = await asyncio.wait({asking}, timeout=0.1)
@@ -83,7 +68,7 @@ async def run() -> None:
     pending: list[asyncio.Future] = [accepted.serve(), dialed.serve()]
     try:
         await turns()
-        _least_limit(server)
+        server.set_memory_limit(server.least_memory_limit())
         server.set_memory_patience(60_000)
         began = asyncio.get_running_loop().time()
         # Neither the initial patience nor the I/O retry can satisfy

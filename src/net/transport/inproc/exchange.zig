@@ -1,10 +1,9 @@
 //! The in-process switchboard behind the `inproc` completion adapter.
 //!
 //! An `Exchange` maps designators to listeners. A dial hands the listener one
-//! `Link`: a single allocation holding a bounded ring per direction, so a
-//! writer that outruns its reader sees would-block rather than growing a
-//! buffer. The rings are this transport's only buffers, the in-process
-//! counterpart of a socket's kernel buffers.
+//! `Link` with two bounded rings sharing one buffer. A writer that outruns
+//! its reader sees would-block. The rings serve the same purpose as a
+//! socket's kernel buffers.
 //!
 //! Each backend owns a `Sink`: an intrusive queue of its link ends with news
 //! and a wake channel its platform backend polls. Signaling an end links it
@@ -25,6 +24,7 @@
 //! it has not reaped nudges itself.
 
 const std = @import("std");
+const foundation = @import("foundation");
 
 const completion = @import("../../completion/loop.zig");
 const wake_channel = @import("../../wake_channel.zig");
@@ -80,10 +80,26 @@ pub const Exchange = struct {
         sink.lock.unlock();
         while (link) |item| {
             link = item.accept_next;
-            item.ends[1].release(self.allocator);
+            self.release(&item.ends[1]);
         }
         self.allocator.free(listener.designator);
         self.allocator.destroy(listener);
+    }
+
+    /// Either backend can close last. Only the exchange owns the link
+    /// and ring storage, even when accept fails before binding a row.
+    pub fn release(self: *Exchange, end: *End) void {
+        const link = end.link;
+        link.lock.lock();
+        if (end.sink) |sink| sink.forget(end);
+        end.closed = true;
+        end.sink = null;
+        const wake = end.peer().queueNews();
+        link.refs -= 1;
+        const last = link.refs == 0;
+        link.lock.unlock();
+        if (wake) |sink| sink.nudgeQueued();
+        if (last) link.destroy(self.allocator);
     }
 
     /// Dial `designator` from `sink`, whose connection row is `row`. The
@@ -151,7 +167,7 @@ const Ring = struct {
 
     fn write(self: *Ring, bytes: []const u8) usize {
         const n = @min(bytes.len, self.buf.len - self.len);
-        const start = (self.head + self.len) % self.buf.len;
+        const start = foundation.ringIndex(self.head, self.len, self.buf.len);
         const first = @min(n, self.buf.len - start);
         @memcpy(self.buf[start..][0..first], bytes[0..first]);
         @memcpy(self.buf[0 .. n - first], bytes[first..n]);
@@ -164,7 +180,7 @@ const Ring = struct {
         const first = @min(n, self.buf.len - self.head);
         @memcpy(out[0..first], self.buf[self.head..][0..first]);
         @memcpy(out[first..n], self.buf[0 .. n - first]);
-        self.head = (self.head + n) % self.buf.len;
+        self.head = foundation.ringIndex(self.head, n, self.buf.len);
         self.len -= n;
         return n;
     }
@@ -240,22 +256,6 @@ pub const End = struct {
         const sink = self.sink orelse return null;
         return if (sink.enqueue(self)) sink else null;
     }
-
-    /// Close this end, leave its owner's queue, and tell its peer. The link is
-    /// freed with its second end.
-    pub fn release(self: *End, allocator: std.mem.Allocator) void {
-        const link = self.link;
-        link.lock.lock();
-        if (self.sink) |sink| sink.forget(self);
-        self.closed = true;
-        self.sink = null;
-        const wake = self.peer().queueNews();
-        link.refs -= 1;
-        const last = link.refs == 0;
-        link.lock.unlock();
-        if (wake) |sink| sink.nudgeQueued();
-        if (last) link.destroy(allocator);
-    }
 };
 
 const Link = struct {
@@ -268,8 +268,7 @@ const Link = struct {
     storage: []u8,
 
     fn create(allocator: std.mem.Allocator, ring_bytes: usize) !*Link {
-        // The rings index modulo their length, so an empty ring is refused
-        // here rather than dividing by zero on the first write.
+        // Both directions need a valid cursor even when no bytes are queued.
         if (ring_bytes == 0) return error.InvalidRingBytes;
         const storage = try allocator.alloc(u8, try std.math.mul(usize, ring_bytes, 2));
         errdefer allocator.free(storage);

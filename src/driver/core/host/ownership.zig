@@ -17,7 +17,7 @@ const enliven = @import("../enliven.zig");
 const capability_promise = @import("../capability_promise.zig");
 const action = @import("action.zig");
 const admission = @import("admission.zig");
-const frame_room = @import("frame_room.zig");
+const memory_limits = @import("memory/limits.zig");
 const host_close = @import("close.zig");
 const host_pump = @import("pump.zig");
 
@@ -41,7 +41,7 @@ pub fn checkRuntimeAdoption(self: *const Host) RuntimeAdoptionError!void {
     try admission.checkOwnerIfClaimed(self);
     if (self.callback_latch.isHeld()) return error.ReenteredHost;
     if (self.lifecyclePhase() != .active) return error.HostClosing;
-    if (self.sessions.count() != 0 or self.last_action != null or self.retry_last_action or
+    if (self.sessions.count() != 0 or self.borrowed_action != .empty or
         self.node.hasInFlightDialEffect())
         return error.HostNotQuiescent;
 }
@@ -83,7 +83,7 @@ pub fn initLimited(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
-    if (!frame_room.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    if (!memory_limits.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
     return construct(memory.allocator(), memory, seed, session_seed_root, opts);
 }
 
@@ -145,6 +145,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     // capability rows, and every shell stays readable until the Vat is gone.
     var shells = self.sessions;
     self.sessions = .empty;
+    self.notices = .{};
     var retire_it = shells.valueIterator();
     while (retire_it.next()) |session| {
         self.traceClose(session.*);
@@ -179,7 +180,10 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     var transport_it = self.transport_profiles.keyIterator();
     while (transport_it.next()) |transport| self.allocator.free(@constCast(transport.*));
     self.transport_profiles.deinit(self.allocator);
-    if (self.last_action) |last| action.freeStorage(self.allocator, last);
+    switch (self.borrowed_action) {
+        .empty => {},
+        .delivered, .retry => |last| action.freeStorage(self.allocator, last),
+    }
     for (self.actions.unpopped()) |queued| action.freeStorage(self.allocator, queued);
     self.actions.deinit(self.allocator);
     // Far rows retired through the break above. Local rows remain after the
@@ -199,8 +203,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     }
     self.vows.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
-    self.memory_state.retries.deinit(self.allocator);
-    self.memory_state.observed.deinit(self.allocator);
+    self.memory_state.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

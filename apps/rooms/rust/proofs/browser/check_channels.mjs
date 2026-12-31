@@ -198,7 +198,8 @@ export async function checkChannels(
 				await gather(second);
 				await first.setRemoteDescription(second.localDescription);
 				const right = await received;
-				await binding.rooms_browser_rtc_contract(left, right);
+				const report = await binding.rooms_browser_rtc_contract(left, right);
+				console.log(`Browser Host memory recovery over RTCDataChannel: ${report}`);
 				for (const channel of [left, right]) {
 					if (
 						channel.readyState !== "closed" || channel.onmessage !== null || channel.onclose !== null ||
@@ -274,7 +275,13 @@ async function relayContract({ base }) {
 		};
 		try {
 			const origin = base.replace(/^http/, "ws");
-			await binding.rooms_browser_relay_contract(`${origin}/relay`, `${origin}/register`, profile, ready);
+			const report = await binding.rooms_browser_relay_contract(
+				`${origin}/relay`,
+				`${origin}/register`,
+				profile,
+				ready,
+			);
+			console.log(`Browser Host memory recovery over ${profile}: ${report}`);
 			for (const socket of sockets) {
 				if (
 					socket.readyState !== Original.CLOSED || socket.onmessage !== null || socket.onclose !== null ||

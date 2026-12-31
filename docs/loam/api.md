@@ -256,13 +256,17 @@ program allocates:
 3. `complete` hands the result to the Store.
 4. `release` frees the slot.
 
-Only `run` may happen on another thread, and you join that thread before
-`complete`. `drive` repeats all four on the calling thread until the
-attachment has no work. When the attachment's own write has an unknown
-outcome, its next request is recovery. Recovery waits until no other slot is
-busy, and other work waits for recovery. The worker starts no thread and owns
-no engine, and it runs no more reads at once than the engine's
-[`readerCapacity`](store.md#opening-a-store).
+Only `run` may happen on another thread. Join it before calling `complete`
+with the same attachment you passed to `next`. If you pass a different
+attachment, `complete` returns `error.StaleCompletion` and leaves the result
+for the original caller. On a single thread, `drive` repeats all four steps
+until the attachment has no work.
+
+The worker limits concurrent reads to the engine's
+[`readerCapacity`](store.md#opening-a-store). If a write ends with an unknown
+outcome, recovery needs the worker to itself. Release every other slot first.
+Until you release the recovery slot, `next` returns `error.Busy` even for
+another attachment.
 
 ## C, Rust, and the browser
 

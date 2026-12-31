@@ -118,6 +118,17 @@ pub fn glowcap_loam_store_size(raw: ?*c.GlowcapLoamStore, out_used: ?*u64, out_s
     limit.* = size.limits.limit;
     return shared.GLOWCAP_OK;
 }
+/// Ask whether supplied storage should be measured again after a write.
+pub fn glowcap_loam_store_measure_needed(raw: ?*c.GlowcapLoamStore, refused: u32, out_needed: ?*u32) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const out = out_needed orelse return shared.GLOWCAP_ERR_NULL_POINTER;
+    out.* = 0;
+    if (refused > 1) return refusal.code(error.InvalidArgument);
+    const owner = owners.store(raw) catch |err| return refusal.code(err);
+    if (owner.backend_owned) return refusal.code(error.BackendOwned);
+    out.* = @intFromBool(owner.size.needsMeasurement(refused == 1));
+    return shared.GLOWCAP_OK;
+}
 /// Read the least capacity an embedding can report for its storage.
 pub fn glowcap_loam_store_least_capacity(raw: ?*c.GlowcapLoamStore, out_bytes: ?*u64) callconv(.c) i32 {
     shared.lastErrorClear();

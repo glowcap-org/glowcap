@@ -6,6 +6,8 @@ mod browser_archive;
 mod browser_channels;
 #[path = "browser_ice.rs"]
 mod browser_ice;
+#[path = "browser_memory.rs"]
+mod browser_memory;
 #[path = "browser_relay.rs"]
 mod browser_relay;
 #[path = "browser_signaling.rs"]

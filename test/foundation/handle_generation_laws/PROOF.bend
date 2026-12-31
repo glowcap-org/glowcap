@@ -59,3 +59,35 @@ def L.a_freed_generation_never_matches(old, remaining, steps):
       %add_shift(old, 0n) : {
         L.recognizes(old, L.advances(steps, L.Live{_, r})) == False{} : Bool}
       later_reuses_stay_stale(steps, r, old, 0n)
+
+def L.unread_slots_account_for_every_request(rows):
+  match rows:
+    case Nil{}: {==}
+    case L.Gone{} <> rest:
+      %L.unread_slots_account_for_every_request(rest) : {1n+L.occupied(rest) == 1n+_ : Nat}
+      {==}
+    case L.Waiting{_} <> rest:
+      +dead = L.retired(rest)
+      +live = L.size(L.survivors(rest))
+      %Equal.sym(Nat, Nat.add(dead, 1n+live), 1n+Nat.add(dead, live), add_shift(dead, live)) : {
+        1n+L.occupied(rest) == _ : Nat}
+      %L.unread_slots_account_for_every_request(rest) : {1n+L.occupied(rest) == 1n+_ : Nat}
+      {==}
+
+def skip_gone(+turns: Nat, +rest: List<&2, L.Entry>) ->
+    {L.drain(turns, rest) == L.drain(turns, L.Gone{} <> rest) : List<&2, Nat>}:
+  match turns:
+    case 0n: {==}
+    case 1n+_: {==}
+
+def L.one_pass_delivers_only_the_original_live_requests_in_order(rows, later):
+  match rows:
+    case Nil{}: {==}
+    case L.Gone{} <> rest:
+      %skip_gone(L.size(L.survivors(rest)), List.append(&2, L.Entry, rest, later)) : {
+        _ == L.survivors(rest) : List<&2, Nat>}
+      L.one_pass_delivers_only_the_original_live_requests_in_order(rest, later)
+    case L.Waiting{id} <> rest:
+      %L.one_pass_delivers_only_the_original_live_requests_in_order(rest, later) : {
+        id <> L.drain(L.size(L.survivors(rest)), List.append(&2, L.Entry, rest, later)) == id <> _ : List<&2, Nat>}
+      {==}

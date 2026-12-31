@@ -37,7 +37,10 @@ pub async fn run(
 ) -> Result<(), String> {
 	let tls = transport::tls(&config).await?;
 	let host = Host::with_options(rooms_glowcap::host_options()).map_err(|e| e.to_string())?;
-	rooms_glowcap::limit_memory(&host, rooms_glowcap::Service::Irc).map_err(|e| e.to_string())?;
+	config
+		.memory
+		.start(&host, rooms_glowcap::Service::Irc)
+		.map_err(|e| e.to_string())?;
 	let (direct, dm, runtime) = match transport::open(&config, &host).await {
 		Ok(opened) => opened,
 		Err(error) => {

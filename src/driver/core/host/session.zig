@@ -20,7 +20,8 @@ const served_mod = @import("../served.zig");
 const vocab = @import("../vocab.zig");
 const publish = @import("../publish.zig");
 const host_pump = @import("pump.zig");
-const host_memory = @import("memory.zig");
+const waits = @import("memory/waits.zig");
+const memory_limits = @import("memory/limits.zig");
 const promise_projection = @import("../capability_promise/projection.zig");
 const held_input = @import("session/held_input.zig");
 
@@ -39,7 +40,7 @@ const sealed = @import("sealed");
 /// drains and feeds what it reads through `Host.feedTransportPacket` (never
 /// the `Served` directly, so the host's action pump always runs).
 pub const HostSession = struct {
-    pub const Wait = @import("session/wait.zig").Wait;
+    pub const Wait = waits.Wait;
     host: *Host,
     peer_handle: engine.PeerHandle,
     served: Served,
@@ -53,14 +54,14 @@ pub const HostSession = struct {
     unowed_taken: u32 = 0,
     /// The bytes of a frame the adapter took and still holds under the
     /// Host's allocator while its transport cannot take them. The adapter
-    /// keeps this, and `host/memory.zig` counts it for the session.
+    /// keeps this, and `host/memory/holdings.zig` counts it for the session.
     transport_held_bytes: u32 = 0,
     /// Prefix of the encoded FIFO left from the start of a memory wait.
     /// Appends never extend it. The Host excludes embedder-owned queues.
     undrained_bytes: usize = 0,
     /// The bytes of input the adapter holds for this session under the
     /// Host's allocator until the Host can read them. The adapter keeps
-    /// this, and `host/memory.zig` counts it as input the session holds.
+    /// this, and `host/memory/holdings.zig` counts it as input the session holds.
     transport_input_bytes: u32 = 0,
     /// Head of the unsettled promises this session must break on release.
     /// Promise ids start at one and remain stable across table growth.
@@ -94,6 +95,10 @@ pub const HostSession = struct {
         /// Its next frame was held as new work. Offer it again when the
         /// limit stops refusing or the session is under its floor.
         front_held: bool = false,
+        /// Only a successfully queued pressure abort asks a stream to drain.
+        pressure_abort: bool = false,
+        /// This wait must revisit receive storage before choosing a session.
+        check_buffers: bool = false,
     },
     /// Partner session key this shell is indexed under in `Host.partner_by_side`,
     /// set in `indexPartnerKey` (before apply writes `partnerSessionKey`).
@@ -116,21 +121,7 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    /// The Host owes a flush for each direction it holds. A single flush
-    /// offers both, but a successful read or write clears only its own.
-    room: packed struct(u8) {
-        input: bool = false,
-        output: bool = false,
-        wait: Wait = .idle,
-
-        pub fn held(self: @This()) bool {
-            return self.input or self.output;
-        }
-
-        pub fn waiting(self: @This()) bool {
-            return self.held() or !self.wait.isIdle();
-        }
-    } = .{},
+    room: waits.Room = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,
@@ -201,6 +192,10 @@ pub const HostSession = struct {
         /// `finishSessionOpen`.
         open_pending: bool = false,
     };
+
+    pub fn pressureAbortFlushed(self: *const HostSession) bool {
+        return self.wire.pressure_abort and !self.served.hasOutbound();
+    }
 
     pub fn lifecyclePhase(self: *const HostSession) LifecyclePhase {
         return self.control.phase;
@@ -275,7 +270,7 @@ pub const HostSession = struct {
         // The wait for a write buffer is over once this take makes the one
         // it needs or finds nothing that needs one.
         var buffer_refused = false;
-        defer if (!buffer_refused) host_memory.bufferMade(self, .write_buffer);
+        defer if (!buffer_refused) waits.bufferMade(self, .write_buffer);
         if (handshake) |wire| return wire;
         if (!channel.isOpen()) return null;
         const gpa = self.host.allocator;
@@ -285,7 +280,7 @@ pub const HostSession = struct {
         // nothing. Taking output is work that gives memory back.
         const storage: sealed.SealError![]u8 = storage: {
             const wire_len = channel.sealedFrameBytes(frame_len) catch |err| break :storage err;
-            const freeing = host_memory.freeingWhileRefusing(self.host);
+            const freeing = memory_limits.freeingWhileRefusing(self.host);
             defer freeing.end();
             break :storage gpa.alloc(u8, wire_len) catch {
                 buffer_refused = true;
@@ -317,8 +312,7 @@ pub const HostSession = struct {
     // frame through one more optional.
     inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
-        if (self.undrained_bytes != 0)
-            self.undrained_bytes -|= taken.frame.bytes().len;
+        waits.outputTaken(self, taken.frame.bytes().len);
         self.unowed_taken = if (taken.owed) 0 else self.unowed_taken +| 1;
         return taken.frame;
     }
@@ -529,8 +523,8 @@ pub const HostSession = struct {
     pub const endCutsFrame = @import("session/transport_close.zig").endCutsFrame;
     pub const failed = @import("session/ended.zig").failed;
 
-    pub const bufferRefused = host_memory.markRefused;
-    pub const bufferMade = host_memory.bufferMade;
+    pub const bufferRefused = waits.markRefused;
+    pub const bufferMade = waits.bufferMade;
 
     /// Whether held input can still reach the application. The Host shell may
     /// remain active long enough to flush a closed Peer's abort.

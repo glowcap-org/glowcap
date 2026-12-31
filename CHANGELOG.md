@@ -95,6 +95,9 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Rebuild Loam and its storage engine archives together. Their fingerprints now include the worker slot they share. Zig callers that inspect a slot can use `slot.active()` in place of `slot.active`.
+- Zig embedders can register a pinned Peer with only one Node at a time. A second registration returns `error.PeerAlreadyRegistered`. Use `Node.removePeer` in place of `Peer.detachNodeServices` to release a registration. For a Host session, use `Host.releaseSession`. Request a visit through `Peer.requestVisit` in place of `NodeServices.queueVisit`.
+- Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.
 - In Zig, use `session.transportName()` in place of `session.transport` to read the netlayer that opened a `HostSession`. The name and dial target share one allocation.
 - Zig callers set a running Host's wait with `try host.setMemoryPatience(ms)` and its floor with `try host.setMemorySessionFloor(bytes)`. Both follow the same thread and callback rules as changing the memory limit.
 - Zig storage adapters now pass a `Committed` receipt to `Batch.resolve`. Include the size from the recovery snapshot when the engine measures it. Use `Account.standing()` to report the add threshold in total bytes, including space borrowed by collection. A recovered commit can start collection just like an ordinary commit.
@@ -246,12 +249,21 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
+- Zig transport adapters should call `ReadyQueue.ensureUnusedCapacity` in place of `ensureUnreservedCapacity`. It now leaves room for every reserved completion.
 - **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those. `driver.core.Served.drainEvents` is removed as well. Call `driveFed`, which serves the same events.
 - **Breaking (Rust):** replace `driver.add_provider(endpoint.transport_provider()?)?` and `endpoint.relinquish_to_provider().await?` with `endpoint.install(&driver).await?`. Installation consumes the iroh endpoint so only one driver can read its events.
 - **Breaking:** the Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
 
 ### Fixed
 
+- Zig applications that drain `Host.nextAction()` before waiting for input now let the other peer release answers after the last call. If the Host runs out of memory partway through a batch, the next drain can still send the frames already queued.
+- TypeScript sessions preserve the original write error on later calls. A `tell()` that already queued its message can finish before the write fails. Use `serve()` or `close()` to observe that failure.
+- A Loam worker rejects a result sent to the wrong attachment even if the two stores issued identical tickets. A second attachment can no longer start work during recovery.
+- A failed poll leaves queued completions available for the next call. Cancelling a dial reports a failed close once. Relay and onion connections no longer retry a close that completed with an error, since the operating system can already have reused the descriptor.
+- An onion listener can reopen as soon as its close completes, even if setup was still writing. The control reply limit now counts the same bytes whether a line arrives whole or split across reads.
+- A wire that loses a write releases the unsent frame while it waits for the partner’s last message. Closing the wire releases buffered input even if you keep the session handle. The close still reports any output the partner was owed.
+- An in-process connection now returns both ring buffers to the exchange that allocated them, whichever end closes last. You can give the exchange and the two backends different allocators.
+- The in-process and external transports keep a descriptor available when they refuse a dial or accept. The completion resident rejects a duplicate or oversized dial request ID with `error.InvalidOptions` and leaves any active dial alone. If cancellation fails and the backend drops the pending connect, shutdown reports the cause instead of waiting for a completion that cannot arrive.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
 - Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.

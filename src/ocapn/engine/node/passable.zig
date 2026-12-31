@@ -45,7 +45,7 @@ pub const Outbound = union(enum) {
 
     pub fn answerProduced(self: Outbound) ?model.AnswerPosition {
         return switch (self) {
-            .message => |message| answerProducedBy(message),
+            .message => |message| message.answerProduced(),
             .answer_settlement => null,
         };
     }
@@ -93,16 +93,6 @@ pub const Outbound = union(enum) {
         return if (resolution.* == .fulfill) &resolution.fulfill else null;
     }
 };
-
-pub fn answerProducedBy(message: model.Message) ?model.AnswerPosition {
-    return switch (message) {
-        .deliver => |deliver| deliver.answer,
-        .get => |get| get.answer,
-        .index => |index| index.answer,
-        .untag => |untag| untag.answer,
-        else => null,
-    };
-}
 
 pub const BatchId = enum(u64) {
     _,

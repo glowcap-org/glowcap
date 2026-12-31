@@ -141,7 +141,7 @@ const EnlivenProbe = struct {
             .ready => blk: {
                 const handle = self.peer() orelse break :blk true;
                 const wire = self.runtime.wires.get(handle) orelse break :blk true;
-                break :blk wire.closed or wire.link.pending == null;
+                break :blk wire.closed or !wire.link.output.unwritten();
             },
         };
     }

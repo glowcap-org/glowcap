@@ -22,6 +22,37 @@ pub const Os = enum {
     linux,
 };
 
+/// End writes only on a TCP socket, preserving its receive side.
+pub fn finishSocketWrites(fd: i32) bool {
+    if (fd < 0) return false;
+    return switch (builtin.target.os.tag) {
+        .linux => linux.errno(linux.shutdown(fd, linux.SHUT.WR)) == .SUCCESS,
+        .macos => std.c.shutdown(fd, std.c.SHUT.WR) == 0,
+        else => false,
+    };
+}
+
+/// TCP shutdown operations, shared by readiness and completion backends.
+/// The backend still owns the descriptor and any outstanding operations.
+pub fn Shutdown(comptime os: Os, comptime Backend: type) type {
+    return struct {
+        /// End writes after the last send, leaving the existing reader live.
+        /// Synthetic adapter descriptors never name an OS socket.
+        pub fn finishWrites(_: *Backend, fd: Backend.Fd) bool {
+            return finishSocketWrites(fd);
+        }
+
+        /// Unblock an armed receive immediately before closing its socket.
+        pub fn shutdownFd(_: *Backend, fd: Backend.Fd) void {
+            // best-effort: close still retires an already disconnected socket.
+            switch (os) {
+                .linux => _ = linux.shutdown(fd, linux.SHUT.RDWR),
+                .darwin => _ = std.c.shutdown(fd, std.c.SHUT.RDWR),
+            }
+        }
+    };
+}
+
 /// IPv4 host + port extracted from a platform `ConnectTarget`.
 pub const Ip4 = struct {
     bytes: [4]u8,

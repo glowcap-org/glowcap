@@ -58,7 +58,9 @@ fn mixIndexes(hash: *u64, indexes: []const u8) void {
     for (indexes) |index| mixInt(hash, index);
 }
 
-fn isContractConstant(comptime name: []const u8) bool {
+/// Fingerprints identify an archive, so only its other GLOWCAP_ constants
+/// participate in the contract the fingerprint describes.
+pub fn isContractConstant(comptime name: []const u8) bool {
     return std.mem.startsWith(u8, name, "GLOWCAP_") and
         !std.mem.endsWith(u8, name, "_ARCHIVE_FINGERPRINT");
 }

@@ -52,7 +52,7 @@ pub const Work = struct {
 };
 pub fn from(raw: ?*c.GlowcapLoamWork) !*Work {
     const work: *Work = @ptrCast(@alignCast(raw orelse return error.NullPointer));
-    if (!work.slot.active) return error.StaleCompletion;
+    if (!work.slot.active()) return error.StaleCompletion;
     try owners.EvaluationGuard.check(work.owner.store);
     return work;
 }

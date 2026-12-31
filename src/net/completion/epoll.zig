@@ -498,9 +498,8 @@ pub const Backend = struct {
         _ = linux.close(fd);
     }
 
-    pub fn shutdownFd(_: *Backend, fd: Fd) void {
-        _ = linux.shutdown(fd, linux.SHUT.RDWR);
-    }
+    pub const finishWrites = socket_tcp.Shutdown(tcp_os, Backend).finishWrites;
+    pub const shutdownFd = socket_tcp.Shutdown(tcp_os, Backend).shutdownFd;
 };
 
 pub const white_box = if (builtin.is_test) struct {

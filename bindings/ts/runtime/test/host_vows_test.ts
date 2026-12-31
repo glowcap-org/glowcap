@@ -392,7 +392,12 @@ Deno.test("an inspected sturdyref names its locator and not its swissnum", () =>
 Deno.test("a released Host refuses a gift id", async () => {
 	const host = new Host();
 	await host.close();
-	await assertRejectsCode(runAction(host, { kind: HOST_ACTION_NEED_GIFT_ID, ticket: 1n }), CLOSED);
+	try {
+		runAction(host, { kind: HOST_ACTION_NEED_GIFT_ID, ticket: 1n });
+		throw new Error("released Host accepted a gift id");
+	} catch (error) {
+		assert(error instanceof GlowcapError && error.code === CLOSED);
+	}
 	assertEquals(host.takeFailures().length, 0);
 });
 

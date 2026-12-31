@@ -38,26 +38,22 @@ fn writeQueued(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
     // A wire whose transport lost a write stays open only to read, and what
     // its session queues since is dropped as the queue was then.
-    if (rl.write_failed) return wire.session.dropQueuedOutput();
+    if (rl.output.failed()) return wire.session.dropQueuedOutput();
     const resident = self.residents.items[rl.index].resident;
     // One batch per drain: the resident sends what this drain staged at once.
     defer resident.flushWrites(rl.conn);
-    if (rl.pending != null) {
-        if (!try pushPendingResident(resident, rl)) return;
-        wire.session.transport_held_bytes = 0;
-    }
+    if (rl.output == .pending and !try pushPendingResident(resident, wire)) return;
     while (try takeQueued(wire)) |outbound| {
         // The whole fixed prefix buffer moves as one array, a few word
         // stores, where copying `prefix_len` bytes would call memcpy.
-        rl.pending = .{
+        rl.output = .{ .pending = .{
             .frame = outbound.payload,
             .prefix = outbound.prefix,
             .prefix_len = outbound.prefix_len,
             .offset = 0,
-        };
+        } };
         wire.session.transport_held_bytes = std.math.lossyCast(u32, outbound.payload.bytes().len);
-        if (!try pushPendingResident(resident, rl)) return;
-        wire.session.transport_held_bytes = 0;
+        if (!try pushPendingResident(resident, wire)) return;
     }
 }
 
@@ -74,8 +70,9 @@ fn takeQueued(wire: *Wire) !?driver_core.HostSession.TransportOutbound {
 }
 
 /// Push a retained frame as far as the resident window allows.
-fn pushPendingResident(resident: net.MultiplexedResident, rl: *Wire.Link) !bool {
-    const pending = &rl.pending.?;
+fn pushPendingResident(resident: net.MultiplexedResident, wire: *Wire) !bool {
+    const rl = &wire.link;
+    const pending = &rl.output.pending;
     const body = pending.frame.bytes();
     const total = pending.prefix_len + body.len;
     while (pending.offset < total) {
@@ -92,8 +89,7 @@ fn pushPendingResident(resident: net.MultiplexedResident, rl: *Wire.Link) !bool 
         if (@as(usize, @intCast(wrote)) > span.len) return error.ConnectionLost;
         pending.offset += @intCast(wrote);
     }
-    pending.frame.deinit();
-    rl.pending = null;
+    wire.finishPending(.sent);
     return true;
 }
 
@@ -229,7 +225,7 @@ pub fn attemptWith(
     // follows has the time to come back for it.
     defer if (gated and self.terminal_failure == null and self.core.memory != null) {
         // The last FLUSH can spend a full retry interval in the resident.
-        if (self.turn_ms != null and self.core.memory_state.wait == .writer_sent) self.readTurnClock();
+        if (self.turn_ms != null and self.core.memory_state.needsWriterClock()) self.readTurnClock();
         progressMemory(self);
     };
     // Resident debt has its own deadline and runs before the core gate, so a
@@ -362,8 +358,10 @@ const Exec = struct {
 
     pub fn close(self: Exec, peer_handle: engine.PeerHandle) !void {
         const wire = self.runtime.wires.get(peer_handle) orelse return;
-        if (!wire.closed and self.effect_mode == .operational)
-            writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
+        if (!wire.closed and self.effect_mode == .operational) {
+            writeOutbound(self.runtime, wire) catch |err| return Internal.closeWire(self.runtime, wire, err);
+            wire.drain_after_abort = !wire.closed and wire.link.output == .idle and wire.session.pressureAbortFlushed();
+        }
         // The close reports the failure the session ended for, or what a
         // window that refused the last frames lost of a finish.
         Internal.closeWire(self.runtime, wire, null);

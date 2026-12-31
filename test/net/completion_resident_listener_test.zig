@@ -35,6 +35,31 @@ fn Tests(comptime Backend: type) type {
         const expectCapacityLaw = H.expectCapacityLaw;
         const refuse_first = H.refuse_first;
 
+        test "completion identity: a live dial keeps its request until claimed" {
+            var server = try open();
+            defer retire(&server);
+            var client = try open();
+            defer retire(&client);
+            const listener = try listenRow(&server, 3);
+            const locator = try localLocator(&server, listener);
+            defer model.freePeerLocator(server.allocator, locator);
+            const ops = client.resident().vtable.dial.?;
+            const request = @min(std.math.maxInt(usize), std.math.maxInt(u56));
+            if (comptime @bitSizeOf(usize) > 56) {
+                const large = ops.start_connect(&client, request + 1, locator, .{}, .application);
+                try std.testing.expect(large == .failed and large.failed.classification == error.InvalidOptions);
+            }
+            try arrival(&server, &client, listener, locator, request);
+            const fd = client.dials.get(request).?.fd;
+            const duplicate = ops.start_connect(&client, request, locator, .{}, .application);
+            try std.testing.expect(duplicate == .failed and duplicate.failed.classification == error.InvalidOptions);
+            try std.testing.expectEqual(fd, client.dials.get(request).?.fd);
+            var events: Events = .{ .resident = client.resident() };
+            defer events.deinit();
+            try events.await(request, er.ev_connect);
+            try std.testing.expect(ops.finish_connect(&client, request) == .connected);
+        }
+
         test "an accept refusal persists unless the arrival itself failed" {
             const persists = net.completion_resident.acceptRefusalPersists;
             // A reset before a socket is claimed leaves the next arrival available.

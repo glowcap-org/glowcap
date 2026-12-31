@@ -62,6 +62,8 @@ pub const first_level_shift: comptime_int = std.math.log2(linear_limit) - 1;
 /// The largest small block: a pool less its own header, its first block's
 /// header and the header of the block that ends it.
 pub const largest_small: usize = pool_len - Pool.header - 2 * Block.header;
+/// Space occupied by small blocks and their headers in one pool.
+pub const pool_room = largest_small + Block.header;
 pub const first_level_count: comptime_int = std.math.log2(largest_small) - first_level_shift + 1;
 
 pub fn corrupt() noreturn {
@@ -116,6 +118,12 @@ pub const Block = extern struct {
 
     pub fn isLarge(self: *const Block) bool {
         return self.tagged() & large_bit != 0;
+    }
+
+    /// Small pools are aligned to a whole pool. Large blocks instead
+    /// store their pool pointer in the first header word.
+    pub fn smallPool(self: *Block) *Pool {
+        return @ptrFromInt(@intFromPtr(self) & ~(pool_unit - 1));
     }
 
     pub fn bytes(self: *Block) [*]align(unit) u8 {

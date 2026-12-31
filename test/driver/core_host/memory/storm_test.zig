@@ -7,10 +7,10 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
-const sealed_pair = @import("../../support/sealed_pair.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
+const sealed_pair = @import("../../../support/sealed_pair.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
@@ -30,50 +30,7 @@ fn options() Host.Options {
     return set;
 }
 
-/// The most bytes allocated at once, counted apart from the limit under test.
-const Peak = struct {
-    child: std.mem.Allocator,
-    live: usize = 0,
-    most: usize = 0,
-
-    const vtable: std.mem.Allocator.VTable = .{ .alloc = alloc, .resize = resize, .remap = remap, .free = free };
-
-    fn allocator(self: *Peak) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &vtable };
-    }
-
-    fn moved(self: *Peak, old: usize, new: usize) void {
-        self.live = self.live - old + new;
-        self.most = @max(self.most, self.live);
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
-        self.moved(0, len);
-        return memory;
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) bool {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        if (!self.child.rawResize(memory, alignment, len, ra)) return false;
-        self.moved(memory.len, len);
-        return true;
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const next = self.child.rawRemap(memory, alignment, len, ra) orelse return null;
-        self.moved(memory.len, len);
-        return next;
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        self.child.rawFree(memory, alignment, ra);
-        self.moved(memory.len, 0);
-    }
-};
+const Peak = fixture.Peak;
 
 /// One caller's record of the answers it was given. The counter it calls
 /// answers each call with how many it has run, so an answer out of place
@@ -179,7 +136,7 @@ const Storm = struct {
         // Each embedder resumes a session's held input when it has
         // flushed that session's output.
         for ([_]*Host{ self.flood_host, self.quiet_host, self.server }) |host| {
-            while (try harness.popAction(host)) |action| {
+            while (try host.nextAction()) |action| {
                 moved = true;
                 if (action == .flush) if (host.sessionForPeer(action.flush)) |session| session.resumeAtDrain();
             }
@@ -216,6 +173,9 @@ fn fetchCounter(run: *Storm, host: *Host, dialed: *HostSession, accepted: *HostS
 
 fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allocator) !usize {
     const allocator = std.testing.allocator;
+    // The heap header, if present, belongs to the caller. Count every
+    // pool it acquires from this point against the Host's limit.
+    const overhead = peak.live;
     var prng: std.Random.DefaultPrng = .init(seed);
     const random = prng.random();
     const flood_seed: [32]u8 = @splat(0xe1);
@@ -267,7 +227,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
     const untrusted = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7403", &.{});
     var refused: usize = 0;
 
-    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() + extra));
+    try server.setMemoryLimits(fixture.refusingFrom(limit.inUse() + extra));
     const limits = server.memory.?.limitsNow().?;
     peak.most = peak.live;
 
@@ -296,7 +256,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
         const before = quieter.answers.answered;
         _ = try run.round(random);
         if (server.memory.?.refusesNew()) served_under_pressure += quieter.answers.answered - before;
-        try std.testing.expect(peak.most <= limits.limit);
+        try std.testing.expect(peak.most <= overhead + limits.limit);
     }
 
     // With room again, everything sent is answered, in the order sent.
@@ -313,7 +273,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
     return served_under_pressure;
 }
 
-fn storms(sealed: bool) !void {
+fn storms(sealed: bool, pooled: bool) !void {
     var served_under_pressure: usize = 0;
     var seed: u64 = 1;
     while (seed <= 24) : (seed += 1) {
@@ -326,12 +286,16 @@ fn storms(sealed: bool) !void {
             else => 128 * 1024,
         };
         var peak: Peak = .{ .child = std.testing.allocator };
-        var limit = try pressure.Allocator.init(peak.allocator(), fixture.roomy);
-        served_under_pressure += storm(seed, sealed, extra, &peak, &limit) catch |err| {
-            std.debug.print("\nstorm seed {d} sealed {} extra {d}: {s}\n", .{ seed, sealed, extra, @errorName(err) });
-            return err;
-        };
-        try std.testing.expectEqual(0, limit.allocated());
+        {
+            const heap = if (pooled) try pressure.Heap.create(peak.allocator(), .one_thread) else null;
+            defer if (heap) |h| h.destroy();
+            var limit = try pressure.Allocator.init(if (heap) |h| h.allocator() else peak.allocator(), fixture.roomy);
+            served_under_pressure += storm(seed, sealed, extra, &peak, &limit) catch |err| {
+                std.debug.print("\nstorm seed {d} sealed {} pooled {} extra {d}: {s}\n", .{ seed, sealed, pooled, extra, @errorName(err) });
+                return err;
+            };
+            try std.testing.expectEqual(0, limit.allocated());
+        }
         try std.testing.expectEqual(0, peak.live);
     }
     // A quiet partner under its floor was served while the Host refused.
@@ -339,9 +303,9 @@ fn storms(sealed: bool) !void {
 }
 
 test "under any memory limit a Host keeps its limit, its sessions and their order" {
-    try storms(false);
+    for ([_]bool{ false, true }) |pooled| try storms(false, pooled);
 }
 
 test "under any memory limit a Host keeps its limit, its sealed sessions and their order" {
-    try storms(true);
+    for ([_]bool{ false, true }) |pooled| try storms(true, pooled);
 }

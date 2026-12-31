@@ -130,17 +130,22 @@ sending it again.
 
 # Measure the cost
 
-The Host reserves two bits per session slot. One tells it who needs
-a retry. It rotates who goes first. The other tells it which sessions
-have a wait, a retry or a sample of queued output to clear. When a
-writer succeeds on its last try, the Host can scan those bits and
+When a wait starts, the Host visits every session to return spare
+buffers and check for queued output. A stream can finish reading a
+frame a moment later and leave its buffer empty. The Host marks
+that session so it can recover the space when the wait expires.
+
+Two bits per session slot keep track. One tells the Host who needs a
+retry. It rotates who goes first. The other marks every session with
+a retry, a wait, sampled output or a buffer to check. At expiry the
+Host follows those marks. When the last retry succeeds, it can
 leave idle sessions alone.
 
-Starting a wait and checking it at expiry still visit every session to
-reclaim spare buffers. Choosing a session to close takes another pass.
-A quiet session can hold the most memory. If a long pause would delay
-other callers, measure this pass before deciding how many sessions to
-put on one Host.
+Choosing a session to close takes one pass over all the sessions.
+Even a quiet session can hold the most memory. The Host measures
+those holdings when it needs them, so ordinary calls pay nothing to
+keep a ranking up to date. Measure that pause before deciding how
+many sessions to put on one Host.
 
 Run the benchmarks from a [glowcap checkout](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md#get-a-working-checkout).
 

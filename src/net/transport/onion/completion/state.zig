@@ -79,6 +79,7 @@ pub fn Types(comptime Inner: type, comptime Namespace: type) type {
             external_close_ud: ?u64 = null,
             pending: PendingOps = .{},
             inner_close: adapter.InnerClose = .open,
+            close_failure: ?anyerror = null,
             /// Intrusive memberships: recycle-gated starvation and owed
             /// submissions. A row occupies each queue at most once.
             recv_starvation: RetryLinks = .{},

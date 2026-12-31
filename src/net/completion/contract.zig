@@ -61,6 +61,11 @@
 //!     whatever its sign: the loop records a negative one as the connection's
 //!     close failure and never retries it.
 //!   * `shutdownFd(self, fd)`: shut a connection down ahead of its close.
+//!   * Optional `finishWrites(self, fd) bool`: end a TCP connection's
+//!     write direction after its last send, preserving the existing receive.
+//!     True means SHUT_WR succeeded. False means unsupported or refused, with
+//!     ownership and armed operations unchanged. Transport adapters reject
+//!     their logical handles rather than shutting down an underlying carrier.
 //!   * `wireFraming(self, fd)`: whether recv completions are arbitrary
 //!     byte-stream chunks or complete message packets for this connection.
 //!   * `recycleBorrowed(self, completion)`: release the exact receive buffer or
@@ -216,6 +221,23 @@ pub fn AdapterNamespace(comptime Platform: type) type {
             return token & ~borrow_token_bit;
         }
 
+        /// Descriptors that must never alias a retired request. Zero belongs
+        /// to the listener. A local refusal leaves the next id available.
+        /// Commit before another owner can report this id asynchronously.
+        pub const FdIssuer = struct {
+            next: u32 = 1,
+
+            pub fn peek(self: FdIssuer) error{OutOfFds}!i32 {
+                if (self.next == 0) return error.OutOfFds;
+                return Namespace.fdFromId(self.next) catch return error.OutOfFds;
+            }
+
+            pub fn commit(self: *FdIssuer, fd: i32) void {
+                std.debug.assert(Namespace.fdId(fd) == self.next);
+                self.next += 1;
+            }
+        };
+
         /// How this adapter names one row on both channels it shares with the
         /// backend it wraps. A synthetic handle carries the row id inside the
         /// namespace's fd prefix, and an internal completion carries the row
@@ -226,7 +248,7 @@ pub fn AdapterNamespace(comptime Platform: type) type {
         /// long-lived backend never runs out, and skipping any id a live or
         /// still-opening row holds. A backend that must never reuse an id
         /// because the id doubles as a request token toward another owner
-        /// keeps its own monotonic counter instead.
+        /// uses `FdIssuer` instead.
         pub fn RowIdentity(comptime Op: type) type {
             comptime {
                 for (@typeInfo(Op).@"enum".field_values) |field_value| {
@@ -541,13 +563,12 @@ pub const ReadyQueue = struct {
 
     /// Hold `count` more seats.
     pub fn reserve(self: *ReadyQueue, allocator: std.mem.Allocator, count: usize) !void {
-        const total = std.math.add(usize, self.reserved, count) catch return error.OutOfMemory;
-        try self.items.ensureUnusedCapacity(allocator, total);
-        self.reserved = total;
+        try self.ensureUnusedCapacity(allocator, count);
+        self.reserved += count;
     }
 
     /// Room for `count` records beyond every held seat, holding none.
-    pub fn ensureUnreservedCapacity(self: *ReadyQueue, allocator: std.mem.Allocator, count: usize) !void {
+    pub fn ensureUnusedCapacity(self: *ReadyQueue, allocator: std.mem.Allocator, count: usize) !void {
         const total = std.math.add(usize, self.reserved, count) catch return error.OutOfMemory;
         try self.items.ensureUnusedCapacity(allocator, total);
     }
@@ -561,7 +582,7 @@ pub const ReadyQueue = struct {
     /// Publish a record into one held seat.
     pub fn appendReserved(self: *ReadyQueue, c: Completion) void {
         self.release(1);
-        self.items.appendAssumeCapacity(c);
+        self.appendAssumeCapacity(c);
     }
 
     pub fn len(self: *const ReadyQueue) usize {
@@ -569,15 +590,38 @@ pub const ReadyQueue = struct {
     }
 
     pub fn append(self: *ReadyQueue, allocator: std.mem.Allocator, c: Completion) !void {
-        try self.items.append(allocator, c);
-    }
-
-    pub fn ensureUnusedCapacity(self: *ReadyQueue, allocator: std.mem.Allocator, n: usize) !void {
-        try self.items.ensureUnusedCapacity(allocator, n);
+        try self.ensureUnusedCapacity(allocator, 1);
+        self.appendAssumeCapacity(c);
     }
 
     pub fn appendAssumeCapacity(self: *ReadyQueue, c: Completion) void {
+        std.debug.assert(self.items.unusedCapacitySlice().len > self.reserved);
         self.items.appendAssumeCapacity(c);
+    }
+
+    /// The caller sees queued records first, then the inner backend's
+    /// records, then any new ones the adapter produced. Leave the prefix
+    /// in the queue until the fallible inner poll has succeeded.
+    pub const Batch = struct {
+        queue: *ReadyQueue,
+        out: []Completion,
+        prefix: usize,
+
+        pub fn room(batch: Batch, limit: usize) []Completion {
+            const rest = batch.out[batch.prefix..];
+            return rest[0..@min(rest.len, limit)];
+        }
+
+        pub fn finish(batch: Batch, kept: usize) usize {
+            const prefix = batch.queue.drain(batch.out[0..batch.prefix]);
+            std.debug.assert(prefix == batch.prefix);
+            const n = prefix + kept;
+            return n + batch.queue.drain(batch.out[n..]);
+        }
+    };
+
+    pub fn begin(self: *ReadyQueue, out: []Completion) Batch {
+        return .{ .queue = self, .out = out, .prefix = @min(self.len(), out.len) };
     }
 
     pub fn drain(self: *ReadyQueue, out: []Completion) usize {

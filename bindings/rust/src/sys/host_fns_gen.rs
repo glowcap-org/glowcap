@@ -174,6 +174,7 @@ unsafe extern "C" {
 	pub fn glowcap_host_session_lifecycle_state(session: *mut GlowcapHostSession, out_state: *mut u32) -> c_int;
 	pub fn glowcap_host_session_release(session: *mut GlowcapHostSession) -> c_int;
 	pub fn glowcap_host_session_is_open(session: *mut GlowcapHostSession) -> c_int;
+	pub fn glowcap_host_session_pressure_abort_flushed(session: *mut GlowcapHostSession) -> c_int;
 	pub fn glowcap_host_session_profile(
 		session: *mut GlowcapHostSession,
 		out_captp_version: *mut u32,

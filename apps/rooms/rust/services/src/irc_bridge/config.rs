@@ -6,9 +6,10 @@ use rooms_application::server::irc::{
 use rooms_platform::serving::Transport;
 use std::collections::BTreeMap;
 
-pub const HELP: &str = "rooms-irc-bridge --irc-realname='bridge bot; admin: reachable IRC nick'\n  [--network=libera] [--channel=#ocapn] [--irc-host=irc.libera.chat]\n  --irc-port=6697 --irc-nick=glowcap-rooms --tls=true|false\n  --mode=read-only|two-way --sasl-account=ACCOUNT\n  [--transport=<name>] and that transport's listener options\nTwo-way mode requires TLS and GLOWCAP_ROOMS_IRC_SASL_PASSWORD.\nThe Rooms listener is iroh unless --transport or GLOWCAP_ROOMS_IRC_BRIDGE_TRANSPORT\nnames another.\n";
+pub const HELP: &str = "rooms-irc-bridge --irc-realname='bridge bot; admin: reachable IRC nick'\n  [--network=libera] [--channel=#ocapn] [--irc-host=irc.libera.chat]\n  --irc-port=6697 --irc-nick=glowcap-rooms --tls=true|false\n  --mode=read-only|two-way --sasl-account=ACCOUNT\n  [--transport=<name>] and that transport's listener options\n  --memory-ceiling=<bytes>  maximum Host memory for this run (or GLOWCAP_ROOMS_IRC_BRIDGE_MEMORY_CEILING)\nTwo-way mode requires TLS and GLOWCAP_ROOMS_IRC_SASL_PASSWORD.\nThe Rooms listener is iroh unless --transport or GLOWCAP_ROOMS_IRC_BRIDGE_TRANSPORT\nnames another.\n";
 
 pub struct Config {
+	pub(super) memory: rooms_glowcap::MemoryCeiling,
 	pub(super) network: String,
 	pub(super) channel: String,
 	pub(super) nick: String,
@@ -22,6 +23,7 @@ impl Config {
 	/// The options that describe the IRC side. The Rooms listener takes the
 	/// transport's own.
 	const IRC: &'static [&'static str] = &[
+		"memory-ceiling",
 		"network",
 		"channel",
 		"irc-host",
@@ -106,6 +108,13 @@ impl Config {
 		let endpoint = Endpoint::new(&value("irc-host", "irc.libera.chat"), port, tls)?;
 		let transport = Transport::parse(|key| supplied.get(key).cloned(), &env, Self::variable, "IRC bridge")?;
 		Ok(Some(Self {
+			memory: rooms_glowcap::MemoryCeiling::parse(
+				supplied
+					.get("memory-ceiling")
+					.cloned()
+					.or_else(|| env(&Self::variable("memory-ceiling")))
+					.as_deref(),
+			)?,
 			network,
 			channel,
 			nick,

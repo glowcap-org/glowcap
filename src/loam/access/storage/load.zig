@@ -9,10 +9,19 @@ pub const Load = struct {
     pub const Step = union(enum) { ready: loam.Lease, read: loam.Read, waiting };
     pub const Row = struct {
         view: loam.RecordView,
-        lease: ?loam.Lease = null,
+        source: union(enum) { staged: ?u64, committed: loam.Lease },
 
-        pub fn release(self: Row, store: *loam.Store) void {
-            if (self.lease) |lease| store.release(lease) catch unreachable;
+        /// Restaging preserves the first proposal's precondition, including
+        /// null for a new record. A committed row starts at its own revision.
+        pub fn expected(self: *const Row) ?u64 {
+            return switch (self.source) {
+                .staged => |revision| revision,
+                .committed => self.view.revision,
+            };
+        }
+
+        pub fn release(self: *const Row, store: *loam.Store) void {
+            if (self.source == .committed) store.release(self.source.committed) catch unreachable;
         }
     };
     pub const Resolved = union(enum) { ready: Row, read: loam.Read, waiting };
@@ -22,13 +31,16 @@ pub const Load = struct {
     pub fn resolve(self: *Load, store: *loam.Store, id: loam.ObjectId) !Resolved {
         if (self.failure) |err| return err;
         if (self.pending != null) return .waiting;
-        if (try store.proposed(id)) |proposal| return .{ .ready = .{ .view = proposal.view } };
+        if (try store.proposed(id)) |proposal| return .{ .ready = .{
+            .view = proposal.view,
+            .source = .{ .staged = proposal.expected },
+        } };
         return switch (try self.acquire(store, id)) {
             .read => |request| .{ .read = request },
             .waiting => .waiting,
             .ready => |lease| result: {
                 errdefer store.release(lease) catch unreachable;
-                break :result .{ .ready = .{ .view = try store.currentView(lease), .lease = lease } };
+                break :result .{ .ready = .{ .view = try store.currentView(lease), .source = .{ .committed = lease } } };
             },
         };
     }

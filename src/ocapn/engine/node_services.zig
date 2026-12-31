@@ -191,14 +191,6 @@ pub const NodeServices = struct {
         Internal.sessionClosed(self.node, self.peer_handle);
     }
 
-    /// Ask whoever drives this Node to visit the session: it closed itself,
-    /// or work reached it from a turn that is not its own.
-    /// `Peer.requestVisit` calls this once per wait. It cannot fail or lose
-    /// the request: registration reserved a seat for every live Peer.
-    pub fn queueVisit(self: NodeServices) void {
-        self.node.visits.pushReserved(self.peer_handle);
-    }
-
     /// An inbound answer a Host capability promise subscribes to has settled
     /// (ADR-0068). Publishes on the seat the subscription promised.
     pub fn answerSettled(self: NodeServices, promise: u64) void {

@@ -26,7 +26,7 @@ test "core host: a pipelined send keeps its capability after the caller releases
 /// Deliveries the gifter put on its recipient session since the last call.
 fn drain(gifter: *Host, to_recipient: *driver.core.HostSession, ticket: *?u64) !usize {
     var deliveries: usize = 0;
-    while (try harness.popAction(gifter)) |action| switch (action) {
+    while (try gifter.nextAction()) |action| switch (action) {
         .need_gift_id => |needed| ticket.* = needed.ticket,
         .flush => |peer_handle| {
             const session = gifter.sessions.get(peer_handle) orelse continue;

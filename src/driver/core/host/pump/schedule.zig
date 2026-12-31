@@ -1,13 +1,10 @@
 //! Host pump scheduling and embedder action admission.
 //!
-//! The pump executor alternates between dirty sessions, Node actions, and
-//! handoff changes. The mutable queue mechanics behind that are deduplicated
-//! dirty-session encode work, host-global resume wakes, unique per-session
-//! FLUSH/CLOSE notifications, and the one reserved action append.
-
-const builtin = @import("builtin");
+//! Schedule visits, resume work, and flush held releases. Session notices
+//! have their own reserved capacity in notifications.zig.
 
 const engine = @import("engine");
+const notices = @import("../notifications.zig");
 const host_mod = @import("../../host.zig");
 const host_action = @import("../action.zig");
 
@@ -40,7 +37,7 @@ pub fn scheduleDeferredSessionWork(self: *Host, peer_handle: engine.PeerHandle) 
 /// it hands that FLUSH out (`HostSession.resumeAtDrain`).
 pub fn scheduleFeedResume(self: *Host, session: *HostSession) void {
     session.flow.feed_resume_pending = true;
-    queueUniqueSessionAction(self, .flush, session.peer_handle);
+    notices.post(self, .flush, session.peer_handle);
 }
 
 fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedder: bool) void {
@@ -55,7 +52,7 @@ fn scheduleSessionWork(self: *Host, peer_handle: engine.PeerHandle, wake_embedde
     // marks a session: no outbound frame may exist yet, but another Host verb
     // must still be prompted to resume the dirty FIFO.
     if (wake_embedder and !session.control.close_action_pending)
-        queueUniqueSessionAction(self, .flush, peer_handle);
+        notices.post(self, .flush, peer_handle);
 }
 
 /// Wake the embedder when a finite scheduler slice ended on work that belongs
@@ -106,7 +103,7 @@ pub fn takeDirty(self: *Host) ?*HostSession {
         const marked = session.control.flush_pending;
         session.control.flush_pending = false;
         if (marked or session.sessionClosed() or session.served.port.peer.holdsUnencoded()) return session;
-        if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
+        if (session.served.hasOutbound()) notices.post(self, .flush, peer_handle);
     }
     return null;
 }
@@ -116,7 +113,7 @@ pub fn takeDirty(self: *Host) ?*HostSession {
 /// message carries them, or `flushHeldReleases` sends them at the park.
 pub fn holdReleases(self: *Host, session: *HostSession) void {
     if (session.flow.releases_held) return;
-    self.held_releases.pushReserved(session.peer_handle);
+    self.held_releases.push(&self.sessions, session.peer_handle);
     session.flow.releases_held = true;
 }
 
@@ -127,70 +124,35 @@ pub fn holdReleases(self: *Host, session: *HostSession) void {
 pub fn flushHeldReleases(self: *Host) !bool {
     try self.refuseReentry();
     var flushed = false;
-    // A pressured session keeps its queue position for another turn. Visit
-    // each original entry at most once, even when its window remains full.
-    const count = self.held_releases.unpopped().len;
+    // Retry a pressured row at the tail, at most once per park.
+    const count = self.held_releases.count();
     for (0..count) |_| {
-        const peer_handle = self.held_releases.pop(self.allocator) orelse break;
-        const session = self.sessions.get(peer_handle) orelse continue;
+        const entry = self.held_releases.take(&self.sessions) orelse break;
+        const session = entry.value.*;
+        const peer_handle = entry.handle;
         session.flow.releases_held = false;
         if (session.isTerminating()) continue;
+        // Each frame commits separately. Even when the next frame runs
+        // out of memory, the writer can drain the committed prefix.
+        defer if (session.served.hasOutbound()) {
+            notices.post(self, .flush, peer_handle);
+            flushed = true;
+        };
         // tolerant: a refusal for pressure keeps the row, and any other one is
         // the Peer's own failure, which its next visit retires.
         _ = session.served.port.peer.flushAnswerReleases() catch |err| {
             switch (err) {
                 error.OutOfMemory => {
                     holdReleases(self, session);
-                    return err;
+                    return error.OutOfMemory;
                 },
                 error.OutboundBackpressure => holdReleases(self, session),
                 // The peer projected this deferred failure and owns its abort.
                 else => markDirty(self, peer_handle),
             }
         };
-        if (!session.served.hasOutbound()) continue;
-        queueUniqueSessionAction(self, .flush, peer_handle);
-        flushed = true;
     }
     return flushed;
-}
-
-/// Remove a dying shell's held-release row before its membership bit
-/// disappears. Release is uncommon, so the linear removal needs no index.
-pub fn removeHeldReleases(self: *Host, session: *HostSession) void {
-    if (!session.flow.releases_held) return;
-    var offset: usize = 0;
-    while (offset < self.held_releases.unpopped().len) : (offset += 1) {
-        if (self.held_releases.unpopped()[offset] != session.peer_handle) continue;
-        _ = self.held_releases.removeUnpopped(offset);
-        session.flow.releases_held = false;
-        return;
-    }
-    unreachable;
-}
-
-/// Retract the embedder notifications a session-open transaction published
-/// before its post-enrollment pump failed. No consumer can have observed an
-/// action for this fresh session because the opening verb has not returned.
-/// Other sessions retain their relative order and the reserved backing stays
-/// available for later admitted work.
-pub fn removeFreshSessionActions(self: *Host, session: *HostSession) void {
-    var offset: usize = 0;
-    while (offset < self.actions.unpopped().len) {
-        const action = self.actions.unpopped()[offset];
-        const belongs = switch (action) {
-            .flush => |peer_handle| peer_handle == session.peer_handle,
-            .close => |peer_handle| peer_handle == session.peer_handle,
-            else => false,
-        };
-        if (!belongs) {
-            offset += 1;
-            continue;
-        }
-        _ = self.actions.removeUnpopped(offset);
-    }
-    session.control.flush_action_pending = false;
-    session.control.close_action_pending = false;
 }
 
 pub fn queueHostAction(self: *Host, action: HostAction) !void {
@@ -199,37 +161,3 @@ pub fn queueHostAction(self: *Host, action: HostAction) !void {
     try self.reserveActions(1);
     self.actions.pushReserved(action);
 }
-
-/// Shared tag type so test seams and the private helper are one enum
-/// (anonymous `enum { flush, close }` decls are distinct types in Zig).
-pub const UniqueSessionActionTag = enum { flush, close };
-
-/// One concept for session-tagged embedder actions: at most one pending
-/// `.flush` / `.close` per `peer_handle` in the unpopped FIFO.
-pub fn queueUniqueSessionAction(self: *Host, comptime tag: UniqueSessionActionTag, peer_handle: engine.PeerHandle) void {
-    const session = self.sessions.get(peer_handle) orelse return;
-    const pending = switch (tag) {
-        .flush => &session.control.flush_action_pending,
-        .close => &session.control.close_action_pending,
-    };
-    if (pending.*) return;
-    self.actions.pushReserved(switch (tag) {
-        .flush => .{ .flush = peer_handle },
-        .close => .{ .close = peer_handle },
-    });
-    pending.* = true;
-}
-
-const markDirtyForTesting = markDirty;
-const queueUniqueSessionActionForTesting = queueUniqueSessionAction;
-
-/// White-box pump support. Empty outside test builds.
-pub const testing = if (builtin.is_test) struct {
-    pub fn markDirty(self: *Host, peer_handle: engine.PeerHandle) void {
-        markDirtyForTesting(self, peer_handle);
-    }
-
-    pub fn queueUniqueSessionAction(self: *Host, comptime tag: UniqueSessionActionTag, peer_handle: engine.PeerHandle) !void {
-        queueUniqueSessionActionForTesting(self, tag, peer_handle);
-    }
-} else struct {};

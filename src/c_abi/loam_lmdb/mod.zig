@@ -37,7 +37,7 @@ pub fn glowcap_loam_lmdb_last_error(buf: ?[*]u8, len: usize) callconv(.c) usize 
 }
 
 pub const contract_layouts = [_]shared.archive_contract.Layout{};
-pub const GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT = shared.archive_contract.fingerprint("glowcap_loam_lmdb", @This(), .{ &shared.contract_layouts, &contract_layouts });
+pub const GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT = bridge.archiveFingerprint("glowcap_loam_lmdb", @This());
 pub fn glowcap_loam_lmdb_archive_fingerprint() callconv(.c) u64 {
     return GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT;
 }

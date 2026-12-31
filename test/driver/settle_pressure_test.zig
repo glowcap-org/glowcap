@@ -185,6 +185,25 @@ test "a settle out of memory holds its place: no later row applies ahead of it, 
     try rig.expectReply(1);
 }
 
+test "settle mailbox keeps a bounded cursor over repeated non-power-of-two laps" {
+    var rig: Rig = undefined;
+    try rig.init(0);
+    defer rig.deinit();
+    const mailbox = try driver.SettleMailbox.init(a, 3);
+    defer mailbox.deinit();
+
+    // Failed settlements consume their slots too. Every partial batch
+    // leaves the cursor ready to index the next post directly.
+    var consumed: usize = 0;
+    for ([_]usize{ 2, 3, 1, 3, 2, 2 }) |batch| {
+        for (0..batch) |_| try mailbox.post(std.testing.io, std.math.maxInt(u64), .{ .fulfilled = .{ .void = {} } });
+        try std.testing.expectError(error.NoSuchResolver, mailbox.apply(std.testing.io, rig.runtime.core, .retain));
+        consumed += batch;
+        try std.testing.expectEqual(consumed % mailbox.slots.len, mailbox.head);
+        try std.testing.expectEqual(0, mailbox.count);
+    }
+}
+
 test "a refusal ahead of a settle out of memory still ends the runtime with its own cause" {
     var rig: Rig = undefined;
     try rig.init(1);

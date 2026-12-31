@@ -31,10 +31,13 @@ pub fn Machine(comptime Self: type) type {
             defer Completions.pump(self);
             const conn = self.conns.getPtr(id) orelse return .complete;
             if (conn.close == .closing) return closingOutcome(self, id, conn, mode);
+            if (conn.close == .discarding) return discard(self, id, conn, mode);
             if (conn.close == .open) {
-                // The caller has taken its live snapshot. Nothing more
-                // reads this wire, even during the first close's reap.
-                conn.close = .draining;
+                // The caller has taken its live snapshot. No more input
+                // reaches it, even if the resident later drains to EOF.
+                // A caller can detach while a send is pending. It gives up
+                // the result, but the peer still needs the same TCP finish.
+                conn.close = if (mode == .after_abort) .sending_abort else .draining;
                 releaseRecv(self, id, conn);
             }
             // Readiness backends perform sends when polled, not when submitted.
@@ -42,14 +45,34 @@ pub fn Machine(comptime Self: type) type {
             if (conn.send == .queued) conn.send = .idle;
             Completions.startSend(self, id, conn);
             Completions.submitQueued(self);
-            Completions.reap(self, if (mode == .awaited) conn else null);
+            Completions.reap(self, if (mode != .no_wait) conn else null);
             // A failed send owes no bytes. A refused later append still
             // leaves the earlier prefix to drain.
             if (conn.send == .armed or conn.front.items.len != conn.sent or conn.back.items.len != 0) {
                 conn.owes_writable = true;
                 return .pending;
             }
+            if (@hasDecl(@TypeOf(self.backend), "finishWrites") and conn.close == .sending_abort and
+                conn.failures.write == .open and self.backend.finishWrites(conn.fd))
+            {
+                conn.close = .discarding;
+                return discard(self, id, conn, mode);
+            }
             return shutConn(self, id, conn, mode);
+        }
+
+        /// Consume at most one completion per turn. An armed read still
+        /// belongs to this row. Never submit a second reader or feed the
+        /// discarded bytes back into the Host.
+        fn discard(self: *Self, id: usize, conn: *Self.Conn, mode: resident_mod.CloseMode) TeardownOutcome {
+            switch (conn.recv) {
+                .eof, .failed => return shutConn(self, id, conn, mode),
+                .holding => releaseRecv(self, id, conn),
+                .draining_failure => unreachable,
+                .idle, .queued, .armed, .starved => {},
+            }
+            Completions.armRecv(self, id, conn);
+            return .pending;
         }
 
         /// Drop connection `id` now, whatever `connClose` was still sending.
@@ -64,11 +87,11 @@ pub fn Machine(comptime Self: type) type {
                 // pending. A held close the caller stops awaiting still
                 // reports the write that failed while it drained. A claimable
                 // result is claimed by `closingOutcome` itself.
-                const fresh = if (mode == .awaited and conn.close_wait != .claimable) takeFreshWrite(self, id, conn) else null;
+                const fresh = if (mode != .no_wait and conn.close_wait != .claimable) takeFreshWrite(self, id, conn) else null;
                 return withFresh(fresh, closingOutcome(self, id, conn, if (conn.close_wait == .claimable) mode else .no_wait));
             }
             if (conn.send == .queued) conn.send = .idle;
-            const fresh = if (mode == .awaited) takeFreshWrite(self, id, conn) else null;
+            const fresh = if (mode != .no_wait) takeFreshWrite(self, id, conn) else null;
             releaseRecv(self, id, conn);
             return withFresh(fresh, shutConn(self, id, conn, .no_wait));
         }
@@ -81,14 +104,14 @@ pub fn Machine(comptime Self: type) type {
             switch (conn.close_wait) {
                 .none => return .complete,
                 .awaited => {
-                    if (mode == .awaited) return .pending;
+                    if (mode != .no_wait) return .pending;
                     settle(self, conn.fd);
                     conn.close_wait = .none;
                     return .complete;
                 },
                 .claimable => {
                     conn.close_wait = .none;
-                    const reported = if (mode == .awaited) blk: {
+                    const reported = if (mode != .no_wait) blk: {
                         // The row and its handle are still here: the write
                         // that failed while draining is read before the
                         // provider close runs, and the close result follows it.
@@ -116,7 +139,11 @@ pub fn Machine(comptime Self: type) type {
                 conn.recv = .idle;
                 Completions.recycle(self, held);
             }
-            Completions.forgetStarved(self, id);
+            if (conn.recv == .starved) {
+                Completions.forgetStarved(self, id);
+                conn.recv = .idle;
+            }
+            if (conn.recv == .queued) conn.recv = .idle;
         }
 
         /// Release the row and shut its socket. The row lives on until the
@@ -125,11 +152,11 @@ pub fn Machine(comptime Self: type) type {
             conn.close = .closing;
             self.backend.shutdownFd(conn.fd);
             var outcome: TeardownOutcome = .complete;
-            const awaited = mode == .awaited and conn.close_seat;
+            const awaited = mode != .no_wait and conn.close_seat;
             // A close with no seat releases the provider handle when it is
             // submitted, so its fresh write is read first. A seat keeps the
             // handle until the claim.
-            var fresh = if (mode == .awaited and !awaited) takeFreshWrite(self, id, conn) else null;
+            var fresh = if (mode != .no_wait and !awaited) takeFreshWrite(self, id, conn) else null;
             const submitted = if (awaited) submitAwaited(self, id, conn) else self.backend.submitClose(userData(.close, id), conn.fd);
             if (submitted) {
                 conn.inflight += 1;
@@ -146,6 +173,20 @@ pub fn Machine(comptime Self: type) type {
             }
             Completions.retireIfQuiet(self, id, conn);
             return withFresh(fresh, outcome);
+        }
+
+        /// A queued connect holds the socket past descriptor close. Both
+        /// cancellation and shutdown must retire the connect and its close,
+        /// including a close the backend refused to submit.
+        pub fn cancelPendingDial(self: *Self, id: usize, dial: *Self.Dial) ?foundation.FailureChain {
+            dial.state = .{ .cancelling = null };
+            self.backend.shutdownFd(dial.fd);
+            self.backend.submitClose(userData(.dial_close, id), dial.fd) catch |err| {
+                closeRefused(self, dial, err);
+                return .init(err);
+            };
+            dial.inflight += 1;
+            return null;
         }
 
         /// The backend refused a close submission, so the descriptor closes
@@ -227,6 +268,7 @@ pub fn Machine(comptime Self: type) type {
             retireQuiet(self);
             // Every dial is settled with its descriptor closed.
             self.dials.clearRetainingCapacity();
+            self.dial_failures.clearRetainingCapacity();
             // `closeOpen` stopped every listener, so no accept holds a seat.
             std.debug.assert(self.accept_seats == 0 and self.rearm_owed_count == 0 and self.close_seats == 0);
             self.records.len = 0;
@@ -267,22 +309,12 @@ pub fn Machine(comptime Self: type) type {
             while (dials.next()) |entry| {
                 const dial = entry.value_ptr;
                 switch (dial.state) {
-                    .connecting => {
-                        dial.state = .cancelling;
-                        // Shut the connect down first: the queued connect
-                        // holds the socket past the descriptor's close.
-                        self.backend.shutdownFd(dial.fd);
-                        if (self.backend.submitClose(userData(.dial_close, entry.key_ptr.*), dial.fd)) {
-                            dial.inflight += 1;
-                        } else |err| {
-                            closeRefused(self, dial, err);
-                        }
-                    },
+                    .connecting => _ = cancelPendingDial(self, entry.key_ptr.*, dial),
                     .connected, .failed => {
                         self.backend.closeFd(dial.fd);
-                        dial.state = .cancelled;
+                        dial.state = .{ .cancelling = null };
                     },
-                    .cancelling, .cancelled => {},
+                    .cancelling => {},
                 }
             }
         }

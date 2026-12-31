@@ -11,7 +11,7 @@ const harness = @import("harness.zig");
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const frame_cap = harness.frame_cap;
-const fixture = @import("memory_limit_fixture.zig");
+const fixture = @import("memory/fixture.zig");
 const pressure = glowcap.foundation.pressure;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
 

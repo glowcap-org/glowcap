@@ -144,6 +144,20 @@ test "TCP provider operation options inherit, override, validate, and survive li
     try @import("../support/c_abi_accept.zig").expectDrained(table, listen_result.listener, server_fd);
     try std.testing.expect(!(try keepaliveEnabled(server_fd)));
 
+    // A stream provider keeps the handle and its read half until conn_close.
+    // The client can still write after it has observed EOF.
+    const finish = table.finish_writes orelse return error.MissingFinishWrites;
+    try std.testing.expectEqual(1, finish(table.ctx, server));
+    var byte: [1]u8 = undefined;
+    var ready = [_]std.posix.pollfd{.{ .fd = client_fd, .events = std.posix.POLL.IN, .revents = 0 }};
+    try std.testing.expectEqual(1, try std.posix.poll(&ready, 1_000));
+    try std.testing.expectEqual(0, table.try_read.?(table.ctx, client, &byte, 1, null));
+    try std.testing.expectEqual(1, table.try_write.?(table.ctx, client, "x", 1, null));
+    ready[0].fd = server_fd;
+    try std.testing.expectEqual(1, try std.posix.poll(&ready, 1_000));
+    try std.testing.expectEqual(1, table.try_read.?(table.ctx, server, &byte, 1, null));
+    try std.testing.expectEqual('x', byte[0]);
+
     var untouched: ?*anyopaque = @ptrFromInt(@alignOf(usize));
     var untouched_fd: i32 = 77;
     const wrong_size: c.GlowcapTransportOperationOptions = .{

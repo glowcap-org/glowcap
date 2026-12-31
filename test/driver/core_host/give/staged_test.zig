@@ -116,7 +116,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
 
     var first_ticket: ?u64 = null;
     var gift_ticket: ?u64 = null;
-    while (try harness.popAction(&gifter)) |action| switch (action) {
+    while (try gifter.nextAction()) |action| switch (action) {
         .need_gift_id => |needed| {
             if (first_ticket == null) first_ticket = needed.ticket;
             gift_ticket = needed.ticket;
@@ -195,7 +195,7 @@ fn stagedGiftOutcome(profile: model.CaptpVersion, owner: Owner, success: bool) !
     try std.testing.expect(g_to_r.a.sessionOpen());
     var deliveries: usize = 0;
     var releases: usize = 0;
-    while (try harness.popAction(&gifter)) |action| switch (action) {
+    while (try gifter.nextAction()) |action| switch (action) {
         .flush => |peer_handle| {
             const session = if (peer_handle == g_to_e.a.peer_handle)
                 g_to_e.a

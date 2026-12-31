@@ -45,7 +45,7 @@ pub const ExportRow = struct {
 
     /// The mentions the partner holds. One count is the local baseline every
     /// row carries from its mint.
-    fn wireMentions(self: *const ExportRow) u64 {
+    pub fn wireMentions(self: *const ExportRow) u64 {
         return self.count - 1;
     }
 
@@ -197,11 +197,6 @@ pub const ExportTable = struct {
     pub fn slotOf(self: *const ExportTable, position: Id) ?Slot {
         const row = self.rowPtr(position) orelse return null;
         return row.slot(position);
-    }
-
-    /// Hold room for `additional` fresh positions minted by `allocate`.
-    pub fn ensureUnusedCapacity(self: *ExportTable, allocator: std.mem.Allocator, additional: usize) std.mem.Allocator.Error!void {
-        try self.rows.ensureUnusedCapacity(allocator, additional);
     }
 
     pub fn markActorProjection(self: *ExportTable, position: Id, stamp: u64) void {

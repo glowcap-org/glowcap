@@ -14,7 +14,12 @@ import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
 import { L } from "./internal/layout.ts";
 import {
+	HOST_ACTION_CANCEL_DIAL,
+	HOST_ACTION_CLOSE,
+	HOST_ACTION_DIAL,
 	HOST_ACTION_FAIL,
+	HOST_ACTION_FLUSH,
+	HOST_ACTION_NEED_GIFT_ID,
 	HOST_ACTION_RESUME,
 	HOST_ACTION_SETTLE,
 	INTERNAL,
@@ -22,7 +27,7 @@ import {
 	NULL_POINTER,
 	WOULD_BLOCK,
 } from "@glowcap/abi";
-import { decodeHostAction, dispatchHostAction, type HostAction } from "./internal/host_action.ts";
+import { decodeHostAction, type HostAction } from "./internal/host_action.ts";
 import { asGlowcapError, checkHost, GlowcapError, retainSecondaryFailure, vowFailure } from "./errors.ts";
 import type { Host } from "./host.ts";
 import type { Session } from "./session.ts";
@@ -118,64 +123,49 @@ export function parkActions(host: ActionHost): Parked {
 	}
 }
 
-/** The executor is deliberately dumb: every decision was already made in the
- * core; each arm is pure I/O or marshalling. The kind inventory lives in the
- * generated `dispatchHostAction`: a new kind fails generate/check. */
-export async function runAction(host: Host, action: ParkedAction): Promise<void> {
-	// A retired wrapper clears its address. A replacement at that address
-	// cannot inherit the old wrapper's FLUSH or CLOSE.
-	const target = "target" in action && action.target?.raw === action.session ? action.target : undefined;
-	await dispatchHostAction(action, {
-		dial: (a) => {
-			// Started, not awaited. A dial can itself need this host's drains and
-			// serve loops: a signaling dial (ADR-0035) round-trips OCapN messages
-			// on an existing session before its channel exists, and the serve
-			// loop that must read those replies awaits this very drain at its
-			// feed's unwind: awaiting the dial here starves the exchange the
-			// dial waits on. The ticket contract is already asynchronous:
-			// `runDialTicket` reports `glowcap_host_dialed` / `dial_failed`
-			// whenever it settles, and the follow-up kick drains what that
-			// report queued. (Lazy import: action ↔ dial would cycle through
-			// Host if required eagerly.)
-			host.startDialTask(a.ticket, a.routeIndex, async (signal) => {
+/** Start each effect synchronously. The drain owns the turn between actions.
+ * A dial must not block the drain that can deliver its own answer. */
+export function runAction(host: Host, action: ParkedAction): void {
+	switch (action.kind) {
+		case HOST_ACTION_DIAL:
+			host.startDialTask(action.ticket, action.routeIndex, async (signal) => {
 				if (signal.aborted) return;
 				const { runDialTicket } = await import("./dial.ts");
-				await runDialTicket(host, a.ticket, a.routeIndex, signal);
-				// A CANCEL_DIAL waits for this task, so it leaves a retry to the Host.
+				await runDialTicket(host, action.ticket, action.routeIndex, signal);
+				// A CANCEL_DIAL waits for this task, so leave a retry to the Host.
 				if (!host.released) await host.tryActions();
 			});
-		},
-		cancelDial: (a) => {
-			host.startDialCancellation(a.ticket, a.routeIndex);
-		},
-		flush: () => {
-			// The session's writer owns the write, so this drain, and the serve
-			// loop running it, keeps reading while the partner is slow to. A
-			// write failure retires only that session, never this Host drain.
-			target?.requestFlush();
-		},
-		close: (a) => {
-			// The writer drains what the core queued ahead of this CLOSE, then
-			// commits retirement and settles an explicit close. The asynchronous
-			// Channel.close() barrier stays with Session.close() or the serve pump.
-			target?.closeAfterFlush(a.result);
-		},
-		needGiftId: (a) => {
+			return;
+		case HOST_ACTION_CANCEL_DIAL:
+			host.startDialCancellation(action.ticket, action.routeIndex);
+			return;
+		case HOST_ACTION_FLUSH:
+		case HOST_ACTION_CLOSE: {
+			// A replacement at the same address cannot inherit an old action.
+			const target = action.target;
+			if (target == null || target.raw !== action.session) return;
+			if (action.kind === HOST_ACTION_FLUSH) target.requestFlush();
+			else target.closeAfterFlush(action.result);
+			return;
+		}
+		case HOST_ACTION_NEED_GIFT_ID:
 			answerGiftId(
 				() => crypto.getRandomValues(new Uint8Array(32)),
-				(id) => checkHost(hostS.glowcap_host_provide_gift_id(host.raw, a.ticket, id, 32n)),
-				() => checkHost(hostS.glowcap_host_gift_id_failed(host.raw, a.ticket)),
+				(id) => checkHost(hostS.glowcap_host_provide_gift_id(host.raw, action.ticket, id, 32n)),
+				() => checkHost(hostS.glowcap_host_gift_id_failed(host.raw, action.ticket)),
 			);
-		},
-		settle: (a) => {
-			host.settleVow(a.ticket, { ok: a.value });
-		},
-		fail: (a) => {
-			host.settleVow(a.ticket, { err: vowFailure(a.result, a.message, a.cause) });
-		},
-		resume: (_a) => {
-			// parkActions normally consumes this as its `yielded` result; retain
-			// the exhaustive generated handler for direct runAction callers.
-		},
-	});
+			return;
+		case HOST_ACTION_SETTLE:
+			host.settleVow(action.ticket, { ok: action.value });
+			return;
+		case HOST_ACTION_FAIL:
+			host.settleVow(action.ticket, { err: vowFailure(action.result, action.message, action.cause) });
+			return;
+		case HOST_ACTION_RESUME:
+			// parkActions normally consumes this as its yielded result.
+			return;
+		default:
+			action satisfies never;
+			throw new GlowcapError(INVALID_ARGUMENT, "unknown host action");
+	}
 }

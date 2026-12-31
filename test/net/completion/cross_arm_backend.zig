@@ -76,6 +76,8 @@ pub const CrossArmBackend = struct {
     ready: [16]completion.Completion = undefined,
     ready_len: usize = 0,
     wake_submit_count: usize = 0,
+    cancel_first: bool = false,
+    poll_limit: usize = std.math.maxInt(usize),
 
     pub fn init(allocator: std.mem.Allocator, queue_entries: u16, read_buffers: u16, read_buffer_bytes: u32) !CrossArmBackend {
         _ = allocator;
@@ -129,12 +131,13 @@ pub const CrossArmBackend = struct {
     pub fn submitCancel(self: *CrossArmBackend, cancel_user_data: u64, target_user_data: u64, fd: Fd) !void {
         _ = fd;
         if (refuse_cancel) return error.SubmissionQueueFull;
-        if (self.pending_recv) |ud| {
-            if (ud != target_user_data) return error.InvalidCancelTarget;
-            self.pending_recv = null;
-            self.push(.{ .user_data = target_user_data, .result = -1 });
-        }
-        self.push(.{ .user_data = cancel_user_data, .result = 0 });
+        const cancel: completion.Completion = .{ .user_data = cancel_user_data, .result = 0 };
+        const ud = self.pending_recv orelse return self.push(cancel);
+        if (ud != target_user_data) return error.InvalidCancelTarget;
+        self.pending_recv = null;
+        const recv: completion.Completion = .{ .user_data = ud, .result = -1 };
+        self.push(if (self.cancel_first) cancel else recv);
+        self.push(if (self.cancel_first) recv else cancel);
     }
 
     pub fn poll(self: *CrossArmBackend, out: []completion.Completion, timeout_ms: i32) !usize {
@@ -172,7 +175,7 @@ pub const CrossArmBackend = struct {
                 return error.ScriptParked;
             }
         }
-        const n = @min(out.len, self.ready_len);
+        const n = @min(out.len, self.ready_len, self.poll_limit);
         @memcpy(out[0..n], self.ready[0..n]);
         @memmove(self.ready[0 .. self.ready_len - n], self.ready[n..self.ready_len]);
         self.ready_len -= n;

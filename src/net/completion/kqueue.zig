@@ -425,11 +425,8 @@ pub const Backend = struct {
         _ = close(fd);
     }
 
-    /// Unblock an armed recv so `Loop.closeAndDrain` does not wait on a quiet peer.
-    pub fn shutdownFd(self: *Backend, fd: Fd) void {
-        _ = self;
-        _ = c.shutdown(fd, c.SHUT.RDWR);
-    }
+    pub const finishWrites = socket_tcp.Shutdown(tcp_os, Backend).finishWrites;
+    pub const shutdownFd = socket_tcp.Shutdown(tcp_os, Backend).shutdownFd;
 };
 
 /// Narrow runtime proof for the transactional registration rule above. Kept

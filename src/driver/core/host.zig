@@ -17,9 +17,14 @@
 //! `settled`/`failed` completion the embedder routes by vow id, so one drain
 //! hears every outcome. An in-process Zig consumer may instead register a
 //! borrowed one-shot listener with `vowOn`, which keeps that vow's settlement
-//! zero-copy and off the queue. `driver.HostRuntime` is one such embedder (its
-//! transport residents over this core, ADR-0018). The C ABI's
-//! `libglowcap_host` is another (byte-fed from a binding-owned loop).
+//! zero-copy and off the queue.
+//!
+//! Drain `nextAction` to null before waiting for input. The final flush
+//! lets the partner release answers even when you send nothing else.
+//! The C ABI's `libglowcap_host` uses this drain from a binding-owned loop.
+//! Loops that batch several turns with `takeAction`, including
+//! `driver.HostRuntime` (ADR-0018), call `flushHeldReleases` before
+//! waiting and drain the resulting actions themselves.
 //!
 //! One thread drives one host. The node tables, the CapTP session map, the vow
 //! map and the dial directory share that owner.
@@ -36,7 +41,8 @@ const host_action = @import("host/action.zig");
 const host_pump = @import("host/pump.zig");
 const host_admission = @import("host/admission.zig");
 const host_configuration = @import("host/configuration.zig");
-const frame_room = @import("host/frame_room.zig");
+const memory_limits = @import("host/memory/limits.zig");
+const holdings = @import("host/memory/holdings.zig");
 const host_memory = @import("host/memory.zig");
 const host_delivery = @import("host/delivery.zig");
 const host_errors = @import("host/errors.zig");
@@ -94,6 +100,8 @@ pub const DialTarget = session_directory.DialTarget;
 /// draws are host effects). Free with `deinit`, which breaks every
 /// still-parked vow before the shells go.
 pub const Host = struct {
+    const SessionTable = foundation.handle_table.Mirror(engine.PeerHandle, *HostSession);
+
     allocator: std.mem.Allocator,
     /// The memory limit `allocator` counts through, when `initLimited`
     /// constructed this Host.
@@ -102,7 +110,7 @@ pub const Host = struct {
     opts: Options,
     /// One actor graph and turn scheduler for every session Port in this Host.
     vat: actors.Vat,
-    sessions: foundation.handle_table.Mirror(engine.PeerHandle, *HostSession) = .empty,
+    sessions: SessionTable = .empty,
     /// Aggregate pending-work count. Session close reads its own compact
     /// counter. Host close reads this O(1) authority instead of rescanning live
     /// sessions or adapter-owned operation rows on every progress turn.
@@ -164,13 +172,10 @@ pub const Host = struct {
     publication_lookup: ?*const @import("publication_lookup.zig").Lookup = null,
     /// The embedder-facing action FIFO. `nextAction` drains it.
     actions: engine.ActionFifo(HostAction) = .{},
-    /// The most recently popped action. Its byte views stay valid until the
-    /// next `nextAction`, which frees them.
-    last_action: ?HostAction = null,
-    /// A C pump hook refused before committing its effect. Its payload
-    /// stays borrowed until retry. Dials return to the FIFO instead so
-    /// they cannot block memory relief.
-    retry_last_action: bool = false,
+    notices: @import("host/notifications.zig").Notices = .{},
+    /// Owned actions out with a drain executor that may still refuse.
+    retry_slots: usize = 0,
+    borrowed_action: host_action.Borrow = .empty,
     /// Rows in `vows` whose producer can still settle. Kept at the row
     /// lifecycle boundary so action reservation and close admission stay O(1)
     /// even when an embedder retains many completed public handles. `u32`
@@ -216,7 +221,7 @@ pub const Host = struct {
     /// session's next message carries them, and `flushHeldReleases` sends
     /// them alone when the embedder is about to park. One slot is reserved
     /// for each live session.
-    held_releases: engine.ActionFifo(engine.PeerHandle) = .{},
+    held_releases: SessionTable.Pending = .{},
     /// At most one host-global continuation notice may be parked in `actions`.
     /// This is distinct from per-session flush deduplication because Node work
     /// may remain with no session that can represent its wake.
@@ -296,21 +301,21 @@ pub const Host = struct {
     pub const lifecyclePhase = host_close.lifecyclePhase;
 
     pub const setSessionLimits = host_configuration.setSessionLimits;
-    pub const setMemoryLimit = host_memory.setMemoryLimit;
-    pub const setMemoryLimits = host_memory.setMemoryLimits;
-    pub const leastMemoryLimit = host_memory.leastMemoryLimit;
-    pub const setMemoryPatience = host_memory.setPatience;
-    pub const setMemorySessionFloor = host_memory.setSessionFloor;
+    pub const setMemoryLimit = memory_limits.setMemoryLimit;
+    pub const setMemoryLimits = memory_limits.setMemoryLimits;
+    pub const leastMemoryLimit = memory_limits.leastMemoryLimit;
+    pub const setMemoryPatience = memory_limits.setPatience;
+    pub const setMemorySessionFloor = memory_limits.setSessionFloor;
     pub const progressMemory = host_memory.progressMemory;
-    pub const memoryStanding = host_memory.standing;
+    pub const memoryStanding = holdings.standing;
     pub const memoryDueMs = host_memory.dueMs;
     pub const memoryDecisionDue = host_memory.memoryDecisionDue;
     pub const preferMemoryRelief = host_action.preferRelief;
-    pub const memoryBandFor = frame_room.memoryBandFor;
-    pub const servingRoomFor = frame_room.servingRoomFor;
-    pub const servingFits = frame_room.servingFits;
-    pub const sessionHeldBytes = host_memory.sessionHeldBytes;
-    pub const memoryLimitsUnder = frame_room.memoryLimitsUnder;
+    pub const memoryBandFor = memory_limits.memoryBandFor;
+    pub const servingRoomFor = memory_limits.servingRoomFor;
+    pub const servingFits = memory_limits.servingFits;
+    pub const sessionHeldBytes = holdings.sessionHeldBytes;
+    pub const memoryLimitsUnder = memory_limits.memoryLimitsUnder;
     pub const default_max_sessions = host_configuration.default_max_sessions;
     pub const setIngressLimits = host_configuration.setIngressLimits;
     pub const releaseOnDrop = host_configuration.releaseOnDrop;

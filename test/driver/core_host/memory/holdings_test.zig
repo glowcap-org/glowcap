@@ -3,15 +3,15 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const model = glowcap.ocapn.model;
-const widget_pair = @import("vow/widget_pair.zig");
+const widget_pair = @import("../vow/widget_pair.zig");
 const openWidgetPair = widget_pair.open;
 /// How long these Hosts wait on refused input before ending a session, the default.
 const patience_ms: i64 = driver.core.transport_close_ms;
@@ -38,20 +38,6 @@ fn fillToRefusal(opened: widget_pair.Opened, moving: ?*pressure.Allocator) !glow
     return error.NoCallRefused;
 }
 
-/// Feed `calls` calls from the client to the server and take nothing the
-/// server answers, so the server's session holds every answer.
-fn flood(client: *Host, server: *Host, opened: widget_pair.Opened, calls: usize) !void {
-    for (0..calls) |_| {
-        _ = try client.send(opened.pair.a, opened.widget, .{ .verb = "poke", .args = &.{} });
-        while (try client.nextAction()) |_| {}
-        while (try opened.pair.a.takeOutbound()) |taken| {
-            var call = taken;
-            defer call.deinit();
-            try server.feed(opened.pair.b, call.view());
-        }
-    }
-}
-
 /// Write `server`'s answers to a partner that never reads them, so the
 /// session keeps a row for each.
 fn answerUnread(server: *Host, session: *driver.core.HostSession) !void {
@@ -76,7 +62,7 @@ test "the bytes a session is measured to hold grow as the allocator's count does
 
         const counted = limit.allocated();
         const measured = Host.sessionHeldBytes(opened.pair.b);
-        try flood(&client, &server, opened, 60);
+        try fixture.flood(opened, 60);
         const counted_growth = limit.allocated() - counted;
         const measured_growth = Host.sessionHeldBytes(opened.pair.b) - measured;
         try std.testing.expect(counted_growth > 16 * 1024);
@@ -120,7 +106,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         defer late_hello.deinit();
 
         // The first partner's calls fill the server, which then refuses.
-        try flood(&client, &server, opened, 60);
+        try fixture.flood(opened, 60);
         while (try server.nextAction()) |_| {}
         try std.testing.expect(Host.sessionHeldBytes(opened.pair.b) > Host.sessionHeldBytes(quiet));
         const held = limit.allocated();
@@ -156,6 +142,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try std.testing.expect(opened.pair.b.sessionClosed());
         try std.testing.expectEqualStrings("OutOfMemory", opened.pair.b.lastAbort().?.error_name);
         // Its partner is told why, in the last frame it is sent.
+        try std.testing.expect(!opened.pair.b.pressureAbortFlushed());
         var told = false;
         while (try opened.pair.b.takeOutbound()) |taken| {
             var frame = taken;
@@ -163,6 +150,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
             told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
         }
         try std.testing.expect(told);
+        try std.testing.expect(opened.pair.b.pressureAbortFlushed());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(limit.allocated() < held);
 
@@ -232,7 +220,7 @@ test "a Host waits on a session that ended holding the most before it ends anoth
 
         // The flooded session ends by its partner's own fault, a second
         // hello, and its embedder has not released it yet.
-        try flood(&client, &server, opened, 60);
+        try fixture.flood(opened, 60);
         while (try server.nextAction()) |_| {}
         // tolerant: the fault ends the session however the feed reports it, and the close is asserted below.
         server.feed(opened.pair.b, hello.view()) catch {};
@@ -333,6 +321,7 @@ test "a call whose rows never fit ends the session that holds the most when the 
         try std.testing.expect(!opened.pair.b.sessionOpen());
         try std.testing.expectEqual(@as(u64, 1), server.memoryStanding().counts.sessions_ended);
         // Its partner is told why, in the last frame it is sent.
+        try std.testing.expect(!opened.pair.b.pressureAbortFlushed());
         var told = false;
         while (try opened.pair.b.takeOutbound()) |taken| {
             var frame = taken;
@@ -340,6 +329,7 @@ test "a call whose rows never fit ends the session that holds the most when the 
             told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
         }
         try std.testing.expect(told);
+        try std.testing.expect(opened.pair.b.pressureAbortFlushed());
         while (try server.nextAction()) |_| {}
         try server.setMemoryLimits(fixture.roomy);
     }
@@ -375,8 +365,8 @@ fn expectRelief(mode: Relief, random: ?std.Random) !void {
     const quiet = b.pair.b;
     var deferred = harness.PendingDeferral{};
     if (mode == .reply) _ = try deferred.open(allocator, &first, &server, a.pair, &dials);
-    try retainAnswers(&first, &server, a);
-    try retainAnswers(&second, &server, b);
+    try retainAnswers(a);
+    try retainAnswers(b);
     var result = harness.CapturedRef{};
     if (mode == .pipeline) {
         // The partner parked its call on an unanswered question. The
@@ -460,7 +450,7 @@ fn expectRelief(mode: Relief, random: ?std.Random) !void {
     // The new handshake and widget lookup fit under the original limit.
     // Rebuild without backpressure, then recreate the same shortage.
     try server.setMemoryLimits(fixture.roomy);
-    try retainAnswers(&second, &server, restored);
+    try retainAnswers(restored);
     try std.testing.expectEqual(held, Host.sessionHeldBytes(restored.pair.b));
     const soft = limit.allocated() - (need - 1);
     try server.setMemoryLimits(fixture.refusingFrom(if (mode == .raised) soft - need else soft));
@@ -493,10 +483,10 @@ fn expectRelief(mode: Relief, random: ?std.Random) !void {
     }
 }
 
-fn retainAnswers(client: *Host, server: *Host, opened: widget_pair.Opened) !void {
+fn retainAnswers(opened: widget_pair.Opened) !void {
     for (0..60) |_| {
-        try flood(client, server, opened, 1);
-        try answerUnread(server, opened.pair.b);
+        try fixture.flood(opened, 1);
+        try answerUnread(opened.pair.bh, opened.pair.b);
     }
 }
 

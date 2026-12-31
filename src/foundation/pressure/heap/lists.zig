@@ -9,7 +9,7 @@
 //! Each list entry agrees with its neighbors before it is unlinked, and a
 //! list that does not stops the process.
 
-const layout = @import("heap_layout.zig");
+const layout = @import("layout.zig");
 
 const Block = layout.Block;
 const Pool = layout.Pool;
@@ -17,7 +17,6 @@ const classOf = layout.classOf;
 const corrupt = layout.corrupt;
 const first_level_count = layout.first_level_count;
 const kept_limit = layout.kept_limit;
-const pool_unit = layout.pool_unit;
 const searchSize = layout.searchSize;
 const second_level_count = layout.second_level_count;
 const unit = layout.unit;
@@ -45,7 +44,7 @@ pub const Free = struct {
         if (block.before) |before| {
             if (before.after() != block) corrupt();
         } else {
-            const pool: *Pool = @ptrFromInt(@intFromPtr(block) & ~(pool_unit - 1));
+            const pool: *Pool = block.smallPool();
             if (pool.first() != block) corrupt();
         }
         const links = block.links().*;

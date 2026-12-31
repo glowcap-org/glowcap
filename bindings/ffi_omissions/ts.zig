@@ -21,6 +21,7 @@ pub const omissions = .{
     .{ .name = "glowcap_host_release_on_drop", .reason = release_on_drop },
     .{ .name = "glowcap_host_resolver_break", .reason = resolver_break },
     .{ .name = "glowcap_host_resolver_fulfill", .reason = resolver_fulfill },
+    .{ .name = "glowcap_host_session_pressure_abort_flushed", .reason = "The TCP provider owns the socket and drains input after a pressure abort. TypeScript never half-closes a session socket itself." },
     .{ .name = "glowcap_host_set_release_on_drop", .reason = release_on_drop },
     .{ .name = "glowcap_host_turn_defer", .reason = turn_defer },
     // net_transport/relay

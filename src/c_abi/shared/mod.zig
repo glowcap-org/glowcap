@@ -139,6 +139,7 @@ pub const GlowcapStreamTryReadFn = transport_provider.GlowcapStreamTryReadFn;
 pub const GlowcapStreamTryWriteFn = transport_provider.GlowcapStreamTryWriteFn;
 pub const GlowcapStreamConnCloseFn = transport_provider.GlowcapStreamConnCloseFn;
 pub const GlowcapStreamConnTakeFailureFn = transport_provider.GlowcapStreamConnTakeFailureFn;
+pub const GlowcapStreamFinishWritesFn = transport_provider.GlowcapStreamFinishWritesFn;
 pub const GlowcapTransportProviderSameConfigurationFn = transport_provider.GlowcapTransportProviderSameConfigurationFn;
 pub const GlowcapTransportRetainFn = transport_provider.GlowcapTransportRetainFn;
 pub const GlowcapTransportReleaseFn = transport_provider.GlowcapTransportReleaseFn;

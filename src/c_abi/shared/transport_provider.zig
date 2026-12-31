@@ -511,6 +511,10 @@ pub const GlowcapStreamConnTakeFailureFn = *const fn (
     out_failure: ?*GlowcapProviderFailure,
 ) callconv(.c) void;
 
+/// End writes without consuming the connection. One keeps the read side
+/// alive until EOF or the existing deadline. Zero requests immediate close.
+pub const GlowcapStreamFinishWritesFn = *const fn (ctx: ?*anyopaque, conn: ?*anyopaque) callconv(.c) u32;
+
 /// One byte-stream transport profile. Reading, writing and closing are required.
 /// Staged dial and the base listener capability are each complete or absent
 /// operation groups. Listener completion is a separate optional finish/cancel
@@ -544,6 +548,7 @@ pub const GlowcapStreamTransport = extern struct {
     try_write: ?GlowcapStreamTryWriteFn,
     conn_close: ?GlowcapStreamConnCloseFn,
     conn_take_failure: ?GlowcapStreamConnTakeFailureFn,
+    finish_writes: ?GlowcapStreamFinishWritesFn = null,
 };
 
 /// One tagged package entry. `implementation` points to

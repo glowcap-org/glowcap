@@ -6,7 +6,6 @@ const std = @import("std");
 const pressure = @import("glowcap").foundation.pressure;
 const corpus = @import("../../support/corpus_seeds.zig");
 const Model = @import("limiter_model.zig").Model;
-const expect = std.testing.expect;
 const equal = std.testing.expectEqual;
 
 const limiter_regression_seeds = [_][]const u8{};

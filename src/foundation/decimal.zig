@@ -14,11 +14,11 @@ pub const max_width: usize = width(std.math.maxInt(u64));
 /// use fixes the decimal width to within one (a scaled multiply stands in
 /// for log10 of 2), and one compare against the power of ten settles it.
 pub fn width(value: u64) usize {
-    // Zero has one digit, like one, and the `| 1` folds it onto that case
-    // without changing any other value's bit count.
-    const bits: usize = 64 - @clz(value | 1);
+    // The final pair in fill covers short lengths and positions outright.
+    if (value < 100) return if (value < 10) 1 else 2;
+    const bits: usize = 64 - @clz(value);
     const guess = (bits * 1233) >> 12;
-    return guess + @intFromBool(value | 1 >= powers_of_ten[guess]);
+    return guess + @intFromBool(value >= powers_of_ten[guess]);
 }
 
 /// Ten to the zeroth through the nineteenth. A u64 takes at most twenty

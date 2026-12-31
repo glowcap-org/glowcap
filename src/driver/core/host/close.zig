@@ -355,8 +355,8 @@ pub fn sessionCloseOutcome(
 /// instead. This exists so C projection does not infer queue state.
 pub fn sessionCloseActionDelivered(self: *const Host, session: *const HostSession) bool {
     if (!session.isTerminating() or session.control.close_action_pending) return false;
-    if (self.retry_last_action) {
-        const action = self.last_action orelse unreachable;
+    if (self.borrowed_action == .retry) {
+        const action = self.borrowed_action.retry;
         if (action == .close and action.close == session.peer_handle) return false;
     }
     return true;
@@ -395,7 +395,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
                 self.node.pendingGiftEffects() != 0 or
                 self.parked_node_actions.count() != 0 or
                 host_action.liveHead(self) != null or
-                self.retry_last_action or
+                self.borrowed_action == .retry or
                 host_pump.hasSessionWork(self))
             {
                 return false;
@@ -416,7 +416,7 @@ pub fn advanceCloseLifecycle(self: *Host) bool {
             host_pump.condemnAndClose(self, session.*, terminal.abort_kind, "host closing");
     }
     if (host_action.liveHead(self) == null and
-        !self.retry_last_action and
+        self.borrowed_action != .retry and
         !host_pump.hasSessionWork(self) and
         self.pending_enliven_count == 0 and
         self.node.pendingDialCount() == 0)

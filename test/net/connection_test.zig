@@ -556,14 +556,17 @@ test "a connection close barrier retains its exact transport chain" {
     try std.testing.expect(conn.takeFailure() == null);
 }
 
-test "a multiplexed wait refuses a connection with no descriptor before polling" {
+test "a multiplexed wait refuses a missing descriptor and rotates only the connection rows" {
     const Fixture = struct {
+        fd: ?std.Io.net.Socket.Handle = null,
+
         fn close(_: *anyopaque) void {}
-        fn socket(_: *anyopaque) ?std.Io.net.Socket.Handle {
-            return null;
+        fn socket(ctx: *anyopaque) ?std.Io.net.Socket.Handle {
+            const self: *const @This() = @ptrCast(@alignCast(ctx));
+            return self.fd;
         }
     };
-    var fixture: u8 = 0;
+    var fixture: Fixture = .{};
     var peer = handshake.stubPeer(std.testing.allocator);
     defer peer.deinit();
     var reader = std.Io.Reader.fixed("");
@@ -575,9 +578,20 @@ test "a multiplexed wait refuses a connection with no descriptor before polling"
         .socket_handle_fn = Fixture.socket,
     });
     defer conn.deinit();
-    var pollfds: [1]std.posix.pollfd = undefined;
+    var pollfds: [4]std.posix.pollfd = undefined;
     // A negative timeout would park forever if the row reached poll.
     try std.testing.expectError(error.NotPollable, net.waitAnyReadable(&.{&conn}, &pollfds, -1, &.{}));
+
+    const channel = try net.wake_channel.WakeChannel.open();
+    defer channel.deinit();
+    fixture.fd = channel.read;
+    _ = try channel.nudge();
+    // All four rows are ready. A trailing descriptor never jumps the queue.
+    const rows = [_]*net.Connection{ &conn, &conn, &conn };
+    for (0..rows.len) |start| {
+        const ready = try net.waitAny(&rows, &.{}, &pollfds, 0, &.{channel.read}, &.{}, start);
+        try std.testing.expectEqual(start, ready.?);
+    }
 }
 
 test "connection blocking waits preserve the kernel resource refusal" {

@@ -122,6 +122,21 @@ pub const inbound_head_budget_bytes = 544;
 pub const Head = struct {
     body: model.view.Body,
 
+    /// The largest separate parse allocation, including the view budget.
+    pub const budget_bytes = inbound_head_budget_bytes + head_views_cap * model.view.argument_view_budget_bytes;
+
+    /// Size admission for either codec. A word frame includes any
+    /// alignment padding a byte frame can omit.
+    pub fn copyLen(bytes: usize) usize {
+        return foundation.Frame.headedBlockLen(Head, model.view.Argument, headViewsFor(bytes), bytes, .word) catch std.math.maxInt(usize);
+    }
+
+    /// Keep the wire bytes, parse slot and its argument views in one
+    /// allocation. The event can outlive the buffer the caller lent.
+    pub fn copyFrame(allocator: std.mem.Allocator, frame: foundation.FrameView) !foundation.Frame {
+        return foundation.Frame.initHeaded(allocator, Head, model.view.Argument, headViewsFor(frame.bytes.len), frame.bytes, frame.shape);
+    }
+
     comptime {
         std.debug.assert(@sizeOf(Head) <= inbound_head_budget_bytes);
     }

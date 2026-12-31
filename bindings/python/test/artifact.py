@@ -38,6 +38,7 @@ def main() -> int:
             required = {
                 "glowcap/_host/__init__.py",
                 "glowcap/_host/lifecycle.py",
+                "glowcap/_host/limits.py",
                 "glowcap/_host/progress.py",
                 "glowcap/_host/publication.py",
                 "glowcap/_driver/__init__.py",
@@ -69,6 +70,7 @@ import importlib
 import glowcap
 host = importlib.import_module("glowcap._host")
 host_lifecycle = importlib.import_module("glowcap._host.lifecycle")
+host_limits = importlib.import_module("glowcap._host.limits")
 host_progress = importlib.import_module("glowcap._host.progress")
 host_publication = importlib.import_module("glowcap._host.publication")
 loop = importlib.import_module("glowcap._loop")
@@ -82,6 +84,8 @@ lifecycle = importlib.import_module("glowcap._session.lifecycle")
 verbs = importlib.import_module("glowcap._session.verbs")
 assert glowcap.Session is session.Session
 assert glowcap.Host is host.Host
+assert glowcap.machine_memory_share is host_limits.machine_memory_share
+assert glowcap.MemoryStanding is host_limits.MemoryStanding
 assert loop.DriverLoop.__module__ == "glowcap._loop"
 assert glowcap.PartnerIdentity is session.PartnerIdentity
 assert glowcap.SendRedeemingResult is session.SendRedeemingResult
@@ -90,6 +94,7 @@ assert session.PartnerIdentity.__module__ == "glowcap._session"
 assert session.SendRedeemingResult.__module__ == "glowcap._session"
 host_mixins = (
     host_lifecycle._LifecycleMixin,
+    host_limits._LimitsMixin,
     host_progress._ProgressMixin,
     host_publication._PublicationMixin,
 )

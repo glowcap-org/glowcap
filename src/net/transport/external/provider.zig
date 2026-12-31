@@ -107,6 +107,9 @@ pub const VTable = struct {
     /// provider declares. The choice also decides which connections can hand
     /// a close failure to a waiting caller: only `reporting` ones.
     conn_close: Close,
+    /// End writes without consuming the handle. Only a successful
+    /// half-close leaves an input stream to drain.
+    finish_writes: ?*const fn (ctx: *anyopaque, conn: *anyopaque) bool = null,
 
     /// A provider's one close.
     pub const Close = union(enum) {

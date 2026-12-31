@@ -7,74 +7,28 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const stream_framing = glowcap.foundation.stream_framing;
 const model = glowcap.ocapn.model;
-const openWidgetPair = @import("vow/widget_pair.zig").open;
+const openWidgetPair = @import("../vow/widget_pair.zig").open;
 const frame_cap = harness.frame_cap;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
 const tcpLocator = harness.tcpLocator;
 const expectEqual = std.testing.expectEqual;
 const expectError = std.testing.expectError;
 
-const fixture = @import("memory_limit_fixture.zig");
+const fixture = @import("fixture.zig");
 const band = fixture.band;
 const wide_cap = fixture.wide_cap;
 const roomy = fixture.roomy;
 const refusingFrom = fixture.refusingFrom;
 
-/// An allocator that records the most bytes it has had allocated at once,
-/// counted apart from the limit under test.
-const Peak = struct {
-    child: std.mem.Allocator,
-    live: usize = 0,
-    most: usize = 0,
-    allocations: usize = 0,
-
-    const vtable: std.mem.Allocator.VTable = .{ .alloc = alloc, .resize = resize, .remap = remap, .free = free };
-
-    fn allocator(self: *Peak) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &vtable };
-    }
-
-    fn moved(self: *Peak, old: usize, new: usize) void {
-        self.live = self.live - old + new;
-        self.most = @max(self.most, self.live);
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
-        self.moved(0, len);
-        self.allocations += 1;
-        return memory;
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) bool {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        if (!self.child.rawResize(memory, alignment, len, ra)) return false;
-        self.moved(memory.len, len);
-        return true;
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const next = self.child.rawRemap(memory, alignment, len, ra) orelse return null;
-        self.moved(memory.len, len);
-        return next;
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        self.child.rawFree(memory, alignment, ra);
-        self.moved(memory.len, 0);
-    }
-};
+const Peak = fixture.Peak;
 
 fn limited(limit: *pressure.Allocator, seed: u8) Host {
     const options = Host.Options.init(.unchecked, frame_cap);

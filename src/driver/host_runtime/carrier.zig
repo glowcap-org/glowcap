@@ -137,8 +137,7 @@ pub fn freeWire(self: *HostRuntime, wire: *Wire) void {
     std.debug.assert(wire.carrierClosed());
     const rl = &wire.link;
     std.debug.assert(self.resident_wires.remove(.{ .resident = rl.index, .conn = rl.conn }));
-    if (rl.pending) |*pending| pending.frame.deinit();
-    rl.parked.deinit(self.allocator);
+    std.debug.assert(rl.output != .pending and rl.parked.capacity == 0);
     self.allocator.destroy(wire);
 }
 
@@ -270,7 +269,7 @@ fn lostWriteOr(wire: *const Wire, err: anyerror) anyerror {
 /// abort was read said why the session ended, and the write it never read
 /// is no failure then.
 fn lostWrite(wire: *const Wire) bool {
-    return wire.link.write_failed and wire.session.served.partnerAbort() == null;
+    return wire.link.output.failed() and wire.session.served.partnerAbort() == null;
 }
 
 /// End `wire`'s writes because one failed with `err`. A partner that ends a
@@ -282,9 +281,12 @@ fn lostWrite(wire: *const Wire) bool {
 /// that feeds the partner's abort closes it with what the partner said. Any
 /// other failed write closes the wire now.
 pub fn closeWireForFailedWrite(self: *HostRuntime, wire: *Wire, err: anyerror) void {
-    if (wire.closed or wire.link.write_failed) return;
+    if (wire.closed or wire.link.output.failed()) return;
     if (err != error.ConnectionLost) return closeWire(self, wire, err);
-    wire.link.write_failed = true;
+    if (wire.link.output == .pending)
+        wire.finishPending(.discarded)
+    else
+        wire.link.output = .lost;
     armEndOfStreamDeadline(self, wire);
     // The queue can reach no one, and a session at its waterline would
     // refuse the read this wire stays open for.
@@ -321,7 +323,7 @@ fn closeWireAs(self: *HostRuntime, wire: *Wire, verdict: driver_core.HostSession
 }
 
 fn closeVerdict(wire: *const Wire, how: driver_core.TransportEnd) driver_core.HostSession.TransportVerdict {
-    const unwritten: u32 = @intFromBool(wire.link.pending != null);
+    const unwritten: u32 = @intFromBool(wire.link.output.unwritten());
     return wire.session.transportVerdict(how, unwritten, wire.link.parked.items);
 }
 
@@ -330,7 +332,7 @@ fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {
     const report = self.residents.items[rl.index].resident.takeFailure(rl.conn) orelse return null;
     // An abort explains a lost send, never a receive or cleanup failure.
     // The carrier's phase takes precedence over a pending write signal.
-    const send = if (report.phase) |phase| phase == .transmit else report.lost_send or rl.write_failed;
+    const send = if (report.phase) |phase| phase == .transmit else report.lost_send or rl.output.failed();
     if (send and report.chain.secondary_count == 0 and wire.session.served.partnerAbort() != null) return null;
     return OperationFailure.fromReport(report);
 }
@@ -345,6 +347,10 @@ fn closeWireFailure(self: *HostRuntime, wire: *Wire, failure: ?OperationFailure)
 fn endWire(self: *HostRuntime, wire: *Wire, reason: []const u8) void {
     if (!wire.closed) {
         wire.closed = true;
+        // The verdict has read the parked suffix and the unwritten frame.
+        // Neither buffer belongs to the carrier's asynchronous close.
+        if (wire.link.output == .pending) wire.finishPending(.discarded);
+        wire.dropParked(self.allocator, wire.link.parked.items.len);
         // A closed wire holds nothing the sweep can move (`listable`).
         self.held_wires.remove(wire);
         // A wait that ends in `expireOpenWire` already armed it.
@@ -400,7 +406,8 @@ pub fn progressWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// While it is pending the carrier stays open.
 fn requestCarrierClose(self: *HostRuntime, wire: *Wire) void {
     const rl = &wire.link;
-    settleCarrierClose(self, wire, self.residents.items[rl.index].resident.connCloseOutcome(rl.conn, closeMode(wire)));
+    const mode = if (wire.drain_after_abort and !wire.detached) .after_abort else closeMode(wire);
+    settleCarrierClose(self, wire, self.residents.items[rl.index].resident.connCloseOutcome(rl.conn, mode));
 }
 
 /// End a carrier whose requested close is pending past its deadline. A

@@ -192,7 +192,7 @@ pub const Server = struct {
     fn popAccepted(self: *Server) ?*Session {
         if (self.accepted_count == 0) return null;
         const session = self.accepted[self.accepted_head];
-        self.accepted_head = (self.accepted_head + 1) % self.accepted.len;
+        self.accepted_head = foundation.ringIndex(self.accepted_head, 1, self.accepted.len);
         self.accepted_count -= 1;
         return session;
     }
@@ -313,7 +313,7 @@ pub const Server = struct {
         const session = try Session.adoptRetained(self.runtime, hs, self.shared, self.allocator);
         self.reserved -= 1;
         self.runtime.markSessionUnattended(hs);
-        const tail = (self.accepted_head + self.accepted_count) % self.accepted.len;
+        const tail = foundation.ringIndex(self.accepted_head, self.accepted_count, self.accepted.len);
         self.accepted[tail] = session;
         self.accepted_count += 1;
     }

@@ -50,7 +50,7 @@ pub fn glowcap_loam_volatile_last_error(buf: ?[*]u8, len: usize) callconv(.c) us
 }
 
 pub const contract_layouts = [_]shared.archive_contract.Layout{};
-pub const GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT = shared.archive_contract.fingerprint("glowcap_loam_volatile", @This(), .{ &shared.contract_layouts, &contract_layouts });
+pub const GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT = bridge.archiveFingerprint("glowcap_loam_volatile", @This());
 pub fn glowcap_loam_volatile_archive_fingerprint() callconv(.c) u64 {
     return GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT;
 }

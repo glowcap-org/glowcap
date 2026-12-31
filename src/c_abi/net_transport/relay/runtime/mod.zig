@@ -133,7 +133,7 @@ const MultiplexedRuntime = struct {
     terminal_dispatched: bool = false,
     mutex: net.sync.SpinLock = .{},
     listener: ListenerSlot = .empty,
-    next_connection: u64 = 1,
+    connection_ids: foundation.id_issuer.IdIssuer = .{},
     jobs: std.ArrayList(*DialState) = .empty,
     connections: std.array_hash_map.Auto(u64, *ConnState) = .empty,
     pollfds: std.ArrayList(std.posix.pollfd) = .empty,
@@ -256,11 +256,10 @@ const MultiplexedRuntime = struct {
 
     pub fn addConnectionLocked(self: *MultiplexedRuntime, conn: *ConnState) !u64 {
         if (self.refusesWork()) return error.Closing;
-        if (self.next_connection == std.math.maxInt(u64)) return error.Closing;
-        const id = self.next_connection;
-        self.next_connection += 1;
-        conn.id = id;
+        const id = self.connection_ids.peek() orelse return error.Closing;
         try self.connections.putNoClobber(self.allocator, id, conn);
+        conn.id = id;
+        self.connection_ids.commit(id);
         return id;
     }
 

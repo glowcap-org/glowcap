@@ -27,7 +27,7 @@ class WriterOwner(Protocol):
         retired the session."""
         ...
 
-    def close_transport(self) -> None: ...
+    def close_transport(self, *, after_flush: bool = False) -> None: ...
 
     def _finish_close(self, result: int) -> None:
         """Settle an explicit close with the CLOSE action's result."""
@@ -165,7 +165,7 @@ class Outbound:
                     self._finished = self._started
                     self._progress.set()
                 if closing:
-                    self._owner.close_transport()
+                    self._owner.close_transport(after_flush=True)
                     break
         finally:
             self._phase = "exited"

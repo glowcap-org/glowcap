@@ -483,23 +483,23 @@ export const ABORT_DOMAIN_SESSION = 1;
 /** A `GlowcapLastAbort.domain` value: which layer classified the failure. Mirrors `GLOWCAP_ABORT_DOMAIN_FOREIGN`. */
 export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const OCAPN_ARCHIVE_FINGERPRINT = 2106979351206718364n;
+export const OCAPN_ARCHIVE_FINGERPRINT = 2981119892791363602n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 15239797863691016860n;
+export const HOST_ARCHIVE_FINGERPRINT = 18398496320775675601n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const DRIVER_ARCHIVE_FINGERPRINT = 6318344289563077251n;
+export const DRIVER_ARCHIVE_FINGERPRINT = 2744601130443706053n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const TCP_ARCHIVE_FINGERPRINT = 4069838935930701466n;
+export const TCP_ARCHIVE_FINGERPRINT = 13011422555497147544n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const INPROC_ARCHIVE_FINGERPRINT = 406903243388409823n;
+export const INPROC_ARCHIVE_FINGERPRINT = 13869488421212082811n;
 /** The C contract fingerprint of `libglowcap_net_transport_onion`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const ONION_ARCHIVE_FINGERPRINT = 13018157777026044817n;
+export const ONION_ARCHIVE_FINGERPRINT = 6285827383176212353n;
 /** The C contract fingerprint of `libglowcap_net_transport_iroh`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const IROH_ARCHIVE_FINGERPRINT = 7232310521904798526n;
+export const IROH_ARCHIVE_FINGERPRINT = 3234308721936091494n;
 /** The C contract fingerprint of `libglowcap_net_transport_relay`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const RELAY_ARCHIVE_FINGERPRINT = 688399204918274260n;
+export const RELAY_ARCHIVE_FINGERPRINT = 12795319611624291282n;
 /** The C contract fingerprint of `libglowcap_net_transport_webrtc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const WEBRTC_ARCHIVE_FINGERPRINT = 3966965501714107836n;
+export const WEBRTC_ARCHIVE_FINGERPRINT = 2821385758737712450n;
 /** Locator hint name carrying dial addresses for a transport whose designator is a key. */
 export const HINT_DIRECT_ADDRESSES = "direct-addresses";
 /** Locator hint name carrying a pipe-separated list of complete peer URIs to try after this locator. The value is routing advice, and the exporter's locator stays the signed authority for a redeem. */

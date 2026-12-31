@@ -4,7 +4,6 @@
 
 (require "../../glowcap.rkt"
          "../../private/host.rkt"
-         "../../private/errors.rkt"
          "support.rkt")
 
 (define current-memory-retry-ms (test-hook "action.rkt" 'current-memory-retry-ms))
@@ -19,17 +18,7 @@
 ;; server holds refuses new work from exactly that much, and has room under it for one
 ;; call.
 (define held (host-memory-allocated server))
-(define least
-  (let search ([low held] [high (+ held (expt 2 30))])
-    (cond
-      [(< low high)
-       (define middle (quotient (+ low high) 2))
-       (if (with-handlers ([exn:fail:glowcap? (lambda (_) #f)])
-             (host-set-memory-limit! server middle)
-             #t)
-           (search low middle)
-           (search (add1 middle) high))]
-      [else low])))
+(define least (host-least-memory-limit server))
 (host-set-memory-limit! server (+ least held -1))
 
 (define answer (box #f))

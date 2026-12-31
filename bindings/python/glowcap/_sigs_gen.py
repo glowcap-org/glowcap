@@ -131,6 +131,7 @@ def driver_sigs(
         "glowcap_host_session_lifecycle_state": ([P, u32_p], i32),
         "glowcap_host_session_release": ([P], i32),
         "glowcap_host_session_is_open": ([P], i32),
+        "glowcap_host_session_pressure_abort_flushed": ([P], i32),
         "glowcap_host_session_profile": ([P, u32_p, u32_p, u32_p], i32),
         "glowcap_host_session_transport_name": ([P, ctypes.POINTER(P), size_p], i32),
         "glowcap_host_session_trace_id": ([P, u64_p], i32),

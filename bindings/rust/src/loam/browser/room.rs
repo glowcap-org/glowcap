@@ -14,15 +14,12 @@ pub(super) struct Room {
 	quota: Cell<u64>,
 	/// The capacity the application set with [`Store::resize`].
 	capacity: Cell<u64>,
-	/// The usage the store was last told.
-	reported: Cell<u64>,
 }
 impl Default for Room {
 	fn default() -> Self {
 		Self {
 			quota: Cell::new(u64::MAX),
 			capacity: Cell::new(u64::MAX),
-			reported: Cell::new(0),
 		}
 	}
 }
@@ -38,9 +35,7 @@ impl Storage {
 		}
 		let storage = if quota == u64::MAX { 0 } else { quota };
 		// SAFETY: The caller holds the live portable Store this storage serves.
-		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max, storage) })?;
-		self.room.reported.set(used);
-		Ok(())
+		check(unsafe { ffi::glowcap_loam_store_report_size(store, used, max, storage) })
 	}
 	/// Read the origin's usage and quota and report them to the store. A
 	/// browser that does not say leaves the application's capacity alone.
@@ -69,19 +64,13 @@ impl Storage {
 			crate::record_runtime_failure(crate::FailureLayer::Binding, "loam-browser.measure", error);
 		}
 	}
-	/// Measure again after a write when the store's own count has moved a
-	/// sixty-fourth of its limit from the last measurement, when it refuses
-	/// adds, or when the database `refused` the write for room. The count
-	/// credits nothing a write removes, so this is how freed room is seen.
+	/// Perform the measurement the supplied storage account requests after
+	/// a write. The core owns when counted writes need a fresh origin estimate.
 	pub(super) async fn measure_after_write(&self, store: *mut ffi::GlowcapLoamStore, refused: bool) {
-		let (mut used, mut soft, mut limit, mut writes_refused) = (0, 0, 0, 0);
-		// SAFETY: The caller holds the live Store and each local output lasts through the call.
-		let read = check(unsafe {
-			ffi::glowcap_loam_store_size(store, &mut used, &mut soft, &mut limit, &mut writes_refused)
-		});
-		if read.is_err()
-			|| !(refused || (limit != 0 && (used >= soft || used.abs_diff(self.room.reported.get()) >= limit / 64)))
-		{
+		let mut needed = 0;
+		// SAFETY: The caller holds the live Store and the output lasts through the call.
+		let read = check(unsafe { ffi::glowcap_loam_store_measure_needed(store, u32::from(refused), &mut needed) });
+		if read.is_err() || needed == 0 {
 			return;
 		}
 		self.remeasure(store).await;

@@ -56,3 +56,39 @@ law the_next_pass_starts_after_the_session_offered_first:
   for +first: Nat
   for +later: List<&2, Nat>
   {from_turn(1n+length(earlier), join(earlier, first <> later)) == later : List<&2, Nat>}
+
+# A slot can have several reasons to stay under observation. Waiting
+# includes a retry in either direction. A drained output prefix or a
+# completed retry can still leave an empty receive buffer to recover.
+type Slot is Data:
+  Slot{session: Nat, waiting: Bool, output: Bool, buffer: Bool}
+
+type Work is Data:
+  VisitWait{}
+  VisitOutput{}
+  VisitBuffer{}
+
+def observed(+slots: List<&2, Slot>) -> List<&2, Slot>:
+  match slots:
+    case Nil{}: Nil{}
+    case Slot{_, False{}, False{}, False{}} <> rest: observed(rest)
+    case slot <> rest: slot <> observed(rest)
+
+def visit(+work: Work, +slot: Slot, rest: List<&2, Nat>) -> List<&2, Nat>:
+  match work slot:
+    case VisitWait{} Slot{id, True{}, _, _}: id <> rest
+    case VisitOutput{} Slot{id, _, True{}, _}: id <> rest
+    case VisitBuffer{} Slot{id, _, _, True{}}: id <> rest
+    case _ _: rest
+
+def sessions(+work: Work, +slots: List<&2, Slot>) -> List<&2, Nat>:
+  match slots:
+    case Nil{}: Nil{}
+    case slot <> rest: visit(work, slot, sessions(work, rest))
+
+# For each job compare the exact session IDs in order, including an
+# empty table. Ranking at close still needs all the live sessions.
+law the_marked_walk_preserves_every_visit:
+  for +slots: List<&2, Slot>
+  for +work: Work
+  {sessions(work, observed(slots)) == sessions(work, slots) : List<&2, Nat>}

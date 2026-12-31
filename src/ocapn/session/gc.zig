@@ -20,8 +20,8 @@ const bootstrap_position = session.bootstrap_position;
 /// Scratch that folds repeated positions in one message. Real releases are
 /// almost always one or a few positions, which stay inside the record. The
 /// map behind it exists so an adversarial vector of many distinct ids still
-/// validates in one pass without an O(n²) re-scan. Freed before apply. Recv
-/// callers feed the session's `recv_scratch`.
+/// validates in one pass without an O(n²) re-scan. Inbound answers keep the
+/// checked counts through notification preflight in `recv_scratch`.
 const PendingFold = foundation.inline_rows.Table(u64, u64, 8, .wire);
 
 /// Add `delta` into the running total for `pos`, returning the new total.
@@ -102,8 +102,25 @@ pub fn checkGcAnswerDecrement(
     positions: []const u64,
     wire_hash_multiplier: u64,
 ) (Error || std.mem.Allocator.Error)!void {
+    var checked = try checkedAnswers(allocator, table, positions, wire_hash_multiplier);
+    checked.totals.deinit(allocator);
+}
+
+/// The original order for commit and the cumulative releases for preflight.
+/// Valid only while the positions and the answer table remain unchanged.
+pub const CheckedAnswers = struct {
+    positions: []const u64,
+    totals: PendingFold,
+};
+
+pub fn checkedAnswers(
+    allocator: std.mem.Allocator,
+    table: anytype,
+    positions: []const u64,
+    wire_hash_multiplier: u64,
+) (Error || std.mem.Allocator.Error)!CheckedAnswers {
     var pending: PendingFold = .keyed(wire_hash_multiplier);
-    defer pending.deinit(allocator);
+    errdefer pending.deinit(allocator);
     for (positions) |pos| {
         const total = try foldDelta(&pending, allocator, pos, 1);
         const Id = @TypeOf(table.*).Id;
@@ -116,6 +133,7 @@ pub fn checkGcAnswerDecrement(
         }
         if (total > table.count(id)) return error.GcUnderflow;
     }
+    return .{ .positions = positions, .totals = pending };
 }
 
 /// Enforce the operation's structural wire rules before any table authority is

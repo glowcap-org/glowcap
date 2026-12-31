@@ -90,12 +90,9 @@ pub fn Machine(
                 return Access.borrowCarrierFailure(backend, c);
             }
 
-            pub fn prepareFinish(backend: *Backend, c: *RelayConn, inner_failed: bool) bool {
-                return Access.prepareCarrierClose(backend, c, inner_failed);
-            }
-
-            pub fn closeCause(c: *const RelayConn) ?anyerror {
-                return c.close.failure;
+            pub fn prepareFinish(backend: *Backend, c: *RelayConn, inner_failed: bool) ?anyerror {
+                if (!Access.prepareCarrierClose(backend, c, inner_failed)) return null;
+                return c.close.failure orelse error.CloseFailed;
             }
 
             pub fn hasBorrowedFailure(backend: *const Backend, c: *const RelayConn) bool {

@@ -6,83 +6,82 @@ const glowcap = @import("glowcap");
 const model = glowcap.ocapn.model;
 const session = glowcap.ocapn.session;
 
-test "gc-answers notification detachment is allocation atomic and retryable" {
-    var reached_success = false;
-    var fail_offset: usize = 0;
-    while (fail_offset < 16) : (fail_offset += 1) {
-        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-        failing.fail_index = std.math.maxInt(usize);
-        var s = session.Session.initWith(failing.allocator(), .{
-            .captp_version = .v1_0,
-            .features = model.FeatureSet.full(),
-        });
-        defer {
-            failing.fail_index = std.math.maxInt(usize);
-            s.deinit();
-        }
+// A batch on either side of the eight inline rows. Each resolver names a
+// different import so a transfer to the wrong detached answer is visible.
+const batch_size = 10;
 
-        try s.registerExport(.from(1));
-        const answer = model.AnswerName.fromWire(.from(99));
+fn installBatch(s: *session.Session, positions: []u64, targets: []session.AnswerTarget) !void {
+    try s.registerExport(.from(100));
+    for (positions, targets, 1..) |*position, *target, id| {
+        position.* = id;
+        const name = model.AnswerName.fromWire(.from(id));
         try s.recordRecv(.{ .deliver = .{
-            .target = .{ .near = model.NearRef.object(1) },
+            .target = .{ .near = model.NearRef.object(100) },
             .args = &.{},
-            .answer = answer.wire,
+            .answer = name.wire,
         } });
-        try s.installInboundResolver(answer, .from(3));
-        const target = s.answerTargetNamed(answer).?;
-
-        failing.fail_index = failing.alloc_index + fail_offset;
-        if (s.recordRecv(.{ .gc_answer = .{ .positions = &.{99} } })) |_| {
-            reached_success = true;
-            try std.testing.expect(s.inboundAnswer(.from(99)) == null);
-            try std.testing.expect(s.answerPayloadForTarget(target) != null);
-            break;
-        } else |err| {
-            try std.testing.expectEqual(error.OutOfMemory, err);
-            try std.testing.expectEqual(@as(u64, 1), s.inboundAnswer(.from(99)).?.count);
-            try std.testing.expectEqual(
-                @as(?model.ImportPosition, .from(3)),
-                s.resolverForInboundAnswer(answer),
-            );
-            try std.testing.expectEqual(target, s.answerTargetNamed(answer).?);
-
-            // The refused turn adopted nothing. The identical message succeeds
-            // once allocation is available and detaches the exact incarnation.
-            failing.fail_index = std.math.maxInt(usize);
-            try s.recordRecv(.{ .gc_answer = .{ .positions = &.{99} } });
-            try std.testing.expect(s.inboundAnswer(.from(99)) == null);
-            try std.testing.expect(s.answerPayloadForTarget(target) != null);
-        }
+        try s.installInboundResolver(name, .from(id));
+        target.* = s.answerTargetNamed(name).?;
     }
-    try std.testing.expect(reached_success);
 }
 
-test "duplicate gc-answers positions refuse before decrementing" {
-    const allocator = std.testing.allocator;
-    var s = session.Session.initWith(allocator, .{
-        .captp_version = .v1_0,
-        .features = model.FeatureSet.full(),
-    });
+fn expectAttached(s: *session.Session, targets: []const session.AnswerTarget) !void {
+    for (targets, 1..) |target, id| {
+        try std.testing.expectEqual(target, s.answerTargetNamed(target.name).?);
+        try std.testing.expectEqual(1, s.inboundAnswer(target.name.wire).?.count);
+        try std.testing.expectEqual(model.ImportPosition.from(id), s.resolverForInboundAnswer(target.name).?);
+        try std.testing.expect(s.answerPayloadForTarget(target) == null);
+    }
+}
+
+test "gc-answers notification detachment is allocation atomic and retryable" {
+    for ([_]usize{ 1, batch_size }) |count| {
+        var fail_offset: usize = 0;
+        while (true) : (fail_offset += 1) {
+            var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+            var s = session.Session.initWith(failing.allocator(), .{ .captp_version = .v1_0, .features = .full() });
+            defer s.deinit();
+            var targets: [batch_size]session.AnswerTarget = undefined;
+            var positions: [batch_size]u64 = undefined;
+            try installBatch(&s, positions[0..count], targets[0..count]);
+            const release: model.Message = .{ .gc_answer = .{ .positions = positions[0..count] } };
+
+            failing.fail_index = failing.alloc_index + fail_offset;
+            var refused = false;
+            s.recordRecv(release) catch |err| {
+                try std.testing.expectEqual(error.OutOfMemory, err);
+                try expectAttached(&s, targets[0..count]);
+                refused = true;
+                failing.fail_index = std.math.maxInt(usize);
+                try s.recordRecv(release);
+            };
+            for (targets[0..count], 1..) |target, id| {
+                try std.testing.expect(s.answerTargetNamed(target.name) == null);
+                try std.testing.expectEqual(model.ImportPosition.from(id), s.answerPayloadForTarget(target).?.resolver_import.?);
+            }
+            if (!refused) break;
+        }
+    }
+}
+
+// Witness the answer batch laws on both receive paths. The offending
+// position can repeat any earlier one, including across a spill.
+test "gc-answers rejects a duplicate anywhere before detaching any resolver" {
+    var s = session.Session.initWith(std.testing.allocator, .{ .captp_version = .v1_0, .features = .full() });
     defer s.deinit();
-
-    try s.registerExport(.from(1));
-    const answer = model.AnswerName.fromWire(.from(99));
-    try s.recordRecv(.{ .deliver = .{
-        .target = .{ .near = model.NearRef.object(1) },
-        .args = &.{},
-        .answer = answer.wire,
-    } });
-    try s.installInboundResolver(answer, .from(3));
-
-    try std.testing.expectError(
-        error.GcUnderflow,
-        s.recordRecv(.{ .gc_answer = .{ .positions = &.{ 99, 99 } } }),
-    );
-    try std.testing.expectEqual(@as(u64, 1), s.inboundAnswer(.from(99)).?.count);
-    try std.testing.expectEqual(
-        @as(?model.ImportPosition, .from(3)),
-        s.resolverForInboundAnswer(answer),
-    );
+    var targets: [batch_size]session.AnswerTarget = undefined;
+    var positions: [batch_size + 1]u64 = undefined;
+    try installBatch(&s, positions[0..batch_size], &targets);
+    for (1..positions.len) |count| {
+        for (0..count) |repeat| {
+            positions[count] = positions[repeat];
+            const release: model.Message = .{ .gc_answer = .{ .positions = positions[0 .. count + 1] } };
+            try std.testing.expectError(error.GcUnderflow, s.recordRecv(release));
+            try std.testing.expectError(error.GcUnderflow, s.recordRecvView(model.view.Body.fromOwned(&release)));
+        }
+        positions[count] = count + 1;
+    }
+    try expectAttached(&s, &targets);
 }
 
 test "detached answers remain inside the inbound answer budget" {

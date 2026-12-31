@@ -40,6 +40,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
             config.options.requireInherited() catch |err| return .{ .failed = .init(err) };
             const target = Policy.listenTarget(&self.backend, transport, config) catch |err|
                 return .{ .failed = .init(err) };
+            if (self.next_listener > Completions.last_issued) return .{ .failed = .init(error.IdentifierExhausted) };
             self.listeners.ensureUnusedCapacity(self.allocator, 1) catch |err| return .{ .failed = .init(err) };
             const listener = self.allocator.create(Listener) catch |err| return .{ .failed = .init(err) };
             const fd = self.backend.openListener(target) catch |err| {
@@ -171,7 +172,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
                 Completions.rearmOrOwe(self, listener);
             const id = self.adopt(fd) catch |err| {
                 self.backend.closeFd(fd);
-                return .{ .arrival_failed = .init(err) };
+                return .{ .arrival_failed = .fromChain(if (err == error.OutOfMemory) error.OutOfMemory else error.ConnectionLost, .init(err)) };
             };
             return .{ .connection = id };
         }

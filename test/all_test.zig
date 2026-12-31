@@ -138,6 +138,7 @@ comptime {
         _ = @import("foundation/handle_table_test.zig");
         _ = @import("foundation/bearer_table_test.zig");
         _ = @import("foundation/inline_rows_test.zig");
+        _ = @import("foundation/ring_index_test.zig");
         _ = @import("foundation/spill_test.zig");
         _ = @import("foundation/failure_chain_test.zig");
         _ = @import("foundation/carried_error_test.zig");
@@ -401,6 +402,7 @@ comptime {
         _ = @import("net/completion_listeners_test.zig");
         _ = @import("net/tcp_completion_policy_test.zig");
         _ = @import("net/completion_resident_test.zig");
+        _ = @import("net/completion_resident_after_abort_test.zig");
         _ = @import("net/completion_resident_failure_test.zig");
         _ = @import("net/completion_resident_listener_test.zig");
         _ = @import("net/completion_resident_rearm_test.zig");

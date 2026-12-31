@@ -23,6 +23,38 @@ const std = @import("std");
 const Index = u32;
 const Generation = u32;
 
+/// Two subsets of the same rows. One allocation grows both or neither.
+/// Keep each half contiguous for the standard library's word iterator.
+pub const MarkPair = struct {
+    const Bits = std.bit_set.Dynamic;
+    const Word = Bits.MaskInt;
+    const width = @bitSizeOf(Word);
+    words: []Word = &.{},
+
+    pub fn deinit(self: *MarkPair, allocator: std.mem.Allocator) void {
+        allocator.free(self.words);
+        self.* = .{};
+    }
+
+    /// A borrowed view. A reservation may move both halves.
+    pub fn view(self: MarkPair, half: enum { first, second }) Bits {
+        const len = self.words.len / 2;
+        const offset = if (half == .first) 0 else len;
+        return .{ .bit_length = len * width, .masks = self.words.ptr + offset };
+    }
+
+    fn reserve(self: *MarkPair, allocator: std.mem.Allocator, rows: usize) !void {
+        const old = self.words.len / 2;
+        const len = std.math.divCeil(usize, rows, width) catch unreachable;
+        if (len <= old) return;
+        const words = try allocator.realloc(self.words, 2 * len);
+        @memmove(words[len..][0..old], words[old..][0..old]);
+        @memset(words[old..len], 0);
+        @memset(words[len + old ..], 0);
+        self.words = words;
+    }
+};
+
 /// Marks the end of an owner's free chain, so this index is never a row.
 const none: Index = std.math.maxInt(Index);
 
@@ -65,6 +97,86 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
     checkHandle(H);
     return struct {
         const Self = @This();
+
+        /// A FIFO for work requested once per registration. The caller
+        /// deduplicates at the source and retires a pending request when
+        /// removing its row. The handle's generation lets us leave the dead
+        /// entry in place without retaining or waking its former owner.
+        pub const Pending = struct {
+            list: std.ArrayList(H) = .empty,
+            head: Index = 0,
+            retired: Index = 0,
+
+            pub fn deinit(self: *Pending, allocator: std.mem.Allocator) void {
+                self.list.deinit(allocator);
+                self.* = .{};
+            }
+
+            pub fn count(self: *const Pending) usize {
+                return self.list.items.len - self.head - self.retired;
+            }
+
+            pub fn ensureTotalCapacity(self: *Pending, allocator: std.mem.Allocator, rows: usize) !void {
+                // Leave space for churn. Otherwise at exactly full occupancy
+                // a single take and requeue can move every remaining row.
+                try self.list.ensureTotalCapacity(allocator, @min(row_limit, rows +| rows / 8));
+            }
+
+            pub fn push(self: *Pending, table: *const Self, handle: H) void {
+                std.debug.assert(table.contains(handle));
+                if (self.list.items.len == @min(row_limit, self.list.capacity)) {
+                    @branchHint(.unlikely);
+                    self.compact(table);
+                }
+                self.list.appendAssumeCapacity(handle);
+            }
+
+            /// Call once when removing a queued generation. A mirror must
+            /// follow the owner's retirement before it reuses that slot.
+            pub fn retire(self: *Pending) void {
+                std.debug.assert(self.count() != 0);
+                self.retired += 1;
+                if (self.count() == 0) self.reset();
+            }
+
+            /// As with getPtr, the value borrows its row until table growth.
+            pub fn take(self: *Pending, table: *Self) ?struct { handle: H, value: *V } {
+                while (self.head < self.list.items.len) {
+                    const handle = self.list.items[self.head];
+                    self.head += 1;
+                    if (table.getPtr(handle)) |value| return .{ .handle = handle, .value = value };
+                    self.retired -= 1;
+                }
+                self.reset();
+                return null;
+            }
+
+            fn reset(self: *Pending) void {
+                self.list.clearRetainingCapacity();
+                self.head = 0;
+                self.retired = 0;
+            }
+
+            fn compact(self: *Pending, table: *const Self) void {
+                if (self.head == self.list.items.len) return self.reset();
+                const rows = self.list.items;
+                const len = self.count();
+                if (self.retired == 0) {
+                    @memmove(rows[0..len], rows[self.head..]);
+                } else {
+                    var dest: usize = 0;
+                    for (rows[self.head..]) |handle| {
+                        if (!table.contains(handle)) continue;
+                        rows[dest] = handle;
+                        dest += 1;
+                    }
+                    std.debug.assert(dest == len);
+                }
+                self.list.shrinkRetainingCapacity(len);
+                self.head = 0;
+                self.retired = 0;
+            }
+        };
 
         pub const Row = struct {
             generation: Generation,
@@ -255,19 +367,16 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         /// fail. Rows up to that index that hold nothing are added with
         /// generation zero, which no handle carries.
         pub fn reserve(self: *Self, allocator: std.mem.Allocator, handle: H) std.mem.Allocator.Error!void {
-            return self.reserveWithMarks(allocator, handle, &.{});
+            return self.reserveWithMarks(allocator, handle, null);
         }
 
         /// Reserve every subset before publishing a row. A failed resize
         /// can grow storage but never exposes a row missing a bit.
-        pub fn reserveWithMarks(self: *Self, allocator: std.mem.Allocator, handle: H, marks: []const *std.bit_set.Dynamic) std.mem.Allocator.Error!void {
+        pub fn reserveWithMarks(self: *Self, allocator: std.mem.Allocator, handle: H, marks: ?*MarkPair) std.mem.Allocator.Error!void {
             comptime std.debug.assert(role == .mirror);
             const needed = @as(usize, index(handle)) + 1;
             try self.rows.ensureTotalCapacity(allocator, needed);
-            for (marks) |bits| {
-                if (bits.bit_length < self.rows.capacity)
-                    try bits.resize(allocator, self.rows.capacity, false);
-            }
+            if (marks) |pair| try pair.reserve(allocator, self.rows.capacity);
             while (self.rows.items.len < needed)
                 self.rows.appendAssumeCapacity(.{ .generation = 0, .value = null });
         }

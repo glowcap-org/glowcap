@@ -9,31 +9,38 @@ const completion = @import("../completion/loop.zig");
 const failure_projection = @import("../completion/failure_projection.zig");
 const resident_mod = @import("../multiplexed_resident.zig");
 
-/// Completion user_data: the operation kind in the top byte, the row id
-/// below. A row id is a connection id, a dial's request id, or a listener
-/// token, by kind.
-pub const Kind = enum(u8) { connect, dial_close, recv, send, close, accept, listen_close, listen_ready, watch };
+/// Adapters own the high bits of user_data. Keep the operation in the
+/// low bits, as the completion loop does, and the row id immediately above.
+pub const Kind = enum(u4) { connect, dial_close, recv, send, close, accept, listen_close, listen_ready, watch };
 
 /// One descriptor whose readiness wakes the park (`watch`). Rows are never
 /// removed: a completion names its row by index.
 pub const Watch = struct { fd: i32, armed: bool };
 
 pub fn userData(kind: Kind, id: usize) u64 {
-    return (@as(u64, @backingInt(kind)) << 56) | @as(u64, @intCast(id));
+    return (@as(u64, id) << 4) | @backingInt(kind);
 }
 
 fn kindOf(user_data: u64) Kind {
-    return @fromBackingInt(@intCast(@as(u8, @intCast(user_data >> 56))));
+    return @fromBackingInt(@as(u4, @truncate(user_data)));
 }
 
 fn idOf(user_data: u64) usize {
-    return @intCast(user_data & ((@as(u64, 1) << 56) - 1));
+    return @intCast(user_data >> 4);
 }
 
 pub const acceptRefusalPersists = failure_projection.acceptRefusalPersists;
 
 pub fn Machine(comptime Self: type) type {
     return struct {
+        // Keep the resident's 56-bit namespace unless a deeper stack needs
+        // more than four high bits. Local counters also need a stop value.
+        const Backend = @FieldType(Self, "backend");
+        // Only an adapter or a backend that can be wrapped declares a depth.
+        const depth = if (@hasDecl(Backend, "adapter_depth")) Backend.adapter_depth else 0;
+        pub const max_id = @min(std.math.maxInt(usize), std.math.maxInt(u60) >> @max(4, depth));
+        pub const last_issued = @min(max_id, std.math.maxInt(usize) - 1);
+
         const Conn = Self.Conn;
         const Listener = Self.Listener;
         const Failures = @import("failures.zig");
@@ -48,7 +55,7 @@ pub fn Machine(comptime Self: type) type {
         /// a park. A verb that frees the receive slot ends with the re-arm
         /// held here, so the submit it needs rides the park's.
         pub fn armRecv(self: *Self, id: usize, conn: *Conn) void {
-            if (conn.close != .open or conn.recv != .idle) return;
+            if (!conn.receiving() or conn.recv != .idle) return;
             self.recv_queue.append(self.allocator, id) catch {
                 // The queue is the only allocation on this path; a refusal
                 // arms this receive alone rather than losing it.
@@ -199,7 +206,7 @@ pub fn Machine(comptime Self: type) type {
         fn startQueuedRecvs(self: *Self) void {
             for (self.recv_queue.items) |id| {
                 const conn = self.conns.getPtr(id) orelse continue;
-                if (conn.close != .open or conn.recv != .queued) continue;
+                if (!conn.receiving() or conn.recv != .queued) continue;
                 conn.recv = .idle;
                 startRecv(self, id, conn);
             }
@@ -243,6 +250,7 @@ pub fn Machine(comptime Self: type) type {
         /// readable posts no more until the next park.
         pub fn watch(self: *Self, fd: i32) error{OutOfMemory}!void {
             for (self.watches.items) |row| if (row.fd == fd) return;
+            if (self.watches.items.len > max_id) return error.OutOfMemory;
             try self.watches.append(self.allocator, .{ .fd = fd, .armed = false });
         }
 
@@ -292,32 +300,27 @@ pub fn Machine(comptime Self: type) type {
                 comp.failure = error.SystemResources;
             }
             switch (kind) {
-                .connect => {
+                .connect, .dial_close => {
+                    defer recycle(self, comp);
                     const dial = self.dials.getPtr(id) orelse return;
                     dial.inflight -= 1;
                     switch (dial.state) {
                         .connecting => {
+                            std.debug.assert(kind == .connect);
                             if (comp.result < 0) {
                                 dial.state = .{ .failed = failure_projection.primary(comp, error.ConnectionRefused) };
                                 keepDialChain(self, id, comp);
                             } else dial.state = .connected;
-                            record(self, id, resident_mod.ev_connect);
                         },
-                        .cancelling => if (dial.inflight == 0) {
-                            dial.state = .cancelled;
-                            record(self, id, resident_mod.ev_connect);
+                        .cancelling => |*failure| {
+                            if (kind == .dial_close and comp.result < 0) {
+                                failure.* = failure_projection.primary(comp, error.CloseFailed);
+                                keepDialChain(self, id, comp);
+                            }
                         },
-                        else => {},
+                        .connected, .failed => unreachable,
                     }
-                    recycle(self, comp);
-                },
-                .dial_close => {
-                    const dial = self.dials.getPtr(id) orelse return;
-                    dial.inflight -= 1;
-                    if (dial.inflight == 0) {
-                        dial.state = .cancelled;
-                        record(self, id, resident_mod.ev_connect);
-                    }
+                    if (dial.inflight == 0) record(self, id, resident_mod.ev_connect);
                 },
                 .recv => {
                     const conn = self.conns.getPtr(id) orelse {
@@ -325,13 +328,13 @@ pub fn Machine(comptime Self: type) type {
                         return;
                     };
                     conn.inflight -= 1;
-                    if (conn.close != .open) {
+                    if (!conn.receiving()) {
                         if (comp.result < 0 and comp.failure_origin == .terminal_io and comp.borrowed.failureChain() != null) {
-                            if (conn.close == .draining and conn.send == .armed) {
+                            if (conn.draining() and conn.send == .armed) {
                                 conn.recv = .{ .draining_failure = comp };
                                 return;
                             }
-                            if (conn.failures.write == .failed and (conn.close == .draining or conn.close_wait != .none))
+                            if (conn.failures.write == .failed and (conn.draining() or conn.close_wait != .none))
                                 Failures.refineLatch(self, id, conn, comp);
                         }
                         conn.recv = .idle;
@@ -358,7 +361,7 @@ pub fn Machine(comptime Self: type) type {
                     record(self, id, resident_mod.ev_readable);
                 },
                 .send => {
-                    const conn = self.conns.getPtr(id) orelse return;
+                    const conn = self.conns.getPtr(id) orelse return recycle(self, comp);
                     conn.inflight -= 1;
                     // Only a marked send can confirm the ignored read's
                     // terminal failure. A successful or independent write
@@ -395,7 +398,7 @@ pub fn Machine(comptime Self: type) type {
                     }
                 },
                 .close => {
-                    const conn = self.conns.getPtr(id) orelse return;
+                    const conn = self.conns.getPtr(id) orelse return recycle(self, comp);
                     conn.inflight -= 1;
                     if (conn.close_wait == .awaited) {
                         // The awaiting caller's close answers through the seat
@@ -405,7 +408,6 @@ pub fn Machine(comptime Self: type) type {
                         self.close_seats -= 1;
                         // Only a backend that declares `close_claimable` (the
                         // external provider backend) reports a claimable close.
-                        const Backend = @TypeOf(self.backend);
                         const claimable = @hasDecl(Backend, "close_claimable") and comp.result == Backend.close_claimable;
                         conn.close_wait = if (claimable) .claimable else .none;
                         self.records.pushBackAssumeCapacity(.{ .subject = id, .events = resident_mod.ev_closed });
@@ -415,7 +417,10 @@ pub fn Machine(comptime Self: type) type {
                     recycle(self, comp);
                     retireIfQuiet(self, id, conn);
                 },
-                .listen_close => self.closing_listeners -= 1,
+                .listen_close => {
+                    self.closing_listeners -= 1;
+                    recycle(self, comp);
+                },
                 .watch => {
                     const row = &self.watches.items[id];
                     row.armed = false;
@@ -426,6 +431,7 @@ pub fn Machine(comptime Self: type) type {
                     recycle(self, comp);
                 },
                 .listen_ready => {
+                    defer recycle(self, comp);
                     self.listen_waits -= 1;
                     // A listener stopped during setup finds no row.
                     const listener = self.listeners.get(id) orelse return;
@@ -437,7 +443,7 @@ pub fn Machine(comptime Self: type) type {
                 },
                 .accept => {
                     const report = if (comp.borrowed.failureChain()) |chain| chain.* else null;
-                    if (comp.borrowed.active()) self.backend.recycleBorrowed(comp);
+                    recycle(self, comp);
                     const listener = self.listeners.get(id) orelse {
                         // A stopped listener's canceled accept, or one that
                         // won the race with the stop.

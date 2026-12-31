@@ -44,6 +44,17 @@ def empty(+before: Nat, +after: Nat) -> {W.after_offer(F.clear(before), False{} 
     case 0n: skip(before, False{})
     case 1n+n: empty(before, n)
 
+def single(+due: Bool, +before: Nat, +after: Nat) ->
+    {W.after_offer(F.clear(before), due <> F.clear(after)) == due : Bool}:
+  match due:
+    case True{}: {==}
+    case False{}: empty(before, after)
+
+def F.making_a_read_buffer_leaves_only_due_input_and_output(input, reads, writes, before, after, queue, winner):
+  +due = W.either(W.out(input), W.out(writes))
+  Equal.cong(Bool, Bool, x => F.decide(x, W.drain(W.EndOffered{}, False{}, queue), False{}, winner),
+    W.after_offer(F.clear(before), due <> F.clear(after)), due, single(due, before, after))
+
 def F.a_successful_last_read_without_due_output_spares_every_session(input, reads, writes, before, after, queue, winner, young):
   %Equal.sym(Bool, W.out(writes), False{}, young) : {
     F.finish(F.clear(before), _ <> F.clear(after), queue, False{}, winner) == False{} : Bool}

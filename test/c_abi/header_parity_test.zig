@@ -1,21 +1,11 @@
-//! Header parity, proves the generated `include/glowcap_ocapn.h`, the byte-fed
-//! driver header (`glowcap_host.h`), and the two transport headers
-//! (`glowcap_net_transport_tcp.h`, `glowcap_net_transport_inproc.h`) agree with
-//! the Zig C ABI sources they mirror, so the two cannot silently drift. The
-//! headers keep their prose (they are the C consumer's contract documents). This
-//! test is the compiler-checked guarantee that their layouts and constants match
-//! the source.
-//!
-//! The build translates the headers into the `c_headers` module. Every assertion
-//! compares a C declaration against the Zig `extern struct` / constant /
-//! function it is supposed to equal. The shared vocabulary (frame/context types,
-//! codes) is declared once in `glowcap_ocapn.h`, which the transport headers
-//! include, so struct and constant parity is checked against the `c_abi` (ocapn)
-//! source. Each transport module's functions are checked separately (ADR-0022).
+//! Compare the translated C headers with their Zig definitions. The
+//! generators own which declarations each header publishes. These checks
+//! verify the layouts and values a C compiler actually sees.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
 
+const archive = @import("c_abi_shared").archive_contract;
 const cabi = @import("c_abi");
 const cabi_driver = @import("c_abi_host");
 const cabi_loop = @import("c_abi_driver");
@@ -24,13 +14,13 @@ const cabi_relay = @import("c_abi_net_transport_relay");
 const cabi_inproc = @import("c_abi_net_transport_inproc");
 const c = @import("c_headers");
 
-/// Every field of the Zig struct sits at the same offset in the C struct, and
-/// the structs are the same total size.
 fn expectLayoutParity(comptime C: type, comptime Z: type) !void {
     try std.testing.expectEqual(@sizeOf(C), @sizeOf(Z));
     try std.testing.expectEqual(@alignOf(C), @alignOf(Z));
+    try std.testing.expectEqual(@typeInfo(Z).@"struct".field_names.len, @typeInfo(C).@"struct".field_names.len);
     inline for (@typeInfo(Z).@"struct".field_names) |field_name| {
         try std.testing.expectEqual(@offsetOf(C, field_name), @offsetOf(Z, field_name));
+        try std.testing.expectEqual(@sizeOf(@FieldType(C, field_name)), @sizeOf(@FieldType(Z, field_name)));
     }
 }
 
@@ -38,51 +28,38 @@ fn expectConst(c_value: anytype, zig_value: anytype) !void {
     try std.testing.expectEqual(@as(i64, @intCast(c_value)), @as(i64, @intCast(zig_value)));
 }
 
-fn isFunction(comptime value: anytype) bool {
-    return @typeInfo(@TypeOf(value)) == .@"fn";
-}
-
-fn expectFunctionsDeclared(comptime Mod: type, comptime header: []const u8) void {
-    // A `glowcap_*` function added to the Zig source but forgotten in its header
-    // (or removed from one side only) fails to compile here.
-    @setEvalBranchQuota(40000);
-    inline for (@typeInfo(Mod).@"struct".decl_names) |decl_name| {
-        if (comptime std.mem.startsWith(u8, decl_name, "glowcap_")) {
-            if (comptime isFunction(@field(Mod, decl_name))) {
-                if (!@hasDecl(c, decl_name)) {
-                    @compileError("exported function missing from " ++ header ++ ": " ++ decl_name);
-                }
+fn expectHeader(comptime Mod: type, comptime header: []const u8) !void {
+    @setEvalBranchQuota(40_000);
+    inline for (@typeInfo(Mod).@"struct".decl_names) |name| {
+        if (comptime std.mem.startsWith(u8, name, "glowcap_")) {
+            if (comptime @typeInfo(@TypeOf(@field(Mod, name))) == .@"fn" and !@hasDecl(c, name))
+                @compileError("exported function missing from " ++ header ++ ": " ++ name);
+        } else if (comptime std.mem.startsWith(u8, name, "Glowcap")) {
+            const T = @field(Mod, name);
+            if (comptime @TypeOf(T) == type and @typeInfo(T) == .@"struct")
+                try expectLayoutParity(@field(c, name), T);
+        } else if (comptime archive.isContractConstant(name)) {
+            const value = @field(Mod, name);
+            switch (@typeInfo(@TypeOf(value))) {
+                .int, .comptime_int => {
+                    // The Host generator checks the exact binding-only
+                    // integer omissions against host_omissions.zig.
+                    if (comptime Mod == cabi_driver and !@hasDecl(c, name)) continue;
+                    try expectConst(@field(c, name), value);
+                },
+                else => try std.testing.expectEqualStrings(value, @field(c, name)),
             }
         }
     }
 }
 
-test "every exported C ABI function is declared in its header" {
-    expectFunctionsDeclared(cabi, "glowcap_ocapn.h");
-    expectFunctionsDeclared(cabi_driver, "glowcap_host.h");
-    expectFunctionsDeclared(cabi_loop, "glowcap_driver.h");
-    expectFunctionsDeclared(cabi_tcp, "glowcap_net_transport_tcp.h");
-    expectFunctionsDeclared(cabi_relay, "glowcap_net_transport_relay.h");
-    expectFunctionsDeclared(cabi_inproc, "glowcap_net_transport_inproc.h");
-}
-
-test "C header struct layouts match the Zig c_abi source" {
-    try expectLayoutParity(c.GlowcapFrame, cabi.GlowcapFrame);
-    try expectLayoutParity(c.GlowcapManagedFrame, cabi.GlowcapManagedFrame);
-    try expectLayoutParity(c.GlowcapAllocator, cabi.GlowcapAllocator);
-    try expectLayoutParity(c.GlowcapReference, cabi.GlowcapReference);
-    try expectLayoutParity(c.GlowcapArgument, cabi.GlowcapArgument);
-    try expectLayoutParity(c.GlowcapDriverEvent, cabi_loop.GlowcapDriverEvent);
-    try expectLayoutParity(c.GlowcapMultiplexedReadyEvent, cabi_loop.GlowcapMultiplexedReadyEvent);
-    try expectLayoutParity(c.GlowcapMultiplexedTransport, cabi_loop.GlowcapMultiplexedTransport);
-    try expectLayoutParity(c.GlowcapTransportProfile, cabi_loop.GlowcapTransportProfile);
-    try expectLayoutParity(c.GlowcapStreamTransport, cabi_loop.GlowcapStreamTransport);
-    try expectLayoutParity(c.GlowcapTransportProviderEntry, cabi_loop.GlowcapTransportProviderEntry);
-    try expectLayoutParity(c.GlowcapTransportProvider, cabi_loop.GlowcapTransportProvider);
-    try expectLayoutParity(c.GlowcapRelayConfig, cabi_relay.GlowcapRelayConfig);
-    try expectLayoutParity(c.GlowcapTcpStreamOptions, cabi_tcp.GlowcapTcpStreamOptions);
-    try expectLayoutParity(c.GlowcapTcpConfig, cabi_tcp.GlowcapTcpConfig);
-    try expectLayoutParity(c.GlowcapTcpOperationOptions, cabi_tcp.GlowcapTcpOperationOptions);
+test "C headers match the exported functions, record layouts and constants" {
+    try expectHeader(cabi, "glowcap_ocapn.h");
+    try expectHeader(cabi_driver, "glowcap_host.h");
+    try expectHeader(cabi_loop, "glowcap_driver.h");
+    try expectHeader(cabi_tcp, "glowcap_net_transport_tcp.h");
+    try expectHeader(cabi_relay, "glowcap_net_transport_relay.h");
+    try expectHeader(cabi_inproc, "glowcap_net_transport_inproc.h");
 }
 
 test "the generated WebRTC header exposes its control and provider surface" {
@@ -96,7 +73,6 @@ test "the generated WebRTC header exposes its control and provider surface" {
 }
 
 test "C header break reasons are the bytes the Host settles with" {
-    try std.testing.expectEqualStrings(cabi_driver.GLOWCAP_UNKNOWN_SWISSNUM_MESSAGE, c.GLOWCAP_UNKNOWN_SWISSNUM_MESSAGE);
     const Cause = cabi_driver.BreakCause;
     inline for (.{ "origin", "reason" }) |field| {
         inline for (std.enums.values(@FieldType(Cause, field))) |value| {
@@ -119,34 +95,7 @@ test "C header break reasons are the bytes the Host settles with" {
     }
 }
 
-test "C header return codes match the Zig c_abi source" {
-    try expectConst(c.GLOWCAP_OK, cabi.GLOWCAP_OK);
-    try expectConst(c.GLOWCAP_ERR_NULL_POINTER, cabi.GLOWCAP_ERR_NULL_POINTER);
-    try expectConst(c.GLOWCAP_ERR_INVALID_ARGUMENT, cabi.GLOWCAP_ERR_INVALID_ARGUMENT);
-    try expectConst(c.GLOWCAP_ERR_SESSION, cabi.GLOWCAP_ERR_SESSION);
-    try expectConst(c.GLOWCAP_ERR_CODEC, cabi.GLOWCAP_ERR_CODEC);
-    try expectConst(c.GLOWCAP_ERR_INTERNAL, cabi.GLOWCAP_ERR_INTERNAL);
-    try expectConst(c.GLOWCAP_ERR_WOULD_BLOCK, cabi.GLOWCAP_ERR_WOULD_BLOCK);
-    try expectConst(c.GLOWCAP_ERR_CLOSED, cabi.GLOWCAP_ERR_CLOSED);
-    try expectConst(c.GLOWCAP_ERR_IO, cabi.GLOWCAP_ERR_IO);
-    try expectConst(c.GLOWCAP_ERR_MALFORMED, cabi.GLOWCAP_ERR_MALFORMED);
-    try expectConst(c.GLOWCAP_ERR_FRAME_TOO_LARGE, cabi.GLOWCAP_ERR_FRAME_TOO_LARGE);
-    try expectConst(c.GLOWCAP_ERR_UNSUPPORTED_VALUE, cabi.GLOWCAP_ERR_UNSUPPORTED_VALUE);
-    try expectConst(c.GLOWCAP_ERR_BROKEN, cabi.GLOWCAP_ERR_BROKEN);
-    try expectConst(c.GLOWCAP_ERR_NOT_FOUND, cabi.GLOWCAP_ERR_NOT_FOUND);
-    try expectConst(c.GLOWCAP_RELAY_CONFIG_ABI_VERSION, cabi_relay.GLOWCAP_RELAY_CONFIG_ABI_VERSION);
-    try expectConst(c.GLOWCAP_RELAY_TRUST_SYSTEM, cabi_relay.GLOWCAP_RELAY_TRUST_SYSTEM);
-    try expectConst(c.GLOWCAP_RELAY_TRUST_COPIED_PEM, cabi_relay.GLOWCAP_RELAY_TRUST_COPIED_PEM);
-    try expectConst(c.GLOWCAP_TCP_PROFILE_TCP, cabi_tcp.GLOWCAP_TCP_PROFILE_TCP);
-    try expectConst(c.GLOWCAP_TCP_PROFILE_KEYED_TCP, cabi_tcp.GLOWCAP_TCP_PROFILE_KEYED_TCP);
-    try expectConst(c.GLOWCAP_TCP_PROFILE_NOISE_TCP, cabi_tcp.GLOWCAP_TCP_PROFILE_NOISE_TCP);
-    try expectConst(c.GLOWCAP_TCP_PROFILES_ALL, cabi_tcp.GLOWCAP_TCP_PROFILES_ALL);
-}
-
-test "C header discriminants match the Zig c_abi source" {
-    try expectConst(c.GLOWCAP_CODEC_UNKNOWN, cabi.GLOWCAP_CODEC_UNKNOWN);
-    try expectConst(c.GLOWCAP_CODEC_SYRUP, cabi.GLOWCAP_CODEC_SYRUP);
-    try expectConst(c.GLOWCAP_CODEC_CAPNP, cabi.GLOWCAP_CODEC_CAPNP);
+test "C header codec numbers and unknown codec behavior are stable" {
     try expectConst(c.GLOWCAP_CODEC_UNKNOWN, 0);
     try expectConst(c.GLOWCAP_CODEC_SYRUP, 1);
     try expectConst(c.GLOWCAP_CODEC_CAPNP, 2);
@@ -154,43 +103,12 @@ test "C header discriminants match the Zig c_abi source" {
     try std.testing.expect(c.GLOWCAP_CODEC_CAPNP != c.GLOWCAP_CODEC_UNKNOWN);
     try std.testing.expectEqual(@as(?glowcap.ocapn.model.CodecId, null), cabi.codecFromC(cabi.GLOWCAP_CODEC_UNKNOWN));
     try std.testing.expectEqual(cabi.GLOWCAP_CODEC_UNKNOWN, cabi.codecToC(@fromBackingInt(@intCast(42))));
-    try expectConst(c.GLOWCAP_FRAME_SHAPE_BYTE, cabi.GLOWCAP_FRAME_SHAPE_BYTE);
-    try expectConst(c.GLOWCAP_FRAME_SHAPE_WORD, cabi.GLOWCAP_FRAME_SHAPE_WORD);
-
-    try expectConst(c.GLOWCAP_ARG_INTEGER, cabi.GLOWCAP_ARG_INTEGER);
-    try expectConst(c.GLOWCAP_ARG_FLOAT64, cabi.GLOWCAP_ARG_FLOAT64);
-    try expectConst(c.GLOWCAP_ARG_BOOLEAN, cabi.GLOWCAP_ARG_BOOLEAN);
-    try expectConst(c.GLOWCAP_ARG_BYTES, cabi.GLOWCAP_ARG_BYTES);
-    try expectConst(c.GLOWCAP_ARG_STRING, cabi.GLOWCAP_ARG_STRING);
-    try expectConst(c.GLOWCAP_ARG_SYMBOL, cabi.GLOWCAP_ARG_SYMBOL);
-    try expectConst(c.GLOWCAP_ARG_VOID, cabi.GLOWCAP_ARG_VOID);
-    try expectConst(c.GLOWCAP_ARG_REFERENCE, cabi.GLOWCAP_ARG_REFERENCE);
-    try expectConst(c.GLOWCAP_ARG_LIST, cabi.GLOWCAP_ARG_LIST);
-    try expectConst(c.GLOWCAP_ARG_SET, cabi.GLOWCAP_ARG_SET);
-    try expectConst(c.GLOWCAP_ARG_TAGGED, cabi.GLOWCAP_ARG_TAGGED);
-    try expectConst(c.GLOWCAP_ARG_KEYWORD, cabi.GLOWCAP_ARG_KEYWORD);
-    try expectConst(c.GLOWCAP_ARG_BIG_INTEGER, cabi.GLOWCAP_ARG_BIG_INTEGER);
-    try expectConst(c.GLOWCAP_ARG_STRUCT, cabi.GLOWCAP_ARG_STRUCT);
-    try expectConst(c.GLOWCAP_ARG_ERROR, cabi.GLOWCAP_ARG_ERROR);
-    try expectConst(c.GLOWCAP_ARG_INTEGERS, cabi.GLOWCAP_ARG_INTEGERS);
-
-    try expectConst(c.GLOWCAP_VERSION_MAJOR, cabi.GLOWCAP_VERSION_MAJOR);
-    try expectConst(c.GLOWCAP_VERSION_MINOR, cabi.GLOWCAP_VERSION_MINOR);
-    try expectConst(c.GLOWCAP_VERSION_PATCH, cabi.GLOWCAP_VERSION_PATCH);
-}
-
-test "C header resource limits match the Zig c_abi source" {
-    try expectConst(c.GLOWCAP_RAW_TRANSPORT_DEFAULT_FRAME_CAP, cabi.GLOWCAP_RAW_TRANSPORT_DEFAULT_FRAME_CAP);
 }
 
 test "C feature mask names every model feature exactly once" {
     const full = glowcap.ocapn.model.FeatureSet.full();
     const baseline = glowcap.ocapn.model.FeatureSet.baseline();
     const minimum = glowcap.ocapn.model.FeatureSet.minimum();
-    try expectConst(c.GLOWCAP_FEATURE_UNTAG, cabi.GLOWCAP_FEATURE_UNTAG);
-    try expectConst(c.GLOWCAP_FEATURE_MULTI_LOCATION, cabi.GLOWCAP_FEATURE_MULTI_LOCATION);
-    try expectConst(c.GLOWCAP_FEATURE_BASELINE, cabi.GLOWCAP_FEATURE_BASELINE);
-    try expectConst(c.GLOWCAP_FEATURE_FULL, cabi.GLOWCAP_FEATURE_FULL);
     try std.testing.expectEqual(cabi.GLOWCAP_FEATURE_FULL, cabi.featureSetToC(full));
     try std.testing.expectEqual(cabi.GLOWCAP_FEATURE_MINIMUM, cabi.featureSetToC(minimum));
     try std.testing.expectEqual(full, cabi.featureSetFromC(cabi.GLOWCAP_FEATURE_FULL).?);

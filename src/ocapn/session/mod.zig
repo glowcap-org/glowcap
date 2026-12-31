@@ -391,8 +391,6 @@ pub const Session = struct {
         const outbox = self.import_release_outbox orelse return false;
         return outbox.head != null;
     }
-    pub const prepareAnswerGc = answer_notifications.prepareGc;
-    pub const commitFinalAnswerGc = answer_notifications.commitFinalGc;
 
     pub const recordSentResolutionTarget = protocol.recordSentResolutionTarget;
 

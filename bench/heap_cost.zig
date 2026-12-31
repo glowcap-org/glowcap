@@ -21,7 +21,10 @@ pub fn churn(io: std.Io, gpa: std.mem.Allocator, allocator: std.mem.Allocator, c
     const start = nowNs(io);
     for (0..rounds) |_| {
         for (blocks, 0..) |*block, index| {
-            block.* = try allocator.alloc(u8, 129 + (index * 37) % 128);
+            block.* = allocator.alloc(u8, 129 + (index * 37) % 128) catch |err| {
+                for (blocks[0..index]) |allocated| allocator.free(allocated);
+                return err;
+            };
             block.*[0] = @truncate(index);
         }
         for (0..count) |index| allocator.free(blocks[(index * stride) % count]);
@@ -51,25 +54,37 @@ pub fn squeeze(gpa: std.mem.Allocator, fill: usize, ceiling: ?usize) !Squeeze {
     defer heap.destroy();
     heap.ceiling = ceiling orelse heap.ceiling;
     const allocator = heap.allocator();
-    const small = 200;
+    const Small = [200]u8;
     const big = 60 * 1024;
-    const per_pool = glowcap.foundation.pressure.heap_pool_unit / (small + 16);
-    var blocks: std.ArrayList([]u8) = .empty;
-    defer blocks.deinit(gpa);
-    defer for (blocks.items) |block| allocator.free(block);
-    var asked: usize = 0;
-    while (asked < fill) : (asked += small) try blocks.append(gpa, try allocator.alloc(u8, small));
+    const Block = glowcap.foundation.pressure.HeapBlock;
+    // Only the first fill needs individual frees. Destroying the heap
+    // returns all the pinned blocks and the entire second fill.
+    const blocks = try gpa.alloc(*Small, @divCeil(fill, @sizeOf(Small)));
+    defer gpa.free(blocks);
+    for (blocks) |*block| block.* = try allocator.create(Small);
+
+    // A fresh heap fills one small pool at a time. Pin the middle of
+    // each actual run, including the last partly filled pool.
+    const filled = Heap.holding(allocator).?;
     var kept: usize = 0;
-    for (blocks.items, 0..) |block, index| {
-        if (index % per_pool == per_pool / 2) {
-            blocks.items[kept] = block;
-            kept += 1;
-        } else allocator.free(block);
+    var start: usize = 0;
+    while (start < blocks.len) {
+        const pool = Block.from(blocks[start]).smallPool();
+        var end = start + 1;
+        while (end < blocks.len and Block.from(blocks[end]).smallPool() == pool) end += 1;
+        const middle = start + (end - start) / 2;
+        for (blocks[start..end], start..) |block, index| {
+            if (index != middle) allocator.destroy(block);
+        }
+        kept += 1;
+        start = end;
     }
-    blocks.shrinkRetainingCapacity(kept);
-    asked = kept * small;
-    const pinned: Squeeze = .{ .asked = 0, .held = 0, .pinned_held = heap.held, .pinned_asked = asked };
+    if (kept * glowcap.foundation.pressure.heap_pool_unit != filled or Heap.holding(allocator).? != filled)
+        return error.WrongPoolCount;
+
+    const pinned = kept * @sizeOf(Small);
+    var asked = pinned;
     // tolerant: a heap at its ceiling ends the fill, and the figures say where.
-    while (asked < fill) : (asked += big) try blocks.append(gpa, allocator.alloc(u8, big) catch break);
-    return .{ .asked = asked, .held = heap.held, .pinned_held = pinned.pinned_held, .pinned_asked = pinned.pinned_asked };
+    while (asked < fill) : (asked += big) _ = allocator.alloc(u8, big) catch break;
+    return .{ .asked = asked, .held = heap.held, .pinned_held = filled, .pinned_asked = pinned };
 }

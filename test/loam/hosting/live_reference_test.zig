@@ -521,10 +521,15 @@ test "loam live reference a pending entry's failed read reaches the completer an
         try fixture.attached.advance();
         while (try fixture.attached.nextWork()) |work| switch (work) {
             .read => |read| {
-                const entry_read = if (fixture.scope.pending) |pending| std.meta.eql(pending.ticket, read.ticket) else false;
+                const entry_read = if (fixture.scope.pending) |pending| std.meta.eql(pending, read.ticket) else false;
                 if (entry_read and failed == null) {
                     failed = read.id;
+                    const cursor = fixture.scope.cursor;
+                    const remaining = fixture.scope.remaining;
+                    try std.testing.expect(remaining > 0);
                     try std.testing.expectError(error.InjectedReadFailure, fixture.attached.completeRead(read.ticket, .{ .failed = error.InjectedReadFailure }));
+                    try std.testing.expectEqual(cursor, fixture.scope.cursor);
+                    try std.testing.expectEqual(remaining, fixture.scope.remaining);
                     continue;
                 }
                 if (entry_read) retried = read.id.eql(failed.?);

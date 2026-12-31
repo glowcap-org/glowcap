@@ -150,3 +150,28 @@ test "an adapter with nothing open still delivers what it owes before a pass goe
     try std.testing.expectEqual(@as(usize, 2), backend.platform.poll_calls);
     try std.testing.expectEqual(@as(usize, 0), try backend.peek(&out));
 }
+
+test "completion storage: ordinary appends leave every reserved completion its place" {
+    for (1..9) |reserved| {
+        var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .resize_fail_index = 0 });
+        const allocator = failing.allocator();
+        var queue: completion.ReadyQueue = .{};
+        defer queue.deinit(allocator);
+        try queue.reserve(allocator, reserved);
+        const free = queue.items.capacity - reserved;
+        for (0..free) |i| try queue.append(allocator, .{ .user_data = i, .result = 0 });
+        failing.fail_index = failing.alloc_index;
+        try std.testing.expectError(error.OutOfMemory, queue.append(allocator, .{ .user_data = free, .result = 0 }));
+        try std.testing.expectError(error.OutOfMemory, queue.ensureUnusedCapacity(allocator, 1));
+        failing.fail_index = std.math.maxInt(usize);
+        try queue.ensureUnusedCapacity(allocator, 1);
+        queue.appendAssumeCapacity(.{ .user_data = free, .result = 0 });
+        for (0..reserved) |i| queue.appendReserved(.{ .user_data = free + 1 + i, .result = 0 });
+        var out: [1]completion.Completion = undefined;
+        for (0..free + 1 + reserved) |i| {
+            try std.testing.expectEqual(1, queue.drain(&out));
+            try std.testing.expectEqual(i, out[0].user_data);
+        }
+        try std.testing.expectEqual(0, queue.reserved);
+    }
+}

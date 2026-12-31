@@ -206,6 +206,7 @@ async fn scenario(refused: bool) {
 
 fn tcp_config(state: std::path::PathBuf) -> Config {
 	Config {
+		memory: Default::default(),
 		admission: rooms_application::admission::Settings::defaults(4096, 8),
 		state,
 		transport: Transport::Tcp {

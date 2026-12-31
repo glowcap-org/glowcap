@@ -233,3 +233,59 @@ test "a loam control answers a reused operation id and an unheld revision as ver
     try server.drain(&fixture.backend);
     try std.testing.expectEqual(@as(?bool, true), resumed.changed);
 }
+
+test "loam mutation retry after a disconnect and unknown write advances the store once" {
+    const Lost = enum { submitted, uncertain, resolved, queued };
+    for (std.enums.values(Lost)) |lost| for ([_]bool{ false, true }) |committed| {
+        var fixture = try h.f.Fixture.init(h.a, h.limits);
+        defer fixture.deinit();
+        const store = &fixture.store;
+        const backend = &fixture.backend;
+        const data = try h.seed(store, backend);
+        var server: h.Hosted = undefined;
+        try server.init(store, backend, data);
+        defer server.deinit();
+        var client: f.Client = .{ .host = undefined, .pair = undefined, .parent = undefined };
+        try client.init(&server);
+        defer client.deinit();
+
+        const before = store.metadata.revision;
+        const args = [_]f.model.Argument{ .{ .integer = 1 }, .{ .string = "add" }, .{ .integer = 7 } };
+        var original: h.Answer = .{};
+        try client.send(client.parent, "mutate", &args, &original);
+        const batch = try server.untilWrite(backend);
+        for (std.enums.values(Lost)) |step| {
+            if (lost == step) {
+                try client.host.releaseSession(client.pair.a);
+                try server.host.releaseSession(client.pair.b);
+            }
+            switch (step) {
+                .submitted => {
+                    if (committed) try std.testing.expect(backend.commit(batch) == .committed);
+                    try server.attached.completeWrite(batch.ticket, .unknown);
+                },
+                .uncertain => {
+                    const pending = try server.attached.recoveryBatch();
+                    try server.attached.resolve(pending.ticket, try backend.recover(pending));
+                },
+                .resolved => try server.drain(backend),
+                .queued => {},
+            }
+        }
+        try std.testing.expect(original.number == null);
+        try std.testing.expectEqual(before + @as(u64, @intFromBool(committed)), store.metadata.revision);
+        try std.testing.expectEqual(0, server.host.pending_operations);
+        store.evict();
+        try client.connect(&server);
+        // A missing commit must be made. A present commit must only be read.
+        // In either case one more retry must find the same durable result.
+        for (0..2) |_| {
+            var retry: h.Answer = .{};
+            try client.send(client.parent, "mutate", &args, &retry);
+            try server.drain(backend);
+            try client.pump();
+            try std.testing.expectEqual(@as(?i64, 7), retry.number);
+            try std.testing.expectEqual(before + 1, store.metadata.revision);
+        }
+    };
+}

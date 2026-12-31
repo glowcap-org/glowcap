@@ -70,7 +70,7 @@ const node_transports = @import("node/transports.zig");
 const crypto = @import("crypto");
 pub const PeerHandle = @import("peer_handle.zig").PeerHandle;
 
-const PeerSlot = peer_membership.Slot;
+const PeerTable = foundation.handle_table.Owner(PeerHandle, peer_membership.Slot);
 
 /// How a session's own signing key is obtained (ADR-0028).
 ///
@@ -127,7 +127,7 @@ pub const Node = struct {
     /// The driver's session worklist (`Peer.requestVisit`), at most one row per
     /// live Peer, in the seat its registration reserved. With no driver to take
     /// them, rows wait within that bound until their Peer is removed.
-    visits: fifo.ActionFifo(PeerHandle) = .{},
+    visits: PeerTable.Pending = .{},
     /// Optional Host-owned mapping between a Port-local export position and
     /// the exact local actor it names. This is node-wide because all Ports of
     /// one Host project the same Vat. Keeping it here spends no bytes per Peer.
@@ -161,7 +161,7 @@ pub const Node = struct {
     /// dies, and `routeReference` reads the missing peer to fail the route
     /// closed. Let the same handle reach a later session and the stale route
     /// would forward a redeemed capability onto it instead.
-    peers: foundation.handle_table.Owner(PeerHandle, PeerSlot) = .empty,
+    peers: PeerTable = .empty,
     /// The session `removePeer` is removing and its chain heads, held in that
     /// call's frame. Set only for the length of that call.
     removing: ?*const peer_membership.Removing = null,
@@ -242,16 +242,6 @@ pub const Node = struct {
     /// Home listener export → home-wire key, for O(1) fire dispatch.
     proxy_by_listener: proxy_topology.ByListener,
 
-    // ── Export ranges (`export_ranges.zig`) ─────────────────────────────────
-    // Disjoint per-session export numbering: the slot arithmetic, the range
-    // allocator, and the recycle queue. `export_ranges.zig` owns the bodies
-    // and the width constants.
-    const initialExportBase = export_ranges.initialExportBase;
-    const applyExportRange = export_ranges.applyExportRange;
-    const takeExportBase = export_ranges.takeExportBase;
-    const recycleExportBase = export_ranges.recycleExportBase;
-    const exportBaseEndFor = export_ranges.exportBaseEndFor;
-
     /// A node bound to a caller-supplied durable identity `seed`, with empty
     /// tables. Draw it at the embedder's I/O boundary because the sans-io core
     /// never generates entropy.
@@ -262,7 +252,7 @@ pub const Node = struct {
     }
 
     pub fn init(allocator: std.mem.Allocator, seed: [crypto.seed_bytes]u8) Node {
-        const base = initialExportBase(seed);
+        const base = export_ranges.initialExportBase(seed);
         const hash_secret = wire_hash.secret(seed);
         const table_multiplier = wire_hash.nodeMultiplier(hash_secret);
         return .{
@@ -272,7 +262,7 @@ pub const Node = struct {
             .promise_proxies = .keyed(table_multiplier),
             .proxy_by_listener = .keyed(table_multiplier),
             .next_export_base = base,
-            .export_base_end = exportBaseEndFor(base),
+            .export_base_end = export_ranges.exportBaseEndFor(base),
         };
     }
 
@@ -296,7 +286,7 @@ pub const Node = struct {
         while (peer_it.next()) |s| {
             // Retire projection-owned gifts and scheduler dependencies before
             // the callbacks and tables they name disappear with the Node.
-            s.peer.detachNodeServices();
+            _ = peer_membership.detachServices(s.peer);
             if (s.ownership == .node_owned) {
                 s.peer.deinit();
                 self.allocator.destroy(s.peer);

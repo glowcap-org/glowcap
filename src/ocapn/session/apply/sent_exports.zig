@@ -32,9 +32,7 @@ pub fn retainMessage(self: *Session, message: model.Message, inventory: session.
         },
         // Projection ops put their receiver reference on the wire just like a
         // deliver target, so a `near` receiver takes the same wire-delta retain.
-        .get => |get| try retainRef(self, get.receiver),
-        .index => |index| try retainRef(self, index.receiver),
-        .untag => |untag| try retainRef(self, untag.receiver),
+        inline .get, .index, .untag => |op| try retainRef(self, op.receiver),
         // Exhaustive: a new sendable kind that can carry a `near`
         // export must declare the retain above.
         .gc_export, .gc_answer, .start_session, .abort => {},
@@ -68,9 +66,7 @@ pub fn listSentExports(
                     else => {},
                 };
             },
-            .get => |get| mentions.add(get.receiver),
-            .index => |projection| mentions.add(projection.receiver),
-            .untag => |untag| mentions.add(untag.receiver),
+            inline .get, .index, .untag => |op| mentions.add(op.receiver),
             // The kinds that leave at admission. A listen keeps its tree and
             // withdraws through `releaseMessage`.
             else => unreachable,

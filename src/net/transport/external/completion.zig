@@ -109,7 +109,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// seats are separate, so the first close can settle every caller
         /// without growing this queue while the platform retires its polls.
         ready: completion.ReadyQueue = .{},
-        next_id: u32 = 1,
+        fds: Namespace.FdIssuer = .{},
         buffer_pool: completion.BufferPool,
 
         /// Adopt `platform`, which this backend deinitializes from here on.
@@ -234,7 +234,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const provider = try self.providerFor(locator.transport);
             try self.ready.reserve(self.allocator, 2); // Dial result and connection close.
             errdefer self.ready.release(2);
-            const fd = try self.reserveFd();
+            const fd = try self.fds.peek();
             try self.conns.ensureUnusedCapacity(1);
             switch (provider.vtable.start_connect(provider.ctx, locator)) {
                 .ready => |handle| {
@@ -258,6 +258,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                 },
                 .failed => |err| return err,
             }
+            self.fds.commit(fd);
             return fd;
         }
 
@@ -307,6 +308,17 @@ pub fn CompletionBackend(comptime Platform: type) type {
 
         pub fn shutdownFd(self: *Self, fd: Fd) void {
             if (!Namespace.ownsFd(fd)) self.platform.shutdownFd(fd);
+        }
+
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (Namespace.ownsFd(fd)) {
+                const entry = self.conns.getPtr(fd) orelse return false;
+                if (entry.closing or entry.phase != .open) return false;
+                const finish = entry.provider.vtable.finish_writes orelse return false;
+                return finish(entry.provider.ctx, entry.phase.open);
+            }
+            if (@hasDecl(Platform, "finishWrites")) return self.platform.finishWrites(fd);
+            return false;
         }
 
         /// The completion `result` of an awaited close: the row is quiet and
@@ -422,14 +434,14 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// its own.
         fn collect(self: *Self, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (self.idle()) return completion.passThrough(&self.platform, out, wait_ms);
-            const owed = self.ready.drain(out);
-            const room = out[owed..];
+            const batch = self.ready.begin(out);
+            const room = batch.room(out.len);
             const count = if (wait_ms) |timeout_ms|
-                try self.platform.poll(room, if (owed > 0) 0 else timeout_ms)
+                try self.platform.poll(room, if (self.ready.len() != 0) 0 else timeout_ms)
             else
                 try self.platform.peek(room);
             const kept = try completion.keepForeign(room, count, Self, self);
-            return owed + kept + self.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. Every completion this adapter owns
@@ -574,13 +586,6 @@ pub fn CompletionBackend(comptime Platform: type) type {
             for (self.providers) |*provider|
                 if (std.mem.eql(u8, provider.transport, transport)) return provider;
             return error.UnknownTransport;
-        }
-
-        pub fn reserveFd(self: *Self) !Fd {
-            if (self.next_id == 0 or self.next_id > Namespace.max_fd_id) return error.OutOfFds;
-            const id = self.next_id;
-            self.next_id += 1;
-            return Namespace.fdFromId(id);
         }
     };
 }

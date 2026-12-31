@@ -181,12 +181,15 @@ fn heldCall(ending: enum { room_returns, floor_given, wait_runs_out }) !void {
         try harness.pump(&hosts, &.{pair}, &dials, &watches);
         var open_abort: c.GlowcapLastAbort = undefined;
         try std.testing.expectEqual(c.GLOWCAP_ERR_WOULD_BLOCK, cd.glowcap_host_session_last_abort(pair.b, &open_abort));
+        try std.testing.expectEqual(0, cd.glowcap_host_session_pressure_abort_flushed(pair.b));
         // When it runs out a drain is due, and the drain ends the session.
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_100, &wait_ms));
         try std.testing.expectEqual(@as(i64, 0), wait_ms);
         try harness.pump(&hosts, &.{pair}, &dials, &watches);
         var abort: c.GlowcapLastAbort = undefined;
         try harness.expectOk(cd.glowcap_host_session_last_abort(pair.b, &abort));
+        try std.testing.expectEqual(1, cd.glowcap_host_session_pressure_abort_flushed(pair.b));
+        try std.testing.expectEqual(0, cd.glowcap_host_session_pressure_abort_flushed(pair.a));
         try std.testing.expectEqualStrings("OutOfMemory", abort.error_name.?[0..abort.error_name_len]);
         try std.testing.expectEqual(@as(usize, 0), counter.ran);
         try harness.expectOk(cd.glowcap_host_memory_progress(server, 1_200, &wait_ms));

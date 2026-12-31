@@ -5,6 +5,7 @@ pub use rooms_platform::serving::Transport;
 use std::{collections::BTreeMap, path::PathBuf};
 
 pub struct Config {
+	pub memory: rooms_glowcap::MemoryCeiling,
 	pub admission: rooms_application::admission::Settings,
 	pub state: PathBuf,
 	pub transport: Transport,
@@ -27,6 +28,7 @@ pub const HELP: &str = "rooms-session --state=<directory> [--transport=<transpor
   --relay=<ws-url>  the relay a keyed-relay or noise-relay listener registers at (or GLOWCAP_ROOMS_RELAY_URL)
   --relay-public=<ws-url>  that relay as peers dial it, behind a port forward or proxy (or GLOWCAP_ROOMS_RELAY_PUBLIC_URL)
   --local-control  expose this session through <state>/control.sock
+  --memory-ceiling=<bytes>  maximum Host memory for this run (default: service share of machine/container)
   --admission-scale=<1..100>  scale default work allowances (default: 1)
   --admission-rates=<class=burst/per-minute,...>  absolute per-class overrides
   --admission-rows=<1..65536>  retained grant row cap (default: 4096)
@@ -51,6 +53,7 @@ rooms-session --check-ready=<path> [--quiet|--show-link]  validate the readiness
 
 /// The options beyond the transport's own.
 const KEYS: &[&str] = &[
+	"memory-ceiling",
 	"state",
 	"checkpoint",
 	"readiness-file",
@@ -116,6 +119,7 @@ impl Config {
 		};
 		let ice_servers = super::webrtc::ice_servers(value("ice-servers").as_deref())?;
 		Ok(Some(Self {
+			memory: rooms_glowcap::MemoryCeiling::parse(value("memory-ceiling").as_deref()).map_err(Error::refused)?,
 			admission: rooms_application::admission::Settings::parse_from(
 				|key| {
 					value(key).map(|v| {

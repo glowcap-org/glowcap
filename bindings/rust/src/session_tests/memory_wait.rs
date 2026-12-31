@@ -22,16 +22,8 @@ async fn connected_without_room() -> (Host, Host, Ending) {
 }
 
 pub(super) fn limit_to_current_use(server: &Host) {
-	let mut low = server.memory_allocated().unwrap();
-	let mut high = low + (1 << 30);
-	while low < high {
-		let middle = low + (high - low) / 2;
-		match server.set_memory_limit(core::num::NonZeroU64::new(middle)) {
-			Ok(()) => high = middle,
-			Err(_) => low = middle + 1,
-		}
-	}
-	server.set_memory_limit(core::num::NonZeroU64::new(low)).unwrap();
+	let least = core::num::NonZeroU64::new(server.least_memory_limit().unwrap()).unwrap();
+	server.set_memory_limit(Some(least)).unwrap();
 }
 
 fn assert_ended_for_memory(ended: crate::Result<()>) {

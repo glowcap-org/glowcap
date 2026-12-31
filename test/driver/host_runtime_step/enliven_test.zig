@@ -145,16 +145,16 @@ test "blocking enliven waits for pending writes on its fetch peer alone" {
     try std.testing.expect(warm.result() == .ready);
 
     try sibling.pressure();
-    try std.testing.expect(rig.runtime.wires.get(sibling.session.peer_handle).?.link.pending != null);
+    try std.testing.expect(rig.runtime.wires.get(sibling.session.peer_handle).?.link.output == .pending);
     rig.runtime.opts.settle = .{ .ms = 0 };
     const cached = try rig.runtime.enliven(sturdy);
     defer rig.runtime.core.releaseCapability(cached, 1) catch unreachable;
     try std.testing.expect(warm.result().ready.capability.eql(cached));
-    try std.testing.expect(rig.runtime.wires.get(sibling.session.peer_handle).?.link.pending != null);
+    try std.testing.expect(rig.runtime.wires.get(sibling.session.peer_handle).?.link.output == .pending);
 
     rig.resident.write_open = false;
     _ = try rig.runtime.core.fetch(rig.session, "another-publication");
     _ = try rig.step();
-    try std.testing.expect(rig.runtime.wires.get(rig.session.peer_handle).?.link.pending != null);
+    try std.testing.expect(rig.runtime.wires.get(rig.session.peer_handle).?.link.output == .pending);
     try std.testing.expectError(error.WaitTimedOut, rig.runtime.enliven(sturdy));
 }

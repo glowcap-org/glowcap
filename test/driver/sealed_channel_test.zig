@@ -22,7 +22,6 @@ const crypto = glowcap.crypto;
 const noise = glowcap.sealed.noise;
 
 const Host = driver.core.Host;
-const HostSession = driver.core.HostSession;
 const sealed = glowcap.sealed;
 const noise_tcp = model.transport.noise_tcp;
 
@@ -36,7 +35,6 @@ const ends = @import("../support/sealed_ends.zig");
 const noiseLocator = sealed_pair.noiseLocator;
 const moveSealedWire = sealed_pair.moveSealedWire;
 const drainSealedActions = sealed_pair.drainSealedActions;
-const SealedPair = sealed_pair.SealedPair;
 const pumpSealedPair = sealed_pair.pumpSealedPair;
 const openSealedPair = sealed_pair.openSealedPair;
 

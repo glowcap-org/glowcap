@@ -52,6 +52,7 @@ async fn scenario(use_iroh: bool) {
 		let (stop, stopped) = tokio::sync::oneshot::channel();
 		let (ready, link) = tokio::sync::oneshot::channel();
 		let config = Config {
+			memory: Default::default(),
 			state: temp.to_path_buf(),
 			transport: transport(),
 		};

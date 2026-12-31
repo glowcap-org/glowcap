@@ -81,7 +81,7 @@ fn replayParked(self: *HostRuntime, wire: *Wire) !void {
         .message => {
             var packets = rl.parkedPackets();
             var consumed: usize = 0;
-            defer wire.dropParked(self.allocator, consumed);
+            defer if (!wire.closed) wire.dropParked(self.allocator, consumed);
             while (!heldForPressure(self, wire) and !wire.closed) {
                 const packet = packets.next() orelse break;
                 self.core.feedTransportPacket(wire.session, packet) catch |err| switch (err) {
@@ -144,7 +144,7 @@ pub fn nearestMemoryRetry(self: *const HostRuntime) ?i64 {
 /// the session's relief (`placeHeld`).
 pub fn heldForPressure(self: *HostRuntime, wire: *Wire) bool {
     if (!wire.session.outboundPressured()) return false;
-    if (wire.link.pending == null or wire.link.resident_closed or wire.link.write_failed) {
+    if (wire.link.output != .pending or wire.link.resident_closed) {
         Internal.writeOutbound(self, wire) catch |err| {
             carrier.closeWireForFailedWrite(self, wire, err);
             if (wire.closed) return false;

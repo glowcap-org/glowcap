@@ -191,11 +191,25 @@ test "Host completion borrowed retry and discard release exactly their owned occ
     } });
     try std.testing.expectEqual(@as(u64, 0), (try host.nextAction()).?.settled.vow_id);
     try std.testing.expect(host.retryBorrowedAction());
-    try std.testing.expectEqual(@as(u64, 0), (try host.nextAction()).?.settled.vow_id);
+    try std.testing.expect(!host.retryBorrowedAction());
+    try std.testing.expectEqual(0, (try host.peekAction()).?.settled.vow_id);
+    try std.testing.expectEqual(0, (try host.nextAction()).?.settled.vow_id);
     try std.testing.expectEqual(@as(?u64, 2), host.capabilities.retainCount(cap));
-    try std.testing.expectEqual(@as(u64, 1), (try host.nextAction()).?.settled.vow_id);
+    try std.testing.expectEqual(1, (try host.nextAction()).?.settled.vow_id);
     try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(cap));
-    try std.testing.expect((try host.nextAction()) == null);
+
+    // The second retry transfers ownership. Ending the borrow cannot
+    // free what the caller took, even after another drain.
+    try std.testing.expect(host.retryBorrowedAction());
+    try std.testing.expectEqual(1, (try host.peekAction()).?.settled.vow_id);
+    {
+        const owned = (try host.takeAction()) orelse return error.MissingRetriedAction;
+        defer host.freeAction(owned);
+        try std.testing.expectEqual(1, owned.settled.vow_id);
+        try std.testing.expect(!host.retryBorrowedAction());
+        try std.testing.expect((try host.nextAction()) == null);
+        try std.testing.expectEqual(@as(?u64, 1), host.capabilities.retainCount(cap));
+    }
     try std.testing.expect(host.capabilities.retainCount(cap) == null);
 }
 

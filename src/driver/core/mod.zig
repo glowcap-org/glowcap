@@ -27,7 +27,7 @@ const close = @import("close.zig");
 pub const testing = if (builtin.is_test) struct {
     pub const StatelessCollection = gc.Collection;
     pub const preferRelief = host_action.preferRelief;
-    pub const queueUniqueSessionAction = host_pump.testing.queueUniqueSessionAction;
+    pub const queueUniqueSessionAction = @import("host/notifications.zig").post;
     pub const startAbnormalTermination = @import("host/close.zig").testing.startAbnormalTermination;
     pub const failCloseDrive = @import("host/close.zig").testing.failDrive;
 
@@ -66,9 +66,7 @@ pub const testing = if (builtin.is_test) struct {
         @import("sessions.zig").condemnRemainingSessions(core_host, err, message);
     }
 
-    pub fn markDirty(core_host: *host.Host, peer_handle: @import("engine").PeerHandle) void {
-        host_pump.testing.markDirty(core_host, peer_handle);
-    }
+    pub const markDirty = host_pump.markDirty;
 
     pub fn finishCommittedWork(core_host: *host.Host, session: *host.HostSession) void {
         host_pump.finishCommittedWork(core_host, session);

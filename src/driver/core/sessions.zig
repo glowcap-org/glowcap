@@ -17,9 +17,12 @@ const engine = @import("engine");
 const actors = @import("actors");
 
 const host_mod = @import("host.zig");
+const notices = @import("host/notifications.zig");
 const host_close = @import("host/close.zig");
 const host_pump = @import("host/pump.zig");
 const host_memory = @import("host/memory.zig");
+const limits = @import("host/memory/limits.zig");
+const waits = @import("host/memory/waits.zig");
 const host_transports = @import("host/transports.zig");
 const dial_plan = @import("dial_plan.zig");
 const capability_promise = @import("capability_promise.zig");
@@ -409,6 +412,7 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         capability_promise.sessionReleased(self, peer_handle, session.served.closeReason("connection released"));
         vow_release.dropSessionRows(self, session, session.served.closeReason("connection released"));
         std.debug.assert(self.sessions.remove(peer_handle));
+        notices.retire(self, session, .release);
         retireSessionShell(self, session);
     }
     host_pump.finishCommittedVerb(self, "session release cleanup failed");
@@ -449,7 +453,7 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     // A session is new work: its tables, its buffers and everything its
     // partner sends. A Host that refuses new work refuses it before it
     // costs anything, and the open may be tried again.
-    if (host_memory.refusing(self) != null) {
+    if (limits.refusing(self) != null) {
         self.memory_state.counts.sessions_refused +%= 1;
         return error.OutOfMemory;
     }
@@ -464,12 +468,7 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
         .over => |peer| try self.node.registerPeerOver(peer),
     };
     errdefer self.node.removePeer(peer_handle);
-    // A refusal must never need memory to mark its session for retry.
-    const marks = &self.memory_state;
-    try self.sessions.reserveWithMarks(self.allocator, peer_handle, if (self.memory != null)
-        &.{ &marks.retries, &marks.observed }
-    else
-        &.{});
+    try host_memory.reserveSession(self, peer_handle);
     return mintShell(self, source, peer_handle, spec, transport);
 }
 
@@ -566,6 +565,11 @@ const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
 fn enroll(self: *Host, session: *HostSession) void {
     session.served.serve_options = .{ .hook_ctx = session, .before_serve = interception.hostBeforeServe };
     session.served.port.setResolveInterceptor(.{ .ctx = session, .func = interception.hostResolveInterceptor });
+    if (self.memory != null) {
+        const bound = &self.memory_state.frame_cap_bound;
+        const cap = session.served.port.peer.limits().max_frame_bytes;
+        if (self.sessions.count() == 0 or cap > bound.*) bound.* = cap;
+    }
     self.sessions.placeReserved(session.peer_handle, session);
     std.debug.assert(!session.control.open_pending);
     session.control.open_pending = true;
@@ -594,7 +598,7 @@ pub const spawnHosted = publication.spawnHosted;
 /// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
 pub fn retireSessionShell(self: *Host, session: *HostSession) void {
-    host_memory.forgetSession(session);
+    waits.forgetSession(session);
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();
@@ -602,7 +606,7 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return
     // sit on the same side of the boundary.
-    host_pump.removeHeldReleases(self, session);
+    if (session.flow.releases_held) self.held_releases.retire();
     _ = host_pump.requeueParkedNodeActions(self, session.peer_handle);
     session.served.deinit(&self.vat);
     session.flow.owns_peer = self.node.detachPeer(session.peer_handle) != null;
@@ -612,10 +616,6 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     self.memory_state.recovery.released(session);
-    // The allocation the limit refused may be one this session waited for,
-    // which nobody will ask for again. Another that waits asks again at its
-    // next offer.
-    if (session.room.waiting()) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {
@@ -635,7 +635,7 @@ fn failOpen(self: *Host, session: *HostSession) void {
     // tolerant: enrolled only when the failure came after `enroll`.
     _ = self.sessions.remove(session.peer_handle);
     finishSessionOpen(self, session);
-    host_pump.removeFreshSessionActions(self, session);
+    notices.retire(self, session, .rollback);
     self.vat.discardFreshIngress(session.served.port.ingress);
     session.control.ingress_cancelled = true;
     retireSessionShell(self, session);

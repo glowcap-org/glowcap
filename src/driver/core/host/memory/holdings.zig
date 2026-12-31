@@ -5,8 +5,8 @@
 const std = @import("std");
 const Allocator = @import("foundation").pressure.Allocator;
 const Refusal = Allocator.Refusal;
-const Host = @import("../host.zig").Host;
-const HostSession = @import("../host.zig").HostSession;
+const Host = @import("../../host.zig").Host;
+const HostSession = @import("../../host.zig").HostSession;
 
 /// The partner's share outside the Peer, including an unfinished write.
 fn portAndTransport(session: *const HostSession) usize {
@@ -62,14 +62,12 @@ const Candidate = struct {
 // One reduction for both the raw size and the size weighted by how long
 // bytes stayed queued. Ties keep the first session in the scan.
 const Largest = struct {
-    candidate: ?Candidate = null,
+    session: ?*HostSession = null,
     bytes: u64 = 0,
 
     fn consider(self: *Largest, session: *HostSession, bytes: u64) void {
-        if (self.candidate == null or bytes > self.bytes) self.* = .{
-            .candidate = .{ .session = session, .waited = session.room.waiting() },
-            .bytes = bytes,
-        };
+        // Even an empty session holds its shell, so zero always loses.
+        if (bytes > self.bytes) self.* = .{ .session = session, .bytes = bytes };
     }
 };
 
@@ -106,18 +104,27 @@ pub const Recovery = union(enum) {
     }
 };
 
-/// Rank before the Host retires the waits and sampled output.
-/// One measurement per session, three candidates, no second search.
-pub const Selection = struct {
-    needed: u64 = 0,
-    reserve: u64 = 0,
-    gap_limit: u64 = 0,
-    weigh_output: bool = false,
+/// A quiet session can hold the most memory. Weigh every live session
+/// once, without allocating a candidate list or sorting the table.
+pub fn select(host: *const Host, refusal: Refusal) ?Candidate {
+    if (refusal.bytes == 0) return null;
+    var selection = Selection.init(refusal, host.opts.memory_session_floor_bytes, host.memory_state.recovery);
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| selection.consider(session.*);
+    const winner = selection.winner() orelse return null;
+    return .{ .session = winner, .waited = winner.room.waiting() };
+}
+
+const Selection = struct {
+    needed: u64,
+    reserve: u64,
+    gap_limit: u64,
+    weigh_output: bool,
     largest: Largest = .{},
     retained: Largest = .{},
     quiet: Largest = .{},
 
-    pub fn init(refusal: Refusal, floor: u32, recovery: Recovery) Selection {
+    fn init(refusal: Refusal, floor: u32, recovery: Recovery) Selection {
         // On a quick return to pressure, a smaller close must cost less
         // than the room already won back during this wait. Increasing the
         // soft limit alone cannot buy that preference.
@@ -134,8 +141,7 @@ pub const Selection = struct {
         };
     }
 
-    pub fn consider(self: *Selection, session: *HostSession) void {
-        if (self.needed == 0) return;
+    fn consider(self: *Selection, session: *HostSession) void {
         const held = sessionHeldBytes(session);
         self.largest.consider(session, held);
         if (self.gap_limit == 0) return;
@@ -153,17 +159,17 @@ pub const Selection = struct {
         self.quiet.consider(session, held);
     }
 
-    pub fn winner(self: *const Selection) ?Candidate {
-        const largest = self.largest.candidate orelse return null;
-        if (!largest.session.canServeInput()) return null;
-        if (self.retained.bytes > self.largest.bytes) return self.retained.candidate;
+    fn winner(self: *const Selection) ?*HostSession {
+        const largest = self.largest.session orelse return null;
+        if (!largest.canServeInput()) return null;
+        if (self.retained.bytes > self.largest.bytes) return self.retained.session;
         // Spare pending operations only at a cost below one shortage.
         // Both alternatives must hold more than half the largest share.
-        if (self.quiet.candidate) |quiet| {
+        if (self.quiet.session) |quiet| {
             if (self.largest.bytes - self.quiet.bytes < self.gap_limit and
-                largest.session.sessionOpen() and hasCommitment(largest.session) and
+                largest.sessionOpen() and hasCommitment(largest) and
                 // Check shared and parked actions only for the finalist.
-                !quiet.session.owesOutput()) return quiet;
+                !quiet.owesOutput()) return quiet;
         }
         return largest;
     }
@@ -213,7 +219,7 @@ pub fn standing(host: *const Host) Standing {
     var held: u32 = 0;
     if (host.memory != null) {
         var all = host.sessions.valueIterator();
-        var sessions = all.marked(host.memory_state.observed);
+        var sessions = all.marked(host.memory_state.observed());
         while (sessions.next()) |session| {
             if (session.*.room.waiting() and session.*.canServeInput()) held += 1;
         }

@@ -14,13 +14,14 @@
 //! the runtime's listen-ready seat when the service exists or the setup has
 //! failed, and the deadline is enforced on every turn the adapter sees.
 //!
-//! The row's state is exactly three bits of life: a running `setup`, a
-//! terminal `failed` cause, and the runtime seat `ready_ud` still owed its
-//! completion. A settled withdrawn row leaves the seat delivered and clears.
+//! The listener owns one control conversation. A failed or withdrawn setup
+//! answers its waiter immediately. Its storage stays pinned until the inner
+//! backend returns the last operation that can still refer to it.
 
 const std = @import("std");
 const clock = @import("../../../clock.zig");
 const completion = @import("../../../completion/loop.zig");
+const failure_projection = @import("../../../completion/failure_projection.zig");
 const onion_control = @import("../control.zig");
 const onion_session = @import("../session.zig");
 const socks5 = @import("../socks5.zig");
@@ -68,10 +69,7 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             /// A submission the pool or queue refused, re-armed on a later
             /// turn.
             submit_owed: bool = false,
-            /// A received chunk still being read, and the reply line it is
-            /// assembling across chunks.
-            held: ?completion.Completion = null,
-            held_offset: usize = 0,
+            /// Only a line split across completions needs a copy.
             line: [onion_control.max_line_bytes]u8 = undefined,
             line_len: usize = 0,
             lines_seen: usize = 0,
@@ -89,6 +87,15 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             setup: ?Setup = null,
             failed: ?anyerror = null,
             ready_ud: ?u64 = null,
+            control_fd: ?Inner.Fd = null,
+            /// One control operation and, during withdrawal, up to two
+            /// closes. The last return releases the row and answers close.
+            inflight: u8 = 0,
+            closing: ?struct { user_data: u64, failure: ?anyerror = null } = null,
+
+            pub fn idle(row: *const State) bool {
+                return row.fd == null and row.inflight == 0;
+            }
         };
 
         fn config(backend: *Backend) Types.ConfigType {
@@ -96,7 +103,7 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         }
 
         fn controlFd(backend: *const Backend) Inner.Fd {
-            return backend.control_fd.?;
+            return backend.listener.control_fd.?;
         }
 
         /// Bind the listener and start the publish conversation. Returns the
@@ -106,9 +113,9 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
                 .platform => |platform_target| return backend.inner.openListener(platform_target),
                 .onion => |onion_target| onion_target,
             };
-            // A withdrawn row that still owes its seat is still open from the
-            // seat's view; replacing it would leave that wait unanswered.
-            if (backend.listener.fd != null or backend.listener.ready_ud != null) return error.ListenerAlreadyOpen;
+            // Control operations use one set of tags. A late completion must
+            // never advance the next listener's conversation.
+            if (!backend.listener.idle()) return error.ListenerAlreadyOpen;
             const cfg = config(backend);
             const control_target = cfg.control orelse return error.OnionControlNotConfigured;
             if (cfg.service_key.len > onion_session.service_key_cap) return error.ControlProtocolViolation;
@@ -116,19 +123,24 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             errdefer backend.inner.closeFd(fd);
             const bound = Inner.listenerPort(try backend.inner.listenerAddress(fd)) orelse
                 return error.ListenerNotForwardable;
-            var setup: Setup = .{ .deadline_ms = clock.nowMonotonicMs() + cfg.setup_timeout_ms, .forward_port = bound };
-            @memcpy(setup.published.key[0..cfg.service_key.len], cfg.service_key);
-            setup.published.key_len = cfg.service_key.len;
-            backend.control_fd = try backend.inner.startDial(Types.setup_connect_ud, control_target);
-            backend.control_ops += 1;
-            backend.listener = .{ .fd = fd, .setup = setup };
+            const deadline = clock.nowMonotonicMs() + cfg.setup_timeout_ms;
+            const control = try backend.inner.startDial(Types.setup_connect_ud, control_target);
+            backend.listener = .{
+                .fd = fd,
+                .setup = .{ .deadline_ms = deadline, .forward_port = bound },
+                .control_fd = control,
+                .inflight = 1,
+            };
+            const published = &backend.listener.setup.?.published;
+            @memcpy(published.key[0..cfg.service_key.len], cfg.service_key);
+            published.key_len = cfg.service_key.len;
             return fd;
         }
 
         /// Whether the served listener is still finishing its publish setup.
         pub fn pending(backend: *const Backend, fd: Inner.Fd) bool {
             if (!owns(backend, fd)) return false;
-            return backend.listener.setup != null;
+            return backend.listener.setup != null and backend.listener.failed == null;
         }
 
         /// Complete `user_data` once the service exists (result 0) or the
@@ -137,20 +149,10 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         pub fn submitReady(backend: *Backend, user_data: u64, fd: Inner.Fd) !void {
             if (!owns(backend, fd)) return error.ListenerClosed;
             const row = &backend.listener;
-            if (row.failed) |cause| {
-                try backend.ready.append(backend.allocator, .{
-                    .user_data = user_data,
-                    .result = -1,
-                    .failure = cause,
-                });
-                return;
-            }
-            if (row.setup != null) {
-                if (row.ready_ud != null) return error.AlreadyAccepting;
-                row.ready_ud = user_data;
-                return;
-            }
-            try backend.ready.append(backend.allocator, .{ .user_data = user_data, .result = 0 });
+            if (row.ready_ud != null) return error.AlreadyAccepting;
+            try backend.ready.reserve(backend.allocator, 1);
+            row.ready_ud = user_data;
+            if (!pending(backend, fd)) deliver(backend);
         }
 
         pub fn owns(backend: *const Backend, fd: Inner.Fd) bool {
@@ -159,8 +161,8 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
 
         pub fn address(backend: *Backend, fd: Inner.Fd) !Address {
             if (owns(backend, fd)) {
-                if (backend.listener.setup != null) return error.ControlSetupPending;
                 if (backend.listener.failed) |cause| return cause;
+                if (backend.listener.setup != null) return error.ControlSetupPending;
                 return .{ .onion = backend.listener.service.service_id };
             }
             return .{ .platform = try backend.inner.listenerAddress(fd) };
@@ -181,12 +183,20 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             };
         }
 
-        /// Close the published listener. The service goes with its control
-        /// connection. A setup still running loses its seat with it, and the
-        /// seat completes failed on the next turn so no wait hangs.
+        /// With setup in flight, join the listener and control closes before
+        /// publishing the result. The caller can reopen as soon as it lands.
         pub fn submitClose(backend: *Backend, user_data: u64, fd: Inner.Fd) !void {
             std.debug.assert(owns(backend, fd));
-            try backend.inner.submitClose(user_data, fd);
+            const row = &backend.listener;
+            if (row.inflight == 0) {
+                try backend.inner.submitClose(user_data, fd);
+            } else {
+                try backend.ready.reserve(backend.allocator, 1);
+                errdefer backend.ready.release(1);
+                try backend.inner.submitClose(Types.setup_close_ud, fd);
+                row.closing = .{ .user_data = user_data };
+                row.inflight += 1;
+            }
             withdraw(backend);
         }
 
@@ -196,21 +206,13 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             backend.inner.closeFd(fd);
         }
 
-        /// Drop the listener and its service. A running setup ends with its
-        /// runtime seat completing failed, now or on the next turn when the
-        /// queue has no room. The control connection closes asynchronously
-        /// so its in-flight operations complete and drain. Once the service
-        /// exists the connection is idle and closes at once.
         fn withdraw(backend: *Backend) void {
-            if (backend.listener.setup != null) {
-                retireSetup(backend);
-                backend.listener.failed = error.ListenerClosed;
-                if (backend.control_fd) |fd| closeControl(backend, fd);
-                backend.listener.fd = null;
-                return deliver(backend);
-            }
-            if (backend.control_fd) |fd| backend.inner.closeFd(fd);
-            backend.control_fd = null;
+            const row = &backend.listener;
+            row.fd = null;
+            if (row.failed != null) return retireFailed(backend);
+            if (row.setup != null) return fail(backend, error.ListenerClosed);
+            backend.inner.closeFd(controlFd(backend));
+            backend.listener.control_fd = null;
             clearRow(backend);
         }
 
@@ -218,25 +220,41 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
         /// credential and the service key, so they are wiped with it.
         fn retireSetup(backend: *Backend) void {
             const setup = &backend.listener.setup.?;
-            if (setup.held) |held| backend.inner.recycleBorrowed(held);
             std.crypto.secureZero(u8, std.mem.asBytes(setup));
             backend.listener.setup = null;
         }
 
+        /// A direct release can leave a refused control close with no
+        /// further poll. End the descriptor before destroying the backend.
+        pub fn abandon(backend: *Backend) void {
+            const row = &backend.listener;
+            if (row.control_fd) |fd| {
+                std.debug.assert(row.failed != null);
+                backend.inner.closeFd(fd);
+            }
+        }
+
         /// Reset the listener row, wiping the service key it held.
-        fn clearRow(backend: *Backend) void {
+        pub fn clearRow(backend: *Backend) void {
             std.crypto.secureZero(u8, std.mem.asBytes(&backend.listener));
             backend.listener = .{};
         }
 
-        /// Advance the pending setup by one completion. Completions that name
-        /// no live setup are late records of a withdrawn one, or the control
-        /// connection's own close, and carry no consequence.
+        /// Advance setup or retire one operation after withdrawal. A failed
+        /// setup can still owe the caller a close and the backend a borrow.
         pub fn advance(backend: *Backend, comp: completion.Completion) void {
-            backend.control_ops -= 1;
-            const op = Identity.op(comp.user_data);
-            if (backend.listener.fd == null) return drop(backend, comp);
             const row = &backend.listener;
+            row.inflight -= 1;
+            const op = Identity.op(comp.user_data);
+            if (row.failed != null) {
+                if (op == .send and row.setup != null) retireSetup(backend);
+                if (row.closing) |*closing| {
+                    if (op == .close and comp.result < 0 and closing.failure == null)
+                        closing.failure = failure_projection.primary(comp, error.CloseFailed);
+                }
+                drop(backend, comp);
+                return retireFailed(backend);
+            }
             const setup = &(row.setup orelse return drop(backend, comp));
             if (op == .close) return drop(backend, comp);
             if (clock.nowMonotonicMs() >= setup.deadline_ms) {
@@ -248,7 +266,8 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
             const stage = setup.stage;
             switch (stage) {
                 .connecting => {
-                    if (op != .connect) return drop(backend, comp);
+                    drop(backend, comp);
+                    if (op != .connect) return;
                     if (comp.result < 0) return fail(backend, error.ControlConnectionLost);
                     const auth = onion_control.writeAuthenticate(&setup.request, config(backend).auth) catch
                         return fail(backend, error.ControlProtocolViolation);
@@ -258,7 +277,8 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
                     armSend(backend, setup);
                 },
                 .auth_send, .publish_send => {
-                    if (op != .send) return drop(backend, comp);
+                    drop(backend, comp);
+                    if (op != .send) return;
                     if (comp.result <= 0) return fail(backend, error.ControlConnectionLost);
                     const sent: usize = @intCast(comp.result);
                     if (sent > setup.request_len - setup.request_offset)
@@ -290,22 +310,23 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
                         backend.inner.recycleBorrowed(comp);
                         return fail(backend, error.ControlProtocolViolation);
                     }
-                    feed(backend, setup, comp);
+                    const next = feed(backend, setup, bytes);
+                    backend.inner.recycleBorrowed(comp);
+                    switch (next catch |err| return fail(backend, err)) {
+                        .read => armRecv(backend, setup),
+                        .publish => armSend(backend, setup),
+                        .complete => complete(backend),
+                    }
                 },
             }
         }
 
-        /// Turn the setup once with no completion in hand: enforce the
-        /// deadline, retry an owed submission, and deliver a completed seat.
-        /// The adapter's poll calls this every turn.
+        /// A refused submission retries on the next bounded poll.
         pub fn pump(backend: *Backend) void {
-            if (backend.listener.fd != null) {
-                if (backend.listener.setup) |*setup| {
-                    if (clock.nowMonotonicMs() >= setup.deadline_ms) return fail(backend, error.ControlSetupTimedOut);
-                    if (setup.submit_owed) rearm(backend, setup);
-                }
-            }
-            deliver(backend);
+            if (backend.listener.failed != null) return retireFailed(backend);
+            const setup = &(backend.listener.setup orelse return);
+            if (clock.nowMonotonicMs() >= setup.deadline_ms) return fail(backend, error.ControlSetupTimedOut);
+            if (setup.submit_owed) rearm(backend, setup);
         }
 
         fn rearm(backend: *Backend, setup: *Setup) void {
@@ -323,177 +344,142 @@ pub fn Machine(comptime Backend: type, comptime Inner: type, comptime Types: typ
                 controlFd(backend),
                 setup.request[setup.request_offset..setup.request_len],
             )) |_| {
-                backend.control_ops += 1;
+                backend.listener.inflight += 1;
             } else |_| setup.submit_owed = true;
         }
 
         fn armRecv(backend: *Backend, setup: *Setup) void {
             if (backend.inner.submitRecv(Types.setup_recv_ud, controlFd(backend))) |_| {
-                backend.control_ops += 1;
+                backend.listener.inflight += 1;
             } else |_| setup.submit_owed = true;
         }
 
-        /// Fold one received chunk into the reply, line by line. A line ends
-        /// at `\n` and may span chunks. The held borrow returns when its
-        /// chunk is spent. Every consumed line either advances the stage or
-        /// ends the setup, and any terminal step ends this walk.
-        fn feed(backend: *Backend, setup: *Setup, comp: completion.Completion) void {
-            setup.held = comp;
-            setup.held_offset = 0;
-            while (setup.held != null) {
-                const held_bytes = setup.held.?.borrowed.recvBytes().?;
-                const available = held_bytes[setup.held_offset..];
-                const newline = std.mem.findScalar(u8, available, '\n') orelse {
-                    appendFragment(backend, setup, available);
-                    if (backend.listener.setup == null) return;
-                    backend.inner.recycleBorrowed(setup.held.?);
-                    setup.held = null;
-                    setup.held_offset = 0;
-                    // The chunk is spent and the line is still short: ask
-                    // for the next one, or the conversation stalls.
-                    armRecv(backend, setup);
-                    return;
-                };
-                const fragment = available[0..newline];
-                setup.held_offset += newline + 1;
-                const line = if (setup.line_len == 0)
-                    onion_control.trimLineEnding(fragment)
-                else blk: {
-                    appendFragment(backend, setup, fragment);
-                    if (backend.listener.setup == null) return;
-                    const assembled = setup.line[0..setup.line_len];
+        const ReplyStep = enum { read, publish, complete };
+        const ReplyError = error{ ControlReplyTooLong, ControlProtocolViolation, ControlRefused };
+
+        /// Count the bytes before LF, including a CR, exactly as the
+        /// blocking reader does. Chunk boundaries cannot change the limit.
+        fn feed(backend: *Backend, setup: *Setup, bytes: []const u8) ReplyError!ReplyStep {
+            var rest = bytes;
+            while (rest.len != 0) {
+                const n = std.mem.findScalar(u8, rest, '\n') orelse rest.len;
+                if (n > setup.line.len - setup.line_len) return error.ControlReplyTooLong;
+                var line = rest[0..n];
+                if (setup.line_len != 0 or n == rest.len) {
+                    @memcpy(setup.line[setup.line_len..][0..n], line);
+                    setup.line_len += n;
+                    if (n == rest.len) return .read;
+                    line = setup.line[0..setup.line_len];
                     setup.line_len = 0;
-                    break :blk onion_control.trimLineEnding(assembled);
-                };
-                consumeLine(backend, setup, line);
-                if (backend.listener.setup == null) return;
-                if (setup.held_offset == held_bytes.len) {
-                    backend.inner.recycleBorrowed(setup.held.?);
-                    setup.held = null;
-                    setup.held_offset = 0;
+                }
+                rest = rest[n + 1 ..];
+                const next = try consumeLine(backend, setup, onion_control.trimLineEnding(line));
+                if (next != .read) {
+                    // No reply to the next command can precede its send.
+                    if (next == .publish and rest.len != 0) return error.ControlProtocolViolation;
+                    return next;
                 }
             }
-            // The chunk is spent with the reply still short: ask for the
-            // next one. A stage that just left the reply never re-arms here.
-            if (backend.listener.setup != null) switch (setup.stage) {
-                .auth_recv, .publish_recv => armRecv(backend, setup),
-                else => {},
-            };
+            return .read;
         }
 
-        fn appendFragment(backend: *Backend, setup: *Setup, bytes: []const u8) void {
-            if (bytes.len > setup.line.len - setup.line_len) return fail(backend, error.ControlReplyTooLong);
-            @memcpy(setup.line[setup.line_len..][0..bytes.len], bytes);
-            setup.line_len += bytes.len;
-        }
-
-        /// One complete reply line. Authentication expects only success
-        /// lines. Publication harvests the service id and key. A terminal
-        /// line ends the setup either way, clearing it before return.
-        fn consumeLine(backend: *Backend, setup: *Setup, line: []const u8) void {
+        /// A reply advances the conversation only after its borrow returns.
+        fn consumeLine(backend: *Backend, setup: *Setup, line: []const u8) ReplyError!ReplyStep {
             setup.lines_seen += 1;
-            if (setup.lines_seen > onion_session.max_reply_lines) return fail(backend, error.ControlReplyTooLong);
+            if (setup.lines_seen > onion_session.max_reply_lines) return error.ControlReplyTooLong;
             const reply = onion_control.parseLine(line) catch
-                return fail(backend, error.ControlProtocolViolation);
-            if (!reply.isOk()) return fail(backend, error.ControlRefused);
+                return error.ControlProtocolViolation;
+            if (!reply.isOk()) return error.ControlRefused;
             switch (setup.stage) {
                 .auth_recv => {
-                    if (reply.continuation != .end) return;
+                    if (reply.continuation != .end) return .read;
                     var forward_buf: [32]u8 = undefined;
                     const forward = std.mem.print(&forward_buf, "127.0.0.1:{d}", .{setup.forward_port}) catch
-                        return fail(backend, error.ControlProtocolViolation);
+                        return error.ControlProtocolViolation;
                     const add = (if (config(backend).service_key.len == 0)
                         onion_control.writeAddOnionNew(&setup.request, .{ .address = forward })
                     else
-                        onion_control.writeAddOnionRestore(&setup.request, config(backend).service_key, .{ .address = forward })) catch return fail(backend, error.ControlProtocolViolation);
+                        onion_control.writeAddOnionRestore(&setup.request, config(backend).service_key, .{ .address = forward })) catch return error.ControlProtocolViolation;
                     setup.request_len = add.len;
                     setup.request_offset = 0;
                     setup.stage = .publish_send;
-                    armSend(backend, setup);
+                    return .publish;
                 },
                 .publish_recv => {
                     if (reply.field()) |field| {
                         if (std.mem.eql(u8, field.key, "ServiceID")) {
                             if (field.value.len != socks5.service_id_len)
-                                return fail(backend, error.ControlProtocolViolation);
+                                return error.ControlProtocolViolation;
                             socks5.checkServiceId(field.value) catch
-                                return fail(backend, error.ControlProtocolViolation);
+                                return error.ControlProtocolViolation;
                             @memcpy(&setup.published.service_id, field.value);
                             setup.have_id = true;
                         } else if (std.mem.eql(u8, field.key, "PrivateKey")) {
                             if (field.value.len > setup.published.key.len)
-                                return fail(backend, error.ControlProtocolViolation);
+                                return error.ControlProtocolViolation;
                             @memcpy(setup.published.key[0..field.value.len], field.value);
                             setup.published.key_len = field.value.len;
                         }
                     }
-                    if (reply.continuation != .end) return;
-                    if (!setup.have_id) return fail(backend, error.ControlProtocolViolation);
-                    complete(backend);
+                    if (reply.continuation != .end) return .read;
+                    if (!setup.have_id) return error.ControlProtocolViolation;
+                    return .complete;
                 },
-                else => return fail(backend, error.ControlProtocolViolation),
+                else => return error.ControlProtocolViolation,
             }
         }
 
-        /// The service exists. The transient setup state dies here and the
-        /// runtime's seat completes with the service, now or on the next
-        /// turn when the queue has no room yet.
         fn complete(backend: *Backend) void {
             const row = &backend.listener;
-            if (row.setup) |*setup| {
-                row.service = setup.published;
-                retireSetup(backend);
-            }
-            if (row.ready_ud) |ud| {
-                // tolerant: no queue room this turn; the seat and the row
-                // wait, and the adapter's bounded turn cadence delivers on
-                // the next one.
-                backend.ready.append(backend.allocator, .{ .user_data = ud, .result = 0 }) catch return;
-                row.ready_ud = null;
-            }
-        }
-
-        /// The setup failed. The control connection closes asynchronously so
-        /// its in-flight operations drain. The cause waits on the row until
-        /// the runtime's seat completes.
-        fn fail(backend: *Backend, cause: anyerror) void {
-            const row = &backend.listener;
-            if (row.setup != null) retireSetup(backend);
-            row.failed = cause;
-            if (backend.control_fd) |fd| closeControl(backend, fd);
+            row.service = row.setup.?.published;
+            retireSetup(backend);
             deliver(backend);
         }
 
-        /// Close the control connection asynchronously so its in-flight
-        /// operations complete and drain. A refused close submission closes
-        /// it in place and owes no record.
-        fn closeControl(backend: *Backend, fd: Inner.Fd) void {
-            backend.control_fd = null;
-            if (backend.inner.submitClose(Types.setup_close_ud, fd)) |_| {
-                backend.control_ops += 1;
-            } else |_| backend.inner.closeFd(fd);
+        fn fail(backend: *Backend, cause: anyerror) void {
+            const row = &backend.listener;
+            row.failed = cause;
+            // Only an outstanding send can still borrow the request.
+            const setup = &row.setup.?;
+            if (row.inflight == 0 or setup.submit_owed or (setup.stage != .auth_send and setup.stage != .publish_send))
+                retireSetup(backend);
+            deliver(backend);
+            if (row.inflight != 0) backend.inner.shutdownFd(controlFd(backend));
+            retireFailed(backend);
         }
 
-        /// Deliver any owed seat: a published service's success or a failed
-        /// setup's cause. A withdrawn listener's row, fully settled, clears
-        /// here. This runs on every poll, so an empty row is left alone: the
-        /// row holds two line buffers, and resetting it zeroes them.
+        /// The send completion releases the request. The last completion
+        /// releases the listener and answers any caller waiting for close.
+        fn retireFailed(backend: *Backend) void {
+            if (backend.listener.inflight != 0) {
+                const fd = backend.listener.control_fd orelse return;
+                // tolerant: the next bounded poll retries while control_fd
+                // is set. Once the last operation lands we can close directly.
+                backend.inner.submitClose(Types.setup_close_ud, fd) catch return;
+                backend.listener.inflight += 1;
+                backend.listener.control_fd = null;
+                return;
+            }
+            if (backend.listener.control_fd) |fd| backend.inner.closeFd(fd);
+            backend.listener.control_fd = null;
+            std.debug.assert(backend.listener.setup == null);
+            if (backend.listener.closing) |closing| backend.ready.appendReserved(.{
+                .user_data = closing.user_data,
+                .result = if (closing.failure == null) 0 else -1,
+                .failure = closing.failure,
+            });
+            if (backend.listener.fd == null) clearRow(backend);
+        }
+
         fn deliver(backend: *Backend) void {
             const row = &backend.listener;
-            // A seat waits while the conversation runs; only a settled row
-            // has an outcome to deliver.
-            if (row.setup != null) return;
-            if (row.ready_ud) |ud| {
-                const completion_record: completion.Completion = if (row.failed) |cause|
-                    .{ .user_data = ud, .result = -1, .failure = cause }
-                else
-                    .{ .user_data = ud, .result = 0 };
-                // tolerant: no queue room this turn; the seat, its outcome,
-                // and the row wait for the adapter's next bounded turn.
-                backend.ready.append(backend.allocator, completion_record) catch return;
-                row.ready_ud = null;
-            }
-            if (row.failed != null and row.fd == null and row.setup == null and row.ready_ud == null) clearRow(backend);
+            const ud = row.ready_ud orelse return;
+            backend.ready.appendReserved(.{
+                .user_data = ud,
+                .result = if (row.failed == null) 0 else -1,
+                .failure = row.failed,
+            });
+            row.ready_ud = null;
         }
 
         fn drop(backend: *Backend, comp: completion.Completion) void {

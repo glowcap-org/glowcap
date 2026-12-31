@@ -201,7 +201,14 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Read by: a Host whose embedder set a memory limit (`Host.initLimited`, `glowcap_host_set_memory_limit`)
 - Bounded by: the Host holds new calls near its limit but continues reading earlier releases and answers. Calls within a session's floor (`glowcap_host_set_memory_session_floor`) can still proceed while they fit. After a persistent refusal (`glowcap_host_set_memory_patience`, five seconds by default) the Host can [close one session](limits.md) holding at least half the largest measured share. A transport delay can look like a stalled reader, and many small sessions can exhaust the limit together.
 - Searched by: none (the input is not bytes)
-- Refusal proved by: `driver/core_host/memory_limit_test.zig` (a call is held at the soft limit and a release is served at the hard limit), `driver/memory_wait_laws/LARGEST.bend` (selection bound, operation origin and output age), `driver/core_host/memory_held_test.zig` (a queue that drains and refills, a refused write buffer, recovery after reconnect and no second close before release), `driver/core_host/memory_serving_test.zig` (a call as large as a frame that starts just under the soft limit is served with its session open, and one whose reply could not fit waits with nothing recorded), `driver/core_host/memory_floor_test.zig` (a session under its floor is served while the one that filled the Host waits), `driver/core_host/memory_wait_test.zig` (the wait is measured in time, and no session is ended when held input can be read as it runs out)
+- Refusal proved by:
+  - `driver/core_host/memory/limit_test.zig` (a new call waits at the soft limit and a release goes through at the hard limit)
+  - `driver/core_host/memory/floor_test.zig` (a session under its floor can still make a call if the call fits)
+  - `driver/core_host/memory/serving_test.zig` (a maximum-size call can start just below the soft limit, but a call whose reply cannot fit waits without recording any work)
+  - `driver/core_host/memory/wait_test.zig` (a retry that succeeds at the deadline prevents an unnecessary close)
+  - `driver/memory_wait_laws/LARGEST.bend` (selection bound, who started the work and how long output has waited)
+  - `driver/pressure/fuzz_test.zig` (the [selection replay](../test/driver/pressure/selection.zig) distinguishes retained output from a refill or a refused write buffer)
+  - `driver/core_host/memory/holdings_test.zig` (the Host waits for the first session to release its memory before closing another and measures what it recovers after a reconnect)
 
 **Half-open handshakes in bulk**
 

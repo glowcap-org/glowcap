@@ -1,6 +1,7 @@
 //! Exact live custody beside graph-owned recipes, using the attachment's lane.
 //! No runtime handle enters storage and no table entry roots its recipe row.
 const std = @import("std");
+const foundation = @import("foundation");
 const core = @import("loam_core");
 const driver = @import("driver_core");
 const h = @import("attachment.zig");
@@ -21,7 +22,7 @@ pub const Scope = struct {
     cursor: usize = 0,
     remaining: usize = 0,
     revision: u64 = 0,
-    pending: ?struct { entry: *Reservation, ticket: core.Ticket } = null,
+    pending: ?core.Ticket = null,
     startup: ?live_start.Start = null,
 
     /// Allocate the complete bounded runtime inventory and hash index before
@@ -86,7 +87,7 @@ pub const Scope = struct {
 
     pub fn hasPendingWork(self: *const Scope) bool {
         if (self.startup) |startup| if (startup.phase != .ready and startup.phase != .failed) return true;
-        return self.pending != null or self.remaining != 0;
+        return self.remaining != 0;
     }
 
     pub fn writeFinished(self: *Scope, ticket: core.Ticket, failure: ?anyerror) void {
@@ -219,35 +220,35 @@ pub const Scope = struct {
             switch (acquired) {
                 .ready => |lease| try self.store.release(lease),
                 .read => |read| {
-                    self.pending = .{ .entry = entry, .ticket = read.ticket };
+                    self.pending = read.ticket;
                     storage.retainRead(owner, read, .store);
+                    return true;
                 },
             }
         }
-        self.cursor = (self.cursor + 1) % self.entries.len;
-        self.remaining -= 1;
+        self.finishEntry();
         return true;
     }
 
-    /// True when the live scope took this read's failure: its startup holds
-    /// it, or a pending entry met `Gone` and was released. A pending entry's
-    /// other failures only rewind it for a retry, so the completer hears of them.
+    // The cursor owns the current entry through an asynchronous read.
+    // A retry leaves both the position and the remaining count unchanged.
+    fn finishEntry(self: *Scope) void {
+        self.cursor = foundation.ringIndex(self.cursor, 1, self.entries.len);
+        self.remaining -= 1;
+    }
+
+    /// Return true only when startup or a collected recipe owns the failure.
     pub fn readFinished(self: *Scope, ticket: core.Ticket, failure: ?anyerror) bool {
         if (self.startup) |*startup| if (startup.readFinished(ticket, failure)) return true;
         const pending = self.pending orelse return false;
-        if (!std.meta.eql(pending.ticket, ticket)) return false;
+        if (!std.meta.eql(pending, ticket)) return false;
         self.pending = null;
         if (failure) |err| {
-            if (err == error.Gone) {
-                self.release(pending.entry);
-                return true;
-            } else {
-                // Retry at the next owning step after stale or failed I/O.
-                self.cursor = (self.cursor + self.entries.len - 1) % self.entries.len;
-                self.remaining += 1;
-            }
+            if (err != error.Gone) return false;
+            self.release(&self.entries[self.cursor]);
         }
-        return false;
+        self.finishEntry();
+        return failure != null;
     }
 
     fn release(self: *Scope, entry: *Reservation) void {

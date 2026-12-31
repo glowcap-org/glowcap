@@ -34,7 +34,8 @@
 
 ;; `pass!` takes and writes every queued frame, returning #f when it failed:
 ;; it has already retained the cause and retired the session. `finish!`
-;; commits a delivered CLOSE with its result. `progress!` wakes every waiter
+;; commits a delivered CLOSE with its result and whether its closing pass
+;; flushed successfully. `progress!` wakes every waiter
 ;; after each pass and on exit.
 (define (make-outbound pass! finish! progress!)
   (outbound pass! finish! progress! (current-parameterization)
@@ -133,6 +134,7 @@
 ;; before the pass: a CLOSE that lands during it also wakes the writer, so the
 ;; next pass drains its frames and then closes.
 (define (run w)
+  (define flushed? #f)
   (dynamic-wind
    void
    (lambda ()
@@ -152,6 +154,7 @@
          (call-as-atomic
           (lambda () (set-outbound-finished! w (outbound-started w))))
          ((outbound-progress! w))
+         (when (and ok? (eq? mode 'closing)) (set! flushed? #t))
          (when (and ok? (eq? mode 'running)) (loop)))))
    (lambda ()
      (define result
@@ -159,11 +162,21 @@
         (lambda ()
           (set-outbound-phase! w 'exited)
           (outbound-close-result w))))
-     (when result ((outbound-finish! w) result))
+     (when result ((outbound-finish! w) result flushed?))
      ((outbound-progress! w)))))
 
 (module+ test
   (require rackunit)
+
+  (test-case "only a successful closing pass confirms its final flush"
+    (for ([ok? '(#f #t)])
+      (define finished (make-channel))
+      (define w
+        (make-outbound (lambda () ok?)
+                       (lambda (_result flushed?) (channel-put finished (list flushed?)))
+                       void))
+      (outbound-close-after-flush! w 0)
+      (check-equal? (sync/timeout 2 finished) (list ok?))))
 
   ;; A writer over recording seams. `gate`, when set, holds every pass until
   ;; it is posted, and `ok?` is what each pass reports.
@@ -176,7 +189,7 @@
                        (note! 'pass)
                        (when gate (semaphore-wait gate))
                        ok?)
-                     (lambda (result) (note! (list 'finish result)))
+                     (lambda (result _flushed?) (note! (list 'finish result)))
                      (lambda () (semaphore-post progress))))
     (values w (lambda () (reverse (unbox events))) progress))
 

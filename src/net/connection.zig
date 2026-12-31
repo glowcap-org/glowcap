@@ -432,7 +432,7 @@ pub fn waitAny(
     const rows = conns.len + extra_fds.len;
     std.debug.assert(pollfds.len >= rows);
     for (0..conns.len) |k| {
-        const i = (start + k) % conns.len;
+        const i = foundation.ringIndex(start, k, conns.len);
         const conn = conns[i];
         const interest = if (conn_interests.len == 0) WaitInterest.read else conn_interests[i];
         if (interest == .read and conn.hasBufferedRaw()) return i;
@@ -473,7 +473,7 @@ fn pollRows(rows: []std.posix.pollfd, conns: usize, start: usize, timeout_ms: i3
     const ready = try poll.wait(rows, timeout_ms);
     if (ready == 0) return null;
     for (0..rows.len) |k| {
-        const i = if (k < conns) (start + k) % conns else k;
+        const i = if (k < conns) foundation.ringIndex(start, k, conns) else k;
         const fd = rows[i];
         if (fd.revents & std.posix.POLL.NVAL != 0) return error.ConnectionLost;
         if (fd.revents & (std.posix.POLL.IN | std.posix.POLL.OUT | std.posix.POLL.HUP | std.posix.POLL.ERR) != 0) return i;

@@ -157,6 +157,7 @@
 (define glowcap_host_session_lifecycle_state (wrap-out1 glowcap_host_session_lifecycle_state* _uint32 0))
 (define-host glowcap_host_session_release (_fun _pointer -> _int32))
 (define-host glowcap_host_session_is_open (_fun _pointer -> _int32))
+(define-host glowcap_host_session_pressure_abort_flushed (_fun _pointer -> _int32))
 (define-host glowcap_host_session_profile*
   (_fun _pointer _pointer _pointer _pointer -> _int32)
   #:c-id glowcap_host_session_profile)

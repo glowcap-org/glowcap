@@ -37,7 +37,7 @@ fn expectSetupFails(chunks: []const []const u8, ready_ud: u64, publish_sent: boo
     try std.testing.expect(ready.result < 0);
     try std.testing.expectEqual(error.ControlReplyTooLong, ready.failure.?);
     try std.testing.expect(!backend.listenerPending(fd));
-    try std.testing.expect(backend.control_fd == null);
+    try std.testing.expect(backend.listener.control_fd == null);
     const sent = std.mem.find(u8, backend.inner.sent_bytes.items, "ADD_ONION") != null;
     try std.testing.expectEqual(publish_sent, sent);
     try std.testing.expect((try pollOne(&backend)) == null);
@@ -89,8 +89,11 @@ test "onion completion admits a reply line of max_line_bytes before its line fee
 
     // One more byte: the buffer is full before the carriage return arrives.
     const full = "250-" ++ comptime repeated("x", fits_len + 1);
-    const tail_overflows = [_][]const u8{ full, "\r\n" };
-    try expectSetupFails(&tail_overflows, 750, false);
+    const too_long = full ++ "\r\n";
+    for ([_]usize{ 0, 1, full.len, full.len + 1 }) |split| {
+        const chunks = [_][]const u8{ too_long[0..split], too_long[split..] };
+        try expectSetupFails(chunks[@intFromBool(split == 0)..], 750, false);
+    }
 
     // One more byte inside a single chunk that never carries a line feed.
     const over = "250-" ++ comptime repeated("x", fits_len + 2);

@@ -205,7 +205,7 @@ pub const Read = struct {
                 defer loaded.release(self.store);
                 self.history = try records.ChangeHistoryRecord.decode(loaded.view);
                 if (self.history.owner != self.header.owner) return error.InvalidRecord;
-                self.history_expected = if (try self.store.proposed(id)) |proposal| proposal.expected else loaded.view.revision;
+                self.history_expected = loaded.expected();
             } else self.history = .{ .owner = self.header.owner };
             self.history_ready = true;
         }
@@ -452,10 +452,11 @@ pub const Read = struct {
                 return self.lendDecodedGrant(version, id);
             };
         };
-        const found_row = ((rowFor(self.store, found) catch |err| return sourceError(err)) orelse
-            return .{ .version = version, .value = .{ .absent = found.absence } }).view;
+        const resolved = (rowFor(self.store, found) catch |err| return sourceError(err)) orelse
+            return .{ .version = version, .value = .{ .absent = found.absence } };
+        const found_row = resolved.view;
         if (found_row.schema != records.profile.grant or found_row.schema_version != records.GrantRecord.format_version) return error.InvalidRecord;
-        const committed = (self.store.proposed(found_row.id) catch |err| return sourceError(err)) == null;
+        const committed = resolved.source == .committed;
         const reusable = committed and if (self.grant_cached) |cached| cached.object.eql(found_row.id) and cached.revision == found_row.revision else false;
         if (!reusable) {
             self.grant_cached = null;

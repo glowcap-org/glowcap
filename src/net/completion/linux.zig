@@ -187,6 +187,12 @@ pub const Backend = union(Selection) {
         }
     }
 
+    pub fn finishWrites(self: *Backend, fd: Fd) bool {
+        return switch (self.*) {
+            inline else => |*backend| backend.finishWrites(fd),
+        };
+    }
+
     pub fn wireFraming(self: *Backend, fd: Fd) @import("model").transport.WireFraming {
         return switch (self.*) {
             inline else => |*backend| backend.wireFraming(fd),

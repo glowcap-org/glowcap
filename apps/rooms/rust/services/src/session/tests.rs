@@ -7,6 +7,7 @@ use glowcap::PendingWork;
 use std::{path::PathBuf, time::Duration};
 fn tcp_config(state: PathBuf) -> Config {
 	Config {
+		memory: Default::default(),
 		admission: rooms_application::admission::Settings::defaults(4096, 8),
 		state,
 		transport: Transport::Tcp {

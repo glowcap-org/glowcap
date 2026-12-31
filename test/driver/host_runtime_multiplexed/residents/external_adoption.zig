@@ -41,6 +41,7 @@ const opts = residents.opts;
 pub const ExternalAdoptionResident = struct {
     wake: net.wake_channel.WakeChannel,
     close_calls: usize = 0,
+    close_mode: ?net.multiplexed_resident.CloseMode = null,
     close_ready: bool = false,
     read_result: isize = 0,
     inbound: []const []const u8 = &.{},
@@ -252,10 +253,11 @@ pub const ExternalAdoptionResident = struct {
         return self.held_failure;
     }
 
-    fn connClose(ctx: *anyopaque, conn: usize, _: net.multiplexed_resident.CloseMode) net.multiplexed_resident.TeardownOutcome {
+    fn connClose(ctx: *anyopaque, conn: usize, mode: net.multiplexed_resident.CloseMode) net.multiplexed_resident.TeardownOutcome {
         const self = of(ctx);
         std.debug.assert(conn == self.conn);
         self.close_calls += 1;
+        self.close_mode = mode;
         if (self.close_completes) return if (self.close_failure) |report| .{ .failed = report } else .complete;
         if (!self.close_ready) return .pending;
         var failure = glowcap.foundation.FailureChain.init(error.ResidentCloseFailed);
@@ -270,7 +272,7 @@ pub const ExternalAdoptionResident = struct {
         self.abort_mode = mode;
         if (!self.abort_claims_failure) return .complete;
         switch (mode) {
-            .awaited => return .{ .failed = .{ .chain = .init(error.ResidentCloseFailed) } },
+            .awaited, .after_abort => return .{ .failed = .{ .chain = .init(error.ResidentCloseFailed) } },
             .no_wait => {
                 self.sink_failures += 1;
                 return .complete;

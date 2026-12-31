@@ -157,7 +157,10 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             /// outstanding read can still complete and lend a shared failure
             /// to that send. The runtime can no longer read from this row.
             /// A closing row waits for the backend to retire its operations.
-            close: enum { open, draining, closing } = .open,
+            /// After a terminal frame, discarding keeps just the receive
+            /// side alive until EOF or the runtime's close deadline.
+            close: enum { open, draining, sending_abort, discarding, closing } = .open,
+
             /// Completions the backend still owes this row.
             inflight: u8 = 0,
             /// A refused close took this row's armed operations with the
@@ -173,6 +176,14 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             /// backend reported the handle quiet and the next `awaited`
             /// `conn_close` returns its result.
             close_wait: enum { none, awaited, claimable } = .none,
+
+            pub fn draining(self: *const Conn) bool {
+                return self.close == .draining or self.close == .sending_abort;
+            }
+
+            pub fn receiving(self: *const Conn) bool {
+                return self.close == .open or self.close == .discarding;
+            }
         };
 
         /// Held per open connection, beside the map's key and metadata.
@@ -180,7 +191,9 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
 
         pub const Dial = struct {
             fd: Fd,
-            state: union(enum) { connecting, connected, failed: anyerror, cancelling, cancelled },
+            /// Cancellation joins the connect and close in either order.
+            /// Its optional close failure is claimable when inflight reaches zero.
+            state: union(enum) { connecting, connected, failed: anyerror, cancelling: ?anyerror },
             inflight: u8 = 1,
             /// As `Conn.stranded`.
             stranded: bool = false,
@@ -402,7 +415,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             @memcpy(out[0..first], tail[0..first]);
             if (count > first) @memcpy(out[first..count], records.buffer[0 .. count - first]);
             records.len -= count;
-            records.head = if (count >= tail.len) count - tail.len else records.head + count;
+            records.head = foundation.ringIndex(records.head, count, records.buffer.len);
             return count;
         }
 
@@ -566,6 +579,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// `ev_closed` seat here, before the caller's close can need it, so
         /// no later step allocates. A refusal reserves nothing.
         pub fn adopt(self: *Self, fd: Fd) !usize {
+            if (self.next_conn > Completions.last_issued) return error.IdentifierExhausted;
             try self.conns.ensureUnusedCapacity(self.allocator, 1);
             const seat = self.awaitsClose(fd);
             if (seat) try self.ensureRecord();

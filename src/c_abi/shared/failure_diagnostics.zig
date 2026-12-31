@@ -65,20 +65,6 @@ pub const GlowcapFailureEvent = extern struct {
 
 pub const ReportError = error{ InvalidVersion, InvalidSize, InvalidLayer, InvalidScope, NullPointer, InvalidUtf8 };
 
-fn layerFromInt(value: u32) ReportError!Layer {
-    return switch (value) {
-        inline 0...4 => |v| @fromBackingInt(@intCast(v)),
-        else => error.InvalidLayer,
-    };
-}
-
-fn scopeFromInt(value: u32) ReportError!ScopeKind {
-    return switch (value) {
-        inline 0...6 => |v| @fromBackingInt(@intCast(v)),
-        else => error.InvalidScope,
-    };
-}
-
 fn text(ptr: ?[*]const u8, len: usize) ReportError![]const u8 {
     const bytes = try c_values.sliceFromC(ptr, len);
     if (!std.unicode.utf8ValidateSlice(bytes)) return error.InvalidUtf8;
@@ -92,9 +78,9 @@ pub fn inputFromReport(report: GlowcapFailureReport) ReportError!Input {
     const primary_name = try text(report.primary_name, report.primary_name_len);
     if (operation.len == 0 or primary_name.len == 0) return error.NullPointer;
     return .{
-        .layer = try layerFromInt(report.layer),
+        .layer = std.enums.fromInt(Layer, report.layer) orelse return error.InvalidLayer,
         .operation = operation,
-        .scope_kind = try scopeFromInt(report.scope_kind),
+        .scope_kind = std.enums.fromInt(ScopeKind, report.scope_kind) orelse return error.InvalidScope,
         .scope_id = report.scope_id,
         .operation_id = report.operation_id,
         .primary_result = report.primary_result,

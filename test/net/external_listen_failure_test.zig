@@ -397,7 +397,7 @@ test "external connection admission holds a close seat across dial finish or rel
     }
     try std.testing.expectEqual(1, script.conn_closes);
     try std.testing.expectEqual(0, script.dial_cancels);
-    backend.next_id = 0;
+    backend.fds.next = 0;
     try std.testing.expectError(error.OutOfFds, backend.startDial(8, peer));
     try std.testing.expectEqual(0, backend.ready.reserved);
     try std.testing.expectEqual(2, script.dials_started);
@@ -422,6 +422,7 @@ test "external connection admission returns a refused accepted handle to the pro
     backend.closeFd(accepted.accepted_fd.?);
     try std.testing.expectEqual(0, backend.ready.reserved);
     try backend.submitAccept(8, listener);
+    const next = backend.fds.next;
     const spare = backend.ready.items.capacity - backend.ready.reserved;
     try backend.ready.reserve(backend.allocator, spare);
     defer backend.ready.release(spare);
@@ -437,6 +438,7 @@ test "external connection admission returns a refused accepted handle to the pro
     try std.testing.expect(failing.has_induced_failure);
     try std.testing.expectEqual(0, backend.conns.count());
     try std.testing.expectEqual(spare, backend.ready.reserved);
+    try std.testing.expectEqual(next, backend.fds.next);
     try std.testing.expectEqual(2, script.accepts_issued);
     try std.testing.expectEqual(2, script.conn_closes);
 }

@@ -409,7 +409,7 @@ pub const Rig = struct {
         self.offerNext();
         _ = try self.step();
         const held = self.wire();
-        try std.testing.expect(held.link.read_deferred and held.link.pending != null);
+        try std.testing.expect(held.link.read_deferred and held.link.output == .pending);
         try std.testing.expect(self.session.outboundPressured());
         return held;
     }
@@ -423,7 +423,7 @@ pub const Rig = struct {
         self.resident.write_open = false;
         self.offerNext();
         _ = try self.step();
-        try std.testing.expect(held.link.pending != null);
+        try std.testing.expect(held.link.output == .pending);
         const reservation = try peer.reservePendingCharged(waterline - self.queued(), .producer);
         try std.testing.expect(self.session.outboundPressured());
         self.offerNext();

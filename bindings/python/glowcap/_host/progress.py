@@ -35,11 +35,18 @@ async def _next_loop_turn() -> None:
 
 
 class _ProgressMixin(HostMixinBase):
-    _waiting_drain: asyncio.Task[None] | None
-    _drain_failing: bool
-    _drain_paused: bool
-    _memory_timer: MemoryTimer | None
-    _retry_timer: asyncio.TimerHandle | None
+    def _init_progress(self) -> None:
+        # The scheduled drain that has not started, which later kicks share.
+        self._waiting_drain: asyncio.Task[None] | None = None
+        # The Host's own deadline is independent of the retry tick. A FLUSH
+        # can wake one writer without resuming a failed drain.
+        self._drain_failing = False
+        self._drain_paused = False
+        self._memory_timer: MemoryTimer | None = None
+        self._memory_wait_ms = ctypes.c_int64()
+        self._retry_timer: asyncio.TimerHandle | None = None
+        self._retry_ticks = 0
+        self._waiting_writers: set[asyncio.Future[None]] = set()
 
     @functools.cached_property
     def action_handlers(self) -> _Handlers:
@@ -306,19 +313,21 @@ class _ProgressMixin(HostMixinBase):
         loop = self._loop
         if not self._raw or self._driver_loop is not None or loop is None:
             return
-        wait_ms = ctypes.c_int64(-1)
+        # This synchronous call cannot suspend. Copy out the delay before
+        # scheduling any other work on the Host.
         now = _monotonic_ms()
         try:
-            _check_host(_host.glowcap_host_memory_progress(self._raw, now, ctypes.byref(wait_ms)))
+            _check_host(_host.glowcap_host_memory_progress(self._raw, now, self._memory_wait_ms))
+            wait_ms = self._memory_wait_ms.value
         except GlowcapError as error:
             self._record_callerless_failure("host.memory", error)
             return
-        if wait_ms.value <= 0:
+        if wait_ms <= 0:
             self._cancel_memory_timer()
-            if wait_ms.value == 0 and not draining and not self._drain_paused:
+            if wait_ms == 0 and not draining and not self._drain_paused:
                 self.schedule_kick()
             return
-        due = now + wait_ms.value
+        due = now + wait_ms
         if self._memory_timer is not None and self._memory_timer.due_ms == due:
             return
         self._cancel_memory_timer()
