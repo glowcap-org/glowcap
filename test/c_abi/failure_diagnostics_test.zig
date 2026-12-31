@@ -166,39 +166,50 @@ test "failure diagnostics refuse a short claim without consuming" {
     try testing.expectEqual(@as(u64, 1), event.sequence);
 }
 
-test "failure diagnostics make truncation explicit" {
-    var journal = try diagnostics.Journal.init(testing.allocator, 1, 8);
-    defer journal.deinit(testing.allocator);
-    journal.record(.{
-        .layer = .transport,
-        .operation = "transport.release",
-        .scope_kind = .transport,
-        .primary_name = "ReleaseFailed",
-    });
-    var payload: [8]u8 = undefined;
-    var event: diagnostics.Claim = undefined;
-    var required: usize = undefined;
-    try testing.expect(try journal.pop(&event, &payload, &required));
-    try testing.expect(event.flags & diagnostics.truncated_operation != 0);
-    try testing.expect(event.flags & diagnostics.truncated_primary_name != 0);
-}
-
-test "failure diagnostics truncate UTF-8 only at code-point boundaries" {
-    var journal = try diagnostics.Journal.init(testing.allocator, 1, 3);
-    defer journal.deinit(testing.allocator);
-    journal.record(.{
+test "failure diagnostics keep the longest whole UTF-8 prefix of each field in ABI order" {
+    const input: diagnostics.Input = .{
         .layer = .binding,
-        .operation = "abécd",
         .scope_kind = .context,
-        .primary_name = "Cause",
-    });
-    var payload: [3]u8 = undefined;
-    var event: diagnostics.Claim = undefined;
-    var required: usize = undefined;
-    try testing.expect(try journal.pop(&event, &payload, &required));
-    try testing.expectEqualStrings("ab", event.operation);
-    try testing.expect(std.unicode.utf8ValidateSlice(event.operation));
-    try testing.expect(event.flags & diagnostics.truncated_operation != 0);
+        .operation = "abécd",
+        .primary_name = "Fail",
+        .primary_message = "猫!",
+        .secondary_name = "𐐀",
+        .secondary_message = "end",
+    };
+    const fields = .{
+        .{ "operation", c.GLOWCAP_FAILURE_TRUNCATED_OPERATION },
+        .{ "primary_name", c.GLOWCAP_FAILURE_TRUNCATED_PRIMARY_NAME },
+        .{ "primary_message", c.GLOWCAP_FAILURE_TRUNCATED_PRIMARY_MESSAGE },
+        .{ "secondary_name", c.GLOWCAP_FAILURE_TRUNCATED_SECONDARY_NAME },
+        .{ "secondary_message", c.GLOWCAP_FAILURE_TRUNCATED_SECONDARY_MESSAGE },
+    };
+    var payload: [32]u8 = undefined;
+    for (1..payload.len + 1) |capacity| {
+        var journal = try diagnostics.Journal.init(testing.allocator, 1, capacity);
+        defer journal.deinit(testing.allocator);
+        journal.record(input);
+        var claim: diagnostics.Claim = undefined;
+        var required: usize = undefined;
+        try testing.expect(try journal.pop(&claim, &payload, &required));
+        const event = diagnostics.eventFromClaim(claim);
+
+        var used: usize = 0;
+        var flags: u32 = 0;
+        inline for (fields) |pair| {
+            const name, const flag = pair;
+            const bytes = @field(input, name);
+            var n = @min(bytes.len, capacity - used);
+            while (!std.unicode.utf8ValidateSlice(bytes[0..n])) n -= 1;
+            if (n < bytes.len) flags |= flag;
+            try testing.expectEqual(n, @field(event, name ++ "_len"));
+            const ptr = @field(event, name);
+            try testing.expectEqual(n == 0, ptr == null);
+            try testing.expectEqualStrings(bytes[0..n], cBytes(ptr, n));
+            used += n;
+        }
+        try testing.expectEqual(used, required);
+        try testing.expectEqual(flags, event.flags);
+    }
 }
 
 test "C Context rejects non-UTF-8 diagnostic text" {
@@ -297,6 +308,17 @@ test "C Context reports and atomically claims the cross-language failure vector"
         c.glowcap_context_next_failure(context, &event, &payload, payload.len, &required),
     );
     try testing.expectEqual(@as(usize, 0), required);
+
+    for ([_]u32{ c.GLOWCAP_FAILURE_LAYER_APPLICATION_OBSERVER + 1, std.math.maxInt(u32) }) |invalid| {
+        report.layer = invalid;
+        try testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_context_report_failure(context, &report));
+    }
+    report.layer = c.GLOWCAP_FAILURE_LAYER_TRANSPORT;
+    for ([_]u32{ c.GLOWCAP_FAILURE_SCOPE_OPERATION + 1, std.math.maxInt(u32) }) |invalid| {
+        report.scope_kind = invalid;
+        try testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_context_report_failure(context, &report));
+    }
+    report.scope_kind = c.GLOWCAP_FAILURE_SCOPE_LISTENER;
 
     report.abi_version += 1;
     try testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_context_report_failure(context, &report));

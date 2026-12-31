@@ -11,6 +11,8 @@
 //! and hard marks, with the allocator that counts through one. Nothing down here knows a thing about the
 //! message model above it.
 
+const std = @import("std");
+
 pub const id = @import("id.zig");
 pub const handle_table = @import("handle_table.zig");
 pub const bearer_table = @import("bearer_table.zig");
@@ -40,3 +42,11 @@ pub const FailureClassification = failure_chain.Classification;
 pub const latchFailure = failure_chain.latch;
 pub const PeerId = id.PeerId;
 pub const SessionId = id.SessionId;
+
+/// Advance at most one lap in a nonempty ring. Subtract the distance
+/// to the end before wrapping so even a full lap fits in usize.
+pub inline fn ringIndex(head: usize, distance: usize, capacity: usize) usize {
+    std.debug.assert(head < capacity and distance <= capacity);
+    const remaining = capacity - head;
+    return if (distance >= remaining) distance - remaining else head + distance;
+}

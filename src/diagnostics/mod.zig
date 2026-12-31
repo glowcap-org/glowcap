@@ -5,6 +5,7 @@
 //! or driver owner shared by the producers that report into it.
 
 const std = @import("std");
+const foundation = @import("foundation");
 
 const SpinLock = struct {
     inner: std.atomic.Mutex = .unlocked,
@@ -82,7 +83,7 @@ pub const Claim = struct {
 };
 
 const Field = enum { operation, primary_name, primary_message, secondary_name, secondary_message };
-const field_count = @typeInfo(Field).@"enum".field_names.len;
+const fields = std.enums.values(Field);
 
 /// The truncation flag of `field`: one bit per field, in declaration order.
 fn flagFor(field: Field) u32 {
@@ -100,8 +101,15 @@ const Slot = struct {
     secondary_result: i32 = 0,
     secondary_count: u32 = 0,
     flags: u32 = 0,
-    lengths: [field_count]usize = @splat(0),
-    payload_len: usize = 0,
+    // End offsets give each field its slice and the last one gives the
+    // total size, including when trailing fields are empty.
+    ends: [fields.len]usize = undefined,
+
+    fn view(self: *const Slot, payload: []const u8, comptime field: Field) []const u8 {
+        const i = @backingInt(field);
+        const start = if (i == 0) 0 else self.ends[i - 1];
+        return payload[start..self.ends[i]];
+    }
 };
 
 /// A fixed-capacity, thread-safe journal. Initialization pays exactly two
@@ -151,10 +159,11 @@ pub const Journal = struct {
         self.mutex.lock();
         defer self.mutex.unlock();
 
+        const index = foundation.ringIndex(self.head, self.len, self.slots.len);
         var dropped_before: u64 = 0;
         if (self.len == self.slots.len) {
             const dropped = self.slots[self.head].dropped_before +| 1;
-            self.head = (self.head + 1) % self.slots.len;
+            self.head = foundation.ringIndex(self.head, 1, self.slots.len);
             self.len -= 1;
             // With a one-slot journal there is no surviving prefix to carry
             // the gap, so the record about to be written must carry it.
@@ -165,10 +174,10 @@ pub const Journal = struct {
             }
         }
 
-        const index = (self.head + self.len) % self.slots.len;
         const sequence = self.next_sequence;
         self.next_sequence +|= 1;
-        var slot: Slot = .{
+        const slot = &self.slots[index];
+        slot.* = .{
             .sequence = sequence,
             .dropped_before = dropped_before,
             .layer = input.layer,
@@ -179,23 +188,16 @@ pub const Journal = struct {
             .secondary_result = input.secondary_result,
             .secondary_count = input.secondary_count,
         };
-        const fields = [_][]const u8{
-            input.operation,
-            input.primary_name,
-            input.primary_message,
-            input.secondary_name,
-            input.secondary_message,
-        };
         const buf = self.window(index);
-        for (fields, 0..) |source, field_index| {
-            const room = buf.len - slot.payload_len;
-            const copied = boundedUtf8Len(source, room);
-            @memcpy(buf[slot.payload_len .. slot.payload_len + copied], source[0..copied]);
-            slot.lengths[field_index] = copied;
-            slot.payload_len += copied;
-            if (copied != source.len) slot.flags |= flagFor(@fromBackingInt(@intCast(field_index)));
+        var used: usize = 0;
+        inline for (fields, 0..) |field, i| {
+            const source = @field(input, @tagName(field));
+            const copied = boundedUtf8Len(source, buf.len - used);
+            @memcpy(buf[used..][0..copied], source[0..copied]);
+            used += copied;
+            slot.ends[i] = used;
+            if (copied != source.len) slot.flags |= flagFor(field);
         }
-        self.slots[index] = slot;
         self.len += 1;
     }
 
@@ -209,20 +211,12 @@ pub const Journal = struct {
             required.* = 0;
             return false;
         }
-        const slot = self.slots[self.head];
-        required.* = slot.payload_len;
-        if (caller_payload.len < slot.payload_len) return error.BufferTooSmall;
-        const source = self.window(self.head)[0..slot.payload_len];
-        @memcpy(caller_payload[0..slot.payload_len], source);
-        var cursor: usize = 0;
-        const views: [field_count][]const u8 = blk: {
-            var result: [field_count][]const u8 = undefined;
-            for (slot.lengths, 0..) |field_len, index| {
-                result[index] = caller_payload[cursor .. cursor + field_len];
-                cursor += field_len;
-            }
-            break :blk result;
-        };
+        const slot = &self.slots[self.head];
+        const size = slot.ends[fields.len - 1];
+        required.* = size;
+        if (caller_payload.len < size) return error.BufferTooSmall;
+        const payload = caller_payload[0..size];
+        @memcpy(payload, self.window(self.head)[0..size]);
         out.* = .{
             .sequence = slot.sequence,
             .dropped_before = slot.dropped_before,
@@ -234,13 +228,13 @@ pub const Journal = struct {
             .secondary_result = slot.secondary_result,
             .secondary_count = slot.secondary_count,
             .flags = slot.flags,
-            .operation = views[@backingInt(Field.operation)],
-            .primary_name = views[@backingInt(Field.primary_name)],
-            .primary_message = views[@backingInt(Field.primary_message)],
-            .secondary_name = views[@backingInt(Field.secondary_name)],
-            .secondary_message = views[@backingInt(Field.secondary_message)],
+            .operation = slot.view(payload, .operation),
+            .primary_name = slot.view(payload, .primary_name),
+            .primary_message = slot.view(payload, .primary_message),
+            .secondary_name = slot.view(payload, .secondary_name),
+            .secondary_message = slot.view(payload, .secondary_message),
         };
-        self.head = (self.head + 1) % self.slots.len;
+        self.head = foundation.ringIndex(self.head, 1, self.slots.len);
         self.len -= 1;
         return true;
     }

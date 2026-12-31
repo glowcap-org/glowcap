@@ -23,6 +23,7 @@
 //! capability never crosses threads.
 
 const std = @import("std");
+const foundation = @import("foundation");
 const model = @import("model");
 const net = @import("net");
 const driver_core = @import("driver_core");
@@ -85,8 +86,9 @@ pub const SettleMailbox = struct {
     allocator: std.mem.Allocator,
     slots: []Slot,
     lock: Io.Mutex = .init,
-    /// Ring state: `head` is the next entry to apply, `count` the recorded
-    /// entries. Posts append at `head + count`. Apply consumes at `head`.
+    /// Keep the head inside the ring, including between batches. A wrapping
+    /// lifetime counter would skip a slot when the capacity does not divide
+    /// the counter's range.
     head: usize = 0,
     count: usize = 0,
     channel: net.wake_channel.WakeChannel,
@@ -153,7 +155,7 @@ pub const SettleMailbox = struct {
         self.lock.lockUncancelable(io);
         defer self.lock.unlock(io);
         if (self.count == self.slots.len) return PostError.MailboxFull;
-        const slot = &self.slots[(self.head + self.count) % self.slots.len];
+        const slot = &self.slots[foundation.ringIndex(self.head, self.count, self.slots.len)];
         var fba = std.heap.FixedBufferAllocator.init(&slot.storage);
         slot.resolver_id = resolver_id;
         slot.resolution = switch (resolution) {
@@ -223,7 +225,7 @@ pub const SettleMailbox = struct {
                 if (first_failure) |err| return err;
                 return;
             }
-            const slot = &self.slots[self.head % self.slots.len];
+            const slot = &self.slots[self.head];
             self.lock.unlock(io);
 
             const outcome = switch (slot.resolution) {
@@ -245,7 +247,7 @@ pub const SettleMailbox = struct {
             };
 
             self.lock.lockUncancelable(io);
-            self.head +%= 1;
+            self.head = foundation.ringIndex(self.head, 1, self.slots.len);
             self.count -= 1;
             self.lock.unlock(io);
         }

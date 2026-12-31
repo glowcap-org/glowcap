@@ -84,7 +84,7 @@ pub const layer_table = [_]arch_check.LayerSpec{
     .{ .name = "loam_access", .prefix = "loam/access/", .imports = &.{ "loam_access_core", "loam_access_records", "loam_access_storage", "loam_access_hosting" }, .core = true },
     .{ .name = "loam", .prefix = "loam/", .imports = &.{ "loam_collections", "loam_records", "loam_core", "loam_volatile", "loam_access", "loam_hosting" }, .core = true },
     .{ .name = "driver", .prefix = "driver/", .imports = &.{ "foundation", "crypto", "model", "engine", "actors", "net", "driver_core", "net_thread_id", "net_machine_memory", "net_heap_sharing" }, .core = false },
-    .{ .name = "diagnostics", .prefix = "diagnostics/", .imports = &.{}, .core = false },
+    .{ .name = "diagnostics", .prefix = "diagnostics/", .imports = &.{"foundation"}, .core = false },
     .{ .name = "c_abi_shared", .prefix = "c_abi/shared/", .imports = &.{ "foundation", "model", "engine", "diagnostics" }, .core = false },
     .{ .name = "c_abi", .prefix = "c_abi/ocapn/", .imports = &.{ "model", "engine", "c_abi_shared" }, .core = false },
     .{ .name = "c_abi_net_transport_iroh", .prefix = "c_abi/net_transport/iroh/", .imports = &.{ "model", "net", "c_abi_shared" }, .core = false, .graph = false },

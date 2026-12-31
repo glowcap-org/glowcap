@@ -415,7 +415,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             @memcpy(out[0..first], tail[0..first]);
             if (count > first) @memcpy(out[first..count], records.buffer[0 .. count - first]);
             records.len -= count;
-            records.head = if (count >= tail.len) count - tail.len else records.head + count;
+            records.head = foundation.ringIndex(records.head, count, records.buffer.len);
             return count;
         }
 

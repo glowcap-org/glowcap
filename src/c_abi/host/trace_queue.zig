@@ -23,6 +23,7 @@
 //! With no queue installed the host carries one null pointer.
 
 const std = @import("std");
+const foundation = @import("foundation");
 
 const driver_core = @import("driver_core");
 
@@ -111,7 +112,7 @@ pub const TraceQueue = struct {
             self.pending_dropped +|= 1;
             return;
         }
-        const index = (self.head + self.len) % self.slots.len;
+        const index = foundation.ringIndex(self.head, self.len, self.slots.len);
         const buf = self.window(index);
         var slot: Slot = .{ .dropped = self.pending_dropped };
         var used: usize = 0;
@@ -167,7 +168,7 @@ pub const TraceQueue = struct {
     pub fn pop(self: *TraceQueue, out: *c.GlowcapTraceEvent) bool {
         if (self.lent) {
             self.lent = false;
-            self.head = (self.head + 1) % self.slots.len;
+            self.head = foundation.ringIndex(self.head, 1, self.slots.len);
             self.len -= 1;
         }
         if (self.len == 0) return false;

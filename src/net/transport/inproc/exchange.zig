@@ -24,6 +24,7 @@
 //! it has not reaped nudges itself.
 
 const std = @import("std");
+const foundation = @import("foundation");
 
 const completion = @import("../../completion/loop.zig");
 const wake_channel = @import("../../wake_channel.zig");
@@ -166,7 +167,7 @@ const Ring = struct {
 
     fn write(self: *Ring, bytes: []const u8) usize {
         const n = @min(bytes.len, self.buf.len - self.len);
-        const start = (self.head + self.len) % self.buf.len;
+        const start = foundation.ringIndex(self.head, self.len, self.buf.len);
         const first = @min(n, self.buf.len - start);
         @memcpy(self.buf[start..][0..first], bytes[0..first]);
         @memcpy(self.buf[0 .. n - first], bytes[first..n]);
@@ -179,7 +180,7 @@ const Ring = struct {
         const first = @min(n, self.buf.len - self.head);
         @memcpy(out[0..first], self.buf[self.head..][0..first]);
         @memcpy(out[first..n], self.buf[0 .. n - first]);
-        self.head = (self.head + n) % self.buf.len;
+        self.head = foundation.ringIndex(self.head, n, self.buf.len);
         self.len -= n;
         return n;
     }
@@ -267,8 +268,7 @@ const Link = struct {
     storage: []u8,
 
     fn create(allocator: std.mem.Allocator, ring_bytes: usize) !*Link {
-        // The rings index modulo their length, so an empty ring is refused
-        // here rather than dividing by zero on the first write.
+        // Both directions need a valid cursor even when no bytes are queued.
         if (ring_bytes == 0) return error.InvalidRingBytes;
         const storage = try allocator.alloc(u8, try std.math.mul(usize, ring_bytes, 2));
         errdefer allocator.free(storage);
