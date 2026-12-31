@@ -13,9 +13,9 @@
 // accumulated meanwhile.
 
 import { Component, type ErrorInfo, type ReactNode, useEffect, useRef } from "react";
-import { coveringReload, handOffNow } from "../page/boot.ts";
+import { coveringReload, handOffNow } from "../browser/opening_screen.ts";
 import { Button } from "./Button.tsx";
-import { forgetFailedLoads, lostLoad, watchForgotten } from "../page/chunks.ts";
+import { forgetFailedLoads, lostLoad, watchForgotten } from "../browser/lazy.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { Said } from "./Said.tsx";
 import { crashPartTitle, partNotLoaded, partSessionKept, partTryAgain, partWentWrong } from "../../../lib/text/page.ts";

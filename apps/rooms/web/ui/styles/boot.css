@@ -12,7 +12,7 @@
    itself therefore share one pair of rules. A browser that runs the page never
    lays the message out, so there is no frame in which it could appear.
 
-   Handing over is ui/page/boot.ts's decision, and it waits for the peer's first
+   Handing over is ui/browser/opening_screen.ts's decision, and it waits for the peer's first
    answer rather than for the bundle to start: a page whose peer has not
    answered has no rooms to list and no room to enter. The interface is drawn
    underneath meanwhile, so the screen leaves a finished page behind it. */
@@ -31,14 +31,14 @@
 	   through, and the interface waits unseen under it instead (below), so the
 	   fade takes away the mark and the words and leaves the ground exactly as
 	   it was. */
-	/* boot.ts rides the end of this fade to take the element out of the
+	/* opening_screen.ts rides the end of this fade to take the element out of the
 	   document, so a transition removed from here is a screen left behind. It
 	   would be an invisible, untouchable one, which is why nothing breaks, but
 	   the browser proof asks for the element to be gone and would say so. */
 	transition: opacity var(--boot-fade-time) ease;
 }
 /* Handed over: transparent, and out of the way of the interface underneath.
-   boot.ts takes the element out of the document once the fade has run. */
+   opening_screen.ts takes the element out of the document once the fade has run. */
 :root[data-boot="done"] .boot {
 	opacity: 0;
 	pointer-events: none;
@@ -92,7 +92,7 @@
    that filled would be making that up. The play is the shader mark's own
    (ui/mark/live.ts), drawn into the box below once the bundle is
    running. Until then the box is empty, and the mark growing up out of
-   the ground is how the code's arrival reads. ui/page/boot.ts asks the mark
+   the ground is how the code's arrival reads. ui/browser/opening_screen.ts asks the mark
    when one play has assembled before it hands over. */
 .boot-mark-stack {
 	position: relative;

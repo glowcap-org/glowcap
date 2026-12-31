@@ -1,10 +1,13 @@
 // The code that draws an opened view's record, which loads apart from the card
 // it fills.
+import { kept } from "../browser/lazy.ts";
 import { useEffect, useState } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import { loadLiveOpened } from "../page/chunks.ts";
 import type { Opened } from "../session/managed/following.ts";
 import type { PublishedSelection } from "./transcript/PublishedWithin.tsx";
+
+/** The opened view of a live object, with the kinds it draws. */
+const loadLiveOpened = kept(() => import("./LiveOpened.tsx"));
 
 /** What was opened over a view: an object its record links, or the session its conversation publishes. */
 export type BeneathView =
@@ -19,18 +22,11 @@ export function useOpenedModule(): OpenedModule | "lost" | null {
 	const [module, setModule] = useState<OpenedModule | "lost" | null>(() => loadLiveOpened.landed() ?? null);
 	useEffect(() => {
 		if (module != null) return;
-		let wanted = true;
-		const settle = (next: OpenedModule | "lost") => {
-			if (wanted) setModule(next);
-		};
 		// tolerant: the card says the record did not load and offers the reload that can.
-		loadLiveOpened().then(settle, () => {
+		loadLiveOpened().then(setModule, () => {
 			loadLiveOpened.forget();
-			settle("lost");
+			setModule("lost");
 		});
-		return () => {
-			wanted = false;
-		};
 	}, [module]);
 	return module;
 }

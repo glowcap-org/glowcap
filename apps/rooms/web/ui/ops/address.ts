@@ -1,7 +1,7 @@
 // Where an address stands in the /ops namespace: not in it at all, on the
-// index, on a pane's segment, or on a page under one. `App` reads this to decide
+// index, on a pane's segment, or on a page under one. `Layout` reads this to decide
 // what the content cell draws. The route owns what standing there does.
-import { pagePath } from "../page/page_base.ts";
+import { pagePath } from "../browser/base_path.ts";
 
 export function opsAddressOf(
 	pathname: string,

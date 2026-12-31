@@ -2,7 +2,7 @@
 // composer from what they had there and gives it back.
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, limited, lines, settled, store, tick } from "./fixture.ts";
-import { reloadLosesWork } from "../../../web/ui/page/build_reload.ts";
+import { reloadLosesWork } from "../../../web/ui/store/build_reload.ts";
 import { WorkspaceConflict } from "../../../web/ui/session/managed/changes/operation.ts";
 
 type Fixture = ReturnType<typeof fixture>;

@@ -22,7 +22,7 @@ const { directoryDestinationContext, joinRefusalTarget, roomLinkDestination, sub
 	"../../web/ui/rooms/joining.ts"
 );
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
-const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/page/route_address.ts");
+const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/rooms/route_address.ts");
 const { privateRoomPolicy } = await import("../../web/ui/rooms/room_policy.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomRow } = await import("../../web/ui/sidebar/rows.tsx");

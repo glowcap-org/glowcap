@@ -9,7 +9,7 @@
 // server's side.
 //
 // `OpsRoute` is the navigation logic and draws nothing. This module is what
-// `App` puts in the content cell, loaded when the address stands in /ops.
+// `Layout` puts in the content cell, loaded when the address stands in /ops.
 
 import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
 import {
@@ -36,23 +36,19 @@ import { Button } from "../controls/Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
-import {
-	arriving,
-	type Kept,
-	loadDiagnosticsPane,
-	loadIrcPane,
-	loadListenersPane,
-	loadOperatorBody,
-	loadPeeringPane,
-	loadTracePane,
-	prefetch,
-} from "../page/chunks.ts";
+import { arriving, type Kept, kept, prefetch } from "../browser/lazy.ts";
+import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { DeferredSurface } from "../controls/Loading.tsx";
+
+const loadTracePane = kept(() => import("./Trace.tsx"));
+const loadPeeringPane = kept(() => import("./Peering.tsx"));
+const loadIrcPane = kept(() => import("./Gateway.tsx"));
+const loadListenersPane = kept(() => import("./Listeners.tsx"));
 
 /** The chunk that draws one capability's pane. */
 const PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {

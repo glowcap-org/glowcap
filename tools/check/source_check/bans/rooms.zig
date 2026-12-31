@@ -32,12 +32,12 @@ pub const page_reloads = [_]Ban{.{
     .where = .{ .tree = .{
         .dir = "apps/rooms/web/ui",
         .suffixes = &.{ ".ts", ".tsx" },
-        .exclude = &.{"apps/rooms/web/ui/page/page_base.ts"},
+        .exclude = &.{"apps/rooms/web/ui/browser/base_path.ts"},
     } },
     .kind = .forbid,
     .needles = &.{"location.reload("},
     .check = "Rooms page reload",
-    .why = "a static host answers only the page's own file, so the page reloads through reloadPage in page_base.ts, which asks for an address its host answers",
+    .why = "a static host answers only the page's own file, so the page reloads through reloadPage in base_path.ts, which asks for an address its host answers",
 }};
 
 pub const proof_child_environment = [_]Ban{.{

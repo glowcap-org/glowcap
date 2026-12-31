@@ -5,7 +5,7 @@ import { assert } from "../../assert.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { fakeHandle, ownerEntry, unread } from "../../support/managed_link.ts";
 import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
-import { reloadLosesWork } from "../../../web/ui/page/build_reload.ts";
+import { reloadLosesWork } from "../../../web/ui/store/build_reload.ts";
 import type { RoomsManagedWorkspace } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ManagedDrafts } from "../../../web/ui/session/managed/lines/drafts.ts";
 import type { ManagedTyping } from "../../../web/ui/session/managed/lines/typing.ts";

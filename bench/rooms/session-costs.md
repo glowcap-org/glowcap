@@ -78,7 +78,7 @@ simpler ownership expression and saves no allocation.
 The configured Vite build at `46f896695` (Git tree `d97ddf0d2`) produced
 generation `source-a4a5b172131c`.
 Boot includes `page.js` and its static JavaScript imports. Returning adds the
-established session shell and counts shared imports once. The page fetches its
+app over an open session and counts shared imports once. The page fetches its
 Rust application Wasm separately. HTML, styles, fonts and deferred JavaScript
 are outside these totals.
 

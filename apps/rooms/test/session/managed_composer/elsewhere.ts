@@ -6,7 +6,7 @@ import { managedCommandPowers } from "../../../web/ui/session/managed/commands.t
 import { managedRoomActions } from "../../../web/ui/session/managed/rooms/rooms.ts";
 import { ManagedOpenings } from "../../../web/ui/session/managed/rooms/openings.ts";
 import { roomEntries } from "../../../web/ui/session/managed/rooms/entering.ts";
-import { keepsTyped } from "../../../web/ui/page/page_navigation.ts";
+import { keepsTyped } from "../../../web/ui/app/places.ts";
 import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
 import { dirId } from "../../../web/ui/rooms/directory.ts";
 import { heldRoom, snapshot } from "../../support/managed_viewer.ts";

@@ -1,23 +1,42 @@
 // Construct the browser-owned controller: presentation, navigation, and which
 // session this tab answers to.
 
+import { notificationsBlocked, notificationsUnsupported } from "../../../lib/text/attached.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import * as store from "../store.ts";
-import * as net from "../page/page_navigation.ts";
+import * as places from "./places.ts";
 import { addFiles } from "../composer/files.ts";
 import { draftPreviewRequests } from "../composer/previews.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../rooms/workspace_choice.ts";
 import { attachedSessionFailureText } from "../session/attached_failure.ts";
 import type { RoomsPageContext } from "../page.ts";
-import type { RoomsBrowserController } from "./browser.ts";
-import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../page/boot.ts";
+import type { RoomsBrowserController } from "../controller/browser.ts";
+import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../browser/opening_screen.ts";
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import { requestBrowserDataDeletion } from "./browser_data.ts";
-import { pagePath } from "../page/page_base.ts";
-import { addressAt } from "../page/route_address.ts";
+import { pagePath } from "../browser/base_path.ts";
+import { addressAt } from "../rooms/route_address.ts";
 import { serverInUse } from "../server/server_choice.ts";
 import type { PageProjection } from "../store/projection.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
+
+async function toggleNotify(projection: PageProjection): Promise<string | null> {
+	const { notifyOn } = projection.get();
+	if (notifyOn) {
+		store.setNotify(projection, false);
+		return null;
+	}
+	if (!("Notification" in globalThis)) {
+		return notificationsUnsupported;
+	}
+	let permitted = Notification.permission;
+	if (permitted === "default") permitted = await Notification.requestPermission();
+	if (permitted !== "granted") {
+		return notificationsBlocked;
+	}
+	store.setNotify(projection, true);
+	return null;
+}
 
 export function createRoomsBrowserController(
 	page: RoomsPageContext,
@@ -65,20 +84,20 @@ export function createRoomsBrowserController(
 	const selectLocal = (chosen: boolean) => moveTo(null, chosen, !chosen);
 	return {
 		showRail: (shown) => store.showRail(projection, shown),
-		reachFor: backToRooms((act) => net.reachFor(page, act)),
+		reachFor: backToRooms((act) => places.reachFor(page, act)),
 		showJoinCard: backToRooms(() => {
 			page.managedSession?.openings.dismiss();
 			store.showJoinCard(projection);
 		}),
 		aboutDirectory: (dir, leaving = false) => store.openLayer(projection, { kind: "directory", dir, leaving }),
-		showDirectory: backToRooms((dir) => net.showDirectory(page, dir)),
+		showDirectory: backToRooms((dir) => places.showDirectory(page, dir)),
 		aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
 		aboutConversation: (pane, askingLeave) => store.openConversationCard(projection, pane, askingLeave),
 		showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
 		closeLayer: (kind) => store.closeLayer(projection, kind),
 		toast: (kind, text) => store.toast(projection, kind, text),
 		showRoster: (shown) => store.showRoster(projection, shown),
-		toggleNotify: () => net.toggleNotify(page),
+		toggleNotify: () => toggleNotify(projection),
 		openSettings: () => store.openLayer(projection, { kind: "settings" }),
 		setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
 		setTheme: (theme) => store.setTheme(projection, theme),
@@ -92,7 +111,7 @@ export function createRoomsBrowserController(
 		showActiveConversation: async (selection) => {
 			const gesture = ++conversationGesture;
 			const arrival = globalThis.history?.state?.key;
-			const kept = net.keepsTyped(page);
+			const kept = places.keepsTyped(page);
 			try {
 				if (await selection === false) return;
 			} catch (error) {

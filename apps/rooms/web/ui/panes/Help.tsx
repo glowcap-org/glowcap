@@ -12,7 +12,7 @@ import { memo, Suspense, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
-import { arriving, loadHelpPanel, loadKitchen } from "../page/chunks.ts";
+import { arriving, kept } from "../browser/lazy.ts";
 import { DeferredSurface, LoadingSurface } from "../controls/Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
 import { Button } from "../controls/Button.tsx";
@@ -29,6 +29,11 @@ import {
 	helpTitle,
 } from "../../../lib/text/help.ts";
 import { useRoomsState } from "../hooks.ts";
+
+const loadKitchen = kept(() => import("../gallery/KitchenBundle.tsx"));
+
+/** What Help's tabs say, which loads inside its open dialog. */
+const loadHelpPanel = kept(() => import("./HelpPanel.tsx"));
 
 const HelpPanel = arriving(loadHelpPanel, (module) => module.HelpPanel);
 const KitchenSink = arriving(loadKitchen, (module) => module.default);

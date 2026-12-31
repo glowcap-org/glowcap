@@ -17,7 +17,7 @@ import { memo, Suspense, useMemo, useRef } from "react";
 import { memberAway, memberCardPart, memberHereNow, memberOffline } from "../../../lib/text/conversation.ts";
 import { Surface } from "../behavior/async_action.ts";
 import { PresenceAvatar, type PresenceState } from "../controls/Avatar.tsx";
-import { arriving, loadMemberBody } from "../page/chunks.ts";
+import { arriving, kept } from "../browser/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import type { Standing } from "../rooms/conversation.ts";
@@ -32,6 +32,9 @@ import { ModalCard } from "../controls/ModalCard.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
 import { directoryName } from "../content/text.ts";
+
+/** The member card's body, which loads inside its open dialog. */
+const loadMemberBody = kept(() => import("./MemberBody.tsx"));
 
 /** Everything the card paints, gathered while the member is still on screen.
  *

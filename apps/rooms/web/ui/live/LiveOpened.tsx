@@ -1,7 +1,7 @@
 // What an opened view draws once it has loaded: the kinds it knows, the record
 // itself, and the objects opened beneath it. `HeldView.tsx` owns the card and
 // is there from the press, so this chunk, which a reader's first reach for a
-// line loads (`chunks.ts`), only fills a card that already stands.
+// line loads (`opened_module.ts`), only fills a card that already stands.
 import { type ReactNode, useEffect, useMemo } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import type { Opened, Wanted } from "../session/managed/following.ts";

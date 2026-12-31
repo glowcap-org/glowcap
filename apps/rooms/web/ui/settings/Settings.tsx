@@ -19,7 +19,7 @@ import { useLayer } from "../behavior/use_layer.ts";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { anyOpsHeld } from "../ops/capabilities.ts";
 import type { RoomsSettingsTab } from "../../../lib/view_state.ts";
-import { arriving, loadSettingsConnection, loadSettingsHoldings, loadSettingsSession } from "../page/chunks.ts";
+import { arriving, kept } from "../browser/lazy.ts";
 import type { HomeChoosing } from "./Connection.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
@@ -30,6 +30,13 @@ import { ModalCard } from "../controls/ModalCard.tsx";
 import { Surface, useAsyncAction } from "../behavior/async_action.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
+
+const loadSettingsSession = kept(() => import("./Session.tsx"));
+
+/** The Connection tab, which loads inside the open dialog as its siblings do. */
+const loadSettingsConnection = kept(() => import("./Connection.tsx"));
+
+const loadSettingsHoldings = kept(() => import("./Holdings.tsx"));
 
 const Holdings = arriving(loadSettingsHoldings, (module) => module.Holdings);
 const ConnectionSettings = arriving(loadSettingsConnection, (module) => module.ConnectionSettings);

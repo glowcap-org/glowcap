@@ -83,6 +83,7 @@ const checks = .{
     @import("source_check/literal_pins.zig"),
     @import("source_check/mark_assets.zig"),
     @import("source_check/prose_file_claims.zig"),
+    @import("source_check/rooms_folders.zig"),
     @import("source_check/rooms_session_access.zig"),
     @import("source_check/rooms_rust_tasks.zig"),
     @import("source_check/rooms_rust_ownership.zig"),

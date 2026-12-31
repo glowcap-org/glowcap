@@ -27,7 +27,8 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { Button } from "../controls/Button.tsx";
-import { arriving, loadLiveLine } from "../page/chunks.ts";
+import { arriving } from "../browser/lazy.ts";
+import { loadLiveLine } from "../live/loads.ts";
 import { useChangeGroup, useUnsavedForm } from "../behavior/commitment.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";

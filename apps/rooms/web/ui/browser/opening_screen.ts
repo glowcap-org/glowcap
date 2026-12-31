@@ -17,11 +17,9 @@
 // because a card explaining a crash to a reader who cannot see it is not an
 // explanation.
 
-import * as store from "../store.ts";
-import { clearBootDelay, firstBootNote, restoreBootAside } from "./boot_note.ts";
+import { clearBootDelay, firstBootNote, restoreBootAside } from "./opening_note.ts";
 import type { MarkLive } from "../../../../../ui/mark/live.ts";
-import type { PageProjection } from "../store/projection.ts";
-import { pageBase, pagePath, reloadPage } from "./page_base.ts";
+import { pageBase, pagePath, reloadPage } from "./base_path.ts";
 import { bootReload } from "../../../lib/text/session.ts";
 
 /** The states this module puts the document in while it opens and leaves. `running` closes the window
@@ -146,7 +144,7 @@ export function finishCoveredReload(toFront = false): void {
  * setting landed, so the page must reload even when its session's teardown
  * refuses: reporting that refusal as the move's failure would leave a stopped
  * session behind the button, and every retry would meet "This workspace is
- * closed". The pagehide handler in main.tsx retries the close as the page
+ * closed". The pagehide handler in `app/start/session.ts` retries the close as the page
  * goes. */
 export async function finishCommittedMove(close: () => Promise<void>, toFront = false): Promise<void> {
 	try {
@@ -332,23 +330,15 @@ export async function markAssembled(): Promise<void> {
 	clearTimeout(timer);
 }
 
-/** Whether the room this tab has open is back, or never left: a room still
- * rejoining draws its log and members as they land, and the page would
- * rearrange itself under a reader who has just arrived. */
-function rejoined(projection: PageProjection): boolean {
-	const conv = store.activeConv(projection);
-	return conv?.type !== "room" || conv.membership.state !== "joining";
-}
-
-/** Hold the screen until the open room has rejoined or had `REJOIN_WAIT_MS`
- * to, and the mark has assembled once, then hand over. The session has
- * answered with its complete first snapshot before this is called.
+/** Hold the screen until `ready` or for `REJOIN_WAIT_MS`, and until the mark has
+ * assembled once, then hand over. `changes` calls its listener whenever `ready`
+ * may answer differently, and returns the stop.
  *
- * The entry module calls this last to move the page out of the opening state
- * stamped by page.html, and therefore out of the reach of its watcher:
- * an error before this point is a page that never started and gets the
- * explanation, and an error after it belongs to the running page. */
-export function handOffWhenReady(projection: PageProjection): void {
+ * This moves the page out of the opening state stamped by page.html, and so
+ * out of the reach of its watcher: an error before this point is a page that
+ * never started and gets the explanation, and an error after it belongs to the
+ * running page. */
+export function handOffWhen(ready: () => boolean, changes: (changed: () => void) => () => void): void {
 	if (handedOver()) return;
 	document.documentElement.dataset.boot = RUNNING;
 	let finishing = false;
@@ -362,9 +352,9 @@ export function handOffWhenReady(projection: PageProjection): void {
 		void markAssembled().then(handOffNow);
 	};
 	const check = () => {
-		if (rejoined(projection)) return finish();
+		if (ready()) return finish();
 		rejoinDue ??= setTimeout(finish, REJOIN_WAIT_MS);
 	};
-	stop = projection.subscribe(check);
+	stop = changes(check);
 	check();
 }

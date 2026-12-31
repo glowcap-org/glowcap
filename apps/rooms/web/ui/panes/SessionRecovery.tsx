@@ -23,9 +23,12 @@ import {
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRecoveryActs } from "./recovery_acts.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
-import { arriving, loadRecoveryList, prefetch } from "../page/chunks.ts";
+import { arriving, kept, prefetch } from "../browser/lazy.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
+
+/** The rows of the unfinished changes, which load inside their open card. */
+const loadRecoveryList = kept(() => import("./SessionRecoveryList.tsx"));
 
 const SessionRecoveryList = arriving(loadRecoveryList, (module) => module.SessionRecoveryList);
 

@@ -150,7 +150,7 @@ export async function proveSessionOpenFailure(browser: Browser, httpPort: number
 	{
 		const refused = await browser.newContext();
 		const stuck = await refused.newPage();
-		await stuck.route("**/established-*.js", (route) => route.fulfill({ status: 503, body: "" }));
+		await stuck.route("**/App-*.js", (route) => route.fulfill({ status: 503, body: "" }));
 		await stuck.goto(`http://127.0.0.1:${httpPort}/`);
 		await stuck.click("#sessionUseLocal", { timeout: 60_000 });
 		// The document's state, not the element: before the stylesheet arrives

@@ -8,7 +8,7 @@
 
 import { type ReactNode, useRef, useState } from "react";
 import { chooseWorkspace } from "../rooms/workspace_choice.ts";
-import { reloadNow } from "../page/boot.ts";
+import { reloadNow } from "../browser/opening_screen.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { withSessionOffer } from "../rooms/session_offer.ts";
 import { type ServerChoosing, SessionServer } from "./SessionServer.tsx";

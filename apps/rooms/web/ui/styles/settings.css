@@ -82,7 +82,7 @@
    Two clauses because there are two kinds of cover, not two policies. A
    dialog announces itself in the markup and needs nobody's help to be found.
    A layout overlay is a state of the shell, so the shell names it, and
-   `covered` in `App.tsx` is where a new one joins: it says what it is and this
+   `covered` in `Layout.tsx` is where a new one joins: it says what it is and this
    already knows what that means. */
 html:has(dialog[open]),
 html:has(.app.covered) {

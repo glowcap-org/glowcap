@@ -10,7 +10,7 @@ import { HistorySettings, standingReply } from "../../web/ui/settings/History.ts
 import { SessionSettings } from "../../web/ui/settings/Session.tsx";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { createRoomsBrowserController } from "../../web/ui/controller/create_browser.ts";
+import { createRoomsBrowserController } from "../../web/ui/app/browser_actions.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";

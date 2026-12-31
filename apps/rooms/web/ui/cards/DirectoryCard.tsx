@@ -13,7 +13,7 @@ import { useShallow } from "zustand/react/shallow";
 import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { arriving, loadDirectoryBody } from "../page/chunks.ts";
+import { arriving, kept } from "../browser/lazy.ts";
 import { directoryCardPart } from "../../../lib/text/conversation.ts";
 import { directoryName } from "../content/text.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
@@ -26,6 +26,9 @@ import { Surface } from "../behavior/async_action.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
+
+/** The directory card's body, which loads inside its open dialog. */
+const loadDirectoryBody = kept(() => import("./DirectoryBody.tsx"));
 
 /** Stays mounted through the close transition so the card can leave the way
  * it arrived. The open/closed decision still belongs out here: the dialog

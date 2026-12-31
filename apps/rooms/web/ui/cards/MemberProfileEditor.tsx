@@ -5,9 +5,12 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import type { MemberProfile, ProfileKind } from "../../../lib/room/presence.ts";
 import { memberProfileText } from "../../../lib/text/member_card.ts";
 import { Button } from "../controls/Button.tsx";
-import { arriving, loadIntroductionForm } from "../page/chunks.ts";
+import { arriving, kept } from "../browser/lazy.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
+
+/** The form that writes an introduction, once its reader asks to edit it. */
+const loadIntroductionForm = kept(() => import("./IntroductionForm.tsx"));
 
 const IntroductionForm = arriving(loadIntroductionForm, (module) => module.IntroductionForm);
 

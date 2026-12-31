@@ -22,7 +22,7 @@ import { openOver, presentSession } from "../../web/ui/session/managed/open.ts";
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { SessionLinkHolding } = await import("../../web/ui/settings/Holdings.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
+const { createRoomsBrowserController } = await import("../../web/ui/app/browser_actions.ts");
 const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 
