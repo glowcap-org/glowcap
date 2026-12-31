@@ -174,16 +174,6 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 			signaling: row.signaling.is_some(),
 		})
 	}
-	/// Take the registration under `nick` out, the way its connection
-	/// leaving would.
-	pub fn withdraw_nick(&mut self, nick: &str) -> Withdrawn<C, R> {
-		let mut withdrawn = Withdrawn {
-			effects: Effects::default(),
-			withdrawn_keys: Vec::new(),
-		};
-		self.withdraw(&fold(nick), &mut withdrawn);
-		withdrawn
-	}
 	/// Let go of the inbox `nick` offered the peer registered as `peer`.
 	pub fn release_offered(&mut self, nick: &str, peer: &str) -> Option<Vec<super::Release<C, R>>> {
 		let key = fold(nick);

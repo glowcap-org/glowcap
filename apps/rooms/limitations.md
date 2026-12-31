@@ -37,6 +37,16 @@ state volumes. Back each up as one unit while the stack is stopped. Rooms
 cannot snapshot a running store, and one directory's rooms cannot be spread
 across hosts.
 
+## Connections to one server
+
+A listener serves <!-- value rust/platform/src/serving.rs CONNECTION_LIMIT -->128<!-- /value --> connections at once. Every browser, bot and shared session
+counts as one, and the next to arrive waits until one ends. A server
+announced over iroh, the default for a deployment, also limits how many
+browsers reach it through its web page.
+[The web launcher](operating.md#the-web-launcher) says how to raise that.
+Nothing keeps one person from taking many connections, so somebody who can
+reach a server can fill it.
+
 ## Unread messages
 
 If a client stops reading, it can hold up to

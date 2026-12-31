@@ -226,3 +226,14 @@ fn a_registration_leaving_drops_the_exchanges_aimed_at_it() {
 	assert_eq!(effects.dropped[0].reason, None);
 	assert_eq!(dir.next_signaling_expiry(), None);
 }
+
+#[test]
+fn an_exchange_ends_when_an_operator_revokes_the_member_who_started_it() {
+	let mut dir = Dir::default();
+	signaling_pair(&mut dir);
+	dir.offer_signaling(2, "b-signaling").expect("offers");
+	dir.signal_offer(1, "db", "reply", 0).expect("offers");
+	dir.revoke_registration("Alice");
+	assert_eq!(dir.signal_answer(2, "x0"), Ok(None));
+	assert_eq!(dir.next_signaling_expiry(), None);
+}

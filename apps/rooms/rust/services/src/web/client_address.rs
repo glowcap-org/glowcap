@@ -66,9 +66,10 @@ impl TrustedProxies {
 }
 
 fn entry(text: &str) -> Option<IpAddr> {
-	let text = text.trim();
-	let text = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')).unwrap_or(text);
-	text.parse().ok().map(|ip: IpAddr| ip.to_canonical())
+	rooms_application::host::unbracketed(text.trim())
+		.parse()
+		.ok()
+		.map(|ip: IpAddr| ip.to_canonical())
 }
 
 /// The address to charge: `peer` unless it is trusted and reports a usable

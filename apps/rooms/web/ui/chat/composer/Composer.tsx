@@ -33,7 +33,7 @@ import { useLeavePage } from "../../behavior/commitment.tsx";
 import { useSessionActs } from "../../session/acts.ts";
 import { conversationTakesFiles } from "../../state/chat/conversation.ts";
 import { acceptCompletion, type Candidate, slashListsCommands } from "../../content/complete.ts";
-import { useFileDrop } from "./files.ts";
+import { pastedFiles, useFileDrop } from "./files.ts";
 import type { ComposerProps } from "../../message/conversation_parts.ts";
 import { useComposerCompletion } from "./completion.ts";
 import { Said } from "../../controls/Said.tsx";
@@ -385,11 +385,8 @@ export function Composer(
 							}}
 							onSelect={(e) => syncCaret(e.currentTarget)}
 							onPaste={(e) => {
-								// A screenshot on the clipboard arrives as a file with no name
-								// worth showing; posting it is what a person means by pasting it
-								// here, and the text arm of the same paste is left alone.
 								if (!takesFiles) return;
-								const files = [...e.clipboardData.files];
+								const files = pastedFiles(e.clipboardData);
 								if (files.length === 0) return;
 								e.preventDefault();
 								app.addFiles(files, thread);

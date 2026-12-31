@@ -312,15 +312,12 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		self.exchanges.faces()
 	}
 	/// An operator revokes one registration: it goes the way its connection
-	/// leaving would take it, and the exchanges aimed at it are dropped.
+	/// leaving would take it. A name nobody holds has nothing to revoke.
 	pub fn revoke_registration(&mut self, nick: &str) -> Effects<C, R> {
-		let mut effects = Effects::default();
-		let withdrawn = self.registry.withdraw_nick(nick);
-		for dropped in self.exchanges.drop_targeting(&withdrawn.withdrawn_keys) {
-			effects.dropped.push(dropped);
+		match self.registry.member_registration(nick) {
+			Ok(id) => self.retire_registration(&id),
+			Err(_) => Effects::default(),
 		}
-		effects.extend(withdrawn.effects);
-		effects
 	}
 	pub fn release_offered(&mut self, nick: &str, peer: &str) -> Option<Vec<Release<C, R>>> {
 		self.registry.release_offered(nick, peer)

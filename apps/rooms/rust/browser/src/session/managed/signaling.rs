@@ -174,6 +174,7 @@ async fn run(
 					Ok((authority, registration)) => {
 						held.insert(id.clone(), Preparation::Running);
 						let services = Services {
+							platform: environment.platform.clone(),
 							routes: environment.managed_signaling.clone(),
 							ice: environment.ice.clone(),
 							admission: environment.incoming.admission(),
@@ -248,6 +249,7 @@ async fn run(
 }
 /// The application services one listening worker shares with its siblings.
 struct Services {
+	platform: Platform,
 	routes: Rc<Routes>,
 	ice: crate::ice::Source,
 	admission: super::super::peers::Admission,
@@ -261,6 +263,7 @@ async fn listen(
 	mut stop: watch::Receiver<bool>,
 ) -> Result<()> {
 	let Services {
+		platform,
 		routes,
 		ice,
 		admission,
@@ -279,6 +282,7 @@ async fn listen(
 		}
 		let result = match Listener::open(route.clone(), glowcap::HANDSHAKE_TIMEOUT).await {
 			Ok(listener) => {
+				let opened = platform.monotonic_millis();
 				routes.0.borrow_mut().insert(
 					id.to_owned(),
 					Entry {
@@ -305,6 +309,11 @@ async fn listen(
                     },
                 ).await;
 				routes.0.borrow_mut().remove(id);
+				// One that stood past the longest wait was well. One that ends
+				// as soon as it opens keeps waiting longer.
+				if platform.monotonic_millis().saturating_sub(opened) >= u64::from(LONGEST_RETRY_MS) {
+					delay = FIRST_RETRY_MS;
+				}
 				if let Err(error) = report.activity {
 					trouble.report("Managed signaling", &RuntimeError::from(error));
 				}

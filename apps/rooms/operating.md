@@ -84,6 +84,11 @@ the Listeners page offers: `tcp`, `keyed-tcp`, `noise-tcp`, `iroh`,
   `rooms-web` refuses `--relay-public` for its own relay, which `--http-public`
   names, and accepts it with `--relay`.
 
+Each listener serves <!-- value rust/platform/src/serving.rs CONNECTION_LIMIT -->128<!-- /value --> connections at once, and every browser, bot and
+shared session counts as one. The next to arrive waits until one ends. The
+server logs when a listener is full. A second
+listener on another transport serves the same rooms and has its own limit.
+
 `SIGINT` and `SIGTERM` stop admitting members, close the listeners, finish the
 writes already admitted, and release the state directory.
 
@@ -191,6 +196,10 @@ under `history/`. A server with no state directory keeps them in memory.
 With history enabled, the server restores and validates the files before
 opening its listener. Turning history off leaves the kept lines on disk.
 Turning it back on restores them.
+
+**If a write fails.** A full disk or a failed write stops the server, because
+later lines cannot safely follow one that was not kept. The web launcher starts
+it again. Free some space, or turn history off, to keep it running.
 
 **File names.** A file is named for its room key: `#` and the lowercased name
 for a public room, or the recovery key for a private one, percent-encoded as
@@ -572,11 +581,15 @@ The relay's limits:
 - `GLOWCAP_RELAY_MAX_REGISTRATIONS` (<!-- value rust/services/src/web/relay/limits.rs DEFAULT_REGISTRATIONS -->256<!-- /value -->) and
   `GLOWCAP_RELAY_MAX_REGISTRATIONS_PER_IDENTITY` limit rendezvous
   registrations.
-- `GLOWCAP_RELAY_MAX_IROH_SESSIONS` (<!-- value rust/services/src/web/relay/limits.rs DEFAULT_IROH_SESSIONS -->16<!-- /value -->) and
+- `GLOWCAP_RELAY_MAX_IROH_SESSIONS` (<!-- value rust/services/src/web/relay/limits.rs DEFAULT_IROH_SESSIONS -->48<!-- /value -->) and
   `GLOWCAP_RELAY_MAX_IROH_DIALS_PER_MINUTE` (twice the session limit) limit the
-  iroh connections, each of which runs its own endpoint runtime.
+  iroh connections. A server announced over iroh, as a deployment is by
+  default, spends one on each browser, and a second on one that uses a shared
+  session. Each runs its own endpoint and takes about 4 MB of memory and 13
+  open files.
 
-Raise each limit only when its own resource runs short.
+The web server logs the setting to raise when one of the session limits turns
+a browser away. Raise the open-file limit of the process with the iroh one.
 
 Browser-to-browser WebRTC and the relay's TCP peers:
 

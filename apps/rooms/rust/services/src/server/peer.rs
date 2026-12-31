@@ -22,7 +22,7 @@ use rooms_application::{
 	files::FileLimits,
 	server::{history::Index, rooms::Rooms},
 };
-use rooms_platform::serving::{CONNECTION_LIMIT, Listener, PartnerNotice, Retry, accept_ended, serve_partner};
+use rooms_platform::serving::{CONNECTION_LIMIT, Crowded, Listener, PartnerNotice, Retry, accept_ended, serve_partner};
 use std::{cell::RefCell, future::Future, rc::Rc};
 use tokio::{sync::mpsc, task::JoinSet, time::Instant};
 
@@ -247,6 +247,7 @@ impl Peer {
 			// A refused accept is asked again after a pause; only a closed
 			// listener ends serving.
 			let mut retry = Retry::default();
+			let mut crowded = Crowded::default();
 			let deadlines = state.borrow().deadlines.clone();
 			loop {
 				let (expiry, upload_deadline, vacancy) = {
@@ -278,7 +279,12 @@ impl Peer {
 						};
 					}
 					accepted = listener.accept(), if connections.len() < CONNECTION_LIMIT && retry.ready() => match accepted {
-						Ok(session) => { connections.spawn_local(served(state.clone(), session, report.clone())); }
+						Ok(session) => {
+							connections.spawn_local(served(state.clone(), session, report.clone()));
+							if crowded.reached(connections.len()) {
+								report(Notice::Partner(PartnerNotice::Crowded));
+							}
+						}
 						Err(error) if accept_ended(&error) => break Err(Error::from(error)),
 						Err(error) => {
 							report(Notice::Partner(PartnerNotice::AcceptRefused(error)));
@@ -515,7 +521,6 @@ async fn assemble(
 /// Serve one accepted partner to its end. Admission shares the owner a first
 /// turn may already have created. The end withdraws everything it held.
 pub(super) async fn served(state: Rc<RefCell<State>>, session: Session, report: Report) {
-	let session = session;
 	let connection = state.borrow_mut().admit(session.borrowed());
 	let ended = serve_partner(session).await;
 	state.borrow_mut().closed(connection);

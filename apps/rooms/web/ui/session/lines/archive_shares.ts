@@ -89,7 +89,15 @@ export function archiveActs(
 				sharedHistoryLabel(conversation.id),
 			]);
 		});
-	async function drop(id: string, identity: string): Promise<void> {
+	// Each drop rewrites the whole list, so one starts from what the last left.
+	let dropping: Promise<unknown> = Promise.resolve();
+	function drop(id: string, identity: string): Promise<void> {
+		const next = dropping.then(() => dropOne(id, identity));
+		// tolerant: the caller holds `next` and shows its failure.
+		dropping = next.catch(() => {});
+		return next;
+	}
+	async function dropOne(id: string, identity: string): Promise<void> {
 		const snapshot = await session.candidateBeforeSending();
 		const shares = snapshot.intent.archiveShares;
 		if (shares == null) return;

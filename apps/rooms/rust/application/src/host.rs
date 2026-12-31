@@ -3,8 +3,16 @@
 //! nobody can dial, and a port is decimal digits.
 use core::net::IpAddr;
 
+/// The host a dial or a TLS name takes: a URL writes an IPv6 address in
+/// brackets, and neither reads them.
+pub fn unbracketed(host: &str) -> &str {
+	host.strip_prefix('[')
+		.and_then(|rest| rest.strip_suffix(']'))
+		.unwrap_or(host)
+}
+
 fn address(host: &str) -> Option<IpAddr> {
-	host.trim_matches(['[', ']']).parse().ok()
+	unbracketed(host).parse().ok()
 }
 
 /// Whether `host` reaches only this machine: `localhost` or a loopback
@@ -61,6 +69,17 @@ mod tests {
 		}
 		for value in ["", "+7000", "-1", " 7000", "7000 ", "0x10", "65536"] {
 			assert_eq!(port(value), None, "{value}");
+		}
+	}
+	#[test]
+	fn only_a_bracketed_host_loses_its_brackets() {
+		for (host, dialed) in [
+			("[2001:db8::1]", "2001:db8::1"),
+			("::1", "::1"),
+			("rooms.example", "rooms.example"),
+			("[::1", "[::1"),
+		] {
+			assert_eq!(unbracketed(host), dialed, "{host}");
 		}
 	}
 	#[test]

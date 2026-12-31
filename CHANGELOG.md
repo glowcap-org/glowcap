@@ -210,6 +210,15 @@ Releases before 0.1.10 are in the
 
 - Publishing a Rooms room to linked servers through a shared session now takes only that room’s ordinary link. Before, a modified client holding a session link with **Operations** access could publish the room’s moderator link in its place.
 - A Rooms message with line breaks no longer disconnects the IRC clients in its room. The Rooms IRC server says each line as its own IRC message, and a message of more than 64 lines becomes a notice. In a bridged room, where you post to an IRC network yourself, Rooms asks you to remove the line breaks.
+- An IRC line in an encoding other than UTF-8 no longer drops the Rooms bridge or the connection of the member it reaches. Characters that can’t be read show as a replacement character.
+- Rooms session links, link previews and call setup work with a server at an IPv6 address.
+- A browser or session that stops answering no longer holds up a Rooms server. The server now waits ten seconds for each answer.
+- A Rooms spoiler that holds a line break or ends in a mention now hides its words. Before, it showed them.
+- Revoking a Rooms member ends the direct connections they were setting up. A direct connection that fails to set up is tried again.
+- A Rooms session can close after a direct conversation was refused or asked for twice. Before, it kept waiting.
+- Importing a Rooms session can be tried again after it fails, and dismissing two offers of shared history quickly removes both.
+- Pasting from a spreadsheet into the Rooms message box keeps the words. Before, only a picture of the cells was attached.
+- A Rooms web server lets 48 browsers in over iroh at once instead of 16. Its log, and the directory’s, now say when a [connection limit](apps/rooms/limitations.md#connections-to-one-server) is reached.
 - A Rooms web server that listens on both IPv4 and IPv6 recognizes an IPv4 proxy listed in `--http-trusted-proxies`. Before, every visitor behind it shared one connection allowance.
 - A Rooms message that repeats one long link many times no longer grows to megabytes when the page draws it. Past a limit, it shows as the text that was sent.
 - One other program failing to close its connection no longer stops the Rooms IRC server or the IRC bridge.

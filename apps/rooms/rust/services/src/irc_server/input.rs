@@ -1,6 +1,6 @@
 //! What a connected IRC client sends, one message at a time, and the probe
 //! that finds a client gone without closing its connection.
-use rooms_application::server::irc::protocol::{LineReader, Message};
+use rooms_application::server::irc::protocol::{LineReader, Message, read_line};
 use std::{collections::VecDeque, future::Future, time::Duration};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -34,8 +34,9 @@ impl<R: AsyncRead + Unpin> Input<R> {
 				self.framing.end().map_err(|e| e.to_string())?;
 				return Ok(None);
 			}
-			self.pending
-				.extend(self.framing.feed(&bytes[..size]).map_err(|e| e.to_string())?);
+			for line in self.framing.feed(&bytes[..size]).map_err(|e| e.to_string())? {
+				self.pending.push_back(read_line(&line).map_err(|e| e.to_string())?);
+			}
 		}
 	}
 	/// The next message from a client that may have gone without closing.

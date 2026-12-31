@@ -34,6 +34,7 @@ impl Notice {
 			Self::Partner(PartnerNotice::Ended(_)) => "a member session failed",
 			Self::Partner(PartnerNotice::TaskFailed(_)) => "a member session task failed",
 			Self::Partner(PartnerNotice::AcceptRefused(_)) => "accepting a connection failed",
+			Self::Partner(PartnerNotice::Crowded) => "a listener is full",
 			Self::Undelivered { .. } => "a notification could not be delivered",
 			Self::ReleaseFailed(_) => "could not release a capability",
 			Self::DeliveryFailed { what, .. } => what,
@@ -49,6 +50,7 @@ impl Notice {
 			Self::Partner(PartnerNotice::Ended(ended)) => ended.to_string(),
 			Self::Partner(PartnerNotice::TaskFailed(cause)) => cause.to_string(),
 			Self::Partner(PartnerNotice::AcceptRefused(cause)) => cause.to_string(),
+			Self::Partner(notice @ PartnerNotice::Crowded) => notice.to_string(),
 			Self::Undelivered { cause, .. }
 			| Self::ReleaseFailed(cause)
 			| Self::DeliveryFailed { cause, .. }

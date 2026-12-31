@@ -179,6 +179,29 @@ fn references_footnotes_spoilers_and_mentions_share_the_projection() {
 	assert!(!names(&Document::read("zoe@example.com"), "example"));
 }
 
+/// A spoiler hides its words whatever stands among them.
+#[test]
+fn a_spoiler_closes_past_a_mention_and_a_line_break() {
+	for source in [
+		"||it was @bob||",
+		"||@bob||",
+		"|| @bob ||",
+		"||@bob did\nthis||",
+		"||@bob and **that**||",
+	] {
+		let document = Document::read(source);
+		let [Node::Paragraph { children }] = document.blocks.as_slice() else {
+			panic!("{source}: {:?}", document.blocks);
+		};
+		assert!(
+			matches!(children.as_slice(), [Node::Spoiler { .. }]),
+			"{source}: {children:?}"
+		);
+	}
+	assert!(names(&Document::read("||it was @bob||"), "bob"));
+	assert!(names(&Document::read("@bob||away hi"), "bob||away"));
+}
+
 #[test]
 fn pathological_depth_degrades_to_exact_source() {
 	let source = "> ".repeat(MAX_DEPTH + 2) + "deep";

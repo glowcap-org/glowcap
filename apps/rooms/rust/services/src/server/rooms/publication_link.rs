@@ -40,9 +40,7 @@ pub(in crate::server) fn link_publication(
 			state.admit_work(connection, rooms_application::admission::Class::Read, 1)?;
 			let host = state.host.clone();
 			super::super::answer::later(&state, seat, creation::LINK_PUBLICATION, async move {
-				host.send(&entrance, LINK, &[])
-					.await
-					.map_err(super::super::answer::relayed_refusal)
+				super::super::answer::from_peer(host.send(&entrance, LINK, &[]).into_future()).await
 			})
 		}
 		Selected::Local(entrance) => {

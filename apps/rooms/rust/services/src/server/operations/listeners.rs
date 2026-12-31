@@ -11,7 +11,7 @@ use super::super::{
 use super::document::Store;
 use glowcap::Argument;
 use rooms_application::server::operations::listeners::{self, Ask, Environment, Refusal, Seats, Transport};
-use rooms_platform::serving::{self, CONNECTION_LIMIT, Listener, PartnerNotice, Retry, accept_ended};
+use rooms_platform::serving::{self, CONNECTION_LIMIT, Crowded, Listener, PartnerNotice, Retry, accept_ended};
 use std::rc::Rc;
 
 const LIST: &str = "list";
@@ -268,11 +268,15 @@ async fn admit(shared: Shared, listener: Rc<Listener>) {
 	};
 	let mut served = tokio::task::JoinSet::new();
 	let mut retry = Retry::default();
+	let mut crowded = Crowded::default();
 	loop {
 		tokio::select! {
 			accepted = listener.accept(), if served.len() < CONNECTION_LIMIT && retry.ready() => match accepted {
 				Ok(session) => {
 					served.spawn_local(super::super::peer::served(shared.clone(), session, report.clone()));
+					if crowded.reached(served.len()) {
+						report(Notice::Partner(PartnerNotice::Crowded));
+					}
 				}
 				Err(error) if accept_ended(&error) => break,
 				Err(error) => {

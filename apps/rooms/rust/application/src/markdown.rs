@@ -268,8 +268,15 @@ impl Projection<'_> {
 
 	fn children(&mut self, children: &[mdast::Node], depth: usize) -> Result<Vec<Node>, ()> {
 		let mut out = Vec::new();
+		if depth >= MAX_DEPTH && !children.is_empty() {
+			return Err(());
+		}
 		for child in children {
-			if let Some(node) = self.node(child, depth + 1)? {
+			// Words stand beside their siblings, so a spoiler can close past a
+			// mention, a line break, or other formatting.
+			if let mdast::Node::Text(words) = child {
+				out.extend(extensions(&words.value, &mut self.nodes)?);
+			} else if let Some(node) = self.node(child, depth + 1)? {
 				out.push(node);
 			}
 		}

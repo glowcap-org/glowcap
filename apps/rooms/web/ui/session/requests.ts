@@ -100,14 +100,11 @@ export class SessionRequests {
 	// The activity reader presents one cursor at a time. Keep its completed
 	// arrival through a retried write to the store, even after custody acquisition is settled.
 	#receivedArrival: string | null = null;
-	#importState: string | null = null;
-	#importing: Promise<void> | null = null;
 	constructor(session: ActionSession, link: LinkPort) {
 		this.#session = session;
 		this.#link = link;
 		this.#held = new HeldAcquisitions(session, link, (id, committed) => {
 			if (committed && id.startsWith("arrival:")) this.#receivedArrival = id;
-			if (id === "workspace-import" && this.#importing == null) this.#importState = null;
 		});
 	}
 	get diagnostics() {
@@ -390,31 +387,23 @@ export class SessionRequests {
 		}, { intent: JSON.stringify([original, replacement, imports]) });
 	}
 	importState(raw: string, presentation = false): Promise<void> {
-		// One gesture retains its original request after an uncertain reply.
+		// The held request keeps the file it was prepared from, so the same file
+		// joins or retries it, and another waits until it settles.
 		const id = "workspace-import";
-		if (this.#importState != null) {
-			if (this.#importState !== raw) {
-				return Promise.reject(
-					new LocalRefusal("import-in-progress"),
-				);
-			}
-			return this.#importing ?? this.recoverAcquisition(id);
-		}
-		this.#importState = raw;
-		return this.#importing = (async () => {
-			const snapshot = await this.#session.candidateBeforeSending();
-			await this.#held.acquire(
-				sessionNotices.importingSession,
-				id,
-				(workspace) =>
-					presentation
-						? workspace.preparePresentationImport(raw)
-						: workspace.prepareConfigurationImport(snapshot.revision, raw),
-			);
-		})().finally(() => {
-			this.#importing = null;
-			if (this.#held.held(id) == null) this.#importState = null;
-		});
+		const held = this.#held.held(id);
+		if (held != null && held.intent !== raw) return Promise.reject(new LocalRefusal("import-in-progress"));
+		return this.#held.acquire(
+			sessionNotices.importingSession,
+			id,
+			async (workspace) =>
+				presentation
+					? await workspace.preparePresentationImport(raw)
+					: await workspace.prepareConfigurationImport(
+						(await this.#session.candidateBeforeSending()).revision,
+						raw,
+					),
+			{ intent: raw },
+		);
 	}
 	/** Take an invitation up. Settles to the room it became. */
 	acceptInvitation(id: string): Promise<string> {

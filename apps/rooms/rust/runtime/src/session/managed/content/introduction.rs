@@ -138,14 +138,17 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	else {
 		return Err(refuse("incoming introduction requires a directory callback"));
 	};
-	let (name, nick) = record
+	let Some((name, nick)) = record
 		.intent
 		.directories
 		.as_slice()
 		.iter()
 		.find(|row| row.id == directory)
 		.and_then(|row| Some((row.name?, row.nickname().clone())))
-		.ok_or_else(|| refuse("directory registration has retired"))?;
+	else {
+		// The name this opening reached is gone, so there is nobody to open it.
+		return Ok(Argument::Void);
+	};
 	let witness = workspace::Introduction {
 		access,
 		name,
@@ -160,18 +163,10 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 				&& row.peer.text().as_str() == Some(peer)
 				&& row.introduction.as_ref() == Some(&witness)
 			{
-				if row.closed {
-					return Err(refuse("this exact direct conversation was closed"));
-				}
-				return Ok(row
-					.id
-					.text()
-					.as_str()
-					.ok_or_else(|| refuse("invalid direct identity"))?
-					.into());
+				return landed(&row.id);
 			}
 			// A row keeps the openings it took, so a replay of one a later
-			// opening replaced is refused, never landed over that one again.
+			// opening replaced changes nothing and never lands over that one.
 			if row.directory == directory
 				&& row.openings.as_slice().contains(&witness.opening)
 				&& row
@@ -179,7 +174,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 					.as_ref()
 					.is_some_and(|held| held.registration == witness.registration)
 			{
-				return Err(refuse("this direct opening already landed"));
+				return landed(&row.id);
 			}
 			if row.id == id {
 				return Err(refuse("direct identity already names another conversation"));
@@ -188,10 +183,10 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	}
 	// A fresh opening lands in the open row the shared plan names, so one
 	// registration holds one open row on this side too. That row keeps its id
-	// and adds this opening to the ones it took, which refuse their replays.
+	// and adds this opening to the ones it took, whose replays change nothing.
 	// With none open, it is a new row, which the view follows only when the
 	// selected closed row names these exact registrations, so a reused nickname
-	// cannot move the view. A closed row keeps its witness for replay refusal.
+	// cannot move the view. A closed row keeps its witness, so a replay cannot open it again.
 	let follows_selected = record.intent.conversations.as_slice().iter().any(|row| {
 		matches!(row, workspace::Conversation::Direct(row) if row.closed
 			&& record.intent.active.as_ref() == Some(&row.id)
@@ -215,11 +210,12 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		closed: false,
 		draft: Text::new("".into()).ok_or_else(|| refuse("invalid empty draft"))?,
 	};
-	let (landed, released) = workspace::receive_direct(&mut record.intent, row).map_err(|refusal| match refusal {
-		workspace::DirectRefusal::Full => refuse("direct conversation capacity is full"),
-		_ => refuse("invalid direct introduction"),
-	})?;
-	if follows_selected && landed == id {
+	let (taken, released) = match workspace::receive_direct(&mut record.intent, row) {
+		Ok(received) => received,
+		Err(workspace::DirectRefusal::Full) => return Ok(Argument::Boolean(false)),
+		Err(_) => return Err(refuse("invalid direct introduction")),
+	};
+	if follows_selected && taken == id {
 		record.intent.active = Some(id.clone());
 	}
 	for coordinate in released {
@@ -229,7 +225,12 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 			.ok_or_else(|| refuse("released direct custody is absent"))?;
 	}
 	records::replace(call, input, &mut record)?;
-	Ok(landed
+	landed(&taken)
+}
+/// The answer for an opening a row holds: the row's id. A replay answers it
+/// again and changes nothing, whether the row is open or closed.
+fn landed(row: &workspace::Id) -> Result<Argument> {
+	Ok(row
 		.text()
 		.as_str()
 		.ok_or_else(|| refuse("invalid direct identity"))?
