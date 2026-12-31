@@ -598,6 +598,9 @@ comparison on identifiers that differ at the first and last bytes.
 Only the next sequence can start a new operation before exhaustion.
 Eviction moves the floor and shifts the surviving receipt indices. Bend
 checks those rules. Zig checks the exact receipt for each retained sequence.
+The [mutation test](loam/access/mutation_test.zig) disconnects a caller at
+four points from submission to reply. Whether the first write reached the
+store or not, recovery and two retries together must leave one committed edit.
 [Retry laws](loam/access/retry_laws/LAWS.bend)
 
 ## Pressure histories

@@ -316,6 +316,12 @@ after the permission check and before the method runs. Call
 `mutation-sequence()` to get the next sequence, starting at one. Everyone
 holding the endpoint shares that sequence and must coordinate new requests.
 
+Save the sequence and the request together before you send it. If the
+connection drops before the reply arrives, reconnect to the same endpoint
+and retry the same request with the **original sequence**. A fresh sequence
+asks the endpoint to do the work again. If the receipt has expired, check
+the application’s records before deciding whether to issue another request.
+
 The endpoint keeps <!-- value ../../src/loam/access/records/retry_window.zig capacity -->8<!-- /value --> edit receipts, apart from its sharing receipts. Each
 receipt records the method, the arguments, any dependent target, and the
 first committed result. Capabilities in it are saved as strong edges. A

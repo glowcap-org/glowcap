@@ -101,6 +101,12 @@ pub const Worker = struct {
         result: ?Carried = null,
         completed: bool = false,
 
+        /// Executors that take requests directly own admission and retirement.
+        /// Use `Worker.next` when the worker owns the slot pool.
+        pub fn init(attachment: *const Attachment, request: Request) Slot {
+            return .{ .origin = @intFromPtr(attachment), .request = request };
+        }
+
         pub fn active(self: *const Slot) bool {
             return self.origin != 0;
         }
@@ -156,7 +162,7 @@ pub const Worker = struct {
             .write => |value| .{ .write = value },
             .lookup => |value| .{ .lookup = value },
         } else return null;
-        slot.* = .{ .origin = @intFromPtr(attachment), .request = request };
+        slot.* = .init(attachment, request);
         self.recovering = recovery;
         self.active += 1;
         if (request != .write) self.reading += 1;

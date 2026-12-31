@@ -64,11 +64,11 @@ pub const Pool = struct {
             if (!slot.busy) break slot;
         } else return error.ExecutorFull;
         slot.db = workload.db;
-        slot.work = .{ .active = true, .request = switch (work) {
+        slot.work = .init(workload.attachment, switch (work) {
             .read => |request| .{ .read = request },
             .lookup => |request| .{ .lookup = request },
             .write => |batch| .{ .write = batch },
-        } };
+        });
         slot.collection = collection;
         slot.gate = gate;
         slot.completed.reset();

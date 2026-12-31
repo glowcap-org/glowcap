@@ -303,17 +303,17 @@ export async function run(managed: Runtime): Promise<void> {
 		ok("Host close joins in-flight session writes");
 	}
 
-	// FLUSH runs inside the Host action drain, where failing the drain itself
-	// would misattribute one connection's byte-channel fault to every session on
-	// that Host. The Session retains the exact first fault and reports it through
-	// its user-visible operation and both terminal boundaries instead.
+	// A tell can finish before its bytes leave. Hold the write until the
+	// caller has seen admission, then check the failure on this session.
 	{
 		const listener = await listenLoopback();
 		const designator = tcp.addressDesignator("127.0.0.1", listener.port);
 		const serverHost = new Host();
 		const host = new Host();
 		const firstFailure = new Error("injected exact FLUSH failure");
-		let failClientWrites = false;
+		let holdWrite = false;
+		const writeStarted = Promise.withResolvers<void>();
+		const finishWrite = Promise.withResolvers<void>();
 		const { promise: closeBarrier, resolve: closeBarrierRelease } = Promise.withResolvers<void>();
 		const accepting = (async () =>
 			Session.establishAccepted(serverHost, {
@@ -329,7 +329,14 @@ export async function run(managed: Runtime): Promise<void> {
 			bareLocator("tcp", designator),
 			{
 				read: () => clientChannel.read(),
-				write: (data) => failClientWrites ? Promise.reject(firstFailure) : clientChannel.write(data),
+				async write(data) {
+					if (!holdWrite) return clientChannel.write(data);
+					// A fetch can still be writing a release. Cut the stream
+					// inside a frame whether this write is its prefix or body.
+					await clientChannel.write(data.subarray(0, 1));
+					writeStarted.resolve();
+					return finishWrite.promise;
+				},
 				close: () => {
 					clientChannel.close();
 					return closeBarrier;
@@ -340,21 +347,24 @@ export async function run(managed: Runtime): Promise<void> {
 		);
 		const [serverSession, session] = await Promise.all([accepting, dialing]);
 		serverSession.publish("svc", () => new Sym("alive"));
-		const servingServer = serverSession.serve();
+		const servingServer = serverSession.serve().catch((error: unknown) => error);
 		const clientOutcome = session.serve().then(
 			() => ({ error: null }),
 			(error) => ({ error }),
 		);
 		const svc = await session.fetch("svc");
-		failClientWrites = true;
-		const tellOutcome = session.tell(svc, "ping", []).then(
-			() => ({ error: null }),
-			(error) => ({ error }),
+		holdWrite = true;
+		await within(
+			Promise.all([session.tell(svc, "ping", []), writeStarted.promise]),
+			2_000,
+			"tell queueing while a write is held",
 		);
+		finishWrite.reject(firstFailure);
 		const served = await within(clientOutcome, 2_000, "failed FLUSH retiring serve");
 		assert(served.error === firstFailure, "serve lost the exact FLUSH failure");
-		const told = await tellOutcome;
-		assert(told.error === firstFailure, "tell lost the exact FLUSH failure");
+		const [told, sent] = await Promise.allSettled([session.tell(svc, "ping"), session.send(svc, "ping")]);
+		assert(told.status === "rejected" && told.reason === firstFailure, "a later tell lost the exact FLUSH failure");
+		assert(sent.status === "rejected" && sent.reason === firstFailure, "a later send lost the exact FLUSH failure");
 		let closeSettled = false;
 		const closeOutcome = session.close().then(
 			() => ({ error: null }),
@@ -365,10 +375,14 @@ export async function run(managed: Runtime): Promise<void> {
 		closeBarrierRelease();
 		const { error: closeFailure } = await closeOutcome;
 		assert(closeFailure === firstFailure, "close lost the exact FLUSH failure");
-		await servingServer;
+		const cut = await within(servingServer, 2_000, "the partner observing the cut frame");
+		assert(
+			cut instanceof GlowcapError && cut.abort?.errorName === "TruncatedFrame",
+			"the partner lost the cut frame",
+		);
 		listener.close();
 		await Promise.all([host.close(), serverHost.close()]);
-		ok("Session tell, serve, and close retain the exact first FLUSH failure");
+		ok("Session retains a failed write after queueing a tell, and the partner reports the cut frame");
 	}
 
 	// Host-wide close is also a physical transport barrier. A channel refusal has
