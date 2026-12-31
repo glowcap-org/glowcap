@@ -638,7 +638,7 @@ The server therefore enforces limits:
 | `web/vite.config.ts`, `web/compiler.json` | The bundler and development server, and the compiler run that makes the release page |
 | `web/dev/dev.ts`, `web/dev/bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
-| `lib/` | The shapes that cross the wire or storage, for every TypeScript program |
+| `lib/` | The shapes that cross the wire or storage, and the limits and rules on them |
 | `lib/generated/` | The tables generated from Rust and Zig, never edited by hand |
 | `lib/peer/` | The code of a Deno program that joins a room itself, which the page never imports |
 | `lib/text/` | Every sentence the page shows a reader |

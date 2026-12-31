@@ -17,7 +17,7 @@ import type { Behavior, Host, Ref } from "@glowcap/runtime";
 import { MAX_DM_INBOXES } from "../generated/application_data.ts";
 import { nickRefusal } from "../limits.ts";
 import { isRegistrationId } from "../directory_publications.ts";
-import type { Directory } from "./room/client.ts";
+import type { Directory } from "./directory.ts";
 
 /** Creates and offers direct-message inboxes for live registrations. */
 interface InboxOfferer {

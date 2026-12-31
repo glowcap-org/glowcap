@@ -12,7 +12,7 @@
 
 import type { Host, Ref } from "@glowcap/runtime";
 import { inboxPublisher } from "../lib/peer/dm_inbox.ts";
-import type { Directory } from "../lib/peer/room/client.ts";
+import type { Directory } from "../lib/peer/directory.ts";
 import { MAX_DM_INBOXES } from "../lib/generated/application_data.ts";
 import { registrationId } from "./support/registration.ts";
 import { assert } from "./assert.ts";

@@ -28,11 +28,10 @@ import {
 	readLineBytes,
 	readListed,
 	readPresence,
-	readRoomEvent,
 	readRoomFacts,
 	readSubject,
-} from "../../lib/peer/room/client.ts";
-import { parseDirectoryWatchSnapshot, parseRooms } from "../../lib/directory_publications.ts";
+} from "../../lib/room/message.ts";
+import { parseDirectoryWatchSnapshot, parseRooms, readRoomEvent } from "../../lib/directory_publications.ts";
 import { assertEquals } from "../assert.ts";
 import { registrationId } from "../support/registration.ts";
 

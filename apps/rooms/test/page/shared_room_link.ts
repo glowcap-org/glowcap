@@ -5,7 +5,8 @@
 // membership. Every attached view receives the resulting conversation.
 
 import type { Page } from "playwright";
-import { Directory, Room } from "../../lib/peer/room/client.ts";
+import { Directory } from "../../lib/peer/directory.ts";
+import { Room } from "../../lib/peer/room/client.ts";
 import { fail } from "../support/fail.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 

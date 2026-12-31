@@ -2,7 +2,10 @@
 import type { Behavior } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
 import { Reachability } from "@glowcap/iroh";
-import { DirectMessage, Directory, type Message, Room } from "../../lib/peer/room/client.ts";
+import { DirectMessage } from "../../lib/peer/direct_message.ts";
+import { Directory } from "../../lib/peer/directory.ts";
+import type { Message } from "../../lib/room/message.ts";
+import { Room } from "../../lib/peer/room/client.ts";
 import { inboxPublisher } from "../../lib/peer/dm_inbox.ts";
 import { DM } from "../../lib/protocol.ts";
 import { dial, roomsHost } from "../../lib/peer/locator.ts";

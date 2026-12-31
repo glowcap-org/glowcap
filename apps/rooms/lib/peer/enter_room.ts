@@ -10,7 +10,7 @@
 // This leniency lives here, in the app layer, on top of the strict
 // `Directory`, and never inside it.
 
-import type { Directory } from "./room/client.ts";
+import type { Directory } from "./directory.ts";
 import { type Ref, VowBroken } from "@glowcap/runtime";
 import { NO_ROOM_MANAGERS, NO_SUCH_ROOM, ROOM_EXISTS, RoomsError, roomsErrorIn } from "../error_codes.ts";
 

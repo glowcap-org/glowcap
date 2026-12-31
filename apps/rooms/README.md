@@ -146,7 +146,7 @@ core in one module, so both behave the same way.
 | [`web/ui/`](web/ui/) | The browser page |
 | [`web/dev/`](web/dev/) | The program behind `zig build rooms-dev`, which starts the server, the page and the test bots |
 | [`web/deploy/`](web/deploy/) | The Compose template and Linux image recipe used by the CLI deployment |
-| [`lib/`](lib/) | The shapes and words more than one TypeScript program reads |
+| [`lib/`](lib/) | The wire and storage shapes, limits and words the page is built on, shared with the TypeScript clients and tests |
 | [`lib/peer/`](lib/peer/) | The code of a Deno program that joins a room itself: the terminal client, the demos, and the tests |
 | [`clients/`](clients/) | One terminal client per language, each beside its generated protocol table |
 | [`irc/`](irc/) | The IRC guide, and the line grammar the TypeScript tests read |

@@ -78,6 +78,8 @@ pub const signature_arm_reads: []const Ban = &.{
 /// whole process graph into every consumer (a server import in a module the
 /// page touches rides into the browser bundle). Demo orchestration that
 /// needs the server belongs in `apps/rooms/demos/`.
+/// Each needle is the tail of a relative path, so it catches every depth and
+/// a dynamic import as well as a static one.
 pub const rooms_lib_layer: []const Ban = &.{
     .{
         .where = .{ .tree = .{
@@ -85,7 +87,7 @@ pub const rooms_lib_layer: []const Ban = &.{
             .suffixes = &.{".ts"},
         } },
         .kind = .forbid,
-        .needles = &.{ "from \"../server/", "from \"../web/", "from \"../demos/" },
+        .needles = &.{ "../server/", "../web/", "../demos/" },
         .check = "rooms-lib-layer",
         .why = "apps/rooms/lib is the shared contract every rooms consumer imports; it imports no server, web, or demo module",
     },
@@ -96,7 +98,7 @@ pub const rooms_lib_layer: []const Ban = &.{
             .skip_dirs = &.{"peer"},
         } },
         .kind = .forbid,
-        .needles = &.{ "from \"./peer/", "from \"../peer/" },
+        .needles = &.{"./peer/"},
         .check = "rooms-lib-peer",
         .why = "apps/rooms/lib/peer holds live references for a Deno peer; the shapes beside it are read by programs that hold none",
     },

@@ -38,7 +38,7 @@ import type { ServerEndpoint } from "../test/support/installed_server.ts";
 import { dial } from "../lib/peer/locator.ts";
 import { DIRECTORY, DM, INTRODUCE, NOTIFY, REGISTER } from "../lib/protocol.ts";
 import { inboxPublisher } from "../lib/peer/dm_inbox.ts";
-import { Directory } from "../lib/peer/room/client.ts";
+import { Directory } from "../lib/peer/directory.ts";
 import type { RoomsRuntime } from "../lib/peer/locator.ts";
 
 /** A member's accepted direct connections. */

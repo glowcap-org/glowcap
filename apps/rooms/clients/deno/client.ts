@@ -25,7 +25,8 @@
 // one OCapN wire. The room cannot tell which language a member is written in.
 
 import type { Ref } from "@glowcap/runtime";
-import { Directory, readPresence } from "../../lib/peer/room/client.ts";
+import { Directory } from "../../lib/peer/directory.ts";
+import { readPresence } from "../../lib/room/message.ts";
 import { readMembershipAnswer } from "../../lib/peer/room/membership.ts";
 import { releaseUnclaimedCapabilityArguments } from "../../lib/peer/argument_custody.ts";
 import { enterOrOpen } from "../../lib/peer/enter_room.ts";

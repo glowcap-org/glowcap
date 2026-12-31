@@ -31,30 +31,6 @@ import { settleCapabilityCleanup } from "../capability_cleanup.ts";
 import { roomInboxBehavior } from "./inbox.ts";
 import { answerWithin } from "../deadline.ts";
 import { REQUEST_TIMEOUT_MS } from "../../generated/application_data.ts";
-
-// The client's public names are reachable through this module.
-export { Directory } from "../directory.ts";
-export { readRoomEvent, type RoomEvent, type RoomInfo, type RoomPage } from "../../directory_publications.ts";
-export { DirectMessage } from "../direct_message.ts";
-export { DirectoryPeering, type DurableRoom, RoomPublication } from "../peering.ts";
-export { PostedLine } from "../posted_line.ts";
-export { RoomManager } from "./manager.ts";
-export {
-	type Message,
-	readCarries,
-	readLineBytes,
-	readLineChange,
-	readLineId,
-	readListed,
-	readPresence,
-	readRoomFacts,
-	readSubject,
-	type RoomCarries,
-	type RoomFacts,
-	roomRecordAt,
-} from "../../room/message.ts";
-export { isSubjectEmpty, type Subject, subject, subjectRefusal, SubjectSchema } from "../../room/subject.ts";
-
 import { ask, askWithCapabilities } from "../ask.ts";
 import { PostedLine, postedLineResult } from "../posted_line.ts";
 import type { Message } from "../../room/message.ts";
