@@ -51,7 +51,8 @@ test "fuzz: pressure distinguishes output retained throughout a wait from a refi
         seeds.seed(&.{0}), seeds.seed(&.{1}), seeds.seed(&.{2}),
         seeds.seed(&.{3}), seeds.seed(&.{4}), seeds.seed(&.{ 0, 255, 255 }),
         // Repeat with the other reader waiting as the sampled prefix drains.
-        seeds.seed(&.{5}), seeds.seed(&.{6}), seeds.seed(&.{7}), seeds.seed(&.{8}), seeds.seed(&.{9}),
+        seeds.seed(&.{5}), seeds.seed(&.{6}), seeds.seed(&.{7}),
+        seeds.seed(&.{8}), seeds.seed(&.{9}),
     };
     try std.testing.fuzz({}, @import("selection.zig").run, .{ .corpus = (cases ++ selection_regression_seeds)[0..] });
 }
