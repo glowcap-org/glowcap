@@ -31,12 +31,13 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// context installed around chosen calls misses the others. A pop that fails
 /// ends the drain with that pop's code and last error, exactly as
 /// `glowcap_host_next_action` reports them. Actions handed to hooks before it
-/// stay handled. A hook that refuses ends the drain with its own code, and the
-/// next drain hands out that action first. Neither failure is a session's, and
+/// stay handled. A hook that refuses ends the drain with its own code. Its
+/// action goes first on retry unless a final pressure drain needs to put
+/// relief before a dial. Neither failure is a session's, and
 /// the drain is retried by the rule `glowcap_host_next_action` states. A hook
-/// may call the verbs its action needs. The drain still reads the Host after a
-/// hook returns, so `glowcap_host_release` and a second drain are refused
-/// inside one.
+/// may call the verbs its action needs. A call to `glowcap_host_next_action`,
+/// `glowcap_host_pump_drain`, or `glowcap_host_release` on the same Host
+/// returns a refusal inside a hook.
 pub fn glowcap_host_pump_drain(
     host: ?*GlowcapHost,
     hooks: ?*const GlowcapHostPumpHooks,
@@ -50,13 +51,14 @@ pub fn glowcap_host_pump_drain(
     };
     if (!instance.embedderOwnsDrive(inst, "pump_drain")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     inst.core.claimOwner() catch |err| return host_error.errToCode(err);
-    if (inst.draining) {
+    if (inst.pump_phase != .idle) {
         shared.setLastError("host: pump_drain refused inside one of its own hooks", .{});
         return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
     }
-    inst.draining = true;
-    defer inst.draining = false;
+    inst.pump_phase = .draining;
+    defer inst.pump_phase = .idle;
     const Exec = struct {
+        inst: *instance.Instance,
         hooks: ?*const GlowcapHostPumpHooks,
         err: i32 = GLOWCAP_OK,
 
@@ -64,12 +66,12 @@ pub fn glowcap_host_pump_drain(
             const hooks_ptr = self.hooks orelse return false;
             const cb = arm orelse return false;
             var progressed: u32 = 0;
+            self.inst.pump_phase = .in_hook;
+            defer self.inst.pump_phase = .draining;
             const rc = cb(hooks_ptr.ctx, h, action, &progressed);
             if (rc != GLOWCAP_OK) {
-                // A non-OK arm is a transactional refusal: it must have
-                // published no external effect. Keep this exact borrowed pop
-                // first for the next drain rather than losing it or appending
-                // it behind younger actions.
+                // A non-OK arm published no external effect. Restore
+                // the action before returning the hook's error.
                 self.err = if (c.retryBorrowedAction(h)) rc else GLOWCAP_ERR_INTERNAL;
                 return error.ArmFailed;
             }
@@ -94,7 +96,7 @@ pub fn glowcap_host_pump_drain(
             self.err = code;
         }
     };
-    var exec = Exec{ .hooks = hooks };
+    var exec = Exec{ .inst = inst, .hooks = hooks };
     const result = embedder_pump.drainHost(c, shared, host, &exec) catch {
         if (exec.err != GLOWCAP_OK) return exec.err;
         // Every other refusal recorded its code, so the action's kind had no arm.

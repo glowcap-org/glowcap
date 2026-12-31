@@ -922,7 +922,8 @@ int32_t glowcap_host_session_take_outbound(GlowcapHostSession *session, GlowcapM
    (borrow the exact pending view with glowcap_host_pending_dial).
    A SETTLE's value and a FAIL's message are host-owned until the NEXT
    glowcap_host_next_action call, which frees them. See the one loop
-   rule in the header preamble. Refused inside a callback.
+   rule in the header preamble. On the same Host, a callback or a pump hook
+   receives GLOWCAP_ERR_INVALID_ARGUMENT from this call.
 
    A call that runs out of memory returns GLOWCAP_ERR_INTERNAL before it hands
    out an action. No action or authority is lost. The failure is the Host's and
@@ -962,11 +963,12 @@ int32_t glowcap_host_next_action(GlowcapHost *host, GlowcapHostAction *out_actio
    its Host as glowcap_host_next_action describes, never from this call. A pop
    that fails ends the drain with the code and last error glowcap_host_next_action
    reports, and the actions already handed to hooks stay handled. A hook that
-   refuses ends it with the hook's own code, and the next drain hands out that
-   action first. No action is lost either way and neither failure is a session's,
+   refuses ends it with the hook's own code. Its action goes first on retry,
+   except that a final memory pressure drain puts relief ahead of a refused
+   DIAL. No action is lost either way and neither failure is a session's,
    so drain again. glowcap_host_next_action states when, and what bounds the
-   retry. The drain reads the host after a hook returns, so glowcap_host_release
-   and a second drain are refused inside a hook. See GlowcapHostPumpHooks. */
+   retry. Inside a hook, the same Host refuses glowcap_host_next_action,
+   glowcap_host_pump_drain, and glowcap_host_release. See GlowcapHostPumpHooks. */
 int32_t glowcap_host_pump_drain(GlowcapHost *host, const GlowcapHostPumpHooks *hooks, uint32_t *out_acted, uint32_t *out_yielded);
 /* Report a DIAL attempt's success with a session driven open over its route.
    If glowcap_host_session_open_pending_dial associated a session with this route,

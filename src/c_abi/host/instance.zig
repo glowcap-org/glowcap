@@ -60,10 +60,10 @@ pub const Instance = struct {
     drive_owner: DriveOwner = .embedder,
     /// Companion attachments borrow this Host until their successful release.
     attachment_borrows: usize = 0,
-    /// True while `glowcap_host_pump_drain` runs. Its hooks run outside the
-    /// callback latch, so this is what refuses a release or a second drain
-    /// from inside one while the outer drain still reads the Host.
-    draining: bool = false,
+    /// The pump drives the pull queue, then lends one action to a hook.
+    /// The hook runs outside the core callback latch and keeps that borrow
+    /// until it returns.
+    pump_phase: enum { idle, draining, in_hook } = .idle,
     /// The C trace callback (`glowcap_host_set_trace`), bridged onto the
     /// core's sink. Null when tracing is off.
     trace_cb: ?c.GlowcapTraceCallback = null,

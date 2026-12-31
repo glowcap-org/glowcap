@@ -91,7 +91,7 @@ pub fn release(host: ?*c.GlowcapHost) i32 {
         return shared.ReleaseResult.retained(shared.GLOWCAP_ERR_INVALID_ARGUMENT).raw();
     }
     inst.core.checkReleaseOwnershipTransfer() catch |err| return shared.ReleaseResult.retained(host_error.errToCode(err)).raw();
-    if (inst.draining) {
+    if (inst.pump_phase != .idle) {
         shared.setLastError("host: release refused inside a pump_drain hook", .{});
         return shared.ReleaseResult.retained(shared.GLOWCAP_ERR_INVALID_ARGUMENT).raw();
     }

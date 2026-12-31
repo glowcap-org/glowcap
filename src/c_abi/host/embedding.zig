@@ -69,7 +69,7 @@ pub const valueProjectionBound = marshal.valueProjectionBound;
 pub fn claimForDriver(handle: ?*c.GlowcapHost) ClaimError!?DriverClaim {
     const inst = instance.instanceFrom(handle) orelse return null;
     if (inst.drive_owner != .embedder) return error.HostAlreadyOwned;
-    if (inst.draining) return error.HostDraining;
+    if (inst.pump_phase != .idle) return error.HostDraining;
     if (inst.diagnostics == null) return error.HostRequiresContext;
     try inst.core.checkRuntimeAdoption();
     inst.drive_owner = .driver;
