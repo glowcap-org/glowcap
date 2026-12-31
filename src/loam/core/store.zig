@@ -44,9 +44,7 @@ pub const Store = struct {
     /// refused for room. Whoever schedules collection for this store reads
     /// it, whichever attachment made the write.
     refused_for_room: u64 = 0,
-    // A storage worker may resize while the Host owns the schedule. No
-    // data travels with the wake. The engine checks capacity on every try.
-    capacity_changed: std.atomic.Value(bool) = .init(false),
+    capacity_changed: bool = false,
     /// The engine's last answer to a write said the store is near its soft
     /// limit: a commit reported it, or the write was refused for room.
     near_full: bool = false,
@@ -464,7 +462,7 @@ pub const Store = struct {
     /// After a successful resize or observed increase in room, a blocked
     /// collector may try one more step on the next drive.
     pub fn capacityChanged(self: *Store) void {
-        self.capacity_changed.store(true, .monotonic);
+        self.capacity_changed = true;
     }
 
     /// What a collection schedule reads.
@@ -474,7 +472,7 @@ pub const Store = struct {
             .revision = self.metadata.revision,
             .record_bytes = self.metadata.record_bytes,
             .refused_for_room = self.refused_for_room,
-            .capacity_changed = self.capacity_changed.load(.monotonic),
+            .capacity_changed = self.capacity_changed,
             .near_full = self.near_full,
             .could_orphan = self.could_orphan,
             .running = phase != .idle,
@@ -553,7 +551,7 @@ pub const Store = struct {
         };
         // Spend the wake before dispatch. New room reported while the
         // worker runs must survive even if this attempt fails.
-        self.capacity_changed.store(false, .monotonic);
+        self.capacity_changed = false;
         self.collection_work = .{
             .roots = if (work.tracking and (self.metadata.collection.phase == .idle or self.metadata.collection.tracing())) work.roots.items else &.{},
             .work_limit = work_limit,

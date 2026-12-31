@@ -89,6 +89,15 @@ pub const Attachment = struct {
         store.attachments += 1;
         return owner;
     }
+    /// Coalesce reports up to the Host's next scheduling decision. A
+    /// report after the clear remains pending for the following turn.
+    pub fn observeCapacity(self: *Attachment) !void {
+        if (!self.store.capacity_pending.load(.monotonic)) return;
+        try self.host_borrow.core().claimOwner();
+        self.store.capacity_pending.store(false, .monotonic);
+        self.store.value.capacityChanged();
+    }
+
     /// Refuses with nothing changed, or releases everything. Every owner this
     /// frees answers before `value.destroy`, the commit point, so the
     /// teardown after it has no refusal left.
