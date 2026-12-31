@@ -36,7 +36,7 @@ import { useRoomsState } from "../state/use_state.ts";
 import { roomAddress } from "../state/route_address.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
-import { standingParts } from "../rooms/standing_parts.ts";
+import { standingParts } from "../behavior/make_room.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { useAskedAction } from "../behavior/late_refusal.ts";

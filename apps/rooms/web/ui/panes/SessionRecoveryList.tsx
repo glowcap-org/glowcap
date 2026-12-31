@@ -11,7 +11,7 @@ import { Confirm } from "../controls/Confirm.tsx";
 import { Tick, TickAll, TickBar, TickName } from "../controls/TickBar.tsx";
 import { useSession } from "../session/context.tsx";
 import type { OpenChange } from "../session/changes/open_changes.ts";
-import { isRetainedCommandIntent } from "../session/rooms/admission.ts";
+import { isRetainedCommandIntent } from "../session/changes/command_admission.ts";
 import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { sentLineShown } from "../state/all.ts";
 import { recoveryFinish, recoveryLetGoAsk, recoveryStatus } from "../../../lib/text/recovery.ts";

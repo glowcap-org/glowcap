@@ -7,7 +7,7 @@ import { completeResult } from "../../web/ui/session/changes/completion.ts";
 import { type SessionOperation } from "../../web/ui/session/changes/operation.ts";
 import { ResultRecipe } from "../../web/ui/session/changes/result_recipe.ts";
 import type { SessionHistory } from "../../web/ui/session/lines/history.ts";
-const { createSessionActs } = await import("../../web/ui/session/session_acts.ts");
+const { createSessionActs } = await import("../../web/ui/session/create_session_acts.ts");
 const { presentationFiles } = await import("../../web/ui/session/lines/files.ts");
 const state = await import("../../web/ui/state/all.ts");
 

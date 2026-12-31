@@ -6,7 +6,7 @@ import { NO_SERVER, roomsErrorIn } from "../../../lib/error_codes.ts";
 import type { RoomsTab } from "./tab.ts";
 import type { RoomsSession } from "./session.ts";
 import type { SessionActs } from "./acts.ts";
-import { membershipStatus } from "./rooms/membership_status.ts";
+import { supervisionReport } from "./supervision_report.ts";
 import { relayAway, type RoomsStore } from "../state/store.ts";
 import { probeOutcome } from "../server/server_probe.ts";
 
@@ -54,7 +54,7 @@ export async function startLocalRooms(
 	let locator: string | null = null;
 	try {
 		locator = await session.application.startRooms(
-			membershipStatus(tab.store, report, (id, error) => session.requests.registrationReported(id, error)),
+			supervisionReport(tab.store, report, (id, error) => session.requests.registrationReported(id, error)),
 		);
 	} catch (error) {
 		// Relay-only messages keep this browser's address off WebRTC, so a page

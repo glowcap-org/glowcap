@@ -25,7 +25,7 @@ import {
 	MAX_CONFLICT_REPREPARATIONS,
 	OperationsAcquisitionRefused,
 } from "./changes/acquisition.ts";
-import { retainedIntentConversation } from "./rooms/admission.ts";
+import { retainedIntentConversation } from "./changes/command_admission.ts";
 import { CompletedLine } from "./lines/completed_line.ts";
 import { stageRoomLink } from "./rooms/room_link.ts";
 import { stageArrival } from "./rooms/arrival.ts";

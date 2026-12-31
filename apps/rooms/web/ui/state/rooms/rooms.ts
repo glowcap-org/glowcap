@@ -64,7 +64,7 @@ export function roomWay(place: RoomPlace): RoomWay | null {
 
 /** Whether `conv`'s join was refused because its invitation was spent, so
  * only a new invitation or link can bring it back. The membership report
- * marks it so (`membershipStatus`). */
+ * marks it so (`supervisionReport`). */
 export function roomInvitationEnded(conv: RoomConv): boolean {
 	return joinRefusal(conv) === INVITATION_ENDED;
 }

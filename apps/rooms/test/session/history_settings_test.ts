@@ -10,7 +10,7 @@ import { HistorySettings, standingReply } from "../../web/ui/settings/History.ts
 import { SessionSettings } from "../../web/ui/settings/Session.tsx";
 import { SessionActsProvider } from "../../web/ui/session/acts.ts";
 import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
-import { createAppActs } from "../../web/ui/app/app_acts.ts";
+import { createAppActs } from "../../web/ui/app/create_app_acts.ts";
 import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";

@@ -66,7 +66,7 @@ export function useDirectAttempt(conv: Conv | null): DirectAttempt {
 			if (row?.type !== "dm" || line == null || line.attempt?.busy) return;
 			const pending = { busy: true, why: "" };
 			// A retried opening stays busy until the membership report changes,
-			// which clears the press (`membershipStatus`).
+			// which clears the press (`supervisionReport`).
 			const retried = line.state === "uncertain";
 			put(store, { ...row, line: { ...line, attempt: pending } });
 			void actionRefusal(() => acts.recoverDm(key)).then((why) => {

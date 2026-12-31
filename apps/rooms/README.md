@@ -142,12 +142,16 @@ core in one module, so both behave the same way.
 | Path | Owns |
 | --- | --- |
 | [`rust/`](rust/) | The application crates, the services, and the browser Wasm adapter |
+| [`rust/product/src/bin/rooms-bot/`](rust/product/src/bin/rooms-bot/) | The Rooms bot, which runs a coding agent as a member of a room |
 | [`web/ui/`](web/ui/) | The browser page |
+| [`web/dev/`](web/dev/) | The program behind `zig build rooms-dev`, which starts the server, the page and the test bots |
 | [`web/deploy/`](web/deploy/) | The Compose template and Linux image recipe used by the CLI deployment |
 | [`lib/`](lib/) | The Rooms protocol as TypeScript, read by the browser page, the Deno client, the demos, and the tests |
 | [`clients/`](clients/) | One terminal client per language, each beside its generated protocol table |
 | [`irc/`](irc/) | The IRC guide, and the line grammar the TypeScript tests read |
 | [`demos/`](demos/), [`test/`](test/) | The scripted scenarios and the checks |
+| [`tools/build/rooms/`](../../tools/build/rooms/) | The `zig build rooms-*` steps |
+| [`docs/rooms/`](../../docs/rooms/) | How sessions, joining and bots work |
 
 The Rooms protocol is a set of
 [OCapN](https://glowcap.org/concepts/) objects. Clients start by fetching

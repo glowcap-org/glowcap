@@ -253,7 +253,7 @@ for (
 		const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 		const { IssueReply } = await import("../../web/ui/settings/SessionIssue.tsx");
 		const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
-		const { createAppActs } = await import("../../web/ui/app/app_acts.ts");
+		const { createAppActs } = await import("../../web/ui/app/create_app_acts.ts");
 		const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 		const session = viewer({});
 		const app = createAppActs(

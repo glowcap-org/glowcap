@@ -1,9 +1,9 @@
 // Supervisor reports are snapshots. Only a new failure is a journal event.
-import { dirId } from "../../rust/directory_id.ts";
-import * as state from "../../state/all.ts";
-import type { RoomsStore } from "../../state/store.ts";
-import { joinStop, roomIssue } from "../../state/chat/conversation.ts";
-import { sessionNotices as text } from "../../../../lib/text/session_notices.ts";
+import { dirId } from "../rust/directory_id.ts";
+import * as state from "../state/all.ts";
+import type { RoomsStore } from "../state/store.ts";
+import { joinStop, roomIssue } from "../state/chat/conversation.ts";
+import { sessionNotices as text } from "../../../lib/text/session_notices.ts";
 import {
 	type ActionRefusal,
 	admissionRefusal,
@@ -11,16 +11,16 @@ import {
 	joinRefusalKeys,
 	remaining,
 	rememberJoinRefusal,
-} from "../../state/joining/admission_feedback.ts";
-import { projectedError, roomsErrorIn } from "../../../../lib/error_codes.ts";
-import { DIRECT_UNCERTAIN } from "../../../../lib/failure_data.ts";
-import { refusedName } from "../../state/rooms/refused_name.ts";
-import { failureSaid, refusalText } from "../../../../lib/text/failure.ts";
+} from "../state/joining/admission_feedback.ts";
+import { projectedError, roomsErrorIn } from "../../../lib/error_codes.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { refusedName } from "../state/rooms/refused_name.ts";
+import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
 
 /** `stands` says no wait clears the failure: the session tries again only once
  * something it names changes, or when it is asked to. */
 type Failure = { target: { kind: string; id: string }; reason: string; stands?: boolean; failure?: unknown };
-type MembershipStatus = { failures?: readonly Failure[]; sourceFailure?: string };
+type SupervisionReport = { failures?: readonly Failure[]; sourceFailure?: string };
 
 /** Whether two refusals are one wait, which another room can be shown under. */
 const same = (one: ActionRefusal | undefined, other: ActionRefusal | undefined) =>
@@ -37,11 +37,11 @@ function destination(store: RoomsStore, target: Failure["target"]): ActionRefusa
  * Membership limits bound its entries. Each next report replaces it. Retaining
  * this record prevents unrelated workspace wakes from filling the journal
  * with unchanged failures. Clearing a failure allows a later recurrence. */
-export function membershipStatus(
+export function supervisionReport(
 	store: RoomsStore,
 	report: (source: string, error: unknown) => void,
 	registration: (directory: string, error?: unknown) => void = () => {},
-): (status: MembershipStatus) => void {
+): (status: SupervisionReport) => void {
 	let previous = new Map<string, string>();
 	let feedback = new Map<string, ActionRefusal>();
 	let sourceFailure: string | undefined;

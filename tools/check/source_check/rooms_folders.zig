@@ -24,6 +24,7 @@ const layers = [_]Layer{
     .{ .names = &.{"main.tsx"}, .is = "starts the page" },
     .{ .names = &.{"app"}, .is = "assembles the page" },
     .{ .names = &.{}, .is = "is a part of the page" },
+    .{ .names = &.{ "controls", "behavior" }, .is = "is shared by every screen" },
     .{ .names = &.{"session"}, .is = "talks to the open session" },
     .{ .names = &.{"content"}, .is = "reads what a message holds" },
     .{ .names = &.{"state"}, .is = "holds what the page knows" },
@@ -94,7 +95,7 @@ test "a Rooms page file imports from its own layer or a lower one" {
     const io = std.testing.io;
     var tmp = std.testing.tmpDir(.{ .iterate = true });
     defer tmp.cleanup();
-    for ([_][]const u8{ "app/start", "browser", "cards", "content", "rust", "server", "session", "state" }) |dir| {
+    for ([_][]const u8{ "app/start", "behavior", "browser", "cards", "content", "controls", "rust", "server", "session", "state" }) |dir| {
         var buffer: [64]u8 = undefined;
         try tmp.dir.createDirPath(io, try std.mem.print(&buffer, ui_dir ++ "/{s}", .{dir}));
     }
@@ -102,6 +103,7 @@ test "a Rooms page file imports from its own layer or a lower one" {
         .{ "main.tsx", "import { a } from \"./app/a.ts\";\nimport { b } from \"./browser/b.ts\";\n" },
         .{ "app/start/session.ts", "import { a } from \"../a.ts\";\nimport { c } from \"../../cards/c.ts\";\n" },
         .{ "cards/c.ts", "import { b } from \"../browser/b.ts\";\nconst late = () => import(\"../app/a.ts\");\n" },
+        .{ "controls/k.ts", "import { m } from \"../behavior/m.ts\";\nimport { c } from \"../cards/c.ts\";\n" },
         .{ "state/s.ts", "import { b } from \"../browser/b.ts\";\nimport { t } from \"../session/t.ts\";\n" },
         .{ "browser/b.ts", "import { t } from \"../../../lib/t.ts\";\nexport {\n\tc,\n} from \"../cards/c.ts\";\nimport \"react\";\nimport \"../main.tsx\";\n" },
     }) |file| {
@@ -114,13 +116,14 @@ test "a Rooms page file imports from its own layer or a lower one" {
         violations.deinit(gpa);
     }
     try checkRoomsFolders(io, gpa, tmp.dir, &violations);
-    try std.testing.expectEqual(4, violations.items.len);
-    var found: [4]bool = @splat(false);
+    try std.testing.expectEqual(5, violations.items.len);
+    var found: [5]bool = @splat(false);
     for (violations.items) |violation| {
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/cards/c.ts imports `../app/a.ts`")) found[0] = true;
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/browser/b.ts imports `../cards/c.ts`")) found[1] = true;
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/browser/b.ts imports `../main.tsx`")) found[2] = true;
         if (std.mem.startsWith(u8, violation, ui_dir ++ "/state/s.ts imports `../session/t.ts`")) found[3] = true;
+        if (std.mem.startsWith(u8, violation, ui_dir ++ "/controls/k.ts imports `../cards/c.ts`")) found[4] = true;
     }
-    try std.testing.expectEqual([4]bool{ true, true, true, true }, found);
+    try std.testing.expectEqual([5]bool{ true, true, true, true, true }, found);
 }

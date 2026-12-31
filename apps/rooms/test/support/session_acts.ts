@@ -12,7 +12,7 @@ import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms
 import { assert } from "../assert.ts";
 import { fakeHandle } from "./attached_link.ts";
 const { RoomsTab } = await import("../../web/ui/session/tab.ts");
-const { createSessionActs } = await import("../../web/ui/session/session_acts.ts");
+const { createSessionActs } = await import("../../web/ui/session/create_session_acts.ts");
 const { presentationFiles } = await import("../../web/ui/session/lines/files.ts");
 const { directoryId } = await import("../../web/ui/rust/application.ts");
 const state = await import("../../web/ui/state/all.ts");

@@ -51,7 +51,7 @@ import { Field } from "../controls/Field.tsx";
 import { Said } from "../controls/Said.tsx";
 import { identifierField } from "../behavior/field.ts";
 import type { PeeringSource, PeeringState } from "../state/operations/capabilities.ts";
-import { standingParts } from "../rooms/standing_parts.ts";
+import { standingParts } from "../behavior/make_room.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
 import { Input } from "../controls/Input.tsx";

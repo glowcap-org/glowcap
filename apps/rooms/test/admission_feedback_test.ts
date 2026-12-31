@@ -22,7 +22,7 @@ import {
 import { refusalBesideCountdown } from "../lib/text/failure.ts";
 import { initializeApplication } from "./support/application.ts";
 const { RoomsStore } = await import("../web/ui/state/store.ts");
-const { membershipStatus } = await import("../web/ui/session/rooms/membership_status.ts");
+const { supervisionReport } = await import("../web/ui/session/supervision_report.ts");
 const state = await import("../web/ui/state/all.ts");
 const { RoomsTab } = await import("../web/ui/session/tab.ts");
 const { named } = await import("../web/ui/state/joining/intent.ts");
@@ -79,7 +79,7 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 	try {
 		const store = new RoomsStore();
 		let reports = 0;
-		const update = membershipStatus(store, () => reports++);
+		const update = supervisionReport(store, () => reports++);
 		const failure = {
 			target: { kind: "directory", id: "directory" },
 			reason: "rate-limited: retry-after-ms=1000; scope=join",
@@ -119,7 +119,7 @@ Deno.test("membership snapshots cannot renew expired advice or clear a newer ges
 });
 Deno.test("a directory's registration failure is told once each time it stops, and again as it resumes", () => {
 	const told: [string, boolean][] = [];
-	const update = membershipStatus(new RoomsStore(), () => {}, (id, error) => told.push([id, error != null]));
+	const update = supervisionReport(new RoomsStore(), () => {}, (id, error) => told.push([id, error != null]));
 	const failed = { failures: [reported({ kind: "directory", id: "directory" }, limited())] };
 	update(failed);
 	update(failed);
@@ -136,7 +136,7 @@ Deno.test("a directory asked for no nickname is disconnected by its listing alon
 	const store = new RoomsStore();
 	const id = dirId("directory");
 	state.openDir(store, id, "");
-	const update = membershipStatus(store, () => {});
+	const update = supervisionReport(store, () => {});
 	const failed = {
 		failures: [reported({ kind: "discovery", id }, new RoomsError("session-restoration-failed", ""))],
 	};
@@ -174,7 +174,7 @@ Deno.test("a wait over a whole directory is said for the room asked for last", (
 	assertEquals([standing().target?.room, standing().until], ["b", first.until], "b is answered, for the time left");
 	const asked = standing();
 	// A report about another room comes from no gesture, so it moves nothing.
-	membershipStatus(store, () => {})({
+	supervisionReport(store, () => {})({
 		failures: [reported({ kind: "directory", id: "directory" }, limited())],
 	});
 	assert(standing() === asked, "a background report took the wait from the room asked for");
@@ -187,7 +187,7 @@ Deno.test("a report about another room leaves a standing wait with the room it w
 	rememberJoinRefusal(store, "directory", "a", limited());
 	const asked = store.get().actionRefusals.get("join:directory");
 	assertEquals(asked?.target?.room, "a");
-	membershipStatus(store, () => {})({
+	supervisionReport(store, () => {})({
 		failures: [reported({ kind: "room", id: "other" }, limited())],
 	});
 	assert(store.get().actionRefusals.get("join:directory") === asked, "the report took the wait");
@@ -297,7 +297,7 @@ for (const [shape, reason] of Object.entries(REPORTED)) {
 		const directory = dirId("directory");
 		state.openDir(tab.store, directory, "127.0.0.1:1");
 		const room = state.ensureRoom(tab.store, directory, "admission", { persistId: "admission-id" });
-		membershipStatus(tab.store, () => {})({
+		supervisionReport(tab.store, () => {})({
 			failures: [reported({ kind: "room", id: "admission-id" }, ROOM_JOIN, reason)],
 		});
 		const refusal = activeRefusal(tab.store.get().actionRefusals, joinRefusalKeys(room.dir, room.id));

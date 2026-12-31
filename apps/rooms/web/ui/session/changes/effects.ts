@@ -9,7 +9,7 @@ import type { WorkspaceSnapshot } from "../model.ts";
 import { ResultExpired, SessionOperation, WorkspaceConflict } from "./operation.ts";
 import { releaseEffect, restoreEffects, resumeEffect } from "./recovery.ts";
 import type { ReleaseEnd, ReleaseWait } from "./release.ts";
-import { admitCommand } from "../rooms/admission.ts";
+import { admitCommand } from "./command_admission.ts";
 import { absent, type ReceiptVerdict, rehome, surviving, verdictRefusal } from "./effects_link.ts";
 import { type LinkHandle, type LinkPort, liveWorkspace } from "../link/link_port.ts";
 import { watchReceipt } from "./effects_watch.ts";

@@ -12,7 +12,7 @@ import type { RoomsTab } from "../../session/tab.ts";
 import { dmFrom } from "../../server/dm_transport.ts";
 import { openServedDirectory, showServedDirectory, startLocalRooms } from "../../session/served_directory.ts";
 import { SessionProvider } from "../../session/context.tsx";
-import { createSessionActs } from "../../session/session_acts.ts";
+import { createSessionActs } from "../../session/create_session_acts.ts";
 import { presentationFiles } from "../../session/lines/files.ts";
 import { SessionHistory } from "../../session/lines/history.ts";
 import { openOver, presentSession } from "../../session/open.ts";

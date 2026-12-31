@@ -6,7 +6,7 @@ import type { OperatorCategory, OperatorResetScope } from "../../../lib/operator
 import type { RoomsOperatorState, StewardshipView } from "../state/operations/capabilities.ts";
 import { OperatorReferences } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
-import { standingParts } from "../rooms/standing_parts.ts";
+import { standingParts } from "../behavior/make_room.ts";
 import { Section } from "./Section.tsx";
 import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
 import { TroubleList } from "./TroubleList.tsx";

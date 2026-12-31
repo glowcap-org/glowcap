@@ -9,7 +9,7 @@ import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { useOperatorChoice } from "../../web/ui/ops/OperatorChoice.tsx";
 import { OperatorInventory } from "../../web/ui/ops/OperatorInventory.tsx";
 import { OperatorRowHead } from "../../web/ui/ops/OperatorRow.tsx";
-import { standingParts } from "../../web/ui/rooms/standing_parts.ts";
+import { standingParts } from "../../web/ui/behavior/make_room.ts";
 import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
 import { fakeHandle } from "../support/attached_link.ts";
 

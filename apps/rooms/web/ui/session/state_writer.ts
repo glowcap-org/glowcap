@@ -97,7 +97,7 @@ export class StateWriter {
 	}
 	/** Room `conversation` holds no seat. While its saved row asks to be in it,
 	 * the session goes back in by itself, unless that join stopped, which
-	 * `membershipStatus` says. Otherwise nothing is under way, and going back in
+	 * `supervisionReport` says. Otherwise nothing is under way, and going back in
 	 * is the reader's to ask. */
 	#withoutSeat(conversation: RoomConv, row: RoomIntent, reason: string): void {
 		const asked = row.reconnect !== "manual";

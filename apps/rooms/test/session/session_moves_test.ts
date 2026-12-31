@@ -23,7 +23,7 @@ import { ACTIVE_VIEW } from "../../web/ui/session/model.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 const { workspaceChosen } = await import("../../web/ui/session/workspace/workspace_choice.ts");
-const { createAppActs } = await import("../../web/ui/app/app_acts.ts");
+const { createAppActs } = await import("../../web/ui/app/create_app_acts.ts");
 const { workspaceActs } = await import("../../web/ui/session/workspace/workspace_acts.ts");
 const { noteSessionOpenFailure } = await import("../../web/ui/state/view/chrome.ts");
 const { finishCoveredReload } = await import("../../web/ui/browser/opening_screen.ts");

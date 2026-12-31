@@ -1,6 +1,6 @@
 import { type RefObject, useLayoutEffect } from "react";
 import { hardlyShown, OPEN, still } from "../behavior/motion.ts";
-import { watchParts } from "../rooms/standing_parts.ts";
+import { watchParts } from "../behavior/make_room.ts";
 
 /** Measure the body independently so the shell can follow its natural height
  * while the fields and scroll region lay out normally. */

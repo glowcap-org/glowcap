@@ -19,7 +19,7 @@ import { CompletedLine, type LineResult } from "../../../web/ui/session/lines/co
 export const state = await import("../../../web/ui/state/all.ts");
 const { RoomsTab } = await import("../../../web/ui/session/tab.ts");
 const { dirId } = await import("../../../web/ui/rust/directory_id.ts");
-const { composerActs } = await import("../../../web/ui/session/lines/composer.ts");
+const { composerActs } = await import("../../../web/ui/session/lines/send.ts");
 export const tick = async () => {
 	for (let i = 0; i < 24; i++) await Promise.resolve();
 };

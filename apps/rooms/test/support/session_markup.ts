@@ -6,7 +6,7 @@ import type { RoomsSession } from "../../web/ui/session/session.ts";
 
 const { SessionProvider } = await import("../../web/ui/session/context.tsx");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
-const { createAppActs } = await import("../../web/ui/app/app_acts.ts");
+const { createAppActs } = await import("../../web/ui/app/create_app_acts.ts");
 const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
 const { UnsavedForms } = await import("../../web/ui/state/view/unsaved_forms.ts");

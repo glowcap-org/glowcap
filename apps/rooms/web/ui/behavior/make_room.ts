@@ -14,7 +14,7 @@
 // along their line. The head of that list keeps its place while the rows
 // scroll, so a place it had before a scroll is not one it moves from.
 
-import { arrive, hardlyShown, OPEN, still } from "../behavior/motion.ts";
+import { arrive, hardlyShown, OPEN, still } from "./motion.ts";
 
 /** What moves as one: a surface's own children, those of a tab, a form or a
  * section, a well's, the rows of a list and what stands in one, and the

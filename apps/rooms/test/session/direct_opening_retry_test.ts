@@ -14,7 +14,7 @@ import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import { directReconnect } from "../../lib/text/direct_reconnect.ts";
-import { membershipStatus } from "../../web/ui/session/rooms/membership_status.ts";
+import { supervisionReport } from "../../web/ui/session/supervision_report.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { SessionActsProvider } from "../../web/ui/session/acts.ts";
 import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
@@ -71,7 +71,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 				),
 			),
 		);
-	const report = membershipStatus(f.tab.store, () => {});
+	const report = supervisionReport(f.tab.store, () => {});
 	try {
 		assertEquals(drawn(), "", "a live line offers nothing");
 		report(uncertain);

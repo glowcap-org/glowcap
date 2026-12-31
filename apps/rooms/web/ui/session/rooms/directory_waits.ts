@@ -33,7 +33,7 @@ export async function directoryAnswered(
 		state.patchDir(store, id, { session: "connecting", statusText: "" });
 		await session.requests.retryMembership(id);
 	}
-	// The session reports a dial that fails, which `membershipStatus` writes.
+	// The session reports a dial that fails, which `supervisionReport` writes.
 	await new Promise<void>((resolve) => {
 		const settle = () => {
 			const now = connection();

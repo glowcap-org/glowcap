@@ -26,7 +26,7 @@ const { addressFields, joinAddress, joinAddressHolds } = await import("../../web
 const { privateRoomPolicy } = await import("../../web/ui/state/rooms/room_policy.ts");
 const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
 const { RoomRow } = await import("../../web/ui/sidebar/rows.tsx");
-const { membershipStatus } = await import("../../web/ui/session/rooms/membership_status.ts");
+const { supervisionReport } = await import("../../web/ui/session/supervision_report.ts");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
 const { SessionActsProvider } = await import("../../web/ui/session/acts.ts");
 const { JoinRefusal } = await import("../../web/ui/sidebar/JoinRefusal.tsx");
@@ -592,7 +592,7 @@ Deno.test("a room that joined says nothing of its directory's wait, which goes o
 		f.session.current?.intent.conversations.push(heldRoom({ id: name, name, directory: f.id }));
 		return state.ensureRoom(store, f.id, name, { persistId: name });
 	});
-	const update = membershipStatus(store, () => {});
+	const update = supervisionReport(store, () => {});
 	const failure = limited(60_000);
 	const { message: reason, code, detail } = failure;
 	const told = { status: -12, reason, code, detail, retryAfterMs: 60_000, scope: "join", owner: "directory" };

@@ -17,7 +17,7 @@ import {
 import { serverInUse } from "../../server/server_choice.ts";
 import { openSession, SessionStartupFailure } from "../../session/open.ts";
 import * as state from "../../state/all.ts";
-import { setupRefusal } from "../app_acts.ts";
+import { setupRefusal } from "../create_app_acts.ts";
 import { standOnActive } from "../navigate.ts";
 import { keepsTyped } from "../places.ts";
 import type { SetupReason } from "./setup.tsx";

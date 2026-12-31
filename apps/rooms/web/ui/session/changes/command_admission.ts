@@ -2,8 +2,8 @@
 // Uncertain admission stays with the viewer's retained request.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { RoomsSession } from "../session.ts";
-import { SessionOperation, WorkspaceConflict } from "../changes/operation.ts";
-import { MAX_CONFLICT_REPREPARATIONS } from "../changes/acquisition.ts";
+import { SessionOperation, WorkspaceConflict } from "./operation.ts";
+import { MAX_CONFLICT_REPREPARATIONS } from "./acquisition.ts";
 import type { WorkspaceSnapshot } from "../model.ts";
 import { applicationModule } from "../../rust/application.ts";
 

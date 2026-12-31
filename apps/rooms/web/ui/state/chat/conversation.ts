@@ -366,7 +366,7 @@ export type DmLine =
 	/** The line ended, and waits for the reader's Reconnect. */
 	| { readonly state: "closed"; readonly attempt?: ReconnectAttempt }
 	/** The session could not tell whether the line opened, and waits for the
-	 * same press (`membershipStatus`). `saved` is what the workspace says of
+	 * same press (`supervisionReport`). `saved` is what the workspace says of
 	 * the line meanwhile, which it goes back to once the doubt clears. */
 	| { readonly state: "uncertain"; readonly saved: "introducing" | "live"; readonly attempt?: ReconnectAttempt };
 export type RoomConv = Extract<Conv, { type: "room" }>;

@@ -6,7 +6,7 @@
 // then says why on it.
 
 import { addressOfActive, navigateTo } from "./app/navigate.ts";
-import { createAppActs } from "./app/app_acts.ts";
+import { createAppActs } from "./app/create_app_acts.ts";
 import { finishBrowserDataDeletion, reloadWhenAnotherTabDeletes } from "./app/browser_data.ts";
 import { loadRooms } from "./app/start/load_rooms.ts";
 import { takeSessionOffer } from "./app/start/take_session_offer.ts";

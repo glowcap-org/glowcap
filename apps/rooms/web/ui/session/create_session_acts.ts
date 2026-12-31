@@ -50,7 +50,7 @@ import {
 } from "../state/joining/admission_feedback.ts";
 import { fileRefused } from "./rooms/named_room.ts";
 import { roomRefused } from "../../../lib/text/admission.ts";
-import { composerActs } from "./lines/composer.ts";
+import { composerActs } from "./lines/send.ts";
 import { roomEntries } from "./rooms/entering.ts";
 import { gaveUp } from "./rooms/openings.ts";
 import { roomActs } from "./rooms/rooms.ts";

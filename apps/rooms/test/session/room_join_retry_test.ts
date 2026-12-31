@@ -37,7 +37,7 @@ import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
 import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
 import { roomActs } from "../../web/ui/session/rooms/rooms.ts";
-import { membershipStatus } from "../../web/ui/session/rooms/membership_status.ts";
+import { supervisionReport } from "../../web/ui/session/supervision_report.ts";
 import { RoomsTab } from "../../web/ui/session/tab.ts";
 import * as state from "../../web/ui/state/all.ts";
 import { roomIssue } from "../../web/ui/state/chat/conversation.ts";
@@ -96,7 +96,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 	await session.readNow();
 	if (invited) state.setRoomPolicy(tab.store, room.key, privateRoomPolicy());
 	const journal: unknown[] = [];
-	const report = membershipStatus(tab.store, (_source, error) => journal.push(error));
+	const report = supervisionReport(tab.store, (_source, error) => journal.push(error));
 	const acts = fakeHandle<SessionActs>({
 		recoverRoom: roomActs(tab, session).recoverRoom,
 	});

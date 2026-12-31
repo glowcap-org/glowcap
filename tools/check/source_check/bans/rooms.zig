@@ -54,7 +54,7 @@ pub const proof_child_environment = [_]Ban{.{
 
 pub const attached_session_authority = [_]Ban{
     .{
-        .where = .{ .file = "apps/rooms/web/ui/session/session_acts.ts" },
+        .where = .{ .file = "apps/rooms/web/ui/session/create_session_acts.ts" },
         .kind = .forbid,
         .needles = &.{ "...app", "createLocalRoomsSession", "AppActs &" },
         .check = "attached Rooms authority",

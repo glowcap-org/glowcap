@@ -5,7 +5,7 @@ import { fakeHandle } from "../../support/attached_link.ts";
 import { heldRoom, snapshot, viewer } from "../../support/viewer.ts";
 import type { CommandPowers } from "../../../web/ui/state/commands/commands.ts";
 import { fixture, limited, plan, posting, settled, state } from "./fixture.ts";
-const { composerActs } = await import("../../../web/ui/session/lines/composer.ts");
+const { composerActs } = await import("../../../web/ui/session/lines/send.ts");
 const { editLine } = await import("../../../web/ui/session/lines/edit.ts");
 const { presentationFiles } = await import("../../../web/ui/session/lines/files.ts");
 const { StateWriter } = await import("../../../web/ui/session/state_writer.ts");

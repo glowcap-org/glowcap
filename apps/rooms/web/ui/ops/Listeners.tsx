@@ -36,7 +36,7 @@ import { Switch } from "../controls/Switch.tsx";
 import { identifierField } from "../behavior/field.ts";
 import { useFocusHeir } from "../behavior/focus_heir.ts";
 import type { ListenerRow } from "../../../lib/listeners.ts";
-import { standingParts } from "../rooms/standing_parts.ts";
+import { standingParts } from "../behavior/make_room.ts";
 import { OpsHead } from "./Head.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { Input } from "../controls/Input.tsx";

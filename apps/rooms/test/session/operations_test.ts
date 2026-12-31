@@ -78,13 +78,13 @@ Deno.test("Operations acquisition keeps every refusal and commits no partial bun
 });
 
 Deno.test("membership snapshots preserve journal history and report changed or recurring failures", async () => {
-	const { membershipStatus } = await import("../../web/ui/session/rooms/membership_status.ts");
+	const { supervisionReport } = await import("../../web/ui/session/supervision_report.ts");
 	const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 	const tab = new RoomsTab();
 	state.openDir(tab.store, dirId("same"), "ocapn://peer.tcp");
 	state.noteTrouble(tab.store, "Inspect this server", "original import refusal");
 	const reports: unknown[] = [];
-	const status = membershipStatus(tab.store, (source, error) => {
+	const status = supervisionReport(tab.store, (source, error) => {
 		reports.push(error);
 		state.noteTrouble(tab.store, source, String(error));
 	});

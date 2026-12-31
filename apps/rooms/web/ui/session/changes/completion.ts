@@ -11,7 +11,7 @@ import {
 	standsAfterCommit,
 } from "./operation.ts";
 import { conversationIdentity, type Coordinate, type DirectIntent, isCoordinate, type RoomIntent } from "../model.ts";
-import { isRetainedCommandIntent } from "../rooms/admission.ts";
+import { isRetainedCommandIntent } from "./command_admission.ts";
 import { AcquisitionConflict, MAX_CONFLICT_REPREPARATIONS } from "./acquisition.ts";
 import type { ResultRecipe } from "./result_recipe.ts";
 import { CompletedLine, isLineResult, type LineAdoption, type LineResult } from "../lines/completed_line.ts";

@@ -10,7 +10,7 @@ import { nameTaken } from "../support/attached_link.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-const { createAppActs } = await import("../../web/ui/app/app_acts.ts");
+const { createAppActs } = await import("../../web/ui/app/create_app_acts.ts");
 const { keepsTyped } = await import("../../web/ui/app/places.ts");
 const state = await import("../../web/ui/state/all.ts");
 for (const line of ["introducing", "live", "closed"] as const) {

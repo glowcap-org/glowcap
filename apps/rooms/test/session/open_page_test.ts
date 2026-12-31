@@ -22,7 +22,7 @@ import { openOver, presentSession } from "../../web/ui/session/open.ts";
 const { RoomsStore } = await import("../../web/ui/state/store.ts");
 const { SessionLinkHolding } = await import("../../web/ui/settings/Holdings.tsx");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
-const { createAppActs } = await import("../../web/ui/app/app_acts.ts");
+const { createAppActs } = await import("../../web/ui/app/create_app_acts.ts");
 const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 

@@ -96,7 +96,7 @@ a file imports only from its own row or a lower one, so a reader can follow the 
 | `state/` | What the page knows, and the rules about it |
 | `rust/`, `server/`, `browser/` | The Rust application, the Rooms server the page uses, and the browser tab |
 
-The two rows of screen parts count as one. `styles/` holds every stylesheet, `page.css` imports the others, and the
+`styles/` holds every stylesheet, `page.css` imports the others, and the
 build serves them and `fonts/` beside the page.
 
 Three objects carry a page from top to bottom:

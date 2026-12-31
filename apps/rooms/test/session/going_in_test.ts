@@ -8,7 +8,7 @@ import { type RoomMembership, watcherRefused } from "../../web/ui/state/chat/con
 import { INVITATION_ENDED } from "../../lib/error_codes.ts";
 const state = await import("../../web/ui/state/all.ts");
 const { goInto } = await import("../../web/ui/session/rooms/going_in.ts");
-const { membershipStatus } = await import("../../web/ui/session/rooms/membership_status.ts");
+const { supervisionReport } = await import("../../web/ui/session/supervision_report.ts");
 
 const seat = "1.1";
 const LISTED = {
@@ -105,7 +105,7 @@ Deno.test("a refused join leaves a watcher watching with the reason, until it is
 	const { store } = f.tab;
 	const room = state.ensureRoom(store, f.id, "garden", { persistId: "room" });
 	state.setRoomMembership(store, room.key, JOINED);
-	const update = membershipStatus(store, () => {});
+	const update = supervisionReport(store, () => {});
 	const read = () => {
 		const conv = state.getConv(store, room.key);
 		return conv?.type === "room" ? [conv.membership.state, watcherRefused(conv) !== ""] : null;
