@@ -17,7 +17,7 @@ import {
 	revokeArchiveShare,
 } from "../support/archive/client.ts";
 import { fetchBlob } from "../support/archive/files.ts";
-import { roomsHost } from "../../lib/locator.ts";
+import { roomsHost } from "../../lib/peer/locator.ts";
 import { roomsAddress } from "../support/sturdyref.ts";
 import { stopOwned } from "../support/children.ts";
 import { assert } from "../assert.ts";

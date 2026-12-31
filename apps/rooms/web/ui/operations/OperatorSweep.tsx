@@ -14,7 +14,7 @@ import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { type OperatorSweepPlan, planSweep } from "./operator_retiring.ts";
 import { useOperatorRun } from "./operator_run.tsx";
-import { narrowed, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, type OperatorCategory } from "../../../lib/operator/vocabulary.ts";
 
 export function OperatorSweep(
 	{ category, words, inventory, scopeReady }: {

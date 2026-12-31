@@ -17,7 +17,7 @@ import {
 	THREAD_MAX_SETTINGS,
 	THREAD_MAX_TURNS,
 	THREAD_STATUS_WORDS,
-} from "../application_data.ts";
+} from "../generated/application_data.ts";
 import { sameName } from "../limits.ts";
 import { WORD } from "../room/thread_line.ts";
 import { subjectLinkShaped } from "../room/subject.ts";

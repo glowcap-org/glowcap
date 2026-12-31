@@ -1,7 +1,7 @@
 // A followed transcript's state is read by a schema made from the kind's own
 // words. Samples the kind itself produced must read back whole, so a field the
 // schema drops, or one the kind adds, fails here and not in a view.
-import { BRIEF_OUTLINE_SAMPLE, WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
+import { BRIEF_OUTLINE_SAMPLE, WHOLE_FULL_SAMPLE } from "../../lib/generated/transcript_sample.ts";
 import { parseTranscript } from "../../lib/live/transcript.ts";
 import { assert, assertEquals } from "../assert.ts";
 

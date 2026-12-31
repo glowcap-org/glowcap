@@ -2,7 +2,7 @@
 // Rust owns the submitted files.
 import type { DragEvent } from "react";
 import * as state from "../../state/all.ts";
-import { MAX_MESSAGE_FILES } from "../../../../lib/application_data.ts";
+import { MAX_MESSAGE_FILES } from "../../../../lib/generated/application_data.ts";
 import type { RoomsTab } from "../../session/tab.ts";
 import { useAppActs } from "../../state/app_acts.ts";
 import { conversationTakesFiles } from "../../state/chat/conversation.ts";

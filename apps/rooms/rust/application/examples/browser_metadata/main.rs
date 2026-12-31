@@ -57,12 +57,21 @@ fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<(), String> {
 }
 
 fn main() -> Result<(), String> {
-	let path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/application_data.ts"));
-	let failures_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/failure_data.ts"));
-	let admission_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/admission_data.ts"));
+	let path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/application_data.ts"
+	));
+	let failures_path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/failure_data.ts"
+	));
+	let admission_path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/admission_data.ts"
+	));
 	let content_path = Path::new(concat!(
 		env!("CARGO_MANIFEST_DIR"),
-		"/../../lib/session_content_data.ts"
+		"/../../lib/generated/session_content_data.ts"
 	));
 	let zig_path = Path::new(concat!(
 		env!("CARGO_MANIFEST_DIR"),
@@ -70,14 +79,20 @@ fn main() -> Result<(), String> {
 	));
 	let transcript_sample_path = Path::new(concat!(
 		env!("CARGO_MANIFEST_DIR"),
-		"/../../lib/live/transcript_sample.ts"
+		"/../../lib/generated/transcript_sample.ts"
 	));
 	let terminal_sample_path = Path::new(concat!(
 		env!("CARGO_MANIFEST_DIR"),
-		"/../../lib/live/terminal_sample.ts"
+		"/../../lib/generated/terminal_sample.ts"
 	));
-	let thread_sample_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/live/thread_sample.ts"));
-	let bot_sample_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../lib/live/bot_sample.ts"));
+	let thread_sample_path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/thread_sample.ts"
+	));
+	let bot_sample_path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/bot_sample.ts"
+	));
 	let operating_path = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../operating.md"));
 	let content = session_content::generate()?;
 	let samples = [

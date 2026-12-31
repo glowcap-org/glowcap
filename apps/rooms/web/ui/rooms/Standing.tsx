@@ -17,7 +17,7 @@ import { busyPress, ControlProgress, useProgress } from "../behavior/presentatio
 import { Said } from "../controls/Said.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
 import { type ReactNode, useLayoutEffect, useState } from "react";
-import { MAX_AWAY } from "../../../lib/application_data.ts";
+import { MAX_AWAY } from "../../../lib/generated/application_data.ts";
 import { PLAIN_AWAY } from "../../../lib/limits.ts";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../controls/Menu.tsx";
 import { standingRefused } from "../../../lib/text/controls.ts";

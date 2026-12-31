@@ -18,7 +18,7 @@ import { designatorHostPort, parseSturdyRef } from "@glowcap/runtime";
 // here is what only a proof needs: reading the port, the capability, and the
 // producer route out of the announcement, scraping the announcement out of a
 // child's stderr, and seeding a tab's remembered capability.
-export { connectTraceViewer, type TraceRecord, traceUrlOf } from "../../lib/trace_view.ts";
+export { connectTraceViewer, type TraceRecord, traceUrlOf } from "../../lib/peer/trace_view.ts";
 
 /** The endpoint's port, read out of the announcement. A viewer needs the byte
  * channel to open and the peer to establish a session with, and the

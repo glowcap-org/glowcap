@@ -1,6 +1,6 @@
 // Read a room's stream until one message matches.
 
-import type { Message, Room } from "../../lib/room/client.ts";
+import type { Message, Room } from "../../lib/peer/room/client.ts";
 
 /** Pull messages from a room's stream until one matches, reading past the
  * welcome and roster a subscribe always delivers first. Bounded so a test that

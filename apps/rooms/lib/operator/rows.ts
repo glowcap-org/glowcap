@@ -9,9 +9,9 @@ import {
 	OPERATOR_REFERENCE_KINDS,
 	OPERATOR_ROOM_KINDS,
 	OPERATOR_VISIBILITIES,
-} from "./application_data.ts";
-import { boundedText, nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "./schema.ts";
-import type { OperatorCategory } from "./operator_vocabulary.ts";
+} from "../generated/application_data.ts";
+import { boundedText, nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "../schema.ts";
+import type { OperatorCategory } from "./vocabulary.ts";
 
 const MAX_OPERATOR_TEXT_CHARS = 64 * 1024;
 const operatorText = boundedText(MAX_OPERATOR_TEXT_CHARS);

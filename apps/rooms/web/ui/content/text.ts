@@ -8,7 +8,7 @@ import { invariant } from "../../../lib/invariant.ts";
 import { dayKey } from "../../../lib/text/log.ts";
 import type { Conv } from "../state/chat/conversation.ts";
 import { dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "../state/rooms/directory.ts";
-import { MAX_LINE, MAX_NICK } from "../../../lib/application_data.ts";
+import { MAX_LINE, MAX_NICK } from "../../../lib/generated/application_data.ts";
 import { lineCost } from "../../../lib/limits.ts";
 import {
 	factDmDirect,

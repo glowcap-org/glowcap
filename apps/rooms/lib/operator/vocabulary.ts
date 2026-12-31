@@ -2,7 +2,7 @@
  * page. The words a
  * filter is written in are the directory's (`application_data.ts`). */
 
-import { OPERATOR_REFERENCE_KINDS } from "./application_data.ts";
+import { OPERATOR_REFERENCE_KINDS } from "../generated/application_data.ts";
 
 export const OPERATOR_CATEGORIES = [
 	"stewardships",

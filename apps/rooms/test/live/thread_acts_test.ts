@@ -4,8 +4,8 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement as h } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
-import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
+import { THREAD_OPEN_WATCHES } from "../../lib/generated/thread_sample.ts";
 import { actBody, actText, type LineAct, readPrepare } from "../../lib/room/thread_line.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { liveSettingRefused, liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";

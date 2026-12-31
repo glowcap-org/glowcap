@@ -3,7 +3,7 @@
 import { assertEquals } from "../../assert.ts";
 import type { ActivityEvent, ActivityPage } from "../../../web/ui/session/model.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
-import { ROOM_SENDER } from "../../../lib/protocol_data.ts";
+import { ROOM_SENDER } from "../../../lib/generated/protocol_data.ts";
 import * as state from "../../../web/ui/state/all.ts";
 import { direct, fixture, room } from "./fixture.ts";
 

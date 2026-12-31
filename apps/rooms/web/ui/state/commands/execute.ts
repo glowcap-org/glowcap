@@ -2,7 +2,7 @@
 // Text formatting reads state. It cannot manufacture live authority.
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
-import { COMMAND_EFFECT_OPS } from "../../../../lib/application_data.ts";
+import { COMMAND_EFFECT_OPS } from "../../../../lib/generated/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../../rust/application.ts";
@@ -10,7 +10,7 @@ import type { Conv } from "../chat/conversation.ts";
 import type { CommandOutcome, CommandPowers, CommandResult, HeldDirectory } from "./types.ts";
 import { CommandRefused } from "./types.ts";
 import { held, hereOf } from "./catalog.ts";
-import { ThemeSchema } from "../../../../lib/view_state.ts";
+import { ThemeSchema } from "../view/view_state.ts";
 import { helpCommandFormatting } from "../../../../lib/text/writing.ts";
 import { memberProfileLabels } from "../../../../lib/text/conversation.ts";
 import { directoryReportLine, helpYouCanUse, roomListLine, whoisLine } from "../../../../lib/text/log.ts";

@@ -2,7 +2,7 @@
 
 import { Ref, retainCleanupFailures, type Session } from "@glowcap/runtime";
 import { ask } from "../ask.ts";
-import { GOVERNS, LINK, MANAGED_ROOM_IDENTITY } from "../protocol.ts";
+import { GOVERNS, LINK, MANAGED_ROOM_IDENTITY } from "../../protocol.ts";
 
 export async function managedRoomIdentity(session: Session, room: Ref): Promise<string> {
 	const identity = await ask(

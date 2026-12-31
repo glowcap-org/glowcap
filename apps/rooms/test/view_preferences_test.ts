@@ -6,7 +6,7 @@
 
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-import { DEFAULT_ROOMS_VIEW_STATE } from "../lib/view_state.ts";
+import { DEFAULT_ROOMS_VIEW_STATE } from "../web/ui/state/view/view_state.ts";
 
 const kept = new Map<string, string>();
 Object.defineProperty(globalThis, "localStorage", {

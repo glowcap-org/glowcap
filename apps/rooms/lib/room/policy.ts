@@ -2,6 +2,9 @@
 
 import * as z from "zod/mini";
 
+/** The links a room hands out by what they let their holder do. */
+export type RoomAuthorityKind = "manager" | "steward" | "room";
+
 const RoomPolicySchema = z.union([
 	z.strictObject({ visibility: z.literal("listed"), entry: z.literal("open"), speaking: z.literal("open") }),
 	z.strictObject({ visibility: z.literal("listed"), entry: z.literal("open"), speaking: z.literal("moderated") }),

@@ -46,12 +46,12 @@
 import { type Browser, chromium, type Page } from "playwright";
 
 import type { Argument, Behavior } from "@glowcap/runtime";
-import { inboxPublisher } from "../../apps/rooms/lib/dm_inbox.ts";
-import { Directory, Room } from "../../apps/rooms/lib/room/client.ts";
-import { enterOrOpen } from "../../apps/rooms/lib/enter_room.ts";
-import { openRoomsRuntime } from "../../apps/rooms/lib/runtime.ts";
+import { inboxPublisher } from "../../apps/rooms/lib/peer/dm_inbox.ts";
+import { Directory, Room } from "../../apps/rooms/lib/peer/room/client.ts";
+import { enterOrOpen } from "../../apps/rooms/lib/peer/enter_room.ts";
+import { openRoomsRuntime } from "../../apps/rooms/lib/peer/runtime.ts";
 import { DM } from "../../apps/rooms/lib/protocol.ts";
-import { dial, loopbackTcpDesignator, roomsHost, roomsListen, roomsLocator } from "../../apps/rooms/lib/locator.ts";
+import { dial, loopbackTcpDesignator, roomsHost, roomsListen, roomsLocator } from "../../apps/rooms/lib/peer/locator.ts";
 import { acquireTraceCapability, connectTraceViewer, vatTraceEnv } from "../../apps/rooms/test/trace/viewer.ts";
 import { nonEphemeralPort } from "../../bindings/ts/test/ports.ts";
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";

@@ -1,9 +1,9 @@
 // The room message stream owns a bounded queue and releases queued capabilities on cancellation or overflow.
 import { Ref } from "@glowcap/runtime";
 import type { Attachment } from "../../lib/attachment.ts";
-import { MAX_ROOM_MESSAGE_BACKLOG } from "../../lib/application_data.ts";
-import type { Message } from "../../lib/room/client.ts";
-import { RoomMessageStream } from "../../lib/room/message_stream.ts";
+import { MAX_ROOM_MESSAGE_BACKLOG } from "../../lib/generated/application_data.ts";
+import type { Message } from "../../lib/peer/room/client.ts";
+import { RoomMessageStream } from "../../lib/peer/room/message_stream.ts";
 import { assertEquals } from "../assert.ts";
 
 function message(name: string): Message {

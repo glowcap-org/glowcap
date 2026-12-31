@@ -8,7 +8,7 @@
 // record (`LiveOpened.tsx`) and the object's first copy arrive inside it, in
 // either order, so nothing a reader is looking at is replaced.
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveOpenedFallback, liveOpenedLoadFailed, liveOpenedPart } from "../../../lib/text/live.ts";
 import { reloadNow } from "../browser/opening_screen.ts";

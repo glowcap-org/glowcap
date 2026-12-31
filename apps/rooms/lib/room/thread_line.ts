@@ -2,7 +2,7 @@
 // A line with no place is in the main stream. A thread is named by a word of 32
 // lowercase hex characters, which whoever opens the thread mints.
 
-import { MAX_LINE_ACT_BODY_BYTES } from "../application_data.ts";
+import { MAX_LINE_ACT_BODY_BYTES } from "../generated/application_data.ts";
 import { subjectLinkShaped } from "./subject.ts";
 
 export const DIRECT_SESSION_PLACE = "direct-session";

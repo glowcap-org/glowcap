@@ -29,10 +29,10 @@ import { png } from "../page/png.ts";
 import { accessText } from "../../lib/text/access.ts";
 import { sessionReconnecting } from "../../lib/text/page.ts";
 import { rosterWaiting } from "../../lib/text/conversation.ts";
-import { Directory } from "../../lib/room/client.ts";
-import { dial } from "../../lib/locator.ts";
-import { openRoomsRuntime } from "../../lib/runtime.ts";
-import { ask } from "../../lib/ask.ts";
+import { Directory } from "../../lib/peer/room/client.ts";
+import { dial } from "../../lib/peer/locator.ts";
+import { openRoomsRuntime } from "../../lib/peer/runtime.ts";
+import { ask } from "../../lib/peer/ask.ts";
 import {
 	proveHeldAccessOffline,
 	proveSharedDraftConflict,

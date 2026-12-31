@@ -89,4 +89,25 @@ pub const rooms_lib_layer: []const Ban = &.{
         .check = "rooms-lib-layer",
         .why = "apps/rooms/lib is the shared contract every rooms consumer imports; it imports no server, web, or demo module",
     },
+    .{
+        .where = .{ .tree = .{
+            .dir = "apps/rooms/lib",
+            .suffixes = &.{".ts"},
+            .skip_dirs = &.{"peer"},
+        } },
+        .kind = .forbid,
+        .needles = &.{ "from \"./peer/", "from \"../peer/" },
+        .check = "rooms-lib-peer",
+        .why = "apps/rooms/lib/peer holds live references for a Deno peer; the shapes beside it are read by programs that hold none",
+    },
+    .{
+        .where = .{ .tree = .{
+            .dir = "apps/rooms/web",
+            .suffixes = &.{ ".ts", ".tsx" },
+        } },
+        .kind = .forbid,
+        .needles = &.{"/lib/peer/"},
+        .check = "rooms-web-peer",
+        .why = "the browser page reaches a room through the Rust application, so it imports no Deno peer code",
+    },
 };

@@ -25,17 +25,17 @@
 // one OCapN wire. The room cannot tell which language a member is written in.
 
 import type { Ref } from "@glowcap/runtime";
-import { Directory, readPresence } from "../../lib/room/client.ts";
-import { readMembershipAnswer } from "../../lib/room/membership.ts";
-import { releaseUnclaimedCapabilityArguments } from "../../lib/argument_custody.ts";
-import { enterOrOpen } from "../../lib/enter_room.ts";
+import { Directory, readPresence } from "../../lib/peer/room/client.ts";
+import { readMembershipAnswer } from "../../lib/peer/room/membership.ts";
+import { releaseUnclaimedCapabilityArguments } from "../../lib/peer/argument_custody.ts";
+import { enterOrOpen } from "../../lib/peer/enter_room.ts";
 // The wire grammar this client switches on, generated from
 // `tools/gen/rooms_protocol.zig` beside the same table every sibling client
 // reads; `test/protocol_gen_test.ts` holds it to the server's own readers.
 import { MEMBERSHIP_ENDED, NOTIFY, POST, ROOM_SENDER, SESSION_DEADLINE_MS, SUBSCRIBE } from "./protocol_gen.ts";
-import { dialDirectory, type RoomsDirectoryDial } from "../../lib/locator.ts";
+import { dialDirectory, type RoomsDirectoryDial } from "../../lib/peer/locator.ts";
 import { isUriLocator } from "../../lib/doors.ts";
-import { cleartextOf, openRoomsRuntime } from "../../lib/runtime.ts";
+import { cleartextOf, openRoomsRuntime } from "../../lib/peer/runtime.ts";
 import { Reachability } from "@glowcap/iroh";
 
 interface RunClientOptions {

@@ -10,7 +10,7 @@ import {
 	MAX_MIME,
 	MAX_NICK,
 	ROOM_MENTIONS,
-} from "./application_data.ts";
+} from "./generated/application_data.ts";
 
 /** A control character, or a direction character that reorders the text
  * around it. Letters of every script, combining marks, and the emoji joiners

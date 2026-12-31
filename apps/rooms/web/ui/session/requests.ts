@@ -31,7 +31,7 @@ import { CompletedLine } from "./lines/completed_line.ts";
 import { stageRoomLink } from "./rooms/room_link.ts";
 import { stageArrival } from "./rooms/arrival.ts";
 import { gestureScope } from "./changes/gestures.ts";
-import { SESSION_CONTENT } from "../../../lib/session_content_data.ts";
+import { SESSION_CONTENT } from "../../../lib/generated/session_content_data.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { type AcquisitionSession, HeldAcquisitions } from "./changes/held_acquisitions.ts";
 import type { LinkPort, Stamp } from "./link/link_port.ts";

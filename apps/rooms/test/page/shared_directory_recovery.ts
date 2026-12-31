@@ -2,7 +2,7 @@
 // restart, and opening the directory card from Settings.
 
 import type { Page } from "playwright";
-import { loopbackTcpDesignator } from "../../lib/locator.ts";
+import { loopbackTcpDesignator } from "../../lib/peer/locator.ts";
 import { stopOwned } from "../support/children.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { readPort, restartStatefulServer, startStatefulServer } from "../support/rooms_server.ts";

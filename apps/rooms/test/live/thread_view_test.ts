@@ -8,7 +8,7 @@ import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { pageMarkup } from "../support/page_markup.ts";
-import { TERMINAL_KIND, THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { TERMINAL_KIND, THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import { parseThread } from "../../lib/live/thread.ts";
 import type { TranscriptEntry } from "../../lib/live/transcript.ts";
 import {
@@ -16,7 +16,7 @@ import {
 	THREAD_OPEN_OPERATES,
 	THREAD_OPEN_WATCHES,
 	THREAD_STARTING,
-} from "../../lib/live/thread_sample.ts";
+} from "../../lib/generated/thread_sample.ts";
 import {
 	liveContextMeasures,
 	liveContextShort,

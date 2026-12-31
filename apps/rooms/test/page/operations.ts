@@ -31,7 +31,7 @@ import { takeAndInspectDiagnostics } from "./operations_diagnostics.ts";
 import * as archiveOffline from "./archive_offline.ts";
 import { opsDiagnosticsLabel, opsListenersLabel, opsListenersShort } from "../../lib/text/ops_catalog.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
-import { roomsLocator } from "../../lib/locator.ts";
+import { roomsLocator } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 
 export async function run(tab: Page, statePath: string, foreignLocator: string): Promise<void> {

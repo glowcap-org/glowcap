@@ -13,7 +13,7 @@ import {
 	TRANSCRIPT_KIND,
 	TRANSCRIPT_MAX_TITLE_BYTES,
 	TRANSCRIPT_STOP_VERB,
-} from "../../lib/application_data.ts";
+} from "../../lib/generated/application_data.ts";
 import type { LineLink } from "../../lib/archive/record.ts";
 import { sessionNotices } from "../../lib/text/session_notices.ts";
 import {

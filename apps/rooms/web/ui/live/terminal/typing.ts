@@ -3,7 +3,7 @@
 // of them that fit. A refused call drops what waited behind it, since the
 // command did not take the keys before them, and the refusal says why.
 import { useMemo } from "react";
-import { MAX_CALL_BYTES } from "../../../../lib/application_data.ts";
+import { MAX_CALL_BYTES } from "../../../../lib/generated/application_data.ts";
 import type { ControlPress } from "../control.tsx";
 
 /** The bytes `char`, one code point, takes in UTF-8. */

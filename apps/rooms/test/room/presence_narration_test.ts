@@ -4,7 +4,7 @@ import { assertEquals } from "../assert.ts";
 import { PresenceNarration } from "../../web/ui/session/lines/presence_narration.ts";
 import type { Presence } from "../../lib/room/presence.ts";
 import { describePresence, type PresenceDescription, type PresenceOutcome } from "../../lib/text/admission.ts";
-import { MAX_ROSTER_SEEN } from "../../lib/application_data.ts";
+import { MAX_ROSTER_SEEN } from "../../lib/generated/application_data.ts";
 
 function narrated(maxConversations = 4) {
 	const narration = new PresenceNarration(maxConversations);

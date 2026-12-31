@@ -1,8 +1,8 @@
 // Bounded operator facts shared by protocol clients and managed presentation.
 import * as z from "zod/mini";
-import { MAX_OPERATOR_PAGE } from "./application_data.ts";
-import { nonnegativeSafeInteger } from "./schema.ts";
-import type { OperatorCategory } from "./operator_vocabulary.ts";
+import { MAX_OPERATOR_PAGE } from "../generated/application_data.ts";
+import { nonnegativeSafeInteger } from "../schema.ts";
+import type { OperatorCategory } from "./vocabulary.ts";
 import {
 	operatorCursor,
 	OperatorLinkRowSchema,
@@ -15,7 +15,7 @@ import {
 	OperatorSessionRowSchema,
 	OperatorTroubleRowSchema,
 	StewardshipRowSchema,
-} from "./operator_rows.ts";
+} from "./rows.ts";
 const MAX_OPERATOR_SNAPSHOT_CHARS = 512 * 1024;
 
 export interface OperatorSnapshot extends OperatorRowsByCategory {

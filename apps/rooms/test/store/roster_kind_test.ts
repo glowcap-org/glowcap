@@ -10,7 +10,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assertEquals } from "../assert.ts";
 import { fakeHandle } from "../support/attached_link.ts";
-import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import { applyRoomPresence, type RoomMemberState } from "../../lib/room/presence.ts";
 import { memberProfileLabels } from "../../lib/text/conversation.ts";
 import type { AppActs } from "../../web/ui/state/app_acts.ts";

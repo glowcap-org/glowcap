@@ -12,7 +12,7 @@ import {
 	type OperatorFilter,
 	type OperatorReferenceKind,
 	operatorSearchHasWords,
-} from "../operator_vocabulary.ts";
+} from "../operator/vocabulary.ts";
 
 /** One reset scope: what it is about, the act, its full name, and its effect. */
 export interface OperatorReset {

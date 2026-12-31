@@ -3,7 +3,7 @@
 
 import type { Locator, Session } from "@glowcap/runtime";
 import { formatLocatorUri, TRANSPORT_NOISE_RELAY, TRANSPORT_WEBRTC } from "@glowcap/runtime";
-import { dial, roomsLocator, type RoomsRuntime } from "../lib/locator.ts";
+import { dial, roomsLocator, type RoomsRuntime } from "../lib/peer/locator.ts";
 import { formatRoomsSturdyref, roomsAddress, roomsSturdyrefLocator } from "./support/sturdyref.ts";
 import { assertEquals } from "./assert.ts";
 

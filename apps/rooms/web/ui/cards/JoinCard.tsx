@@ -14,7 +14,7 @@ import { memo, useActionState, useContext, useEffect, useRef, useState } from "r
 import { SurfaceShown } from "../behavior/async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { MAX_NICK, MAX_ROOM } from "../../../lib/application_data.ts";
+import { MAX_NICK, MAX_ROOM } from "../../../lib/generated/application_data.ts";
 import { nickRefusal } from "../rust/nickname.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
 import { saidSession } from "../state/rooms/directory.ts";

@@ -3,12 +3,12 @@
 // is gone. A link quiet for too long is probed, and a send that finds it
 // replaced waits for the next live link through `available`. `SessionLink`
 // owns the handles, and supplies dial, probe and changed.
-import { CALL_BOUND_MS, REQUEST_TIMEOUT_MS } from "../../../../lib/application_data.ts";
+import { CALL_BOUND_MS, REQUEST_TIMEOUT_MS } from "../../../../lib/generated/application_data.ts";
 import { RoomsError, roomsErrorIn, SESSION_UNREACHABLE, structuredFailure } from "../../../../lib/error_codes.ts";
-import { ROOMS_FAILURES } from "../../../../lib/failure_data.ts";
+import { ROOMS_FAILURES } from "../../../../lib/generated/failure_data.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
-import { type AfterClock, realTimers } from "../../../../lib/after_clock.ts";
+import { type AfterClock, realTimers } from "../../browser/after_clock.ts";
 import { FIRST_LINK, type Stamp } from "./link_port.ts";
 
 export const BACKOFF_FIRST_MS = 1_000;

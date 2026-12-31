@@ -5,9 +5,9 @@
 import "../support/match_media.ts";
 import { createElement, isValidElement, type ReactNode } from "react";
 import { pageMarkup } from "../support/page_markup.ts";
-import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
-import { TERMINAL_EXITED_BRIEF, TERMINAL_RUNNING_BRIEF } from "../../lib/live/terminal_sample.ts";
-import { BRIEF_OUTLINE_SAMPLE } from "../../lib/live/transcript_sample.ts";
+import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
+import { TERMINAL_EXITED_BRIEF, TERMINAL_RUNNING_BRIEF } from "../../lib/generated/terminal_sample.ts";
+import { BRIEF_OUTLINE_SAMPLE } from "../../lib/generated/transcript_sample.ts";
 import { liveProgressWords, liveStatusWords } from "../../lib/text/live.ts";
 import { liveChildNamed, liveStillRunning } from "../../lib/text/live_opened.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";

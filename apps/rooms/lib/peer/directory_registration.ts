@@ -3,10 +3,10 @@
 import { Ref, retainCleanupFailures, type Session } from "@glowcap/runtime";
 import { ask } from "./ask.ts";
 import { claimCapabilityWithin } from "./capability_cleanup.ts";
-import { parseRegistrationId } from "./directory_publications.ts";
-import { REQUEST_TIMEOUT_MS } from "./application_data.ts";
+import { parseRegistrationId } from "../directory_publications.ts";
+import { REQUEST_TIMEOUT_MS } from "../generated/application_data.ts";
 import { releaseUnclaimedCapabilityArguments, throwAfterReleasingCapabilities } from "./argument_custody.ts";
-import { MEMBER_REGISTRATION, NOTIFY, OFFER_INBOX, REGISTER } from "./protocol.ts";
+import { MEMBER_REGISTRATION, NOTIFY, OFFER_INBOX, REGISTER } from "../protocol.ts";
 
 export interface DirectoryRegisterOptions {
 	onMintInboxFor?: (peer: string, registrationId: string, opening: string) => void;

@@ -35,7 +35,7 @@ import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
 import { holdingsLocalLead, holdingsSharedLead, sessionAccessTitle } from "../../../lib/text/holdings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
-import type { AttachedSessionKind } from "../../../lib/rooms_state.ts";
+import type { AttachedSessionKind } from "../state/open_session.ts";
 
 /** The link to the shared session this page shows: the link once it is read,
  * why its read failed with the way to read it again, or that it shows once

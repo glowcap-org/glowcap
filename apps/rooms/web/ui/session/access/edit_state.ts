@@ -1,7 +1,7 @@
 // What an edit through a held control is, and where it stands. `AccessEdits`
 // moves it between these phases, and the control's card reads them.
 import type { RoomsManagedEdit } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../../lib/generated/session_content_data.ts";
 import type { HeldControl } from "./held_control.ts";
 
 export type EditIntent =

@@ -20,9 +20,9 @@ import {
 	MAX_LINK_PREVIEWS,
 	MAX_SUBJECT_LINK,
 	MAX_WORD_BYTES,
-} from "../application_data.ts";
+} from "../generated/application_data.ts";
 import { nickRefusal, utf8Fits } from "../limits.ts";
-import type { ArchiveConversationKind } from "./scope.ts";
+import type { ArchiveConversationKind } from "./share.ts";
 import { subjectLinkShaped } from "../room/subject.ts";
 import { DIRECT_SESSION_PLACE } from "../room/thread_line.ts";
 import { type LineFiling, parseFilingText } from "./record_filing.ts";
@@ -39,6 +39,15 @@ export interface ArchiveCoordinates {
 	readonly generation: string;
 	/** Opaque identity for this record inside the generation. */
 	readonly id: string;
+}
+
+/** Whether two rows are the same kept row. */
+export function sameArchiveCoordinates(
+	left: ArchiveCoordinates | null | undefined,
+	right: ArchiveCoordinates | null | undefined,
+): boolean {
+	return left != null && right != null && left.source === right.source && left.generation === right.generation &&
+		left.id === right.id;
 }
 
 /** Where the recorder stood: enough to offer a returning reader the same

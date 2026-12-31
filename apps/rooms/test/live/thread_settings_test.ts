@@ -9,7 +9,7 @@ import {
 	THREAD_OPEN_OPERATES,
 	THREAD_OPEN_WATCHES,
 	THREAD_STARTING,
-} from "../../lib/live/thread_sample.ts";
+} from "../../lib/generated/thread_sample.ts";
 import {
 	liveSessionPrepare,
 	liveSessionPrepareNotice,

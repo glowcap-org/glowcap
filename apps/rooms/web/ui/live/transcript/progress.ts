@@ -1,5 +1,5 @@
 // How a transcript's progress reads, from the kind's own words.
-import { PROGRESS_CLOSED_WORD } from "../../../../lib/application_data.ts";
+import { PROGRESS_CLOSED_WORD } from "../../../../lib/generated/application_data.ts";
 import { liveDuration, liveProgressWords } from "../../../../lib/text/live.ts";
 import type { Transcript, TranscriptHead } from "../../../../lib/live/transcript.ts";
 import type { ProgressWord } from "../Marks.tsx";

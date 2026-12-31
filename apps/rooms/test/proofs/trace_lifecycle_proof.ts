@@ -37,7 +37,7 @@ import { spawnWeb, webAnnouncements, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-trace-lifecycle`.
 
 import { type Browser, chromium } from "playwright";
-import { TYPING_CLEAR_MS } from "../../lib/application_data.ts";
+import { TYPING_CLEAR_MS } from "../../lib/generated/application_data.ts";
 import { connectTraceViewer } from "../trace/viewer.ts";
 import { endConversation, openConv } from "../trace/drive.ts";
 import { endpointPeer, type StageEvent, statesOnlyWhatHappened, str } from "../trace/timeline.ts";

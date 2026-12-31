@@ -2,7 +2,7 @@
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import { applicationModule, openGraphMetadata, openGraphSelection, openGraphTargets } from "../../rust/application.ts";
-import { ROOMS_FAILURES, type RoomsErrorCode, type RoomsFailureRetry } from "../../../../lib/failure_data.ts";
+import { ROOMS_FAILURES, type RoomsErrorCode, type RoomsFailureRetry } from "../../../../lib/generated/failure_data.ts";
 
 interface OpenGraphImage {
 	readonly url: string;

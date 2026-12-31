@@ -11,7 +11,7 @@ import type {
 	ENTRY_STATUSES,
 	PROGRESS_OPEN_WORDS,
 	THREAD_STATUS_WORDS,
-} from "../application_data.ts";
+} from "../generated/application_data.ts";
 
 export const liveRetry = "Try again";
 export const liveUnreachable = "Can’t be reached right now.";

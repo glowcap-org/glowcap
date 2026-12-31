@@ -35,7 +35,7 @@ import { Said } from "../controls/Said.tsx";
 import { Switch } from "../controls/Switch.tsx";
 import { identifierField } from "../behavior/field.ts";
 import { useFocusHeir } from "../behavior/focus_heir.ts";
-import type { ListenerRow } from "../../../lib/listeners.ts";
+import type { ListenerRow } from "../../../lib/operator/server_rows.ts";
 import { standingParts } from "../behavior/make_room.ts";
 import { OpsHead } from "./Head.tsx";
 import { useFormSave } from "../behavior/form_save.ts";

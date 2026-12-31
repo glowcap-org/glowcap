@@ -1,6 +1,6 @@
 // What each command conflicts with at the shared command boundary. Equal text is
 // never an identity for a new post. Mutation conflicts name the exact target.
-import { SESSION_COMMAND_REQUIREMENTS } from "../../../../lib/session_content_data.ts";
+import { SESSION_COMMAND_REQUIREMENTS } from "../../../../lib/generated/session_content_data.ts";
 
 type CommandName = keyof typeof SESSION_COMMAND_REQUIREMENTS;
 type Conflict =

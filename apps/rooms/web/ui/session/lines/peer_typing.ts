@@ -5,7 +5,7 @@
 // flag carries its own expiry.
 import * as state from "../../state/all.ts";
 import { silencedFrom } from "../../state/chat/conversation.ts";
-import { TYPING_CLEAR_MS } from "../../../../lib/application_data.ts";
+import { TYPING_CLEAR_MS } from "../../../../lib/generated/application_data.ts";
 import type { RoomsTab } from "../tab.ts";
 
 /** Auto-clear timers for peer typing flags, one per (conversation, peer). */

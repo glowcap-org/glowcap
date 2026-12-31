@@ -4,10 +4,10 @@ import { applyTyping } from "./lines/peer_typing.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
-import { NOT_ROOM_MEMBER } from "../../../lib/failure_data.ts";
+import { NOT_ROOM_MEMBER } from "../../../lib/generated/failure_data.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
-import { ROOM_SENDER } from "../../../lib/protocol_data.ts";
+import { ROOM_SENDER } from "../../../lib/generated/protocol_data.ts";
 import { placed } from "../../../lib/room/thread_line.ts";
 import * as state from "../state/all.ts";
 import type { RoomsTab } from "./tab.ts";
@@ -20,7 +20,7 @@ import {
 	roomIssue,
 	type SessionConv,
 } from "../state/chat/conversation.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../lib/application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../lib/generated/application_data.ts";
 import type { ArchiveShareView } from "../state/chat/archive_model.ts";
 import type { RoomsSession } from "./session.ts";
 import type { SessionOperation } from "./changes/operation.ts";

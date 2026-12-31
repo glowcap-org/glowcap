@@ -12,7 +12,7 @@
 
 import type { Directory } from "./room/client.ts";
 import { type Ref, VowBroken } from "@glowcap/runtime";
-import { NO_ROOM_MANAGERS, NO_SUCH_ROOM, ROOM_EXISTS, RoomsError, roomsErrorIn } from "./error_codes.ts";
+import { NO_ROOM_MANAGERS, NO_SUCH_ROOM, ROOM_EXISTS, RoomsError, roomsErrorIn } from "../error_codes.ts";
 
 /** Read protocol codes only from wire breaks or explicit local Loam refusals. */
 export function roomsErrorOf(err: unknown): RoomsError | null {

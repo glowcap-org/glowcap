@@ -31,7 +31,7 @@
 // menu lists one that lost contact as lost.
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
 import { useChipEntrances } from "./chip_entrance.ts";

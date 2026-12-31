@@ -4,7 +4,7 @@
 // leaves open: an empty sender.
 import * as z from "zod/mini";
 import { isRoomAuthor } from "../room/author.ts";
-import { MAX_NICK } from "../application_data.ts";
+import { MAX_NICK } from "../generated/application_data.ts";
 import { Moment, text } from "./share.ts";
 
 export const LineRefSchema = z.strictObject({

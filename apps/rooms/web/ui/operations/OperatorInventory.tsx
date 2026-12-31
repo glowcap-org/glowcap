@@ -19,7 +19,7 @@ import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { MAX_OPERATOR_ROWS } from "../state/operations/operator_facts.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
-import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator/vocabulary.ts";
 import { type OperatorChoice, OperatorChoiceBar } from "./OperatorChoice.tsx";
 import { type ChoiceCategory, LIST_QUESTIONS } from "./operator_choice.ts";
 import { MovingRows } from "../controls/MovingRows.tsx";

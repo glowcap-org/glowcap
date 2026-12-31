@@ -2,7 +2,7 @@
 // message box says when they cannot. One provider follows it for the page, so
 // the title, the welcome card and the message box move together.
 import { createContext, type ReactNode, useContext, useState } from "react";
-import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_data.ts";
 import {
 	cannotSendBridgeReadOnly,
 	cannotSendDmClosed,

@@ -43,7 +43,7 @@ fn built(open: &[u32], end: Option<Status>) -> Result<Bot, String> {
 	Ok(sample)
 }
 
-/// The states a follower holds, as `lib/live/bot_sample.ts`.
+/// The states a follower holds, as `lib/generated/bot_sample.ts`.
 pub fn samples() -> Result<String, String> {
 	let operate = Word::new("operate").ok_or("operate is a word")?;
 	let follow = Follow {

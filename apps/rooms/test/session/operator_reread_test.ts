@@ -5,7 +5,7 @@ import { deferred } from "../support/viewer.ts";
 import { fakeHandle, linkedWorkspace } from "../support/attached_link.ts";
 import "../support/match_media.ts";
 import { lossyOperations, operationsActs, RoomsTab } from "../support/operations.ts";
-import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
+import { OPERATOR_CATEGORIES } from "../../lib/operator/vocabulary.ts";
 import { operationSelection } from "../../web/ui/session/operations/operations_selection.ts";
 
 const PAGE = 2;

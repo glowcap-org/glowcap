@@ -8,7 +8,7 @@ import { canTryNow, type DescribedControl } from "../session/access/held_control
 import { controlName, publishesHere } from "./control_facts.ts";
 import { cardAction, type PendingIssue, type ShareTerms } from "../session/access/share_state.ts";
 import { editableUnder } from "../session/access/access_powers.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import { Button } from "../controls/Button.tsx";
 import { Switch } from "../controls/Switch.tsx";
 import { CopyField } from "../controls/Copy.tsx";
