@@ -163,7 +163,9 @@ export function Stream({ conv }: { conv: Conv | null }) {
 					setDragDepth((depth) => depth + 1);
 				}}
 				onDragOver={fileDrop.over}
-				onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
+				onDragLeave={(e) => {
+					if (filesOver(e)) setDragDepth((depth) => Math.max(0, depth - 1));
+				}}
 				onDrop={(e) => {
 					setDragDepth(0);
 					fileDrop.drop(e);

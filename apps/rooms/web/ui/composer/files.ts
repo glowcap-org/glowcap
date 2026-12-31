@@ -1,4 +1,5 @@
-// File-picker admission and composer feedback; Rust owns the submitted files.
+// Where a picked, pasted or dropped file goes, and what the composer says of it.
+// Rust owns the submitted files.
 import type { DragEvent } from "react";
 import * as store from "../store.ts";
 import { MAX_MESSAGE_FILES } from "../limits.ts";

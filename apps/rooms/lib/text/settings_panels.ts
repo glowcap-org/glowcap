@@ -1,5 +1,6 @@
 // What the Connection tab, its server card, the server dialog and setup's
-// server line say. It loads with whichever a person opens first.
+// server line say, and why a link to this browser needs a server. It loads with
+// whichever a person opens first.
 // `session_settings.ts` has the Session tab, `holdings.ts` the Holdings tab, and
 // `settings.ts` what is drawn before a tab is open.
 //
