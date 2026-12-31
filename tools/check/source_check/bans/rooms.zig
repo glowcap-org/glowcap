@@ -100,7 +100,7 @@ const application_hex_writer = [_]Ban{.{
 
 pub const browser_trouble_reporting = [_]Ban{.{
     .where = .{ .files = &.{
-        "apps/rooms/rust/browser/src/attached/managed/signaling.rs",
+        "apps/rooms/rust/browser/src/session/managed/signaling.rs",
     } },
     .kind = .forbid,
     .needles = &.{"web_sys::console::error_1"},

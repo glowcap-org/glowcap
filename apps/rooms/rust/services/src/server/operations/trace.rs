@@ -162,8 +162,8 @@ pub(crate) fn locator(
 	// is the swiss number. A route a peer reaches over a network is a TLS
 	// proxy's.
 	for (option, route) in [("--trace-publish", &producer), ("--trace-connect", &channel)] {
-		let endpoint = rooms_application::web_channel::endpoint(route).map_err(Error::refused)?;
-		if rooms_application::web_channel::cleartext_off_loopback(&endpoint) {
+		let endpoint = rooms_application::web::channel::endpoint(route).map_err(Error::refused)?;
+		if rooms_application::web::channel::cleartext_off_loopback(&endpoint) {
 			return Err(Error::refused(format!(
 				"the trace route {route} is cleartext off loopback, so name a wss:// route with {option}"
 			)));
@@ -172,7 +172,7 @@ pub(crate) fn locator(
 	Ok(glowcap::tcp::locator(&address.ip().to_string(), address.port())
 		.with_hint("trace-publish", glowcap::HintValue::String(producer))
 		.with_hint(
-			rooms_application::web_channel::HINT,
+			rooms_application::web::channel::HINT,
 			glowcap::HintValue::String(channel),
 		))
 }

@@ -47,11 +47,16 @@ records the boundary.
   attached session charges before it takes a file.
 - `archive` is the member archive: records and their identity, filters,
   blob digests, retention, merging across keepers, and shares.
-- `content::session` declares the managed workspace, held-storage and effect schemas,
-  permission requirements, presets and typed result routing. Shared Loam owns
-  grant semantics. `rooms-runtime::session::managed` owns receipt execution and
+- `session` is what a session peer is asked to do and what it reports: the
+  command names and their routing, operator forms, and effect status.
+- `content::session` is what a workspace stores in Loam and what each command
+  does to it: the workspace, held-storage and effect schemas, permission
+  requirements, presets and typed result routing. Shared Loam owns grant
+  semantics. `rooms-runtime::session::managed` owns receipt execution and
   worker supervision. The [session guide](../../../docs/rooms/session.md) maps
   the production consumers.
+- `web` is what a page, a trace viewer and a Rooms program agree on over HTTP
+  and WebSocket: a build's name, an endpoint's form, and the relay envelope.
 - `bridge`, `direct`, `directory`, and `signaling` are the wire vocabularies,
   each with its bounded reader and writer.
 - `live` is state one session hosts and others follow: the contract a kind

@@ -16,7 +16,7 @@ fn locator(transport: &str, designator: &str, route: &str) -> Locator {
 #[wasm_bindgen]
 pub fn rooms_browser_relay_routes_contract() {
 	let corpus: serde_json::Value =
-		serde_json::from_str(include_str!("../../../../../test/net/fixtures/relay_routes.json")).unwrap();
+		serde_json::from_str(include_str!("../../../../../../test/net/fixtures/relay_routes.json")).unwrap();
 	let key = corpus["designator"].as_str().unwrap();
 	// A sealed relay door is named by the sealed name and meets at its key,
 	// the name's first 64 characters (ADR-0082).

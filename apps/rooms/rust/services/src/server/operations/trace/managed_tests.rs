@@ -238,7 +238,7 @@ async fn trace_web_channel_requires_swiss_at_fetch_and_refuses_unknown_routes() 
 		.unwrap();
 		let parsed = glowcap::parse_sturdyref(&timeline.sturdyref, glowcap::CaptpVersion::V1_0).unwrap();
 		let glowcap::HintValue::String(endpoint) =
-			parsed.locator.hints.get(rooms_application::web_channel::HINT).unwrap()
+			parsed.locator.hints.get(rooms_application::web::channel::HINT).unwrap()
 		else {
 			panic!("exact browser channel missing");
 		};

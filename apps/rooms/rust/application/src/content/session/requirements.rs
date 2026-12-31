@@ -4,10 +4,7 @@
 use crate::{
 	content::permissions::Permission,
 	room::profile::MemberKind,
-	session::{
-		command::{Effect, Route},
-		commands::{Command, results},
-	},
+	session::command::{Command, Effect, Route, results},
 };
 use Permission::*;
 use serde::Serialize;

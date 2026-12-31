@@ -1,6 +1,6 @@
 //! Incoming files retain their exact source. Reads acquire one dependent facade.
 use super::*;
-use crate::{abort::Abort, attached::file_display};
+use crate::{abort::Abort, session::file_display};
 use rooms_glowcap::client::{Deadline, workspace::Workspace};
 use rooms_runtime::Error as RuntimeError;
 use std::{

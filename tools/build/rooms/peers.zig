@@ -213,9 +213,8 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     // Unit semantics and installed-process behavior are two separately bounded
     // subjects, so a long library run cannot spend the deadline a process
     // proof needs.
-    // The host execution adapters and the directory signaling adapter live in
-    // rooms-platform. Their client contracts run in this focused step, because
-    // a services filter would silently select no tests.
+    // rooms-platform runs whole: its storage, serving, relay, WebSocket and
+    // signaling adapters, and the Rooms clients over real host connections.
     // Compile first, as for the other units, so a rebuild after a binding
     // change lands in the gate's compile half.
     const platform_unit_args: []const []const u8 = &.{ "cargo", "test", "--locked", "--manifest-path", "apps/rooms/rust/Cargo.toml", "-p", "rooms-platform", "--lib" };
@@ -234,7 +233,6 @@ pub fn register(b: *std.Build, runtime_gate: *execution.RuntimeGate, iroh_abi: *
     platform_unit.addArgs(platform_unit_args);
     cargo.addTargetRunner(platform_unit, unit_runner);
     platform_unit.addDirectoryArg2(b.path("apps/rooms/rust/target"), .{ .prefix = "--target-dir=", .make_absolute = true });
-    platform_unit.addArgs(&.{ "--", "execution::", "signaling::" });
     platform_unit.step.dependOn(&compile_platform.step);
 
     const unit_filters = [_][]const []const u8{

@@ -87,10 +87,10 @@ pub async fn run(
 		Some(endpoint) => endpoint,
 		None => parsed
 			.locator
-			.require_string_hint(rooms_application::web_channel::HINT)
+			.require_string_hint(rooms_application::web::channel::HINT)
 			.map_err(|e| e.to_string())?,
 	};
-	rooms_application::web_channel::endpoint(endpoint)?;
+	rooms_application::web::channel::endpoint(endpoint)?;
 	let mut seed = [0; 32];
 	rooms_platform::entropy::fill(&mut seed).map_err(|e| e.to_string())?;
 	let host = Host::from_seed(seed).map_err(|e| e.to_string())?;

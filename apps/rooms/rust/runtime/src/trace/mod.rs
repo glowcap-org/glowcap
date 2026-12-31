@@ -294,7 +294,7 @@ fn publication(uri: &str) -> Result<(String, String), Error> {
 		}
 	};
 	let swiss = String::from_utf8(parsed.swissnum).map_err(|_| Error::invalid("invalid trace publication token"))?;
-	rooms_application::server::trace::producer_endpoint(&scope).map_err(Error::invalid)?;
+	rooms_application::web::channel::endpoint(&scope).map_err(Error::invalid)?;
 	if !rooms_application::server::operations::is_swiss(&swiss) {
 		return Err(Error::invalid("invalid trace publication token"));
 	}

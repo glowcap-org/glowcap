@@ -17,10 +17,7 @@ use rooms_application::{
 	failure::FailureCode,
 	fields::{List, Text},
 	room::message::LineId,
-	session::{
-		command::{Effect, Request, Route},
-		commands::Command,
-	},
+	session::command::{Command, Effect, Request, Route},
 };
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{num::NonZeroU64, rc::Rc};

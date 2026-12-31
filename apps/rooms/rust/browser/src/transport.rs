@@ -3,7 +3,7 @@
 //! transport, and the directory owner selects WebRTC signaling.
 use crate::{ice, signaling};
 use glowcap::{Connector, DialOrigin, Host, Locator, Runtime, RuntimeConfig, browser};
-use rooms_application::web_relay;
+use rooms_application::web::relay;
 use rooms_glowcap::client::{Deadline, Tasks, directory::signaling::Route};
 use std::{cell::RefCell, collections::BTreeMap, io, rc::Rc, time::Duration};
 use web_sys::Url;
@@ -138,14 +138,14 @@ enum Forwarding<'a> {
 
 /// Validate byte-channel advice before considering the deployment's front.
 fn route(locator: &Locator) -> Result<Forwarding<'_>, io::Error> {
-	if let Some(advice) = locator.hints.get(rooms_application::web_channel::HINT) {
+	if let Some(advice) = locator.hints.get(rooms_application::web::channel::HINT) {
 		if locator.transport != glowcap::TRANSPORT_TCP {
 			return Err(invalid("WebSocket byte-channel advice requires cleartext TCP"));
 		}
 		let glowcap::HintValue::String(endpoint) = advice else {
 			return Err(invalid("WebSocket byte-channel advice must be a URL string"));
 		};
-		rooms_application::web_channel::endpoint(endpoint).map_err(invalid)?;
+		rooms_application::web::channel::endpoint(endpoint).map_err(invalid)?;
 		return Ok(Forwarding::Direct(endpoint));
 	}
 	Ok(Forwarding::Forwarded)
@@ -225,7 +225,7 @@ fn connector(front: Option<WebFront>, replacing: SealedDirectories) -> glowcap::
 				.ok_or_else(|| invalid("Rooms web forwarding requires a finite handshake budget"))?;
 			let timeout = if iroh {
 				timeout
-					.checked_add(Duration::from_millis(web_relay::IROH_DIAL_TIMEOUT_MS.into()))
+					.checked_add(Duration::from_millis(relay::IROH_DIAL_TIMEOUT_MS.into()))
 					.ok_or_else(|| invalid("Rooms web forwarding deadline overflow"))?
 			} else {
 				timeout
@@ -252,7 +252,7 @@ fn sealed_directories() -> glowcap::Error {
 
 fn target(front: &WebFront, locator: &Locator) -> Result<String, io::Error> {
 	let target = glowcap::format_locator_uri(locator).map_err(io::Error::other)?;
-	if target.len() > web_relay::MAX_TARGET_BYTES {
+	if target.len() > relay::MAX_TARGET_BYTES {
 		return Err(invalid("Rooms web forwarding target exceeds its byte limit"));
 	}
 	Ok(front.relay_target(&target))

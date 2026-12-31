@@ -4,7 +4,7 @@ description: A guide to managed access in Zig, covering resource structure, held
 audience: human
 sources:
   - resource: /src/loam/access/
-  - resource: /apps/rooms/rust/browser/src/attached/managed/
+  - resource: /apps/rooms/rust/browser/src/session/managed/
 ---
 
 # Managed access records

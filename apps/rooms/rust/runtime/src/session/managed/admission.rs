@@ -8,10 +8,7 @@ type Result<T> = core::result::Result<T, Error>;
 use rooms_application::{
 	admission::{Charge, Class, CleanupReserve, Owner, Policy, Profile, Rate, Refusal, Registry, Settings},
 	room::ArgumentView,
-	session::{
-		command::{Effect, Request, Route},
-		commands::{Command, results},
-	},
+	session::command::{Command, Effect, Request, Route, results},
 };
 
 /// The Loam callback boundary records ApplicationRefused before delivering the
