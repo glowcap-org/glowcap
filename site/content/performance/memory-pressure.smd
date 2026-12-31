@@ -130,11 +130,17 @@ sending it again.
 
 # Measure the cost
 
-The Host tracks retries with one bit per session slot and rotates
-which session gets the first try. It walks the sessions when a wait
-starts and when it expires. If a close is due, it measures what each
-session holds as it clears the wait markers. Tracking three candidates
-is enough to make the choice in that same pass.
+The Host reserves two bits per session slot. One tells it who needs
+a retry. It rotates who goes first. The other tells it which sessions
+have a wait, a retry or a sample of queued output to clear. When a
+writer succeeds on its last try, the Host can scan those bits and
+leave idle sessions alone.
+
+Starting a wait and checking it at expiry still visit every session to
+reclaim spare buffers. Choosing a session to close takes another pass.
+A quiet session can hold the most memory. If a long pause would delay
+other callers, measure this pass before deciding how many sessions to
+put on one Host.
 
 Run the benchmarks from a [glowcap checkout](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md#get-a-working-checkout).
 

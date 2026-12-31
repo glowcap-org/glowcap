@@ -208,7 +208,7 @@ fn measureHeld(io: std.Io, gpa: std.mem.Allocator, count: usize, comptime mode: 
     return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(count));
 }
 
-const SessionCase = enum { fit, pressure, retried, blocked };
+const SessionCase = enum { fit, pressure, retried, blocked, mixed };
 
 /// Open handshaken sessions on a Host under `limit` until it refuses one.
 /// Each partner is its own uncounted Host, as a remote machine would be.
@@ -297,14 +297,34 @@ fn measurePressure(io: std.Io, host: *Host, used: u64, sessions: usize, mode: Se
     std.debug.print("memory_limit pressure sessions={d} start_ns={d} expire_ns={d} first_action_ns={d}\n", .{ sessions, armed - start, due - armed, decided - due });
 }
 
-/// A single writer waits in the last slot. Time the decision after its
+/// One writer waits in the last slot, or the whole Host waits with
+/// alternating readers and writers. Time the decision after the
 /// final turn, excluding the retry interval and delivery of the batch.
 fn measureWriter(io: std.Io, host: *Host, last: *glowcap.driver.core.HostSession, sessions: usize, mode: SessionCase) !void {
     const retry = glowcap.driver.core.memory_retry_ms;
-    last.bufferRefused(.write_buffer);
+    if (mode == .mixed) {
+        var iter = host.sessions.valueIterator();
+        for (0..sessions) |i| {
+            const session = iter.next().?.*;
+            session.bufferRefused(if (i % 2 == 0) .write_buffer else .read_buffer);
+        }
+    } else last.bufferRefused(.write_buffer);
     if (host.progressMemory(0) != 10 or host.progressMemory(10) != 0) return error.NotDue;
+    if (mode == .mixed) profile.begin();
+    const begin = nowNs(io);
     if ((try host.nextAction() orelse return error.NoFlush) != .flush) return error.NoFlush;
+    const offered = nowNs(io);
+    if (mode == .mixed) {
+        for (1..(sessions + 1) / 2) |_| {
+            if ((try host.nextAction() orelse return error.NoFlush) != .flush) return error.NoFlush;
+        }
+    }
     if ((try host.nextAction() orelse return error.NoWriterTurn) != .resume_work) return error.NoWriterTurn;
+    if (mode == .mixed) {
+        const delivered = nowNs(io);
+        profile.end("mixed_offer");
+        std.debug.print("memory_limit mixed_offer sessions={d} offer_ns={d} drain_ns={d}\n", .{ sessions, offered - begin, delivered - offered });
+    }
     if (host.progressMemory(10) != retry) return error.NotWriting;
     if (mode == .retried) last.bufferMade(.write_buffer);
     if (host.progressMemory(10 + retry) != 0) return error.NotDue;
@@ -313,7 +333,7 @@ fn measureWriter(io: std.Io, host: *Host, last: *glowcap.driver.core.HostSession
     const action = try host.nextAction();
     const elapsed = nowNs(io) - start;
     profile.end(@tagName(mode));
-    const close = mode == .blocked;
+    const close = mode != .retried;
     if ((action != null) != close or host.memoryStanding().counts.sessions_ended != @intFromBool(close))
         return error.WrongDecision;
     std.debug.print("memory_limit {s} sessions={d} first_action_ns={d}\n", .{ @tagName(mode), sessions, elapsed });
@@ -327,19 +347,27 @@ pub fn main(init: std.process.Init) !void {
     var smoke = profile.active();
     var gate = false;
     var pressure = false;
+    var size: ?usize = null;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
         if (std.mem.eql(u8, arg, "--pressure")) pressure = true;
+        if (std.mem.cutPrefix(u8, arg, "--pressure=")) |value| {
+            // Each session gets a distinct address in 10.0.0.0/8.
+            const n = try std.fmt.parseInt(usize, value, 10);
+            if (n == 0 or n > 1 << 24) return error.InvalidSessionCount;
+            size = n;
+            pressure = true;
+        }
         if (std.mem.eql(u8, arg, "--gate")) gate = true;
     }
     if (pressure and gate) return error.IncompatibleModes;
     if (pressure) {
-        const sizes: []const usize = if (smoke) &.{128} else &.{ 128, 1024, 4096, 16384 };
+        const sizes: []const usize = if (smoke) &.{128} else if (size) |n| &.{n} else &.{ 128, 1024, 4096, 16384 };
         for (sizes) |n| {
             // A successful retry used to touch every Peer. Sharing that
             // Host would warm the very tables the next case measures.
-            for ([_]SessionCase{ .pressure, .retried, .blocked }) |mode|
-                try measureSessions(io, gpa, 1 << 30, n, mode);
+            for ([_]SessionCase{ .pressure, .retried, .blocked, .mixed }) |mode|
+                try measureSessions(io, gpa, @max(1 << 30, @as(u64, n) * 8192), n, mode);
         }
         return;
     }
