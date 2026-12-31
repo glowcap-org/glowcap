@@ -21,6 +21,9 @@ guard: std.atomic.Mutex = .unlocked,
 account: ?core.size.Account = null,
 /// The medium can have more room than the application allows the store.
 quota: u64 = 0,
+/// The embedding's last accepted measurement. Counted writes are compared
+/// with it to decide when the medium needs to be measured again.
+reported: u64 = 0,
 /// The worker can have a confirmed receipt while the Host still has the
 /// previous metadata. An origin estimate cannot undo that receipt.
 record_bytes: u64 = 0,
@@ -70,6 +73,7 @@ pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64, quota_bytes: u
         try account.resize(limits);
         account.observe(used_bytes);
         self.quota = quota;
+        self.reported = measured;
         // Compare signed headroom even when usage exceeds the quota.
         return account.collectionRoom() > before or quota + used > previous_quota + account.used();
     }
@@ -77,7 +81,22 @@ pub fn report(self: *SuppliedSize, measured: u64, max_bytes: u64, quota_bytes: u
     account.observe(used_bytes);
     self.account = account;
     self.quota = quota;
+    self.reported = measured;
     return true;
+}
+
+/// After a write retires, ask the embedding to measure its medium again
+/// on a storage refusal, at the soft limit, or after the count has moved
+/// a sixty-fourth of capacity from the last accepted report. No I/O or
+/// state change occurs here. A failed measurement leaves counted drift due.
+pub fn needsMeasurement(self: *SuppliedSize, refused: bool) bool {
+    self.lock();
+    defer self.guard.unlock();
+    if (refused) return true;
+    const account = if (self.account) |*held| held else return false;
+    const standing_now = account.standing();
+    const moved = @max(standing_now.used, self.reported) - @min(standing_now.used, self.reported);
+    return standing_now.addsRefused() or moved >= standing_now.limits.limit / 64;
 }
 
 /// The smallest capacity the embedding can report, even for its first report.

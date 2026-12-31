@@ -284,11 +284,25 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_report_size(store, 0, huge, 0));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, max, 0));
 
+    var needed: u32 = 9;
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_NULL_POINTER, c.glowcap_loam_store_measure_needed(store, 0, null));
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_NULL_POINTER, c.glowcap_loam_store_measure_needed(null, 0, &needed));
+    try std.testing.expectEqual(@as(u32, 0), needed);
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, c.glowcap_loam_store_measure_needed(store, 2, &needed));
+    try std.testing.expectEqual(@as(u32, 0), needed);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_measure_needed(store, 0, &needed));
+    try std.testing.expectEqual(@as(u32, 0), needed);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_measure_needed(store, 1, &needed));
+    try std.testing.expectEqual(@as(u32, 1), needed);
+
     // A commit counts the bytes it put above what the embedding reported.
     try owner.value.begin();
     const kept = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = kept, .revision = 0, .schema = 7, .payload = "kept", .edges = &.{} }, null);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
+    // A measurement cannot replace the baseline of an in-flight plan.
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_report_size(store, 200, max, 0));
+    try std.testing.expectEqual(@as(u64, 100), owner.size.reported);
     var put: u64 = 0;
     for (kv.writes.items) |row| put += row.key.len + row.value.len;
     try kv.commit();
@@ -358,6 +372,8 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     // At the soft limit an add is refused by its plan, before its
     // transaction commits, and its abort settles as the refusal for room.
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, soft, max, 0));
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_measure_needed(store, 0, &needed));
+    try std.testing.expectEqual(@as(u32, 1), needed);
     try owner.value.begin();
     const more = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = more, .revision = 0, .schema = 7, .payload = "more", .edges = &.{} }, null);
@@ -386,6 +402,33 @@ test "portable Loam holds storage the embedding supplies to the size it reports"
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 0, Kv.callback, &kv));
     try kv.commit();
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));
+}
+
+test "supplied storage remeasures on this write's refusal or the distance from the last accepted report" {
+    var size: c.embedding.Store.Size = .{};
+    try std.testing.expect(!size.needsMeasurement(false));
+    try std.testing.expect(size.needsMeasurement(true));
+    try std.testing.expect(!size.needsMeasurement(false));
+    _ = try size.report(1000, 4096, 0);
+    try std.testing.expect(!size.needsMeasurement(false));
+    // These observations stand for bytes counted between medium reports.
+    size.account.?.observe(1063);
+    try std.testing.expect(!size.needsMeasurement(false));
+    size.account.?.observe(1064);
+    try std.testing.expect(size.needsMeasurement(false));
+    try std.testing.expect(size.needsMeasurement(false));
+    try std.testing.expectError(error.InvalidLimits, size.report(1064, 0, 0));
+    try std.testing.expect(size.needsMeasurement(false));
+    _ = try size.report(1064, 4096, 0);
+    try std.testing.expect(!size.needsMeasurement(false));
+    // A downward correction uses the same distance, without unsigned wrap.
+    size.account.?.observe(1000);
+    try std.testing.expect(size.needsMeasurement(false));
+    _ = try size.report(3072, 4096, 0);
+    try std.testing.expect(size.needsMeasurement(false));
+    // A capacity below 64 preserves the existing zero-byte threshold.
+    _ = try size.report(0, 8, 0);
+    try std.testing.expect(size.needsMeasurement(false));
 }
 
 test "portable Loam startup preserves emissions across reads and refuses callback reentry" {

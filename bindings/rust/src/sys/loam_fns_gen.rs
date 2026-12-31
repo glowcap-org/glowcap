@@ -188,6 +188,11 @@ unsafe extern "C" {
 		max_bytes: u64,
 		quota_bytes: u64,
 	) -> c_int;
+	pub fn glowcap_loam_store_measure_needed(
+		raw: *mut GlowcapLoamStore,
+		refused: c_uint,
+		out_needed: *mut u32,
+	) -> c_int;
 	pub fn glowcap_loam_work_kind(raw: *mut GlowcapLoamWork, out_kind: *mut u32) -> c_int;
 	pub fn glowcap_loam_work_plan(
 		raw: *mut GlowcapLoamWork,
