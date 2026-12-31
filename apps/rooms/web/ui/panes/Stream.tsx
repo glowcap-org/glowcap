@@ -22,7 +22,7 @@ import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPe
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
 import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
-import { carriesFiles, useFileDrop } from "../composer/files.ts";
+import { filesOver, useFileDrop } from "../composer/files.ts";
 import { ScrollMemory } from "../behavior/scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { LogRowContext, useRowTravel } from "./log_row.ts";
@@ -147,8 +147,9 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	// a child element: `dragleave` fires as the pointer crosses into one, so a
 	// boolean would flicker off under the cursor.
 	const [dragDepth, setDragDepth] = useState(0);
-	// The invitation to drop is drawn only where the file can go. Elsewhere the
-	// drop lands on the same admission the picker uses, which says why in the log.
+	// The invitation to drop is drawn only where the file can go. A field that
+	// stands in a conversation with no way to carry a file still takes the drop,
+	// and the admission the picker uses says why in the log.
 	const dropInvited = fileDrop.takes && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
@@ -157,9 +158,9 @@ export function Stream({ conv }: { conv: Conv | null }) {
 			<div
 				className={dragDepth > 0 ? "stream dropping" : "stream"}
 				onDragEnter={(e) => {
-					if (!carriesFiles(e)) return;
+					if (!dropInvited || !filesOver(e)) return;
 					e.preventDefault();
-					if (dropInvited) setDragDepth((depth) => depth + 1);
+					setDragDepth((depth) => depth + 1);
 				}}
 				onDragOver={fileDrop.over}
 				onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}

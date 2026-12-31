@@ -3,6 +3,8 @@
 
 import { couldnt } from "./controls.ts";
 
+export const archiveShareWith = "Share with";
+
 export const archiveHistoryTitle = "Archive history";
 export const archiveShareCopy = "Copy the archive link";
 export const historyReadRefused = (name: string, why: string): string =>

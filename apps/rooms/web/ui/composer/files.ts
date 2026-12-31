@@ -9,23 +9,30 @@ import { type Conv, conversationTakesFiles } from "../rooms/conversation.ts";
 import { writingPhase } from "../store/writing.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/attached.ts";
 
-/** Whether a drag carries files. */
-export function carriesFiles(event: DragEvent): boolean {
-	return event.dataTransfer.types.includes("Files");
+const carriesFiles = (carried: DataTransfer) => carried.types.includes("Files");
+
+/** Whether a drag carries files over the element that hears it. A dialog's
+ * events also reach the component that opened it, which the dialog covers. */
+export function filesOver(event: DragEvent): boolean {
+	return carriesFiles(event.dataTransfer) && event.currentTarget.contains(event.target as Node);
 }
 
-/** Answer a drag of files, unless a field inside has answered it already. It
- * is caught wherever it lands, so the browser never opens the file and throws
- * the page away. */
-function catches(event: DragEvent): boolean {
-	if (!carriesFiles(event) || event.defaultPrevented) return false;
-	event.preventDefault();
-	return true;
+/** Refuse a file dropped where nothing on the page takes it, so the browser
+ * never opens it. A message field that takes the file has
+ * answered by the time this hears of it, and a file control answers for itself. */
+export function refuseStrayFiles(): void {
+	const refuse = (event: globalThis.DragEvent) => {
+		const { dataTransfer, target } = event;
+		if (event.defaultPrevented || dataTransfer == null || !carriesFiles(dataTransfer)) return;
+		if (target instanceof Element && target.matches("input[type=file]:enabled")) return;
+		event.preventDefault();
+		dataTransfer.dropEffect = "none";
+	};
+	for (const type of ["dragover", "drop"] as const) document.addEventListener(type, refuse);
 }
 
 /** What takes files dropped on the message field of `conv` at `thread`. A
- * field that stands takes the file, as it takes a paste. Where none does, the
- * pointer says so and the file stays where it was. */
+ * field that stands takes the file, as it takes a paste. */
 export function useFileDrop(conv: Conv | null, thread?: string) {
 	const browser = useRoomsBrowser();
 	const canInteract = useSessionPermission("interactWorkspace");
@@ -34,13 +41,17 @@ export function useFileDrop(conv: Conv | null, thread?: string) {
 		(writingPhase(state, conv) !== "closed" ||
 			(canInteract && store.fillsField(state.drafts.get(store.draftKey(conv.key, thread)) ?? store.NO_DRAFT)))
 	);
+	/** Answer the drag, unless a field inside this one already has. */
+	const taken = (event: DragEvent) => {
+		if (!takes || event.defaultPrevented || !filesOver(event)) return false;
+		event.preventDefault();
+		return true;
+	};
 	return {
 		takes,
-		over(event: DragEvent) {
-			if (catches(event) && !takes) event.dataTransfer.dropEffect = "none";
-		},
+		over: taken,
 		drop(event: DragEvent) {
-			if (catches(event) && takes) browser.addFiles([...event.dataTransfer.files], thread);
+			if (taken(event)) browser.addFiles([...event.dataTransfer.files], thread);
 		},
 	};
 }

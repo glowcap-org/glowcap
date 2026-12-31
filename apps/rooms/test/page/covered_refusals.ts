@@ -2,8 +2,8 @@
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
-import { archiveHistoryTitle, historyShareRefused } from "../../lib/text/conversation_card.ts";
-import { archiveShareWith, composerJoinRefused, directReconnectRefused, modalClose } from "../../lib/text/controls.ts";
+import { archiveHistoryTitle, archiveShareWith, historyShareRefused } from "../../lib/text/conversation_card.ts";
+import { composerJoinRefused, directReconnectRefused, modalClose } from "../../lib/text/controls.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
 import { recoveryTitle } from "../../lib/text/recovery.ts";
 import { recoveryKeep, recoveryLetGoMany, recoveryLetGoOf, recoveryPickUp } from "../../lib/text/recovery_list.ts";

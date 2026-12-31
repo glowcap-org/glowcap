@@ -7,8 +7,8 @@ import { fail } from "../support/fail.ts";
 import { refuseDatabaseEnumeration } from "./workspace_inventory.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { until } from "../support/wait.ts";
-import { deletingWorkspace, separateWorkspace } from "../../lib/text/saved_workspaces.ts";
-import { savedWorkspaceTitle, sessionUnreadableSay } from "../../lib/text/session.ts";
+import { deletingWorkspace, separateWorkspace, sessionUnreadableSay } from "../../lib/text/saved_workspaces.ts";
+import { savedWorkspaceTitle } from "../../lib/text/session.ts";
 import { resumeWorkspace, workspaceDeleteCommit } from "../../lib/text/workspaces.ts";
 
 export async function proveColdWorkspace(browser: Browser, port: number): Promise<void> {

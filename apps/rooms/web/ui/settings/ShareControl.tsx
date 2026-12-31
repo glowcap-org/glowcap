@@ -11,7 +11,7 @@ import { publishesHere } from "./control_facts.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useAccessPress } from "./access_press.ts";
 import { useServerGate } from "../hooks.ts";
-import { serverNeedLink } from "../../../lib/text/session.ts";
+import { serverNeedLink } from "../../../lib/text/settings_panels.ts";
 import { Button } from "../controls/Button.tsx";
 import { Checkbox } from "../controls/Checkbox.tsx";
 import { CopyField } from "../controls/Copy.tsx";

@@ -183,8 +183,7 @@ function useComposing(value: Thread) {
 
 /** The conversation's composer, posting into the session's thread in a room
  * and into the conversation in a direct one, with how the session stands by
- * its send. The conversation under the dialog does not offer to take a file
- * dragged onto it. */
+ * its send. */
 export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 	const composing = useComposing(drawn.value);
 	const commands = useMemo(() => listedCommands(drawn.value.commands), [drawn.value.commands]);
@@ -194,10 +193,7 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 	const { conv, column, thread } = composing;
 	const { Composer } = column;
 	return (
-		<div
-			className="live-compose"
-			onDragEnter={(event) => event.stopPropagation()}
-		>
+		<div className="live-compose">
 			<Composer
 				thread={thread}
 				to={thread == null && !offersCommands

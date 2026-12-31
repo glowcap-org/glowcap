@@ -56,7 +56,7 @@ Releases before 0.1.10 are in the
 - The Rooms join card asks for a name only to join a private room, take part in one, or make a new one, and it no longer calls you `guest` when the name is blank. For a room you are already in, it offers **Open room**.
 - Rooms says a directory is out of reach once that has lasted two seconds, everywhere on the page at once. A shorter drop changes no wording. Buttons still stop at once, and the directory's own card shows the drop right away.
 - In Rooms, you can keep typing while a connection drops or a room is still being joined. **Send** waits until the message can go, and your words stay in the box.
-- In Rooms, dropping a file on a conversation you can't write in no longer opens the file in place of the page.
+- In Rooms, dropping a file where nothing can take it, such as a dialog, the sidebar or a conversation you can't write in, no longer makes the browser open the file. A file dropped on a dialog no longer attaches to the conversation behind it.
 - The threads behind Rooms fade away while every connection is lost. When one comes back they grow in again, and a few sparks run along them.
 - Rows in the Rooms sidebar open, close and change height in place instead of jumping.
 - In Rooms **Settings**, under **Connection**, **Manage…** on the server address opens one dialog to change or remove it.

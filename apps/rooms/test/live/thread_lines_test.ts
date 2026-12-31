@@ -215,16 +215,13 @@ Deno.test("a drop stops the send and leaves the words to go on with", () => {
 	);
 });
 
-Deno.test("a dropped file is always caught, and goes once, to the nearest field that stands", () => {
-	const dropped = (text: string, closed: boolean, thread?: string) => {
+Deno.test("a dropped file goes once, to the nearest field that stands under it", () => {
+	const dropped = (text: string, closed: boolean, thread?: string, under = true) => {
 		const added: (string | undefined)[] = [];
-		const dataTransfer = fakeHandle<DataTransfer>({
-			types: ["Files"],
-			files: fakeHandle<FileList>([]),
-			dropEffect: "copy",
-		});
+		let answered = false;
 		const event = {
-			dataTransfer,
+			dataTransfer: fakeHandle<DataTransfer>({ types: ["Files"], files: fakeHandle<FileList>([]) }),
+			currentTarget: fakeHandle<HTMLElement>({ contains: () => under }),
 			defaultPrevented: false,
 			preventDefault() {
 				this.defaultPrevented = true;
@@ -235,10 +232,9 @@ Deno.test("a dropped file is always caught, and goes once, to the nearest field 
 			const field = useFileDrop(conv, thread);
 			const column = useFileDrop(conv);
 			for (const { over } of [field, column]) over(fakeHandle<DragEvent>(event));
-			assert(event.defaultPrevented, "the browser never opens the file");
+			answered = event.defaultPrevented;
 			event.defaultPrevented = false;
 			for (const { drop } of [field, column]) drop(fakeHandle<DragEvent>(event));
-			assert(event.defaultPrevented, "the browser never opens the file");
 			return null;
 		};
 		const browser = fakeHandle<RoomsBrowserController>({ addFiles: (_, into) => added.push(into ?? "main") });
@@ -248,13 +244,14 @@ Deno.test("a dropped file is always caught, and goes once, to the nearest field 
 			patchDir(projection, room.dir, { session: "disconnected", overdue: true });
 			setRoomMembership(projection, room.key, { state: "joining" });
 		});
-		return { added, effect: dataTransfer.dropEffect };
+		return { added, answered };
 	};
 	for (const thread of [undefined, "word"]) {
-		const taken = { added: [thread ?? "main"], effect: "copy" };
+		const taken = { added: [thread ?? "main"], answered: true };
 		assertEquals(dropped("", false, thread), taken);
 		assertEquals(dropped("half a sent", true, thread), taken, "words keep the field standing");
-		assertEquals(dropped("", true, thread), { added: [], effect: "none" });
+		assertEquals(dropped("", true, thread), { added: [], answered: false });
+		assertEquals(dropped("", false, thread, false), { added: [], answered: false }, "a dialog covers the field");
 	}
 });
 

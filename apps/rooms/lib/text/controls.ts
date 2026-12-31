@@ -23,7 +23,6 @@ export const dmSectionTitle = "Direct messages";
 export const messageRetry = "Retry failed message";
 export const messageSendAgain = "Send again";
 export const discardChangesTitle = "Discard unsaved changes?";
-export const archiveShareWith = "Share with";
 export const avatarLabel = "Your avatar. Choosing one isn’t available.";
 export const toastShow = "Show";
 /** On text held to its lines: show the rest where it stands, and take it back. */
@@ -91,7 +90,6 @@ export const invitationTakeRefused = (room: string, why: string): string =>
 export const invitationDeclineRefused = (room: string, why: string): string =>
 	couldnt(`decline the invitation to ${room}`, why);
 export const revokeRefused = (name: string, why: string): string => couldnt(`revoke ${name}`, why);
-export const profileRefused = (room: string, why: string): string => couldnt(`save your profile in ${room}`, why);
 export const roomAccessRefused = (room: string, why: string): string => couldnt(`change access to ${room}`, why);
 export const kickRefused = (name: string, room: string, why: string): string =>
 	couldnt(`remove ${name} from ${room}`, why);
@@ -108,7 +106,6 @@ export const fieldRequiredNamed = (field: string): string => `Fill in “${field
 export function pressRefused(action: string, why: string, about = ""): string {
 	return `“${action}”${about === "" ? "" : ` for ${about}`} didn’t go through. ${why}`;
 }
-export const workspaceDeleteRefused = (why: string): string => couldnt("delete that saved workspace", why);
 export const operationsLinksRefused = (why: string): string => couldnt("save your operations links", why);
 export const composerTakeBack = "Take this message back";
 export const composerSend = "Send";

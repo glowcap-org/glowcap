@@ -21,7 +21,7 @@ import { Said } from "../controls/Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
 import { actionRefusal } from "../behavior/async_action.ts";
 import { linkNeedsServer } from "../application.ts";
-import { separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
+import { separateWorkspace, sessionUnreadableSay } from "../../../lib/text/saved_workspaces.ts";
 import {
 	sessionAdvanced,
 	sessionChangeLabel,
@@ -42,7 +42,6 @@ import {
 	sessionSignInHint,
 	sessionSignInState,
 	sessionSignInTitle,
-	sessionUnreadableSay,
 } from "../../../lib/text/session.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useRoomsState } from "../hooks.ts";

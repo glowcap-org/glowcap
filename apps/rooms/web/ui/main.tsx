@@ -33,6 +33,7 @@ import {
 import { clearBootDelay, noteBootDelay, noteBootPhase } from "./page/boot_note.ts";
 import { keepsTyped } from "./page/page_navigation.ts";
 import { refusePageScaling } from "./behavior/gestures.ts";
+import { refuseStrayFiles } from "./composer/files.ts";
 import { RoomsPage } from "./page.ts";
 import { bindNetwork, bindTabVisibility, RoomsProjectionProvider } from "./hooks.ts";
 import { dmFrom } from "./server/dm_transport.ts";
@@ -104,6 +105,7 @@ const reload: BuildReload | null = build == null
 // The stylesheet refuses page scaling everywhere the root's `touch-action` is
 // honoured. This is WebKit's half, which arrives as its own gesture events.
 refusePageScaling();
+refuseStrayFiles();
 bindTabVisibility(page.projection);
 bindNetwork(page.projection);
 const browser = createRoomsBrowserController(page, navigateTo, addressOfActive, () => openWorkspace("local"));

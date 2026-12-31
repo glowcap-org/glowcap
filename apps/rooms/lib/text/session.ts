@@ -48,7 +48,6 @@ export const sessionServerTitle = "Choose a Rooms server";
  * other people reach this browser. */
 export const serverNeedAddress = "This browser can’t reach this address on its own. A Rooms server can.";
 export const serverNeedHome = "A blank address, or a name alone, means the home directory of the page’s Rooms server.";
-export const serverNeedLink = "A link to this browser works through its Rooms server.";
 export const serverNeedDm = "Direct messages are set to go through the Rooms server.";
 /** The same dialog in the open workspace, opened by an act that needs a
  * Rooms server when the page has none: `need` is one of the needs above. The
@@ -72,10 +71,6 @@ export const sessionDeleteSay =
 	"Delete everything this page saved in this browser: sessions, messages, saved links, your preferences, and the theme this site’s pages share? Anything kept on another device or server stays.";
 export const sessionConfirmKeep = "Keep it";
 export const sessionDeleteCommit = "Delete browser data";
-/** Said on session setup when this browser's saved session can't be read, over
- * the option to start a separate workspace. */
-export const sessionUnreadableSay =
-	"This version of Rooms can’t read this saved workspace. You can set up a separate workspace and keep the original on this device.";
 
 export const savedWorkspaceTitle = "Saved on this device";
 export const workspaceDeletionUnfinished = "Finish deleting this workspace to clear its remaining data.";

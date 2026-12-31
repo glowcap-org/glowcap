@@ -1,5 +1,5 @@
-// What the Connection tab, its server card and the server dialog say. It loads
-// with whichever a person opens first.
+// What the Connection tab, its server card, the server dialog and setup's
+// server line say. It loads with whichever a person opens first.
 // `session_settings.ts` has the Session tab, `holdings.ts` the Holdings tab, and
 // `settings.ts` what is drawn before a tab is open.
 //
@@ -7,6 +7,8 @@
 // reading, not the machinery.
 
 import { serverNeedAddress, serverNeedDm } from "./session.ts";
+
+export const serverNeedLink = "A link to this browser works through its Rooms server.";
 
 /** The Rooms server line under the session choices. It is how this browser is
  * reached, so setup names it before anything opens. */
