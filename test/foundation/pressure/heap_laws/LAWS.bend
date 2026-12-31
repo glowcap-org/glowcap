@@ -2,8 +2,8 @@ import Base
 
 # A pool of small blocks as a list, first block first. Every size is in bytes
 # after the block's header. Numbers here have no top, and the laws hold for
-# every header size. Addresses, alignment, free lists, and tags are not in the
-# model. The Zig tests own those.
+# every header size. COST.bend bounds the lead for an aligned block.
+# Zig checks addresses, pointer alignment, free lists and tags.
 #
 # A freed block can be kept as it is for the next allocation of its size. A
 # kept block is neither free nor in use until it is used again or joined.

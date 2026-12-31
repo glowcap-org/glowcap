@@ -91,9 +91,12 @@ pub const Attachment = struct {
     }
     /// Coalesce reports up to the Host's next scheduling decision. A
     /// report after the clear remains pending for the following turn.
-    pub fn observeCapacity(self: *Attachment) !void {
+    pub fn observeCapacity(self: *Attachment, comptime operation: enum { query, advance }) !void {
+        if (operation == .query) try self.host_borrow.core().claimOwner();
         if (!self.store.capacity_pending.load(.monotonic)) return;
-        try self.host_borrow.core().claimOwner();
+        // Advance normally checks this itself. Admit it before moving a
+        // pending signal so a refused callback leaves the schedule alone.
+        if (operation == .advance) try self.value.topLevel();
         self.store.capacity_pending.store(false, .monotonic);
         self.store.value.capacityChanged();
     }

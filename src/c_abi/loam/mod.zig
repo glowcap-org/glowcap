@@ -203,7 +203,7 @@ pub fn glowcap_loam_advance(raw: ?*GlowcapLoamAttachment, out_progress: ?*u32) c
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
     const target = out_progress orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    owner.observeCapacity() catch |err| return refusal.code(err);
+    owner.observeCapacity(.advance) catch |err| return refusal.code(err);
     target.* = if (owner.value.advanceProgress() catch |err| return refusal.code(err)) 1 else 0;
     return shared.GLOWCAP_OK;
 }
@@ -401,8 +401,7 @@ pub fn glowcap_loam_has_pending_work(raw: ?*GlowcapLoamAttachment, out_pending: 
     shared.lastErrorClear();
     const owner = attached.attachment(raw) catch |err| return refusal.code(err);
     const target = out_pending orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    owner.host_borrow.core().claimOwner() catch |err| return refusal.code(err);
-    owner.observeCapacity() catch |err| return refusal.code(err);
+    owner.observeCapacity(.query) catch |err| return refusal.code(err);
     target.* = if (owner.value.hasPendingWork()) 1 else 0;
     return shared.GLOWCAP_OK;
 }

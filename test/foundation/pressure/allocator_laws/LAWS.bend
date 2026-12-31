@@ -9,9 +9,9 @@ import Base
 # and a law for every table is a law for every rule that reads only a block's
 # length and alignment.
 #
-# Addresses, blocks that move, and a child allocator that fails are not in
-# the model of the count. A block that is lent leaves the count as a freed one
-# does.
+# This ledger records successful changes. The admission model below
+# covers a child that refuses to allocate or grow a block. Addresses and
+# movement stay with Zig. A loan leaves the ledger like a free.
 type Block is Data:
   Block{len: Nat, alignment: Nat}
 

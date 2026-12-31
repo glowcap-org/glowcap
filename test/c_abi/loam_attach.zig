@@ -90,7 +90,7 @@ const Foreign = struct {
     }
 };
 
-test "Loam attachment verbs off the Host thread are refused WrongThread" {
+test "a wrong thread or reentrant advance cannot spend the Loam capacity signal" {
     var f: Fixture = .{};
     try f.open();
     defer f.close();
@@ -109,6 +109,11 @@ test "Loam attachment verbs off the Host thread are refused WrongThread" {
         try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, foreign.code);
         try std.testing.expect(foreign.named);
     }
+    const owner = try c.embedding.attachment(attachment);
+    const hold = owner.host_borrow.core().callback_latch.hold();
+    const reentered = c.glowcap_loam_advance(attachment, &pending);
+    hold.release();
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_INVALID_ARGUMENT, reentered);
     // Neither the storage caller nor a refused turn changes the schedule.
     try std.testing.expect(!store.facts().capacity_changed);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_has_pending_work(attachment, &pending));

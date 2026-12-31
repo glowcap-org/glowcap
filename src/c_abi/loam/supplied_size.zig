@@ -5,6 +5,7 @@
 //! write removes, so it never counts less than the last report plus what was
 //! written since.
 const std = @import("std");
+const builtin = @import("builtin");
 const core = @import("loam_core");
 
 /// The most a reported figure can be.
@@ -21,13 +22,25 @@ account: ?core.size.Account = null,
 /// The worker can have a confirmed receipt while the Host still has the
 /// previous metadata. An origin estimate cannot undo that receipt.
 record_bytes: u64 = 0,
-/// The key and value bytes the write being evaluated has put.
+/// Only the Store's one writer touches this total. The executor counts
+/// puts across suspensions and clears it on finish. A Host settling an
+/// abandoned write takes over only after joining that executor.
 written: u64 = 0,
-/// Even an unmetered plan must finish before accepting its first report.
+/// Only that writer changes the phase, under the guard for concurrent
+/// reports and queries. Even an unmetered plan must finish before its
+/// first report.
 state: enum { evaluating, planned, refused } = .evaluating,
 
 fn lock(self: *SuppliedSize) void {
-    while (!self.guard.tryLock()) std.atomic.spinLoopHint();
+    if (self.guard.tryLock()) return;
+    // The portable single-threaded build cannot contend. On a threaded
+    // target give a preempted worker a chance to finish the update.
+    if (builtin.single_threaded) unreachable;
+    for (0..64) |_| {
+        std.atomic.spinLoopHint();
+        if (self.guard.tryLock()) return;
+    }
+    while (!self.guard.tryLock()) std.Thread.yield() catch std.atomic.spinLoopHint();
 }
 
 /// The storage holds `used_bytes` and allows `max_bytes`. The embedding is
@@ -93,6 +106,8 @@ pub fn proposed(self: *SuppliedSize) ?core.size.Standing {
     return if (self.account) |*account| account.proposed() else null;
 }
 
+/// The executor reads its own admission result before settlement.
+/// Concurrent observers can read the phase but never write it.
 pub fn outcomeFor(self: *const SuppliedSize, outcome: u32) u32 {
     return if (self.state == .refused and outcome == 1) 3 else outcome;
 }
