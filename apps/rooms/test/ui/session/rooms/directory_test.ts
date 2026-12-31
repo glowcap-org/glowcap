@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "../../../support/assert.ts";
 import { fixture } from "../../../support/session_acts.ts";
 import * as state from "../../../../web/ui/state/all.ts";
-import { REGISTRATION_UNCERTAIN } from "../../../../lib/generated/failure_data.ts";
+import { REGISTRATION_UNCERTAIN } from "../../../../lib/generated/failure_codes.ts";
 import { failureSaid } from "../../../../lib/text/failure.ts";
 import { heldNickname } from "../../../../web/ui/state/joining/join_nick.ts";
 

@@ -18,8 +18,8 @@ export function peerHere(state: Pick<State, "dirs">, conv: DmConv): boolean {
 	return saidSession(dir) === "connected" && directPeer(dir, conv.id, conv.peerRegistrationId) === "here";
 }
 
-/** Whether somebody else holds this peer's name in the directory now, so the
- * line no longer reaches who the name says. */
+/** Whether this peer's name is held under another registration now, so asking
+ * the directory for it would reach somebody else. */
 export function peerReplaced(state: Pick<State, "dirs">, conv: DmConv): boolean {
 	const now = state.dirs.get(conv.dir)?.dmablePeers.get(conv.id.toLowerCase());
 	return now != null && now.registrationId !== conv.peerRegistrationId;
@@ -46,8 +46,10 @@ export function writingPhase(
 		}
 		case "dm":
 			if (directOpening(state, conv)) return "between";
-			if (peerReplaced(state, conv)) return "closed";
-			return conv.line.state === "live" ? "open" : conv.line.state === "introducing" ? "between" : "closed";
+			// A live line reaches the person it was opened with, whoever holds
+			// their name since. Only opening it again goes by the name.
+			if (conv.line.state === "live") return "open";
+			return conv.line.state === "introducing" && !peerReplaced(state, conv) ? "between" : "closed";
 	}
 }
 

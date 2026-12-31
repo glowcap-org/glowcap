@@ -493,7 +493,9 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		record
 			.intent
 			.replace_configuration_retiring(intent, &mut record.custody)
-			.map_err(refuse_configuration)?;
+			// The command this result belongs to was carried out, so its receipt
+			// stays and the reason carries no code that says nothing happened.
+			.map_err(|invalid| refuse(&invalid.to_string()))?;
 		record
 			.intent
 			.validate(&record.custody)

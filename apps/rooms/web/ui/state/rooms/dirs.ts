@@ -92,6 +92,16 @@ export function forgetDir(store: RoomsStore, dir: DirId): void {
 	store.set({ dirs, layers });
 }
 
+/** The name `dir` granted, or empty when it has granted none. */
+export function dirNick(store: RoomsStore, dir: DirId): string {
+	return store.get().dirs.get(dir)?.nick ?? "";
+}
+
+/** The exact name a reconstructed connection should ask this directory for. */
+export function requestedDirNick(store: RoomsStore, dir: DirId): string {
+	return store.get().dirs.get(dir)?.requestedNick ?? "";
+}
+
 /** Whether `name` is the name this directory granted this tab.
  *
  * A direct line, an invitation, and an inbox offer are acts toward somebody
@@ -99,7 +109,7 @@ export function forgetDir(store: RoomsStore, dir: DirId): void {
  * mint a conversation with yourself. Empty until a name is granted, because
  * there is then no "you" to compare to. */
 export function isSelf(store: RoomsStore, dir: DirId, name: string): boolean {
-	const nick = store.get().dirs.get(dir)?.nick ?? "";
+	const nick = dirNick(store, dir);
 	return nick !== "" && sameName(name, nick);
 }
 

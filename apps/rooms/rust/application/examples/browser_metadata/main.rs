@@ -65,6 +65,10 @@ fn main() -> Result<(), String> {
 		env!("CARGO_MANIFEST_DIR"),
 		"/../../lib/generated/failure_data.ts"
 	));
+	let codes_path = Path::new(concat!(
+		env!("CARGO_MANIFEST_DIR"),
+		"/../../lib/generated/failure_codes.ts"
+	));
 	let admission_path = Path::new(concat!(
 		env!("CARGO_MANIFEST_DIR"),
 		"/../../lib/generated/admission_data.ts"
@@ -294,11 +298,12 @@ fn main() -> Result<(), String> {
 		let _ = writeln!(admission, "\t{}: {},", json!(owner.name()), json!(owner.label()));
 	}
 	admission.push_str("} as const;\n");
-	let mut failures = format!("// {HEADER}\n");
+	let mut codes = format!("// {HEADER}\n");
 	for definition in failure::DEFINITIONS {
 		let constant = definition.code.wire().replace('-', "_").to_uppercase();
-		let _ = writeln!(failures, "export const {constant} = {};", json!(definition.code.wire()));
+		let _ = writeln!(codes, "export const {constant} = {};", json!(definition.code.wire()));
 	}
+	let mut failures = format!("// {HEADER}\n");
 	failures.push_str("export const ROOMS_FAILURES = {\n");
 	for definition in failure::DEFINITIONS {
 		let _ = writeln!(failures, "\t{}: {{", json!(definition.code.wire()));
@@ -353,6 +358,7 @@ fn main() -> Result<(), String> {
 			text,
 			"run cargo run -p rooms-application --example browser_metadata to regenerate browser metadata"
 		);
+		assert_eq!(read(codes_path)?, codes, "regenerate browser metadata");
 		assert_eq!(
 			read(failures_path)?,
 			failures,
@@ -373,6 +379,7 @@ fn main() -> Result<(), String> {
 			write(path, sample)?;
 		}
 		write(path, text)?;
+		write(codes_path, codes)?;
 		write(failures_path, failures)?;
 		write(admission_path, admission)?;
 	}

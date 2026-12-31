@@ -83,9 +83,9 @@ pub(super) fn refuse(message: &str) -> glowcap::Error {
 	loam::refusal(message)
 }
 /// The refusal for a workspace replacement `Intent::replace_configuration`
-/// turned down.
+/// turned down. Its code tells the caller that nothing was saved.
 pub(super) fn refuse_configuration(invalid: workspace::InvalidIntent) -> glowcap::Error {
-	refuse(&invalid.to_string())
+	refuse(&rooms_application::failure::FailureCode::WorkspaceRefused.line(invalid))
 }
 pub(super) fn text(value: &Argument) -> Result<&str> {
 	value.as_str().ok_or_else(|| refuse("session text argument required"))
@@ -602,10 +602,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 						workspace::Intent::decode(text(intent)?).map_err(|_| refuse("invalid workspace intent"))?,
 					)
 					.map_err(refuse_configuration)?;
-				record
-					.intent
-					.validate(&record.custody)
-					.map_err(|_| refuse("workspace refers to missing custody"))?;
+				record.intent.validate(&record.custody).map_err(refuse_configuration)?;
 				records::replace(call, input, &mut record)?;
 				Ok(Argument::Void)
 			}

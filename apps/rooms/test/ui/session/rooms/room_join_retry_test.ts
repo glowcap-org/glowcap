@@ -21,10 +21,11 @@ import {
 	NICK_NEEDED,
 	NICK_TAKEN,
 	NO_SUCH_ROOM,
-} from "../../../../lib/generated/failure_data.ts";
+} from "../../../../lib/generated/failure_codes.ts";
 import { failureSaid, LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import {
 	recoveryLinkRevoked,
+	recoveryLinkRevokedManaged,
 	recoveryPrivateNeedsLink,
 	recoveryRejoinByName,
 	recoverySpentListed,
@@ -34,6 +35,7 @@ import type { RoomInfo } from "../../../../lib/directory_publications.ts";
 import { attributes, pressState } from "../../../support/markup.ts";
 import type { AppActs } from "../../../../web/ui/state/app_acts.ts";
 import type { SessionActs } from "../../../../web/ui/session/acts.ts";
+import type { RoomIntent } from "../../../../web/ui/session/model.ts";
 import { WritingProvider } from "../../../../web/ui/chat/writing.tsx";
 import { AppActsProvider } from "../../../../web/ui/state/app_acts.ts";
 import { SessionActsProvider } from "../../../../web/ui/session/acts.ts";
@@ -46,6 +48,7 @@ import {
 import { RoomRecovery } from "../../../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../../../web/ui/behavior/commitment.tsx";
 import { UnsavedForms } from "../../../../web/ui/state/view/unsaved_forms.ts";
+import { changedRoomPresentation } from "../../../../web/ui/session/rooms/room_presentation.ts";
 import { roomActs } from "../../../../web/ui/session/rooms/rooms.ts";
 import { supervisionReport } from "../../../../web/ui/session/supervision_report.ts";
 import { RoomsTab } from "../../../../web/ui/session/tab.ts";
@@ -66,7 +69,7 @@ const uncertain = {
 
 /** A page holding room `general`, public with no seat or private by
  * invitation, and a session that records each join retry it is asked for. */
-async function opened(invited: boolean, workspace: Record<string, unknown> = {}) {
+async function opened(invited: boolean, workspace: Record<string, unknown> = {}, row: Partial<RoomIntent> = {}) {
 	const tab = new RoomsTab();
 	const directory = dirId("directory");
 	state.openDir(tab.store, directory, "127.0.0.1:1");
@@ -85,6 +88,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		control: null,
 		draft: "",
 		...(invited ? { seat: "seat" } : {}),
+		...row,
 	});
 	held.intent.directories.push({
 		id: "directory",
@@ -462,6 +466,28 @@ Deno.test("a retried join on a spent invitation says to ask for a new one", asyn
 		assertEquals(opening.current().membership.state, "joining");
 	} finally {
 		await opening.close();
+	}
+});
+
+Deno.test("a room whose link was revoked asks for a new one after a reload, before its access is heard", async () => {
+	for (const [control, said] of [[null, recoveryLinkRevoked], ["1.9", recoveryLinkRevokedManaged]] as const) {
+		const opening = await opened(false, {}, { access: null, reconnect: "manual", control });
+		try {
+			const [row] = opening.session.current?.intent.conversations ?? [];
+			assert(row?.kind === "room");
+			const shown = changedRoomPresentation(opening.current(), row, null, false);
+			assert(shown != null, "the saved row says the room has no way in");
+			state.put(opening.tab.store, shown);
+			state.setRoomMembership(opening.tab.store, opening.room.key, { state: "unavailable", issue: "" });
+			assertEquals(opening.current().policyHeard, false, "the page has not heard that the room is private");
+			assertEquals(opening.place(), "access");
+			const card = opening.render(h(RoomRecovery, { conv: opening.current(), blocked: false }));
+			assert(card.includes(said), card);
+			assert(!card.includes(recoveryRejoinByName), card);
+			assert(card.includes("convcardRecoveryLink"), card);
+		} finally {
+			await opening.close();
+		}
 	}
 });
 

@@ -102,6 +102,11 @@ impl Directory {
 	pub fn registers(&self) -> bool {
 		self.source.is_some() && self.nick.text().as_str().is_some_and(|nick| !nick.is_empty())
 	}
+	/// The name the reader goes by here: the one the directory assigned, or the
+	/// one they asked for.
+	pub fn nickname(&self) -> &Text<32> {
+		self.assigned_nick.as_ref().unwrap_or(&self.nick)
+	}
 	/// Whether two views of one directory introduce under the same contact: the
 	/// row, its access, its initiating source, and its registered name and
 	/// inbox. Standing and nickname choices may change freely between them.

@@ -171,10 +171,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		{
 			return Err(loam::refusal("outgoing line custody is full"));
 		}
-		let from = directory
-			.assigned_nick
-			.as_ref()
-			.unwrap_or(&directory.nick)
+		let from = direct
+			.own_nick(directory)
 			.text()
 			.as_str()
 			.filter(|from| rooms_application::room::inbox::valid_nick(from))

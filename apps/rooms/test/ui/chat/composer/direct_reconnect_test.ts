@@ -33,6 +33,7 @@ const conv: DmConv = {
 	key: "dm:alice",
 	dir: home,
 	peerRegistrationId: peer,
+	nick: "ada",
 	line: { state: "closed" },
 };
 const refusal = "The directory did not answer.";

@@ -141,7 +141,7 @@ export class IncomingLines<F extends FileDescription = FileDescription> {
 			this.#releaseIncoming(event);
 			return;
 		}
-		const mine = event.from === state.dirNick(this.#tab.store, conversation.dir);
+		const mine = event.from === state.ownNick(this.#tab.store, conversation);
 		// What the room states about itself folds in whatever else the line
 		// carries, before any line is judged to be state alone and spared the
 		// log: a statement with no words is exactly the line that is.

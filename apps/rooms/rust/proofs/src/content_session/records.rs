@@ -93,6 +93,7 @@ pub fn run() {
 			name: key(5, 3),
 			callback: key(6, 4),
 			opening: Text::new("opening".into()).unwrap(),
+			nick: Text::new("ada".into()).unwrap(),
 			registration: Text::new("00000000-0000-4000-8000-000000000001".into()).unwrap(),
 		}),
 		disposition: custody::Disposition::Held,

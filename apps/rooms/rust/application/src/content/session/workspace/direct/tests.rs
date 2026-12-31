@@ -74,6 +74,7 @@ fn a_new_peer_gets_a_row_named_by_the_operation_that_holds_the_route() {
 	let introduction = opened.introduction.as_ref().unwrap();
 	assert_eq!(introduction.callback, typed(4));
 	assert_eq!(introduction.opening.text().as_str(), Some("opening"));
+	assert_eq!(introduction.nick.text().as_str(), Some("bot"), "the reader's own name");
 	let role = custody::Role::DirectAccess;
 	assert_eq!(
 		plan.mappings,
@@ -82,6 +83,23 @@ fn a_new_peer_gets_a_row_named_by_the_operation_that_holds_the_route() {
 			custody::Coordinate::new(role, typed::<custody::DirectAccess>(30)),
 		]]
 	);
+}
+
+#[test]
+fn a_direct_line_keeps_the_name_it_was_opened_under_when_the_directory_name_goes() {
+	let mut opened = row(&plan(&intent(directory(4), json!([])), "r1").unwrap(), 0).clone();
+	let named = |nick: &str| {
+		let mut held = directory(4);
+		held["nick"] = nick.into();
+		intent(held, json!([])).directories.as_slice()[0].clone()
+	};
+	for nick in ["", "bot-2"] {
+		assert_eq!(opened.own_nick(&named(nick)).text().as_str(), Some("bot"));
+	}
+	opened.introduction.as_mut().unwrap().nick = Text::default();
+	assert_eq!(opened.own_nick(&named("bot-2")).text().as_str(), Some("bot-2"));
+	opened.introduction = None;
+	assert_eq!(opened.own_nick(&named("bot-2")).text().as_str(), Some("bot-2"));
 }
 
 #[test]

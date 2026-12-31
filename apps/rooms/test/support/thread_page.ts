@@ -57,6 +57,7 @@ export const direct: DmConv = {
 	key: "dm:builder",
 	dir: home,
 	peerRegistrationId: registrationId(7),
+	nick: "ada",
 	line: { state: "live" },
 };
 /** The word the sample thread names. */

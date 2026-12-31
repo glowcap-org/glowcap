@@ -332,6 +332,7 @@ for (const change of ["unrelated", "registration"] as const) {
 					name: "name",
 					callback: "callback",
 					registration: "peer-registration",
+					nick: "ada",
 					opening: "opening",
 				});
 				assertEquals(current.intent.standing, "away");

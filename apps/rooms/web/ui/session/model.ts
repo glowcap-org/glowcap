@@ -88,7 +88,15 @@ export interface DirectIntent {
 	source?: FieldKey;
 	inbox?: FieldKey;
 	access: FieldKey | null;
-	introduction?: { access: FieldKey; name: FieldKey; callback: FieldKey; registration: string; opening: string };
+	/** `nick` is the reader's own name when the two were introduced. */
+	introduction?: {
+		access: FieldKey;
+		name: FieldKey;
+		callback: FieldKey;
+		registration: string;
+		nick: string;
+		opening: string;
+	};
 	/** The openings of the introductions this row took, which a reopening keeps. */
 	openings?: string[];
 	lines?: PostedLine[];

@@ -261,10 +261,7 @@ fn invoke_checked(call: &mut Call<'_>, input: Invocation<'_>, source: Option<&Re
 			.intent
 			.replace_configuration_retiring(intent, &mut record.custody)
 			.map_err(refuse_configuration)?;
-		record
-			.intent
-			.validate(&record.custody)
-			.map_err(|_| refuse("workspace refers to missing custody"))?;
+		record.intent.validate(&record.custody).map_err(refuse_configuration)?;
 	}
 	if changed {
 		records::replace(call, input, &mut record)?;

@@ -138,19 +138,20 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 	else {
 		return Err(refuse("incoming introduction requires a directory callback"));
 	};
-	let name = record
+	let (name, nick) = record
 		.intent
 		.directories
 		.as_slice()
 		.iter()
 		.find(|row| row.id == directory)
-		.and_then(|row| row.name)
+		.and_then(|row| Some((row.name?, row.nickname().clone())))
 		.ok_or_else(|| refuse("directory registration has retired"))?;
 	let witness = workspace::Introduction {
 		access,
 		name,
 		callback,
 		registration: Text::new(registration.into()).ok_or_else(|| refuse("invalid registration"))?,
+		nick,
 		opening: Text::new(text(opening)?.into()).ok_or_else(|| refuse("invalid opening identity"))?,
 	};
 	for row in record.intent.conversations.as_slice() {

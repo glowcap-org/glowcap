@@ -4,7 +4,7 @@ import { applyTyping } from "./lines/peer_typing.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
-import { NOT_ROOM_MEMBER } from "../../../lib/generated/failure_data.ts";
+import { NOT_ROOM_MEMBER } from "../../../lib/generated/failure_codes.ts";
 import { conversationById } from "./conversation_lookup.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { ROOM_SENDER } from "../../../lib/generated/protocol_data.ts";
@@ -45,6 +45,7 @@ import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../state/joining/refused_joins.ts";
 import { occupancyPolicy } from "../state/rooms/room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations/operations_selection.ts";
+import { changedDirectPresentation } from "./rooms/direct_presentation.ts";
 import { changedRoomPresentation } from "./rooms/room_presentation.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
@@ -320,6 +321,7 @@ export class StateWriter {
 						row.introduction?.registration ?? "",
 						row.id,
 						row.closed,
+						row.introduction?.nick,
 					));
 			invariant(conversation != null, "a session conversation has no directory in the store");
 			presented.set(row.id, conversation);
@@ -349,16 +351,8 @@ export class StateWriter {
 				else if (!ended) this.#withoutSeat(conversation, row, "");
 			}
 			if (row.kind === "direct" && conversation.type === "dm") {
-				// Committed intent can reopen this exact peer's saved presentation.
-				// Notifications cannot. Send authority and the installed callback
-				// must both be held before the composer becomes live.
-				const stands = row.closed ? "closed" : row.access != null && row.inbox != null ? "live" : "introducing";
-				const { line } = conversation;
-				if (line.state === "uncertain" && stands !== "closed") {
-					if (line.saved !== stands) {
-						state.put(store, { ...conversation, line: { ...line, saved: stands } });
-					}
-				} else if (line.state !== stands) state.put(store, { ...conversation, line: { state: stands } });
+				const changed = changedDirectPresentation(conversation, row);
+				if (changed != null) state.put(store, changed);
 			}
 			const { drafts } = this.#session;
 			showOwnDraft(store, drafts, row.id, conversation.key, drafts.value(row.id, row.draft));

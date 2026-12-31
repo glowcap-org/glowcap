@@ -30,14 +30,16 @@ function line(overrides: Partial<PresentedLine<Attachment>>): PresentedLine<Atta
 	};
 }
 
-function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void, shown: () => unknown) => void) {
+function withDirectLine(
+	run: (apply: (event: PresentedLine<Attachment>) => void, shown: () => unknown, release: () => void) => void,
+) {
 	const tab = new RoomsTab();
 	tab.store.set({ ...state.initialState(), activeKey: null, convs: new Map(), dirs: new Map() });
 	const files = new AttachedSessionFiles({} as unknown as FileSources<Attachment>, tab.store);
 	const directory = dirId("directory");
 	state.openDir(tab.store, directory, "127.0.0.1:1");
 	state.patchDir(tab.store, directory, { nick: "ada", session: "connected" });
-	const dm = state.restoreDm(tab.store, directory, "bo", "registration", "dm-id", false);
+	const dm = state.restoreDm(tab.store, directory, "bo", "registration", "dm-id", false, "ada");
 	if (dm == null) throw new Error("no direct conversation");
 	const projection = new IncomingLines(
 		(id) => state.convByPersistId(tab.store, id)?.key ?? null,
@@ -66,6 +68,7 @@ function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void,
 					item: item?.kind === "chat" ? [item.text, item.edited ?? false] : null,
 				};
 			},
+			() => state.patchDir(tab.store, directory, { nick: "", requestedNick: "" }),
 		);
 	} finally {
 		Object.defineProperty(globalThis, "Notification", { configurable: true, value: previous });
@@ -88,6 +91,16 @@ Deno.test("the said event that gives a wordless line its words notifies once and
 		assertEquals(shown(), { notified: ["the answer"], item: ["the answer", false] });
 		apply(line({ text: "the answer, revised", change: "edited", at: 3 }));
 		assertEquals(shown(), { notified: ["the answer"], item: ["the answer, revised", true] });
+	});
+});
+
+Deno.test("a reader's own direct line is still theirs after they give their name back", () => {
+	withDirectLine((apply, shown, release) => {
+		release();
+		apply(line({ from: "ada", text: "still me" }));
+		assertEquals(shown(), { notified: [], item: ["still me", false] });
+		apply(line({ text: "hello", lineId: 8, at: 2 }));
+		assertEquals((shown() as { notified: string[] }).notified, ["hello"], "the other person's still notifies");
 	});
 });
 
