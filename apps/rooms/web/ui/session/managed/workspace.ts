@@ -5,10 +5,10 @@ import type { ManagedRoomsSession } from "./session.ts";
 import type { RoomsWorkspaceController } from "../../controller/session.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent } from "./model.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
-import { outcome } from "./outcome.ts";
-import { coverForReload, finishCommittedMove, uncoverReload } from "../../boot.ts";
-import { writeDmMode } from "../../dm_transport.ts";
-import { viewPreferences } from "../../view_preferences.ts";
+import { outcome } from "./changes/outcome.ts";
+import { coverForReload, finishCommittedMove, uncoverReload } from "../../page/boot.ts";
+import { writeDmMode } from "../../server/dm_transport.ts";
+import { viewPreferences } from "../../page/view_preferences.ts";
 import { parseRoomsViewState } from "../../../../lib/view_state.ts";
 
 type Configuration = Pick<

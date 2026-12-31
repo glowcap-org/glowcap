@@ -7,11 +7,11 @@ import { assert, assertEquals } from "../assert.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { settle } from "../support/wait.ts";
 import { connectionLost, LocalRefusal } from "../../lib/text/failure.ts";
-import { ConversationOpening, LEAVE_ATTEMPTS, LEAVE_BACKOFF_MS } from "../../web/ui/session/managed/openings.ts";
-import type { ManagedLink } from "../../web/ui/session/managed/link.ts";
+import { ConversationOpening, LEAVE_ATTEMPTS, LEAVE_BACKOFF_MS } from "../../web/ui/session/managed/rooms/openings.ts";
+import type { ManagedLink } from "../../web/ui/session/managed/link/link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
-import { verdictRefusal } from "../../web/ui/session/managed/effects_link.ts";
+import type { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
+import { verdictRefusal } from "../../web/ui/session/managed/changes/effects_link.ts";
 
 function joined() {
 	const read = snapshot();

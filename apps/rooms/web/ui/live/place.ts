@@ -9,12 +9,12 @@ import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { type ChatItem, type Conv, type Item, type RoomSeat, roomSeat } from "../conversation.ts";
+import { type ChatItem, type Conv, type Item, type RoomSeat, roomSeat } from "../rooms/conversation.ts";
 import { noSubscription, useRoomsState } from "../hooks.ts";
 import type { State } from "../store/projection.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
-import { roomCalled } from "../text.ts";
+import { roomCalled } from "../content/text.ts";
 
 export interface LivePlace {
 	/** The nick of the member who posted the line. */

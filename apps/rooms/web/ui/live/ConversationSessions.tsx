@@ -1,11 +1,11 @@
 // The composer's way into the agent sessions in its room or direct conversation.
 import { Suspense, useEffect, useReducer, useSyncExternalStore } from "react";
-import { arriving, loadDirectSessions } from "../chunks.ts";
+import { arriving, loadDirectSessions } from "../page/chunks.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import { type Conv, roomSeat } from "../conversation.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { type Conv, roomSeat } from "../rooms/conversation.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { noSubscription, useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";

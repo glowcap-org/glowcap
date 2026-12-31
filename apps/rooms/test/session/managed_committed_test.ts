@@ -4,7 +4,7 @@
 // once: no loss is made up for the owner to wait on.
 import { assert, assertEquals } from "../assert.ts";
 import { closed, fakeHandle } from "../support/managed_link.ts";
-import { Committed } from "../../web/ui/session/managed/committed.ts";
+import { Committed } from "../../web/ui/session/managed/changes/committed.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 

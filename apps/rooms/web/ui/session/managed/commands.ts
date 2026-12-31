@@ -2,31 +2,31 @@
 // authority and never cause recovery through a stronger entrance.
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { conversationById } from "./conversation_lookup.ts";
-import { editLine } from "./edit.ts";
-import type { Conv } from "../../conversation.ts";
-import { canWatchInstead } from "../../room_policy.ts";
-import { withdrawLine } from "./withdraw.ts";
+import { editLine } from "./lines/edit.ts";
+import type { Conv } from "../../rooms/conversation.ts";
+import { canWatchInstead } from "../../rooms/room_policy.ts";
+import { withdrawLine } from "./lines/withdraw.ts";
 import * as store from "../../store.ts";
-import { type AskedJoin, joinLanded } from "../../admission_feedback.ts";
+import { type AskedJoin, joinLanded } from "../../rooms/admission_feedback.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsRoomController } from "../../controller/session.ts";
-import { sayAlreadyIn } from "./entering.ts";
-import { openJoined } from "./going_in.ts";
-import { openingNamed } from "./naming.ts";
-import { named } from "../../intent.ts";
+import { sayAlreadyIn } from "./rooms/entering.ts";
+import { openJoined } from "./rooms/going_in.ts";
+import { openingNamed } from "./rooms/naming.ts";
+import { named } from "../../page/intent.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
 import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import { type ConversationOpening, gaveUp } from "./openings.ts";
-import { commandGrants, type CommandPowers } from "../../commands.ts";
-import { type DirId, liveRoomCounts } from "../../directory.ts";
-import { convCalled, directoryName, roomCalled } from "../../text.ts";
+import { type ConversationOpening, gaveUp } from "./rooms/openings.ts";
+import { commandGrants, type CommandPowers } from "../../commands/commands.ts";
+import { type DirId, liveRoomCounts } from "../../rooms/directory.ts";
+import { convCalled, directoryName, roomCalled } from "../../content/text.ts";
 import { roomBearer } from "../bearer.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
-import { heldNickname } from "../../join_nick.ts";
-import { dirAddress } from "../../page_bootstrap.ts";
-import { askedRoom, roomLinkDestination } from "../../joining.ts";
+import { heldNickname } from "../../rooms/join_nick.ts";
+import { dirAddress } from "../../page/page_bootstrap.ts";
+import { askedRoom, roomLinkDestination } from "../../rooms/joining.ts";
 import {
 	cannotWatchHere,
 	inviteWithoutTheRoom,

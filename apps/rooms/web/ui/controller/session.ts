@@ -15,13 +15,13 @@ import type { OperatorActivity } from "../session/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
 import type { LineAct } from "../../../lib/room/thread_line.ts";
-import type { RoomPolicy } from "../room_policy.ts";
-import type { DirId } from "../directory.ts";
-import type { DmConv, ViewerDirection } from "../conversation.ts";
+import type { RoomPolicy } from "../rooms/room_policy.ts";
+import type { DirId } from "../rooms/directory.ts";
+import type { DmConv, ViewerDirection } from "../rooms/conversation.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import type { DmMode } from "../dm_transport.ts";
-import type { RoomDestination } from "../joining.ts";
-import type { RefusedJoin } from "../admission_feedback.ts";
+import type { DmMode } from "../server/dm_transport.ts";
+import type { RoomDestination } from "../rooms/joining.ts";
+import type { RefusedJoin } from "../rooms/admission_feedback.ts";
 import type { RoomsError, RoomsErrorCode } from "../../../lib/error_codes.ts";
 
 /** Why a deployment request failed. One left `unanswered` may have reached the

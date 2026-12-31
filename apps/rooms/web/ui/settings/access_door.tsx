@@ -3,10 +3,10 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { serverNeedLink } from "../../../lib/text/session.ts";
 import { useServerGate } from "../hooks.ts";
-import { useOpenModal } from "../modal.ts";
-import { cardSubject } from "../session/managed/access_card.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { cardSubject } from "../session/managed/access/access_card.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import type { HeldControl } from "../session/managed/held_control.ts";
+import type { HeldControl } from "../session/managed/access/held_control.ts";
 import { publishesHere } from "./control_facts.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";

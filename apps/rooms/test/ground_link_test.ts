@@ -6,7 +6,7 @@ import { assertEquals } from "./assert.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { forgetDir, openDir, patchDir } = await import("../web/ui/store/dirs.ts");
 const { bindGroundToConnections } = await import("../web/ui/mycelium/link.ts");
-const { dirId } = await import("../web/ui/directory.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
 const a = dirId("ocapn://a");
 const b = dirId("ocapn://b");
 

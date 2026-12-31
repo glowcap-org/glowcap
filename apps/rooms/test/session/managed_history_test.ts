@@ -6,10 +6,10 @@ import { assert, assertEquals } from "../assert.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-const { ManagedHistory } = await import("../../web/ui/session/managed/history.ts");
+const { ManagedHistory } = await import("../../web/ui/session/managed/lines/history.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 /** A page as the session hands it over: each record is the runtime's document. */
 type ArchivePage = {
 	next: string;
@@ -404,10 +404,10 @@ Deno.test("managed history hydrates only changed exact conversations and archive
 	const { initializeApplication } = await import("../support/application.ts");
 	await initializeApplication();
 	const [{ ManagedHistory }, { RoomsPage }, store, { dirId }] = await Promise.all([
-		import("../../web/ui/session/managed/history.ts"),
+		import("../../web/ui/session/managed/lines/history.ts"),
 		import("../../web/ui/page.ts"),
 		import("../../web/ui/store.ts"),
-		import("../../web/ui/directory.ts"),
+		import("../../web/ui/rooms/directory.ts"),
 	]);
 	const accepted = snapshot();
 	const page = new RoomsPage();
@@ -552,7 +552,7 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 	const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 	const { HistorySettings } = await import("../../web/ui/settings/History.tsx");
 	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-	const { ModalProvider } = await import("../../web/ui/modal.ts");
+	const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 	const f = controllerFixture();
 	try {
 		const html = renderToStaticMarkup(h(

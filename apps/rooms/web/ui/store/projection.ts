@@ -16,18 +16,18 @@
 
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import type { Interaction } from "../ops/deployment/interaction.ts";
-import type { ProbeOutcome } from "../server_probe.ts";
+import type { ProbeOutcome } from "../server/server_probe.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { permitted } from "../session/managed/permission.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
-import type { Act, Edits, Remembered } from "../intent.ts";
-import type { DraftPreview } from "../link_preview.ts";
+import type { Act, Edits, Remembered } from "../page/intent.ts";
+import type { DraftPreview } from "../content/link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { ArchiveShareView, ArchiveTargetView } from "../archive_model.ts";
-import type { AttachmentView, Conv, Invitation, Item, Standing, Unread } from "../conversation.ts";
+import type { ArchiveShareView, ArchiveTargetView } from "../content/archive_model.ts";
+import type { AttachmentView, Conv, Invitation, Item, Standing, Unread } from "../rooms/conversation.ts";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { ListenerRow } from "../../../lib/listeners.ts";
-import type { DirId, DirView } from "../directory.ts";
+import type { DirId, DirView } from "../rooms/directory.ts";
 import type { OpsHeld, PeeringState, RoomsOperatorState, TracePublishState, TroubleRow } from "../ops/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
@@ -132,7 +132,7 @@ export interface State {
 	/** The conversation on screen, or null while the join card is up. */
 	activeKey: string | null;
 	/** The openings under way. */
-	opening: import("../session/managed/openings.ts").OpeningsUnderWay;
+	opening: import("../session/managed/rooms/openings.ts").OpeningsUnderWay;
 	/** Every conversation this tab has open, by its key.
 	 *
 	 * This is also the answer to which rooms we are in. A room conversation is
@@ -161,9 +161,9 @@ export interface State {
 	 * standing: that belongs to the directory, is drawn on the rows that are on
 	 * it, and stays until that directory says otherwise. */
 	toasts: readonly ToastNotice[];
-	actionRefusals: ReadonlyMap<string, import("../admission_feedback.ts").ActionRefusal>;
+	actionRefusals: ReadonlyMap<string, import("../rooms/admission_feedback.ts").ActionRefusal>;
 	/** Joins the reader asked for that were refused, the latest last. */
-	refusedJoins: ReadonlyMap<string, import("../admission_feedback.ts").RefusedJoin>;
+	refusedJoins: ReadonlyMap<string, import("../rooms/admission_feedback.ts").RefusedJoin>;
 	/** The composers with a gesture sent and still waiting behind another. */
 	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is

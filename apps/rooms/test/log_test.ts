@@ -3,9 +3,9 @@
 // be mistaken for each other. Consecutive lines of one kind share one run.
 
 import { onlyYou } from "../lib/text/conversation.ts";
-import { blocksOf } from "../web/ui/log_blocks.ts";
-import { lineCarried } from "../web/ui/commands.ts";
-import type { Item } from "../web/ui/conversation.ts";
+import { blocksOf } from "../web/ui/content/log_blocks.ts";
+import { lineCarried } from "../web/ui/commands/commands.ts";
+import type { Item } from "../web/ui/rooms/conversation.ts";
 import { assertEquals } from "./assert.ts";
 
 const none = new Set<string>();

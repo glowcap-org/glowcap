@@ -29,7 +29,7 @@
 // (`transcript/waiting.ts`). Each follow is shared with any view that wants
 // the same object. A session that ended or went away draws no chip, and the
 // menu lists one that lost contact as lost.
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
@@ -37,7 +37,7 @@ import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts"
 import { useChipEntrances } from "./chip_entrance.ts";
 import { useRoomsProjection } from "../hooks.ts";
 import { useConversationPosting } from "./posting.ts";
-import { useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import { keyOf, type Wanted } from "../session/managed/following.ts";
 import { selectedFrom } from "./followed.ts";
 import { sessionWanted } from "./session_thread.ts";

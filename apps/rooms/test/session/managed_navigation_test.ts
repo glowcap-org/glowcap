@@ -3,7 +3,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { refusalCode } from "../support/browser_failure.ts";
 import { fakeEnvironment, fakeHandle, ownerEntry } from "../support/managed_link.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
+import { ManagedOpenings } from "../../web/ui/session/managed/rooms/openings.ts";
 import { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { initializeApplication } from "../support/application.ts";

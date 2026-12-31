@@ -2,7 +2,7 @@
 // deployment stands, once that is known. Either link to the directory opens it.
 import { deploymentLead } from "../../../lib/text/ops.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { loadDeploymentStanding, useArrived } from "../chunks.ts";
+import { loadDeploymentStanding, useArrived } from "../page/chunks.ts";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { OpsDoor } from "./Subpage.tsx";
 

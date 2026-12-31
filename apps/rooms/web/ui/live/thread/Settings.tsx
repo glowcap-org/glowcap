@@ -25,8 +25,8 @@ import {
 	liveSettingOn,
 	liveSharedSettings,
 } from "../../../../lib/text/live_opened.ts";
-import { MenuLayer, MenuList, MenuRow, useMenu } from "../../Menu.tsx";
-import { ControlProgress, useProgress } from "../../presentation.ts";
+import { MenuLayer, MenuList, MenuRow, useMenu } from "../../controls/Menu.tsx";
+import { ControlProgress, useProgress } from "../../behavior/presentation.ts";
 import { type ControlPress, ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveDrawn } from "../kind.ts";

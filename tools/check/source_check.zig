@@ -203,9 +203,9 @@ pub fn check(
     // the rest of that contract. tokens.css is the palette. mark.css is the
     // stacked lockup both surfaces draw.
     try scaffolding.expectSymlink(io, gpa, root, &violations, "site/assets/tokens.css", "../../ui/tokens.css");
-    try scaffolding.expectSymlink(io, gpa, root, &violations, "apps/rooms/web/ui/tokens.css", "../../../../ui/tokens.css");
+    try scaffolding.expectSymlink(io, gpa, root, &violations, "apps/rooms/web/ui/styles/tokens.css", "../../../../../ui/tokens.css");
     try scaffolding.expectSymlink(io, gpa, root, &violations, "site/assets/mark.css", "../../ui/mark.css");
-    try scaffolding.expectSymlink(io, gpa, root, &violations, "apps/rooms/web/ui/mark.css", "../../../../ui/mark.css");
+    try scaffolding.expectSymlink(io, gpa, root, &violations, "apps/rooms/web/ui/styles/mark.css", "../../../../../ui/mark.css");
 
     try bans.runBans(io, gpa, root, &violations, bans.all);
     try test_reach.holdTestReach(io, gpa, root, test_roots, &violations);

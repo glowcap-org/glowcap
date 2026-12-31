@@ -3,20 +3,20 @@
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
-import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/commitment.tsx";
+import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/behavior/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/conversation.ts";
-import type { DirId } from "../../web/ui/directory.ts";
+import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/rooms/conversation.ts";
+import type { DirId } from "../../web/ui/rooms/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import { SurfaceScope } from "../../web/ui/Menu.tsx";
+import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { useDirectAttempt } from "../../web/ui/panes/direct_attempt.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import * as store from "../../web/ui/store.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
-import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 

@@ -3,7 +3,7 @@
 // draws in around them. While a record stands, its own changes move it
 // (`record_travel.ts`).
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { fillIn, move, OPEN, pace, still } from "../motion.ts";
+import { fillIn, move, OPEN, pace, still } from "../behavior/motion.ts";
 import type { Frame } from "./frame.ts";
 import { letDown } from "./record_travel.ts";
 

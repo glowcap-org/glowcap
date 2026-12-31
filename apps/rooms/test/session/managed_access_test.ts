@@ -5,7 +5,7 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/acquisition.ts";
+import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/changes/acquisition.ts";
 import { sessionTryNow } from "../../lib/text/page.ts";
 import { ROOMS_FAILURES, type RoomsErrorCode } from "../../lib/failure_data.ts";
 import { reachFailure } from "../support/browser_failure.ts";
@@ -14,17 +14,17 @@ import { editSaid, fakeHandle, noCeilings } from "../support/managed_link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
-import { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import { issuedRowId, keepsRevocation, knownLabel } from "../../web/ui/session/managed/held_control.ts";
+import { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
+import { issuedRowId, keepsRevocation, knownLabel } from "../../web/ui/session/managed/access/held_control.ts";
 import {
 	type GrantView,
 	keptPowers,
 	type ManagementView,
 	NO_MANAGEMENT,
 	usableGrants,
-} from "../../web/ui/session/managed/access_powers.ts";
-import type { DescribedControl, HeldControl } from "../../web/ui/session/managed/held_control.ts";
-import type { EditIntent, EditState } from "../../web/ui/session/managed/edit_state.ts";
+} from "../../web/ui/session/managed/access/access_powers.ts";
+import type { DescribedControl, HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
+import type { EditIntent, EditState } from "../../web/ui/session/managed/access/edit_state.ts";
 import type {
 	RoomsManagedApplication,
 	RoomsManagedControl,
@@ -32,7 +32,7 @@ import type {
 	RoomsManagedIssuance,
 	RoomsManagedWorkspace,
 } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { PendingIssue } from "../../web/ui/session/managed/share_state.ts";
+import type { PendingIssue } from "../../web/ui/session/managed/access/share_state.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { settle } from "../support/wait.ts";
 import { createElement } from "react";
@@ -46,9 +46,9 @@ const { SessionAccessModal } = await import("../../web/ui/settings/SessionAccess
 const { SessionIssueModal } = await import("../../web/ui/settings/SessionIssue.tsx");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
-const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
+const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
+const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
 
 /** A saved control `id` reached through `handle`, whose last description said
  * `powers`, for an access with no binding behind it. */

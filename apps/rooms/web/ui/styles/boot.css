@@ -1,0 +1,216 @@
+/* ── The opening screen ──────────────────────────────────────────────────
+   A page that draws itself has nothing to show until its script has run. This
+   is what stands in, and it lives in the document rather than in the bundle,
+   which is the whole point: it paints on the first parse instead of waiting for
+   the very thing it is covering for.
+
+   It carries two faces and shows one, and which one follows from a single fact
+   the document stamps on itself before anything is laid out: is this page
+   opening under a script at all? Unstamped means no, so the explanation is the
+   face a browser with scripting off gets, and a page that is opening asks for
+   the wait instead. The two situations that mean this page will never draw
+   itself therefore share one pair of rules. A browser that runs the page never
+   lays the message out, so there is no frame in which it could appear.
+
+   Handing over is ui/page/boot.ts's decision, and it waits for the peer's first
+   answer rather than for the bundle to start: a page whose peer has not
+   answered has no rooms to list and no room to enter. The interface is drawn
+   underneath meanwhile, so the screen leaves a finished page behind it. */
+:root {
+	--boot-fade-time: 150ms;
+}
+.boot {
+	position: fixed;
+	inset: 0;
+	/* Over everything but the notices. */
+	z-index: 100;
+	display: grid;
+	place-items: center;
+	padding: 24px;
+	/* No ground of its own. The body's ground and the mycelium in it show
+	   through, and the interface waits unseen under it instead (below), so the
+	   fade takes away the mark and the words and leaves the ground exactly as
+	   it was. */
+	/* boot.ts rides the end of this fade to take the element out of the
+	   document, so a transition removed from here is a screen left behind. It
+	   would be an invisible, untouchable one, which is why nothing breaks, but
+	   the browser proof asks for the element to be gone and would say so. */
+	transition: opacity var(--boot-fade-time) ease;
+}
+/* Handed over: transparent, and out of the way of the interface underneath.
+   boot.ts takes the element out of the document once the fade has run. */
+:root[data-boot="done"] .boot {
+	opacity: 0;
+	pointer-events: none;
+}
+/* The loader and the controls can occupy the same spot on a phone. Let
+   the loader finish fading before any of the control text appears. */
+#root {
+	transition: opacity var(--boot-fade-time) ease;
+}
+:root[data-boot="done"] #root {
+	transition-delay: var(--boot-fade-time);
+}
+:root:not([data-boot="done"]):not([data-boot="leaving"]) #root {
+	opacity: 0;
+}
+/* Cover immediately, including when a press interrupts the opening fade. The
+   cover has no ground of its own, so everything but it and the threads goes.
+   Every element is named, and the
+   rule outranks any other, because an open card is drawn at the end of the body
+   or in the top layer, and some parts of the page set their own visibility. An
+   opening screen that has not handed over yet covers the page itself. */
+:root[data-boot="leaving"] body :not(.boot-handoff, .boot-handoff *, body > .boot, body > .boot *, .mycelium-layer, .mycelium-layer *) {
+	visibility: hidden !important;
+	transition: none;
+}
+:root[data-boot="leaving"] .boot {
+	transition: none;
+}
+/* The outgoing screen also covers native dialogs. Its own fixed layout
+   supplies the geometry; the dialog supplies focus and the top layer. */
+.boot-handoff {
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+}
+.boot-handoff::backdrop {
+	background: transparent;
+}
+.boot-wait {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: var(--gap-group);
+	text-align: center;
+}
+/* The product's own mark rather than a spinner, and the mark being made
+   rather than sitting there: the stem grows up, the cap blooms from the
+   brim, then the lantern lights. It holds, fades, and plays again. A
+   loop, because nothing here knows how far along the wait is and a bar
+   that filled would be making that up. The play is the shader mark's own
+   (ui/mark/live.ts), drawn into the box below once the bundle is
+   running. Until then the box is empty, and the mark growing up out of
+   the ground is how the code's arrival reads. ui/page/boot.ts asks the mark
+   when one play has assembled before it hands over. */
+.boot-mark-stack {
+	position: relative;
+	display: grid;
+	place-items: center;
+	/* Room for the light around the mark. A box the mark's own size around
+	   a mark that reaches past itself clips overflow on iOS. The negative
+	   margin hands that room back to the layout exactly, so the lockup above
+	   spaces by the mark's box and not by the air: 142 less twice 43 is the
+	   56 below, which is the box the session page lays out directly. */
+	width: 142px;
+	height: 142px;
+	margin: -43px 0;
+}
+/* The mushroom's own box. Its canvas hangs around this by the mark's plume
+   box, so the light has somewhere to go. The session chooser draws the same
+   lockup at this same size, the number's twin is the `size` its `Icon` takes
+   in ui/panes/SessionSetup.tsx, so the mark does not jump when the screen fades
+   into it. */
+.boot-mark {
+	position: relative;
+	z-index: 1;
+	width: 56px;
+	height: 56px;
+	overflow: visible;
+}
+/* The boot screen's name is the logotype lockup from mark.css. This rule
+   adds only what the boot layout owns. */
+.boot-name {
+	margin: 0;
+}
+.boot-copy {
+	display: grid;
+	gap: var(--gap-line);
+	justify-items: center;
+	max-width: 26rem;
+	text-wrap: pretty;
+}
+.boot-note {
+	margin: 0;
+	font-size: var(--type-body);
+	color: var(--ink);
+}
+/* Reserve the line so its arrival leaves the mark and status in place. */
+.boot-aside {
+	margin: 0;
+	min-height: 1.3em;
+	font-size: var(--type-caption);
+	font-style: italic;
+	line-height: 1.3;
+	color: var(--ink-soft);
+}
+.boot-aside:not(:empty) {
+	animation: line-in var(--motion-arrive) ease-out;
+}
+/* A line that arrives in a place already kept for it. The join card uses it too. */
+@keyframes line-in {
+	from {
+		opacity: .55;
+		translate: 0 var(--motion-rise);
+	}
+}
+/* Why there is nothing here to use. An opening page hides both explanations.
+   Nothing stamped the document means scripting is off; `lost` means the bundle
+   never arrived; `failed` means it ran and could not open; `insecure` is a
+   deliberate refusal before the bundle. */
+.boot-explain,
+.boot-lost,
+.boot-failed,
+.boot-insecure {
+	display: none;
+	max-width: 34rem;
+	color: var(--ink);
+	font-size: var(--type-read);
+	line-height: 1.55;
+}
+:root:not([data-boot]) .boot-wait,
+:root[data-boot="lost"] .boot-wait,
+:root[data-boot="failed"] .boot-wait,
+:root[data-boot="insecure"] .boot-wait {
+	display: none;
+}
+:root:not([data-boot]) .boot-explain {
+	display: block;
+}
+:root[data-boot="lost"] .boot-lost,
+:root[data-boot="failed"] .boot-failed,
+:root[data-boot="insecure"] .boot-insecure {
+	display: block;
+}
+.boot-explain h1,
+.boot-lost h1,
+.boot-failed h1,
+.boot-insecure h1 {
+	margin: 0 0 10px;
+	font-size: var(--type-display);
+}
+.boot-explain p,
+.boot-lost p,
+.boot-failed p,
+.boot-insecure p {
+	margin: 0 0 10px;
+	color: var(--ink-soft);
+}
+.boot-wait:has(.boot-reload) .boot-aside {
+	display: none;
+}
+/* The reason the screen is still up, when it has been up long enough to owe
+   one: a single quiet line under the note, carrying whatever the newest
+   attempt said. It appears only when the entry module puts it there. */
+.boot-why {
+	margin: 0;
+	font-size: var(--type-caption);
+	color: var(--ink-soft);
+	overflow-wrap: anywhere;
+	text-wrap: pretty;
+}
+/* The act under that reason, for a reader who would rather start over. */
+.boot-reload {
+	margin-top: var(--gap-group);
+}

@@ -8,9 +8,9 @@ import { assert } from "./assert.ts";
 /// <reference lib="dom" />
 
 const store = await import("../web/ui/store.ts");
-const { ActivityRosters } = await import("../web/ui/session/managed/rosters.ts");
+const { ActivityRosters } = await import("../web/ui/session/managed/rooms/rosters.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
-const { dirId } = await import("../web/ui/directory.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
 
 Deno.test("two pages do not share drafts, conversations, members, typers, histories, or unreads", () => {
 	const first = new RoomsPage();

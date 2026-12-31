@@ -3,7 +3,7 @@
 	<head>
 		<meta charset="utf-8" />
 		<!-- Where this build's files are served from. Every URL below is relative
-		     to it, and so is the router (ui/page_base.ts). A build for another
+		     to it, and so is the router (ui/page/page_base.ts). A build for another
 		     path writes that path here. -->
 		<base href="/" />
 		<meta name="viewport"
@@ -65,7 +65,7 @@
 		<!-- What a reader looks at until then, and what they are told when there
 		     is no "until then". The two are one element with two faces: page.css
 		     decides which face a given state of the document shows, and
-		     ui/boot.ts decides when the whole thing goes. It is written here
+		     ui/page/boot.ts decides when the whole thing goes. It is written here
 		     rather than in the bundle so that it is on screen from the first
 		     parse, which is the only way something can cover the wait for the
 		     bundle itself. -->
@@ -99,7 +99,7 @@
 					Reloading usually fixes it.</p>
 				<p><button type="button" class="button boot-lost-reload" data-variant="primary" data-size="normal">Reload</button></p>
 			</div>
-			<!-- The bundle ran, and a step it needed to open failed. ui/boot.ts
+			<!-- The bundle ran, and a step it needed to open failed. ui/page/boot.ts
 			     writes the reason and wires the button. -->
 			<div class="boot-failed" role="alert">
 				<h1>Rooms couldn’t open</h1>
@@ -121,9 +121,9 @@
 		// themselves — an error on the script element, an error on the window — so
 		// neither is guessed at from elapsed time, which would eventually accuse a
 		// slow network of a failure it had not committed. A chunk that `import()`
-		// then refuses is a Promise rejection, not a window error; ui/boot.ts
+		// then refuses is a Promise rejection, not a window error; ui/page/boot.ts
 		// stamps the same lost state for that. Only a page still opening can be
-		// declared lost: once ui/boot.ts marks it running, a later error is the
+		// declared lost: once ui/page/boot.ts marks it running, a later error is the
 		// running page's business and leaves the screen alone. An insecure page
 		// already has its answer and loads no application code. ES5 only, so a parse
 		// error cannot take this watcher out.

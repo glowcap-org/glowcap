@@ -7,8 +7,8 @@ import {
 	composerReturnToDraft,
 	composerStopEditing,
 } from "../../../lib/text/controls.ts";
-import { IconButton } from "../IconButton.tsx";
-import { useTextArrival } from "../text_arrival.ts";
+import { IconButton } from "../controls/IconButton.tsx";
+import { useTextArrival } from "../behavior/text_arrival.ts";
 
 /** A condition that changes what Send will do, with its way back to ordinary writing. */
 export function ComposerContext({ id, children, dismissLabel, dismiss, busy }: {

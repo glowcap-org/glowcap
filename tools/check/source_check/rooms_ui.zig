@@ -18,6 +18,7 @@ const ui_sources = @import("rooms_ui/ui_sources.zig");
 
 const appendViolation = violation_log.appendViolation;
 pub const ui_dir = ui_sources.ui_dir;
+const styles_dir = ui_sources.styles_dir;
 const keepRoomsSheet = ui_sources.keepRoomsSheet;
 pub const loadRoomsCss = ui_sources.loadRoomsCss;
 const codeOnly = ui_sources.codeOnly;
@@ -32,7 +33,7 @@ pub const checkRoomsComposedTokens = @import("rooms_ui/tokens.zig").checkRoomsCo
 pub const checkRoomsRequestDeadlines = @import("rooms_ui/tokens.zig").checkRoomsRequestDeadlines;
 
 /// Who writes the opening screen's state, for `checkRoomsBootStates`.
-const boot_writers = [_][]const u8{ ui_dir ++ "/page.html", ui_dir ++ "/boot.ts" };
+const boot_writers = [_][]const u8{ ui_dir ++ "/page.html", ui_dir ++ "/page/boot.ts" };
 
 /// What a module may not mention, and why it may not.
 const Ban = struct {
@@ -62,12 +63,12 @@ const bans = [_]Ban{
         .because = "the store is the one authority for what the page shows, so reading the page back would make it the second",
     },
     .{
-        .file = ui_dir ++ "/member_identity.ts",
+        .file = ui_dir ++ "/rooms/member_identity.ts",
         .needles = &dom_needles,
         .because = "member identity is a pure projection shared by the roster, messages, mentions, and avatars; it must not read the rendered page back",
     },
     .{
-        .file = ui_dir ++ "/notify.ts",
+        .file = ui_dir ++ "/content/notify.ts",
         .needles = &dom_needles,
         .because = "whether the tab is being looked at is a store field with one writer",
     },
@@ -253,7 +254,7 @@ pub fn checkRoomsControlSurfaces(
 ///
 /// That screen's state machine spans three files with no compiler between them.
 /// page.html stamps `data-boot` as the document is parsed and again if the
-/// bundle never arrives, ui/boot.ts writes it when the page is running and when
+/// bundle never arrives, ui/page/boot.ts writes it when the page is running and when
 /// it hands the page over, and page.css decides what each of those looks like.
 /// Rename a state on either side and the sheet keeps a rule that matches
 /// nothing: a screen that never explains itself, or one that never goes away.
@@ -330,13 +331,13 @@ pub fn checkRoomsConfig(
     violations: *std.ArrayList([]const u8),
 ) !void {
     {
-        const page = root.readFileAlloc(io, ui_dir ++ "/page.css", gpa, .limited(1 << 20)) catch |err| {
-            try appendViolation(gpa, violations, "{s}/page.css: could not be read with {s}", .{ ui_dir, @errorName(err) });
+        const page = root.readFileAlloc(io, styles_dir ++ "/page.css", gpa, .limited(1 << 20)) catch |err| {
+            try appendViolation(gpa, violations, "{s}/page.css: could not be read with {s}", .{ styles_dir, @errorName(err) });
             return;
         };
         defer gpa.free(page);
-        var dir = root.openDir(io, ui_dir, .{ .iterate = true }) catch |err| {
-            try appendViolation(gpa, violations, "{s}: could not be opened with {s}", .{ ui_dir, @errorName(err) });
+        var dir = root.openDir(io, styles_dir, .{ .iterate = true }) catch |err| {
+            try appendViolation(gpa, violations, "{s}: could not be opened with {s}", .{ styles_dir, @errorName(err) });
             return;
         };
         defer dir.close(io);
@@ -347,7 +348,7 @@ pub fn checkRoomsConfig(
                     gpa,
                     violations,
                     "{s}: failed while listing stylesheets with {s}",
-                    .{ ui_dir, @errorName(err) },
+                    .{ styles_dir, @errorName(err) },
                 );
                 break;
             }) orelse break;
@@ -361,7 +362,7 @@ pub fn checkRoomsConfig(
                     gpa,
                     violations,
                     "{s}/page.css does not import {s}; the browser would never load that sheet",
-                    .{ ui_dir, entry.name },
+                    .{ styles_dir, entry.name },
                 );
             }
         }
@@ -384,7 +385,7 @@ fn checkLayoutBreakpoint(
     violations: *std.ArrayList([]const u8),
 ) !void {
     const store_path = ui_dir ++ "/store/projection.ts";
-    const sheet_path = ui_dir ++ "/stream.css";
+    const sheet_path = styles_dir ++ "/stream.css";
     const store = root.readFileAlloc(io, store_path, gpa, .limited(1 << 20)) catch |err| {
         try appendViolation(gpa, violations, "{s}: cannot be read for the layout breakpoint ({s})", .{ store_path, @errorName(err) });
         return;
@@ -410,20 +411,20 @@ fn checkLayoutBreakpoint(
         );
     }
     const narrow = in_store orelse return;
-    var dir = root.openDir(io, ui_dir, .{ .iterate = true }) catch |err| {
-        try appendViolation(gpa, violations, "{s}: could not be opened with {s}", .{ ui_dir, @errorName(err) });
+    var dir = root.openDir(io, styles_dir, .{ .iterate = true }) catch |err| {
+        try appendViolation(gpa, violations, "{s}: could not be opened with {s}", .{ styles_dir, @errorName(err) });
         return;
     };
     defer dir.close(io);
     var it = dir.iterate();
     while (true) {
         const entry = (it.next(io) catch |err| {
-            try appendViolation(gpa, violations, "{s}: failed while listing stylesheets with {s}", .{ ui_dir, @errorName(err) });
+            try appendViolation(gpa, violations, "{s}: failed while listing stylesheets with {s}", .{ styles_dir, @errorName(err) });
             return;
         }) orelse break;
         if (entry.kind == .directory) continue;
         if (!keepRoomsSheet(entry.name)) continue;
-        const path = try gpa.print("{s}/{s}", .{ ui_dir, entry.name });
+        const path = try gpa.print("{s}/{s}", .{ styles_dir, entry.name });
         defer gpa.free(path);
         const css = root.readFileAlloc(io, path, gpa, .limited(1 << 20)) catch |err| {
             try appendViolation(gpa, violations, "{s}: cannot be read for the layout breakpoint ({s})", .{ path, @errorName(err) });

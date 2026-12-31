@@ -5,10 +5,10 @@
 // a bridge are in `RoomModeration.tsx`.
 
 import { Link, useLocation, useNavigate } from "react-router";
-import { useRoomBearer } from "../session_fact.ts";
+import { useRoomBearer } from "../rooms/session_fact.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { opsAddress, paneForCap } from "../ops/panes.ts";
-import { Input } from "../Input.tsx";
+import { Input } from "../controls/Input.tsx";
 import {
 	bridgeHasNoManagerAfter,
 	bridgeHasNoManagerLead,
@@ -80,22 +80,22 @@ import {
 } from "../../../lib/text/room_authority.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../lib/text/room_link_answers.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { KeptLink } from "../KeptLink.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { KeptLink } from "../rooms/KeptLink.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useCommitments } from "../commitment.tsx";
-import { landsHere } from "../lands_here.ts";
-import { Said } from "../Said.tsx";
-import type { RoomConv } from "../conversation.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { useCommitments } from "../behavior/commitment.tsx";
+import { landsHere } from "../rooms/lands_here.ts";
+import { Said } from "../controls/Said.tsx";
+import type { RoomConv } from "../rooms/conversation.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
-import { roomIsListed } from "../room_policy.ts";
+import { roomIsListed } from "../rooms/room_policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
-import { useRoomCapabilityActs } from "../room_capability_acts.ts";
+import { useRoomCapabilityActs } from "../rooms/room_capability_acts.ts";
 
 export function RoomCapabilities(
 	{ conv, available, authoritySource }: {

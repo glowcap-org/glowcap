@@ -5,7 +5,7 @@ import { useId } from "react";
 import { allowedPermissions, managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import { PermissionFields, permissionSummary } from "./PermissionFields.tsx";
-import { Choice, Choices } from "../Choices.tsx";
+import { Choice, Choices } from "../controls/Choices.tsx";
 
 type CeilingMode = "none" | "within" | "all" | "custom";
 export interface CeilingAnswer {

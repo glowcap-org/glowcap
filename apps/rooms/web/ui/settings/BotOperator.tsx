@@ -25,21 +25,21 @@ import {
 	holdingsBotTitle,
 	holdingsBotUnavailable,
 } from "../../../lib/text/session_settings.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { Button } from "../Button.tsx";
-import { arriving, loadLiveLine } from "../chunks.ts";
-import { useChangeGroup, useUnsavedForm } from "../commitment.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { Button } from "../controls/Button.tsx";
+import { arriving, loadLiveLine } from "../page/chunks.ts";
+import { useChangeGroup, useUnsavedForm } from "../behavior/commitment.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
 import { useBotBearer } from "./bot_link.ts";
-import { useAskedAction, useLateRefusal } from "../late_refusal.ts";
-import { Input } from "../Input.tsx";
+import { useAskedAction, useLateRefusal } from "../behavior/late_refusal.ts";
+import { Input } from "../controls/Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
-import { useAskAgain } from "../KeptLink.tsx";
-import { ReadRefused } from "../ReadRefused.tsx";
-import { Said } from "../Said.tsx";
+import { useAskAgain } from "../rooms/KeptLink.tsx";
+import { ReadRefused } from "../controls/ReadRefused.tsx";
+import { Said } from "../controls/Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/managed/bots.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { BOT_LINK_GROUP } from "./change_groups.ts";

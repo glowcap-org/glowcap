@@ -3,15 +3,15 @@
 // delivered and its words cleared, and a draft lets go of an id the session no
 // longer holds.
 import { assert, assertEquals } from "../../assert.ts";
-import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
+import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/changes/effects_link.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { fixture, lines, settled, store, tick } from "./fixture.ts";
 import {
 	ResultAcquisitionError,
 	ResultExpired,
 	TerminalObservationError,
-} from "../../../web/ui/session/managed/operation.ts";
-import { saidOnLine } from "../../../web/ui/session/managed/send_refusals.ts";
+} from "../../../web/ui/session/managed/changes/operation.ts";
+import { saidOnLine } from "../../../web/ui/session/managed/lines/send_refusals.ts";
 
 /** End `id` on the page as the projection does when the session hears the
  * verdict, before the gesture hears it. */

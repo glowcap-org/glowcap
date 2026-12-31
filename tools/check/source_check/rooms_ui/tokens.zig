@@ -31,6 +31,7 @@ const ui_sources = @import("ui_sources.zig");
 
 const appendViolation = violation_log.appendViolation;
 const ui_dir = ui_sources.ui_dir;
+const styles_dir = ui_sources.styles_dir;
 
 fn keepAnySheet(name: []const u8) bool {
     return std.mem.endsWith(u8, name, ".css");
@@ -102,8 +103,8 @@ pub fn checkRoomsGapSteps(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const css = (try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepAnySheet)) orelse {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+    const css = (try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepAnySheet)) orelse {
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
         return;
     };
     defer gpa.free(css);
@@ -259,8 +260,8 @@ pub fn checkRoomsComposedTokens(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const css = (try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepAnySheet)) orelse {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+    const css = (try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepAnySheet)) orelse {
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
         return;
     };
     defer gpa.free(css);
@@ -323,8 +324,8 @@ pub fn checkRoomsCardWidths(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const css = (try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepAnySheet)) orelse {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+    const css = (try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepAnySheet)) orelse {
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
         return;
     };
     defer gpa.free(css);
@@ -434,8 +435,8 @@ pub fn checkRoomsTypeRamp(
     violations: *std.ArrayList([]const u8),
 ) !void {
     // Read as written, comments included: the comment is the evidence.
-    const css = (try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepAnySheet)) orelse {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+    const css = (try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepAnySheet)) orelse {
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
         return;
     };
     defer gpa.free(css);
@@ -528,8 +529,8 @@ pub fn checkRoomsCustomProperties(
 ) !void {
     // Every sheet, tokens.css included: it is where most of these are written,
     // and the sheet list the other rooms checks use leaves it out.
-    const css = (try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepAnySheet)) orelse {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+    const css = (try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepAnySheet)) orelse {
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
         return;
     };
     defer gpa.free(css);

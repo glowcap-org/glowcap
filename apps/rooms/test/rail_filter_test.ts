@@ -10,9 +10,9 @@
 
 import { assertEquals } from "./assert.ts";
 import { registrationId } from "./support/registration.ts";
-import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
-import type { DmConv, Invitation, RoomConv } from "../web/ui/conversation.ts";
-import { askedNothing, offKey, rowShows, toggleChoice } from "../web/ui/list_filter.ts";
+import { type DirId, dirId, type DirView } from "../web/ui/rooms/directory.ts";
+import type { DmConv, Invitation, RoomConv } from "../web/ui/rooms/conversation.ts";
+import { askedNothing, offKey, rowShows, toggleChoice } from "../web/ui/controls/list_filter.ts";
 import { dirRow, dmRow, inviteRow, railCriteria, roomRow } from "../web/ui/sidebar/filter.ts";
 
 const home: DirId = dirId("127.0.0.1:1");

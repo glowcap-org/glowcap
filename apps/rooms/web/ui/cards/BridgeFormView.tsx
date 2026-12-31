@@ -6,16 +6,16 @@
 // service. The owner decides what a pressed action does. This only collects
 // what a reader typed and refuses a required field left empty.
 
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { Button, type ButtonVariant } from "../Button.tsx";
-import { WorkingAction } from "../WorkingAction.tsx";
-import { Checkbox } from "../Checkbox.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { identifierField } from "../field.ts";
-import { Said } from "../Said.tsx";
-import { Switch } from "../Switch.tsx";
+import { Button, type ButtonVariant } from "../controls/Button.tsx";
+import { WorkingAction } from "../controls/WorkingAction.tsx";
+import { Checkbox } from "../controls/Checkbox.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Field } from "../controls/Field.tsx";
+import { identifierField } from "../behavior/field.ts";
+import { Said } from "../controls/Said.tsx";
+import { Switch } from "../controls/Switch.tsx";
 import type {
 	BridgeAction,
 	BridgeField,
@@ -33,12 +33,12 @@ import {
 	refreshBridgeToggles,
 	sameBridgeEntries,
 	withoutBridgeSecrets,
-} from "../bridge_form.ts";
+} from "../rooms/bridge_form.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
-import { Input } from "../Input.tsx";
-import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
-import { useSayLate } from "../late_refusal.ts";
+import { Input } from "../controls/Input.tsx";
+import { useChangeGroup, useCommitSettling } from "../behavior/commitment.tsx";
+import { useSayLate } from "../behavior/late_refusal.ts";
 import {
 	fieldOptional,
 	fieldRequired,

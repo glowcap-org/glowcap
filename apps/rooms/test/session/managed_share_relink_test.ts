@@ -7,9 +7,9 @@
 // press makes a second.
 // Each scenario runs on the share page's fakes, which hold every handle to one
 // free and no use after it.
-import { canTryNow, described, handleOf } from "../../web/ui/session/managed/held_control.ts";
-import { cardOffers } from "../../web/ui/session/managed/access_card.ts";
-import { liveEdit } from "../../web/ui/session/managed/edit_state.ts";
+import { canTryNow, described, handleOf } from "../../web/ui/session/managed/access/held_control.ts";
+import { cardOffers } from "../../web/ui/session/managed/access/access_card.ts";
+import { liveEdit } from "../../web/ui/session/managed/access/edit_state.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle, until, within } from "../support/wait.ts";
 import { editSaid } from "../support/managed_link.ts";

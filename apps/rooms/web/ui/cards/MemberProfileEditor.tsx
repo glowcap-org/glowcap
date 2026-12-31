@@ -4,10 +4,10 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import type { MemberProfile, ProfileKind } from "../../../lib/room/presence.ts";
 import { memberProfileText } from "../../../lib/text/member_card.ts";
-import { Button } from "../Button.tsx";
-import { arriving, loadIntroductionForm } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { LoadingSurface } from "../Loading.tsx";
+import { Button } from "../controls/Button.tsx";
+import { arriving, loadIntroductionForm } from "../page/chunks.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
 
 const IntroductionForm = arriving(loadIntroductionForm, (module) => module.IntroductionForm);
 

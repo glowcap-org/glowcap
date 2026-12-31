@@ -9,6 +9,8 @@ const violation_log = @import("../violation_log.zig");
 const appendViolation = violation_log.appendViolation;
 
 pub const ui_dir = "apps/rooms/web/ui";
+/// The page's stylesheets, one directory with none beneath it.
+pub const styles_dir = ui_dir ++ "/styles";
 
 pub fn keepRoomsSheet(name: []const u8) bool {
     return std.mem.endsWith(u8, name, ".css") and !std.mem.eql(u8, name, "tokens.css");
@@ -20,9 +22,9 @@ pub fn loadRoomsCss(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !?[]u8 {
-    const sheet = try source_tree.concatDirFiles(io, gpa, root, ui_dir, keepRoomsSheet);
+    const sheet = try source_tree.concatDirFiles(io, gpa, root, styles_dir, keepRoomsSheet);
     if (sheet == null) {
-        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{ui_dir});
+        try appendViolation(gpa, violations, "{s}: could not read the rooms stylesheets", .{styles_dir});
     }
     return sheet;
 }

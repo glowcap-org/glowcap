@@ -10,8 +10,8 @@ import { initializeApplication } from "../support/application.ts";
 
 await initializeApplication();
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
-const { previewFailure, previewSelection, previewTargets } = await import("../../web/ui/link_preview.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { previewFailure, previewSelection, previewTargets } = await import("../../web/ui/content/link_preview.ts");
 const { ROOMS_FAILURES } = await import("../../lib/failure_data.ts");
 
 function setup(name: string, service: string | null = "http://rooms.example/") {
@@ -220,7 +220,7 @@ Deno.test("a preview failure keeps the shared retry vocabulary", () => {
 });
 
 Deno.test("malformed preview replies give a catalog refusal without granting retry advice", async () => {
-	const { fetchPreview } = await import("../../web/ui/link_preview.ts");
+	const { fetchPreview } = await import("../../web/ui/content/link_preview.ts");
 	const { failureView } = await import("../../lib/text/failure.ts");
 	const original = globalThis.fetch;
 	try {
@@ -249,7 +249,7 @@ Deno.test("malformed preview replies give a catalog refusal without granting ret
 });
 
 Deno.test("cancelling a preview after headers aborts its pending body across Wasm", async () => {
-	const { fetchPreview } = await import("../../web/ui/link_preview.ts");
+	const { fetchPreview } = await import("../../web/ui/content/link_preview.ts");
 	const saved = globalThis.fetch;
 	const controller = new AbortController();
 	const reading = Promise.withResolvers<void>();
@@ -287,7 +287,7 @@ Deno.test("cancelling a preview after headers aborts its pending body across Was
 });
 
 Deno.test("a proxy HTTP failure keeps preview retry even when its body is HTML", async () => {
-	const { fetchPreview } = await import("../../web/ui/link_preview.ts");
+	const { fetchPreview } = await import("../../web/ui/content/link_preview.ts");
 	const saved = globalThis.fetch;
 	globalThis.fetch = () => Promise.resolve(new Response("<html>Bad gateway</html>", { status: 502 }));
 	try {
@@ -303,7 +303,7 @@ Deno.test("a proxy HTTP failure keeps preview retry even when its body is HTML",
 });
 
 Deno.test("a non-2xx typed preview refusal keeps the service's retry policy", async () => {
-	const { fetchPreview } = await import("../../web/ui/link_preview.ts");
+	const { fetchPreview } = await import("../../web/ui/content/link_preview.ts");
 	const saved = globalThis.fetch;
 	globalThis.fetch = () =>
 		Promise.resolve(

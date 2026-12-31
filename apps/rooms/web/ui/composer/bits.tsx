@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import { useRoomsState } from "../hooks.ts";
 import { NO_TYPERS } from "../store/projection.ts";
-import { fileSize } from "../media.ts";
-import { Icon } from "../icons.tsx";
-import { IconButton } from "../IconButton.tsx";
-import { ComposerTyping } from "../typing.ts";
+import { fileSize } from "../content/media.ts";
+import { Icon } from "../controls/icons.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { ComposerTyping } from "../content/typing.ts";
 import { typingMore, typingOne, typingTwo } from "../../../lib/text/page.ts";
 
 /** Tell a conversation we are typing while the member edits its draft, and

@@ -1,7 +1,7 @@
 // The page projects room activity here. Managed session intent owns grants,
 // standing and ignored names.
-import type { BridgeFacts, RoomConv } from "./conversation.ts";
-import type { DirId } from "./directory.ts";
+import type { BridgeFacts, RoomConv } from "./rooms/conversation.ts";
+import type { DirId } from "./rooms/directory.ts";
 import type { RoomCarries } from "../../lib/room/message.ts";
 import { NO_MEMBERS, NO_TYPERS, type PageProjection, type State } from "./store/projection.ts";
 import type { RoomMemberState } from "../../lib/room/presence.ts";

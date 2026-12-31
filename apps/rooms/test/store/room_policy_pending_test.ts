@@ -10,7 +10,7 @@ import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 
 function restored(name: string) {
 	const projection = new store.PageProjection();

@@ -3,7 +3,7 @@
 // so the mycelium's code stays out of page.js.
 
 import type { PageProjection } from "../store/projection.ts";
-import { watchConnections } from "../connection_watch.ts";
+import { watchConnections } from "../server/connection_watch.ts";
 
 /** What the page needs of `Mycelium` (live.ts). Both calls are idempotent:
  * the mycelium owns whether it is dimmed. */

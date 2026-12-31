@@ -7,8 +7,8 @@ import {
 	type ServerLocatorReply,
 	type Tested,
 	testShown,
-} from "../web/ui/server_probe.ts";
-import type { LocalNetworkPermission } from "../web/ui/local_network.ts";
+} from "../web/ui/server/server_probe.ts";
+import type { LocalNetworkPermission } from "../web/ui/server/local_network.ts";
 import { initializeApplication } from "./support/application.ts";
 
 /** What each kind of read meets: the anonymous one, the one with the login,

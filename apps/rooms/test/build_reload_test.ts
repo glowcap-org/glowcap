@@ -10,9 +10,9 @@ const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { toast } = await import("../web/ui/store/chrome.ts");
 const { closeLayer, openLayer } = await import("../web/ui/store/layers.ts");
 const { openDir, patchDir } = await import("../web/ui/store/dirs.ts");
-const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/build_reload.ts");
-const { mayReloadFor, servedBuild } = await import("../web/ui/served_build.ts");
-const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
+const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/page/build_reload.ts");
+const { mayReloadFor, servedBuild } = await import("../web/ui/page/served_build.ts");
+const { UnsavedForms } = await import("../web/ui/behavior/unsaved_forms.ts");
 
 /** What the page reads from a `ui-version` answer labeled `type`. */
 function buildNamed(type: string | null, body: string, status = 200): Promise<string | null> {
@@ -22,8 +22,8 @@ function buildNamed(type: string | null, body: string, status = 200): Promise<st
 	else response.headers.set("content-type", type);
 	return servedBuild(response);
 }
-const { dirId } = await import("../web/ui/directory.ts");
-const { pageStorage } = await import("../web/ui/page_storage.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
+const { pageStorage } = await import("../web/ui/page/page_storage.ts");
 const a = dirId("ocapn://a");
 const b = dirId("ocapn://b");
 

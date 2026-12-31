@@ -5,7 +5,7 @@
 // (`transcript/Within.tsx`), so the two views point at each other with one
 // component, from the same corner.
 import type { ReactNode } from "react";
-import { ClampLabel } from "../Clamp.tsx";
+import { ClampLabel } from "../controls/Clamp.tsx";
 import type { ProgressWord } from "./Marks.tsx";
 
 /** What a chip shows, which a kind may draw as its line. */

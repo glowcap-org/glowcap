@@ -5,10 +5,10 @@ import { LocalRefusal } from "../../lib/text/failure.ts";
 import { assertEquals } from "../assert.ts";
 import { heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 
-const { enterNamedRoom, savedRoom } = await import("../../web/ui/session/managed/named_room.ts");
+const { enterNamedRoom, savedRoom } = await import("../../web/ui/session/managed/rooms/named_room.ts");
 const store = await import("../../web/ui/store.ts");
 
 Deno.test("a peered room already open is opened again, and a room listed at home asks nothing first", async () => {

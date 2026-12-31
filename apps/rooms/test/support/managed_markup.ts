@@ -7,9 +7,9 @@ import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.t
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
-const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
+const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
+const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 

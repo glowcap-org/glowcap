@@ -49,7 +49,7 @@ import { liveKind } from "../../web/ui/live/kinds.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { titleCut } from "../../web/ui/live/transcript/AskRest.tsx";
-import { ModalHead } from "../../web/ui/ModalHead.tsx";
+import { ModalHead } from "../../web/ui/controls/ModalHead.tsx";
 import { LiveLineViews } from "../../web/ui/live/LiveLine.tsx";
 import { LiveLines } from "../../web/ui/live/LiveLines.tsx";
 import { watchNear } from "../../web/ui/live/near_screen.ts";
@@ -62,7 +62,7 @@ import {
 	withHead,
 	withProse,
 } from "../../web/ui/live/sample.ts";
-import { readsEnd } from "../../web/ui/end_scroll.ts";
+import { readsEnd } from "../../web/ui/behavior/end_scroll.ts";
 import type { Followed } from "../../web/ui/session/managed/following.ts";
 import { assertEquals } from "../assert.ts";
 import { count, frame, noop, ok, opened, withEntries } from "../support/live_view.ts";
@@ -587,7 +587,7 @@ Deno.test("who does the work stands on the opened view's top line, not at its fo
 });
 
 Deno.test("a card holds one mark, at its left edge, and ends in the chevron that says it opens", () => {
-	const styles = Deno.readTextFileSync(new URL("../../web/ui/live.css", import.meta.url));
+	const styles = Deno.readTextFileSync(new URL("../../web/ui/styles/live.css", import.meta.url));
 	ok(styles.includes('.live-card[data-form="reading"]::after {'), "the card ends in its opener");
 	for (
 		const value of [

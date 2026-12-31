@@ -1,7 +1,7 @@
 // One saved operations-capability bundle, projected as switches or text.
 
 import { useLayoutEffect, useRef } from "react";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import {
 	capabilitySetDiscard,
 	capabilitySetEditUri,
@@ -16,14 +16,14 @@ import {
 import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { IconButton } from "../IconButton.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
 import { OPS_CATALOG } from "../ops/catalog.ts";
 import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
-import { Switch } from "../Switch.tsx";
-import { Refusal } from "../Refusal.tsx";
-import { Said } from "../Said.tsx";
-import { Textarea } from "../Textarea.tsx";
+import { Switch } from "../controls/Switch.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Textarea } from "../controls/Textarea.tsx";
 import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
 import { CapabilityValueEditor } from "./CapabilityValueEditor.tsx";
 import { useServerGate } from "../hooks.ts";

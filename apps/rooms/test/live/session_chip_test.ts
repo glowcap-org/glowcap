@@ -26,8 +26,8 @@ import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "..
 import { liveContextTokens, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
-import type { Conv, Item } from "../../web/ui/conversation.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import type { Conv, Item } from "../../web/ui/rooms/conversation.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
@@ -43,7 +43,7 @@ const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessio
 );
 const { namedSession, sessionWanted } = await import("../../web/ui/live/session_thread.ts");
 const { newestTurns } = await import("../../web/ui/live/SessionRow.tsx");
-const { modalCoordinator } = await import("../../web/ui/modal.ts");
+const { modalCoordinator } = await import("../../web/ui/behavior/modal.ts");
 const { ContinuedDirectResult } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
 const { keyOf, parentKey } = await import("../../web/ui/session/managed/following.ts");
 const projection = new store.PageProjection();
@@ -242,7 +242,7 @@ Deno.test("a recovered direct turn offers Retry and stays openable after its que
 	const { ActAvailable } = await import("../../web/ui/live/act.ts");
 	const { ContinuedDirectTurn } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
 	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-	const { ModalProvider } = await import("../../web/ui/modal.ts");
+	const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 	const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 	const link = "ocapn://scout/recovered-turn";
 	const refusal = "The session could not open the record.";
@@ -382,7 +382,7 @@ function rule(css: string, selector: string): string {
 }
 
 Deno.test("a cut always shows: whole text scrolls in its bound with a fading edge", () => {
-	const controls = source("clamp.css");
+	const controls = source("styles/clamp.css");
 	const whole = rule(controls, ".clamp[data-whole]");
 	assert(whole.includes("max-height: calc(10 * 1lh)"), whole);
 	assert(whole.includes("overflow-y: auto"), whole);
@@ -395,7 +395,7 @@ Deno.test("a cut always shows: whole text scrolls in its bound with a fading edg
 });
 
 Deno.test("a card's row and a chip keep how it stands whole, and the name gives way to it", () => {
-	const live = source("live.css");
+	const live = source("styles/live.css");
 	// One rule holds both rows: how it stands is whole up to the row's bound,
 	// and the name, or a step's label and name, gives way with its ellipsis.
 	const name = rule(live, ".live-head > .live-work > :is(.live-title, .live-step),\n.live-chip > .live-chip-name");
@@ -409,7 +409,7 @@ Deno.test("a card's row and a chip keep how it stands whole, and the name gives 
 		rule(live, ".live-head > .live-work > .live-meta").includes("margin-inline-start: auto"),
 		"its words keep the far edge",
 	);
-	const chip = rule(source("live-thread.css"), ".live-chip");
+	const chip = rule(source("styles/live-thread.css"), ".live-chip");
 	assert(chip.includes("display: inline-flex") && chip.includes("--live-said-most:"), chip);
 	assert(!/grid-auto-columns|minmax\(0, max-content\)/.test(chip), "a chip shares no width by halves");
 	// The card asks for room for a step's label and name beside the longest
@@ -439,10 +439,10 @@ Deno.test("the sessions stand in the field's row beside its send, outside its fo
 	);
 	assert(
 		!composer.includes("live/SessionChips.tsx") &&
-			source("chunks.ts").includes('import("./live/SessionChips.tsx")'),
+			source("page/chunks.ts").includes('import("../live/SessionChips.tsx")'),
 		"a conversation with no bot's turn loads none of the chips' code",
 	);
-	const row = rule(source("live-thread.css"), ".live-sessions-row");
+	const row = rule(source("styles/live-thread.css"), ".live-sessions-row");
 	assert(
 		row.includes("flex-wrap: wrap") && row.includes("overflow: hidden"),
 		"chips past one line wrap out of sight",
@@ -455,13 +455,13 @@ Deno.test("the sessions stand in the field's row beside its send, outside its fo
 });
 
 Deno.test("an opened view's head and plain foot are flat chrome, and a session's field ends its turns' region", () => {
-	const opened = source("live-opened.css");
+	const opened = source("styles/live-opened.css");
 	const head = rule(opened, ".live-opened .modal-head,\n.live-detail");
 	assert(head.includes("background: var(--opened-chrome)"), head);
 	const bar = rule(opened, ".live-status-bar");
 	assert(bar.includes("background: var(--opened-chrome)") && bar.includes("border-top: 1px solid var(--rule)"), bar);
 	assert(!opened.includes(".live-record::after"), "a plain foot borrows no fade");
-	const thread = source("live-thread.css");
+	const thread = source("styles/live-thread.css");
 	// The session's field is fitted as the conversation's is, by the
 	// composer's own clear and fade, so the last line rests as far above it.
 	const band = rule(thread, ".live-scroll + .scroll-foot:has(> .live-compose)");
@@ -469,19 +469,22 @@ Deno.test("an opened view's head and plain foot are flat chrome, and a session's
 	const lines = rule(thread, ".live-scroll:has(+ .scroll-foot > .live-compose) > .record-body");
 	assert(lines.includes("padding-bottom: var(--composer-clear)"), "which stands the composer's clear below them");
 	assert(!thread.includes("--opened-fade"), "with no fade of the session's own");
-	assert(rule(source("composer.css"), ".scroll-foot .composer::before").includes("var(--log-fade-h)"), "one fade");
+	assert(
+		rule(source("styles/composer.css"), ".scroll-foot .composer::before").includes("var(--log-fade-h)"),
+		"one fade",
+	);
 	const compose = rule(thread, ".live-compose");
 	assert(compose.includes("padding: 0 var(--opened-side)"), "the field spans the card");
 	const field = rule(thread, ".live-compose > .composer");
 	assert(field.includes("--composer-side: 0"), "the conversation's composer takes the dialog's gutter, not its own");
-	const closed = rule(source("composer.css"), ".composer form:has(textarea:disabled)");
+	const closed = rule(source("styles/composer.css"), ".composer form:has(textarea:disabled)");
 	assert(closed.includes("box-shadow: none"), "a field no one may write in keeps the flat well, in either view");
-	const request = rule(source("live-forms.css"), ".live-request");
+	const request = rule(source("styles/live-forms.css"), ".live-request");
 	assert(request.includes("var(--accent)") && request.includes("border-radius: var(--radius-well)"), request);
 });
 
 Deno.test("a session's view is the conversation pane in a dialog: its ground, gutter, height, and header", () => {
-	const opened = source("live-opened.css");
+	const opened = source("styles/live-opened.css");
 	const card = rule(opened, ".modal-card.live-opened-conversation");
 	assert(card.includes("background: var(--page-bg)"), "the ground the conversation stands on");
 	assert(card.includes("--opened-side: var(--log-side)"), "the gutter the conversation's lines and field keep");
@@ -492,9 +495,15 @@ Deno.test("a session's view is the conversation pane in a dialog: its ground, gu
 	);
 	const head = rule(opened, ".modal-card.live-opened-conversation .modal-head h2");
 	assert(head.includes("font-size: var(--type-title)") && head.includes("font-weight: 800"), "named as the header");
-	assert(rule(source("workarea.css"), ".row").includes("padding: 2px var(--log-side)"), "the log keeps that gutter");
-	assert(rule(source("composer.css"), ".composer").includes("--composer-side: var(--log-side)"), "and its field");
-	const thread = source("live-thread.css");
+	assert(
+		rule(source("styles/workarea.css"), ".row").includes("padding: 2px var(--log-side)"),
+		"the log keeps that gutter",
+	);
+	assert(
+		rule(source("styles/composer.css"), ".composer").includes("--composer-side: var(--log-side)"),
+		"and its field",
+	);
+	const thread = source("styles/live-thread.css");
 	assert(
 		rule(thread, ".thread-log :is(.row, .sys)").includes("padding-inline: 0"),
 		"the rows take the dialog's edge",
@@ -525,12 +534,12 @@ Deno.test("a session's view is the conversation pane in a dialog: its ground, gu
 		),
 		"a phone shows the context's figure alone and leaves what it measures to a screen reader",
 	);
-	const asked = rule(source("live-steps.css"), '.live-entry[data-form="asked"] > .row');
+	const asked = rule(source("styles/live-steps.css"), '.live-entry[data-form="asked"] > .row');
 	assert(asked.includes("padding-inline: 0"), "a record's ask takes the record's edge, as a session's does");
 });
 
 Deno.test("a group's name, stamps, and avatar land on its bubble's edges, and the sessions by Send keep one gap", () => {
-	const work = source("workarea.css");
+	const work = source("styles/workarea.css");
 	assert(rule(work, ".bubble").includes("padding: 7px var(--bubble-pad)"), "the words start past one inset");
 	assert(rule(work, ".stack .who").includes("var(--bubble-text)"), "the name stands over the words");
 	assert(rule(work, ".time").includes("var(--bubble-text)"), "a stamp under them");
@@ -543,7 +552,7 @@ Deno.test("a group's name, stamps, and avatar land on its bubble's edges, and th
 	);
 	assert(rule(work, ".stack .who").includes("margin: 0 0 var(--gap-line)"), "by the name's own gap");
 	assert(
-		rule(source("live-thread.css"), ".live-sessions-more").includes(
+		rule(source("styles/live-thread.css"), ".live-sessions-more").includes(
 			"margin-inline-start: calc(var(--gap-tight) - var(--gap-line))",
 		),
 		"the count past the row's inset keeps the chips' gap",
@@ -551,8 +560,8 @@ Deno.test("a group's name, stamps, and avatar land on its bubble's edges, and th
 });
 
 Deno.test("a session's head and an agent's lists hold their shape at a phone's width", () => {
-	const thread = source("live-thread.css");
-	const opened = source("live-opened.css");
+	const thread = source("styles/live-thread.css");
+	const opened = source("styles/live-opened.css");
 	const phone = opened.slice(
 		opened.indexOf("@media (max-width: 820px) {\n\t.modal-card.live-opened .modal-head:has"),
 	);
@@ -570,7 +579,7 @@ Deno.test("a session's head and an agent's lists hold their shape at a phone's w
 		"the settings stand a row's gap from the dismiss",
 	);
 	assert(rule(thread, ".live-avatar-gap").includes("visibility: hidden"), "an ask's empty avatar column");
-	const lists = source("markdown.css");
+	const lists = source("styles/markdown.css");
 	assert(
 		rule(lists, ":is(.bubble, .live-text) ul").includes("list-style-type: disc"),
 		"a message's bullets are full",
@@ -586,12 +595,12 @@ Deno.test("a chip the row reaches is filled in, and a bot's first chip while the
 	assertEquals(chipEntrances(known, new Set(), ["ada", "bo"]), ["fill", "fill"], "chips reached as the row opens");
 	assertEquals(chipEntrances(known, new Set(["ada", "bo"]), ["bo", "ada"]), [null, null], "a chip changing place");
 	assertEquals(chipEntrances(known, new Set(["ada"]), ["cy", "ada"]), ["arrive", null], "a bot new to the room");
-	assert(!source("live-thread.css").includes("@keyframes"), "no chip rises on every draw");
+	assert(!source("styles/live-thread.css").includes("@keyframes"), "no chip rises on every draw");
 	assert(source("live/SessionChips.tsx").includes("useChipEntrances(row, conversation, posters, order);"), "used");
 });
 
 Deno.test("a chip and a setting wash under a pointer only, and answer a press", () => {
-	const thread = source("live-thread.css");
+	const thread = source("styles/live-thread.css");
 	const touch = withoutPointerHover(thread);
 	// A pending setting answers neither the pointer nor a press.
 	for (const control of [".live-chip", '.live-setting:not([aria-disabled="true"])']) {

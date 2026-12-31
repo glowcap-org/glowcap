@@ -6,7 +6,7 @@
 // `defineKind` reads both.
 import { type ComponentType, createElement, type ReactNode } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import type { IconName } from "../icons.tsx";
+import type { IconName } from "../controls/icons.tsx";
 import type { Opened, Wanted } from "../session/managed/following.ts";
 import type { Frame } from "./frame.ts";
 import type { ProgressWord } from "./Marks.tsx";

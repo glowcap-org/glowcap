@@ -1,7 +1,7 @@
 // What a person does around a share from the page's saved source: starting
 // it, the gestures its card and rows offer, and the source losing its
 // connection.
-import { described, type HeldControl } from "../../web/ui/session/managed/held_control.ts";
+import { described, type HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
 import { assert } from "../assert.ts";
 import { noCeilings } from "./managed_link.ts";
 import { offered as pageOffers, type ShareGesture } from "./share_offers.ts";

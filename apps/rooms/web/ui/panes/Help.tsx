@@ -10,15 +10,15 @@
 
 import { memo, Suspense, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useModalDialog } from "../modal.ts";
-import { useLayer } from "../use_layer.ts";
-import { arriving, loadHelpPanel, loadKitchen } from "../chunks.ts";
-import { DeferredSurface, LoadingSurface } from "../Loading.tsx";
+import { useModalDialog } from "../behavior/modal.ts";
+import { useLayer } from "../behavior/use_layer.ts";
+import { arriving, loadHelpPanel, loadKitchen } from "../page/chunks.ts";
+import { DeferredSurface, LoadingSurface } from "../controls/Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
-import { Button } from "../Button.tsx";
-import { ModalForm } from "../ModalCard.tsx";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { type TabFace, Tabs } from "../Tabs.tsx";
+import { Button } from "../controls/Button.tsx";
+import { ModalForm } from "../controls/ModalCard.tsx";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import type { HelpTab } from "../store/projection.ts";
 import {
 	helpKitchenBack,

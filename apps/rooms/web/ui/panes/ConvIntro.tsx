@@ -5,12 +5,12 @@
 // stands it before its lines as the log's `lead`. The sentences are
 // `lib/text/conversation.ts`.
 
-import { type Conv, endedLine } from "../conversation.ts";
-import { Avatar } from "../Avatar.tsx";
-import { Icon } from "../icons.tsx";
-import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
-import { roomPreset } from "../room_policy.ts";
-import { directoryName } from "../text.ts";
+import { type Conv, endedLine } from "../rooms/conversation.ts";
+import { Avatar } from "../controls/Avatar.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
+import { roomPreset } from "../rooms/room_policy.ts";
+import { directoryName } from "../content/text.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { RoomPlace } from "../store/rooms.ts";
 import { useWriting } from "./writing.ts";
@@ -26,7 +26,7 @@ import {
 	conversationPublicRoom,
 	conversationRoomDirectoryAway,
 } from "../../../lib/text/conversation.ts";
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 
 function introBody(conv: Conv, place: RoomPlace | null): string {
 	if (conv.type === "directory") return conversationDirectory;

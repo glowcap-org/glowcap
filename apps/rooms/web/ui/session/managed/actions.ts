@@ -2,13 +2,13 @@
 import { invariant } from "../../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { conversationById, directoryById } from "./conversation_lookup.ts";
-import type { Committed } from "./committed.ts";
+import type { Committed } from "./changes/committed.ts";
 import type { Door, ManagedRoomsSession } from "./session.ts";
-import type { ManagedOperation } from "./operation.ts";
-import { type ConversationOpening, gaveUp } from "./openings.ts";
+import type { ManagedOperation } from "./changes/operation.ts";
+import { type ConversationOpening, gaveUp } from "./rooms/openings.ts";
 import { type OfferedDirect, roomOffer } from "./workspace_readiness.ts";
-import { acquireDirect } from "./direct.ts";
-import { createManagedRoom } from "./create_room.ts";
+import { acquireDirect } from "./rooms/direct.ts";
+import { createManagedRoom } from "./rooms/create_room.ts";
 import {
 	type ActivityPage,
 	type Coordinate,
@@ -19,17 +19,21 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import type { JoinNicknameIntent } from "../../controller/session.ts";
-import type { RoomPolicy } from "../../room_policy.ts";
-import { AcquisitionConflict, MAX_CONFLICT_REPREPARATIONS, OperationsAcquisitionRefused } from "./acquisition.ts";
-import { retainedIntentConversation } from "./admission.ts";
-import { CompletedLine } from "./completed_line.ts";
-import { stageRoomLink } from "./room_link.ts";
-import { stageArrival } from "./arrival.ts";
-import { gestureScope } from "./gestures.ts";
+import type { RoomPolicy } from "../../rooms/room_policy.ts";
+import {
+	AcquisitionConflict,
+	MAX_CONFLICT_REPREPARATIONS,
+	OperationsAcquisitionRefused,
+} from "./changes/acquisition.ts";
+import { retainedIntentConversation } from "./rooms/admission.ts";
+import { CompletedLine } from "./lines/completed_line.ts";
+import { stageRoomLink } from "./rooms/room_link.ts";
+import { stageArrival } from "./rooms/arrival.ts";
+import { gestureScope } from "./changes/gestures.ts";
 import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
-import { type AcquisitionSession, HeldAcquisitions } from "./held_acquisitions.ts";
-import type { LinkPort, Stamp } from "./link_port.ts";
+import { type AcquisitionSession, HeldAcquisitions } from "./changes/held_acquisitions.ts";
+import type { LinkPort, Stamp } from "./link/link_port.ts";
 
 /** What actions use of the session: what the held acquisitions and the
  * presses it opens use, and the navigation the actions change. */

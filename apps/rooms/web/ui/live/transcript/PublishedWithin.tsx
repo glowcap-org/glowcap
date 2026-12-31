@@ -4,7 +4,7 @@ import { useContext, useMemo, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
-import { type Item, NO_HISTORY, roomSeat } from "../../conversation.ts";
+import { type Item, NO_HISTORY, roomSeat } from "../../rooms/conversation.ts";
 import { noSubscription, useRoomsState } from "../../hooks.ts";
 import { ConversationColumnContext, type ConversationPublications } from "../../panes/conversation_column.ts";
 import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";

@@ -2,7 +2,7 @@
 // it fills.
 import { useEffect, useState } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
-import { loadLiveOpened } from "../chunks.ts";
+import { loadLiveOpened } from "../page/chunks.ts";
 import type { Opened } from "../session/managed/following.ts";
 import type { PublishedSelection } from "./transcript/PublishedWithin.tsx";
 

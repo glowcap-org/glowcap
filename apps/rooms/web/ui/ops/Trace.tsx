@@ -11,7 +11,7 @@ import {
 	traceRefused,
 } from "../../../lib/text/trace.ts";
 import { useRoomsController } from "../controller/browser.ts";
-import { Said } from "../Said.tsx";
+import { Said } from "../controls/Said.tsx";
 import type { TracePublishState } from "./capabilities.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";

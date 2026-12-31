@@ -14,7 +14,7 @@ import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import { directReconnect } from "../../lib/text/direct_reconnect.ts";
-import { membershipStatus } from "../../web/ui/session/managed/membership_status.ts";
+import { membershipStatus } from "../../web/ui/session/managed/rooms/membership_status.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";

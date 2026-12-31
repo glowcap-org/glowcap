@@ -4,7 +4,7 @@
 
 import type { MemberProfile } from "../../../lib/room/presence.ts";
 import type { Theme } from "../../../lib/view_state.ts";
-import type { Conv } from "../conversation.ts";
+import type { Conv } from "../rooms/conversation.ts";
 
 /** Where a command's authority comes from. See `commands.ts`. */
 type CommandKind = "tab" | "line" | "granted";

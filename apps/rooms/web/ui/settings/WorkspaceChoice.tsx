@@ -5,19 +5,19 @@
 // neither asks first.
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../Button.tsx";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { useSayLate } from "../late_refusal.ts";
-import { Submodal } from "../Submodal.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../behavior/commitment.tsx";
+import { useSayLate } from "../behavior/late_refusal.ts";
+import { Submodal } from "../controls/Submodal.tsx";
+import { Said } from "../controls/Said.tsx";
 import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
 import { resumeWorkspace, savedWorkspacesHint, workspaceDeleteBlocked } from "../../../lib/text/workspaces.ts";
-import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../workspace_choice.ts";
+import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../rooms/workspace_choice.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
-import { useWorkspaceInventory } from "../saved_workspaces.ts";
+import { useWorkspaceInventory } from "../rooms/saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {

@@ -6,8 +6,8 @@ import { snapshot, viewer } from "../support/managed_viewer.ts";
 import { closed, fakeHandle, linkedWorkspace, oneLink, relinking } from "../support/managed_link.ts";
 import { initializeApplication } from "../support/application.ts";
 import type { RoomsManagedRecoveredEffect } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { restoreEffects } from "../../web/ui/session/managed/recovery.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
+import { restoreEffects } from "../../web/ui/session/managed/changes/recovery.ts";
 
 await initializeApplication();
 

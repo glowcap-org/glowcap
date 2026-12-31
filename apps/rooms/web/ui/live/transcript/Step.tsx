@@ -11,7 +11,7 @@
 // beneath the record opens that object instead (`Beneath.tsx`). What a
 // person asked reads as their line in the conversation (`Asked.tsx`).
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { useClamped } from "../../Clamp.tsx";
+import { useClamped } from "../../controls/Clamp.tsx";
 import { flattened } from "../../../../lib/limits.ts";
 import { liveDuration } from "../../../../lib/text/live.ts";
 import { holdsCode, openRequest, type TranscriptEntry } from "../../../../lib/live/transcript.ts";

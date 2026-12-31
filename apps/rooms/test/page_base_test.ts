@@ -1,7 +1,7 @@
 // The page base: where one build of the page is served from, and what a host
 // that serves one file per address hands over through its 404 page.
 import { assertEquals } from "./assert.ts";
-import { PATH_OFFER, pathOffer, reloadAddress, servedByRooms } from "../web/ui/page_base.ts";
+import { PATH_OFFER, pathOffer, reloadAddress, servedByRooms } from "../web/ui/page/page_base.ts";
 
 Deno.test("a path a static host handed over opens inside the page base", () => {
 	const base = new URL("https://glowcap.org/rooms/app/");

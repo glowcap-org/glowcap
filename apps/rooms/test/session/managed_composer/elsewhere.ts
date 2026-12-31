@@ -3,12 +3,12 @@
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, settled, store, tick } from "./fixture.ts";
 import { managedCommandPowers } from "../../../web/ui/session/managed/commands.ts";
-import { managedRoomActions } from "../../../web/ui/session/managed/rooms.ts";
-import { ManagedOpenings } from "../../../web/ui/session/managed/openings.ts";
-import { roomEntries } from "../../../web/ui/session/managed/entering.ts";
-import { keepsTyped } from "../../../web/ui/page_navigation.ts";
+import { managedRoomActions } from "../../../web/ui/session/managed/rooms/rooms.ts";
+import { ManagedOpenings } from "../../../web/ui/session/managed/rooms/openings.ts";
+import { roomEntries } from "../../../web/ui/session/managed/rooms/entering.ts";
+import { keepsTyped } from "../../../web/ui/page/page_navigation.ts";
 import { leaveKeepsUnsent } from "../../../lib/text/commands.ts";
-import { dirId } from "../../../web/ui/directory.ts";
+import { dirId } from "../../../web/ui/rooms/directory.ts";
 import { heldRoom, snapshot } from "../../support/managed_viewer.ts";
 
 /** Two joined rooms on their own directories, and what commands did there. */

@@ -9,14 +9,14 @@ import { settle, until, within } from "../support/wait.ts";
 import { deferred, parkedReceive, snapshot, viewer } from "../support/managed_viewer.ts";
 import { closed, FakeClock, fakeHandle, linkedWorkspace, relinking, update } from "../support/managed_link.ts";
 import type { FileSources } from "../../web/ui/session/attached_files.ts";
-import type { PresentedFile } from "../../web/ui/session/managed/files.ts";
+import type { PresentedFile } from "../../web/ui/session/managed/lines/files.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { connectionLost, LocalRefusal } from "../../lib/text/failure.ts";
-const { ManagedHistory } = await import("../../web/ui/session/managed/history.ts");
-const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
+const { ManagedHistory } = await import("../../web/ui/session/managed/lines/history.ts");
+const { managedOperations } = await import("../../web/ui/session/managed/operations/operations.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const store = await import("../../web/ui/store.ts");
 
 Deno.test("a read asked for while the link is being replaced waits for the new link and runs over it", async () => {

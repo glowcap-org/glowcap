@@ -10,11 +10,11 @@ import { useState } from "react";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { type DirId, dirMarkIn, type DirView, saidSession } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView, saidSession } from "../rooms/directory.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { directoryName, footState } from "../text.ts";
-import { Avatar } from "../Avatar.tsx";
-import { StandingMenu } from "../Standing.tsx";
+import { directoryName, footState } from "../content/text.ts";
+import { Avatar } from "../controls/Avatar.tsx";
+import { StandingMenu } from "../rooms/Standing.tsx";
 import {
 	footAboutYou,
 	footOtherNames,

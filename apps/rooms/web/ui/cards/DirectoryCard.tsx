@@ -10,21 +10,21 @@
 
 import { memo, Suspense, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
-import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { arriving, loadDirectoryBody } from "../chunks.ts";
+import { arriving, loadDirectoryBody } from "../page/chunks.ts";
 import { directoryCardPart } from "../../../lib/text/conversation.ts";
-import { directoryName } from "../text.ts";
-import { useLast, useModalDialog } from "../modal.ts";
-import { useLayer } from "../use_layer.ts";
-import { ModalHead } from "../ModalHead.tsx";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { LoadingSurface } from "../Loading.tsx";
-import { Icon } from "../icons.tsx";
-import { Surface } from "../async_action.ts";
-import { ModalCard } from "../ModalCard.tsx";
-import { useCloseForm } from "../commitment.tsx";
+import { directoryName } from "../content/text.ts";
+import { useLast, useModalDialog } from "../behavior/modal.ts";
+import { useLayer } from "../behavior/use_layer.ts";
+import { ModalHead } from "../controls/ModalHead.tsx";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { Surface } from "../behavior/async_action.ts";
+import { ModalCard } from "../controls/ModalCard.tsx";
+import { useCloseForm } from "../behavior/commitment.tsx";
 import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 
 /** Stays mounted through the close transition so the card can leave the way

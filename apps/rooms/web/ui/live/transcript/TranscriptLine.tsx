@@ -8,7 +8,7 @@
 // edge, what the work is, how it stands, and the act that stops it for a
 // reader whose copy holds that control.
 import { namedAsCode, type Transcript, type TranscriptEntry } from "../../../../lib/live/transcript.ts";
-import { ClampLabel } from "../../Clamp.tsx";
+import { ClampLabel } from "../../controls/Clamp.tsx";
 import { ControlRefused } from "../control.tsx";
 import { useFilledIn } from "../filled_in.ts";
 import type { LiveDrawn, LiveStep } from "../kind.ts";

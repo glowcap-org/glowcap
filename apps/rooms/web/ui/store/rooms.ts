@@ -7,13 +7,13 @@
 // the projection rewrites a conversation object only when something actually
 // moved and a needless rewrite re-renders a roster.
 
-import { joinRefusal, type RoomConv, type RoomMembership } from "../conversation.ts";
+import { joinRefusal, type RoomConv, type RoomMembership } from "../rooms/conversation.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { getConv, put } from "./convs.ts";
-import { type DirView, saidSession } from "../directory.ts";
-import { refusedName } from "../refused_name.ts";
+import { type DirView, saidSession } from "../rooms/directory.ts";
+import { refusedName } from "../rooms/refused_name.ts";
 import { retireRoomLineIds } from "./items.ts";
-import type { RoomPolicy } from "../room_policy.ts";
+import type { RoomPolicy } from "../rooms/room_policy.ts";
 import { INVITATION_ENDED, NO_SUCH_ROOM, NOT_ROOM_MEMBER, ROOM_RETIRED } from "../../../lib/failure_data.ts";
 
 /** Where the reader stands in a room. Every surface that says or offers

@@ -1,9 +1,9 @@
 // The page's link preview requests, which outlive the composers that show them.
-import { type AfterClock, realTimers } from "../after_clock.ts";
+import { type AfterClock, realTimers } from "../behavior/after_clock.ts";
 import * as store from "../store.ts";
 import type { PageProjection } from "../store/projection.ts";
 import type { DraftKey } from "../store/convs.ts";
-import { type DraftPreview, fetchPreview, previewFailure } from "../link_preview.ts";
+import { type DraftPreview, fetchPreview, previewFailure } from "../content/link_preview.ts";
 import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../application_data.ts";
 
 /** How long the page holds one preview request: the Rooms server's bound on

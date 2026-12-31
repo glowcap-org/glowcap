@@ -6,7 +6,7 @@ import type { Attachment } from "../../lib/attachment.ts";
 import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
 import { AttachedSessionFiles, type FileSources } from "../../web/ui/session/attached_files.ts";
 import { AttachedLineProjection } from "../../web/ui/session/line_projection.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import * as store from "../../web/ui/store.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
 import { assertEquals } from "../assert.ts";

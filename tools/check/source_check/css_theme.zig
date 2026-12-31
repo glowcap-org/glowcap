@@ -111,7 +111,7 @@ const DarkArm = enum {
 pub const surfaces = [_]UiSurface{
     .{ .css = "ui/tokens.css", .dark = .scheme },
     .{ .css = "site/assets/style.css", .dark = .tokens },
-    .{ .css = "apps/rooms/web/ui/page.css", .dark = .shared },
+    .{ .css = "apps/rooms/web/ui/styles/page.css", .dark = .shared },
 };
 
 pub fn checkUiThemeParity(

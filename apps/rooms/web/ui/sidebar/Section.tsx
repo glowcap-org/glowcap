@@ -7,7 +7,7 @@
 
 import { type ReactNode, useRef } from "react";
 import { AddButton, type AddField, NamePanel } from "./NamePanel.tsx";
-import { loadRowHeights, useArrived } from "../chunks.ts";
+import { loadRowHeights, useArrived } from "../page/chunks.ts";
 
 /** One section of the rail.
  *

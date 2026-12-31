@@ -42,20 +42,20 @@ import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import { peeringSourcesOf } from "./peering_sources.ts";
 import { fieldRequired, revokeRefused } from "../../../lib/text/controls.ts";
-import { useAskedAction } from "../late_refusal.ts";
-import { useFormSave } from "../form_save.ts";
-import { useChangeGroup } from "../commitment.tsx";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { Said } from "../Said.tsx";
-import { identifierField } from "../field.ts";
+import { useAskedAction } from "../behavior/late_refusal.ts";
+import { useFormSave } from "../behavior/form_save.ts";
+import { useChangeGroup } from "../behavior/commitment.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Field } from "../controls/Field.tsx";
+import { Said } from "../controls/Said.tsx";
+import { identifierField } from "../behavior/field.ts";
 import type { PeeringSource, PeeringState } from "./capabilities.ts";
-import { standingParts } from "../standing_parts.ts";
+import { standingParts } from "../rooms/standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
-import { Input } from "../Input.tsx";
-import { Select } from "../Select.tsx";
+import { Input } from "../controls/Input.tsx";
+import { Select } from "../controls/Select.tsx";
 
 export function PeeringPane({ state }: { state: PeeringState | null }) {
 	const held = useRoomsState(useShallow((page) => ({

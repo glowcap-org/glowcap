@@ -35,7 +35,7 @@ const ui_dir = ui_sources.ui_dir;
 /// `KitchenAnswers.tsx`, is the same gallery in a
 /// second file. A third entry is a deliberate edit and needs its own reason
 /// beside these.
-const exempt = [_][]const u8{ "KitchenSink.tsx", "KitchenAnswers.tsx" };
+const exempt = [_][]const u8{ "gallery/KitchenSink.tsx", "gallery/KitchenAnswers.tsx" };
 
 fn isExempt(path: []const u8) bool {
     for (exempt) |row| {

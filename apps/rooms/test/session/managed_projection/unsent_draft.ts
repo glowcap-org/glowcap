@@ -8,7 +8,7 @@ import { room } from "./fixture.ts";
 
 const { RoomsPage } = await import("../../../web/ui/page.ts");
 const { ManagedProjection } = await import("../../../web/ui/session/managed/projection.ts");
-const { presentationFiles } = await import("../../../web/ui/session/managed/files.ts");
+const { presentationFiles } = await import("../../../web/ui/session/managed/lines/files.ts");
 
 for (
 	const [draft, words, status] of [

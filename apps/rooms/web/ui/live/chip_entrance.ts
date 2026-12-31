@@ -6,7 +6,7 @@
 // a member does in the roster. A chip already drawn does not move when the
 // row puts it in another place.
 import { useLayoutEffect, useRef } from "react";
-import { arrive, fillIn } from "../motion.ts";
+import { arrive, fillIn } from "../behavior/motion.ts";
 
 /** How one chip comes in, or null for a chip already drawn. */
 type ChipEntrance = "arrive" | "fill" | null;

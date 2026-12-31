@@ -1,27 +1,27 @@
 // Issuing new workspace access under one held control, on a card of its own.
 // The control is the row the reader pressed, so the card never asks which.
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { accessLabelSaid, issueLead, managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useState } from "react";
 import { useSessionManagement } from "../session/managed/context.tsx";
-import { canTryNow, type DescribedControl } from "../session/managed/held_control.ts";
+import { canTryNow, type DescribedControl } from "../session/managed/access/held_control.ts";
 import { controlName, publishesHere } from "./control_facts.ts";
-import { cardAction, type PendingIssue, type ShareTerms } from "../session/managed/share_state.ts";
-import { editableUnder } from "../session/managed/access_powers.ts";
+import { cardAction, type PendingIssue, type ShareTerms } from "../session/managed/access/share_state.ts";
+import { editableUnder } from "../session/managed/access/access_powers.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
-import { Button } from "../Button.tsx";
-import { Switch } from "../Switch.tsx";
-import { CopyField } from "../Copy.tsx";
-import { Field } from "../Field.tsx";
-import { Said } from "../Said.tsx";
-import { Submodal } from "../Submodal.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Switch } from "../controls/Switch.tsx";
+import { CopyField } from "../controls/Copy.tsx";
+import { Field } from "../controls/Field.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { type CeilingAnswer, ceilingOf, CeilingQuestion, NO_CEILING } from "./CeilingQuestion.tsx";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { closeFinishes, shareGestures } from "../session/managed/access_card.ts";
+import { closeFinishes, shareGestures } from "../session/managed/access/access_card.ts";
 import { useAccessPress } from "./access_press.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { Input } from "../Input.tsx";
+import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { Input } from "../controls/Input.tsx";
 import { accessLabelFits } from "../../../lib/limits.ts";
 
 /** You keep the control issuance returns, so by default it can change the new

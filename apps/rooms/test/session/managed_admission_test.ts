@@ -1,10 +1,10 @@
 // One viewer prepares commands in order. Other viewers retain revision fences.
 import { assert, assertEquals } from "../assert.ts";
-import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
+import { ResultAcquisitionError } from "../../web/ui/session/managed/changes/operation.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { initializeApplication } from "../support/application.ts";
-import { SubmissionRefused } from "../../web/ui/session/managed/acquisition.ts";
+import { SubmissionRefused } from "../../web/ui/session/managed/changes/acquisition.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
@@ -485,7 +485,7 @@ Deno.test("lost admission explicitly orphans only the retained operation", async
 
 // TypeScript enforces the table against the generated verb inventory; this
 // loop exercises the common owner for every declared policy as well.
-import { GESTURES } from "../../web/ui/session/managed/gestures.ts";
+import { GESTURES } from "../../web/ui/session/managed/changes/gestures.ts";
 for (const name of Object.keys(GESTURES)) {
 	Deno.test(`${name}: owned admission never becomes a decision`, async () => {
 		const reply = deferred<{ status: string }>();

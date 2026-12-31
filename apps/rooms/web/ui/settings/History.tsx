@@ -26,17 +26,17 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle } from "../../../lib/text/session_places.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import type { ArchiveTargetView } from "../archive_model.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
+import type { ArchiveTargetView } from "../content/archive_model.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { EntryAct, EntryActs } from "../EntryAct.tsx";
-import { useLateRefusal } from "../late_refusal.ts";
-import { useOpenModal } from "../modal.ts";
-import { Said } from "../Said.tsx";
-import { Switch } from "../Switch.tsx";
-import { TextLine } from "../TextLine.tsx";
+import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { Said } from "../controls/Said.tsx";
+import { Switch } from "../controls/Switch.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { ArchivePeerModal } from "./ArchivePeer.tsx";
 
 /** The peer that keeps the messages can't be reached, which is news and not guidance. */

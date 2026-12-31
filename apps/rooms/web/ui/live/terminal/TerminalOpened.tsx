@@ -22,7 +22,7 @@ import {
 	liveOutputWithheld,
 	liveTypeName,
 } from "../../../../lib/text/live_opened.ts";
-import { Clamp } from "../../Clamp.tsx";
+import { Clamp } from "../../controls/Clamp.tsx";
 import { ControlRefused, useControl } from "../control.tsx";
 import type { LiveDrawn } from "../kind.ts";
 import { LiveStatus } from "../LiveStatus.tsx";

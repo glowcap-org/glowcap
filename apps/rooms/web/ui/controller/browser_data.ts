@@ -6,11 +6,11 @@
 // tab and reloads, and boot erases before anything opens storage. Deletion
 // then never depends on the owner it is replacing closing cleanly.
 import { applicationModule } from "../application.ts";
-import { THEME_KEY } from "../view_preferences.ts";
-import { reloadPage } from "../page_base.ts";
-import { localArea, type PageStorage, sessionArea } from "../page_storage.ts";
+import { THEME_KEY } from "../page/view_preferences.ts";
+import { reloadPage } from "../page/page_base.ts";
+import { localArea, type PageStorage, sessionArea } from "../page/page_storage.ts";
 import { type LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { PROFILE_RESET, retireTabWorkspace, syncWorkspaceReset } from "../workspace_choice.ts";
+import { PROFILE_RESET, retireTabWorkspace, syncWorkspaceReset } from "../rooms/workspace_choice.ts";
 
 /** Marked in sessionStorage so only the tab that asked finishes the deletion. */
 const PENDING = "rooms.delete-browser-data";

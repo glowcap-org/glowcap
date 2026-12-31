@@ -9,7 +9,7 @@ import { assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
 const projection = new store.PageProjection();
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 
 Deno.test("a retired room generation cannot retarget a reused line number", () => {
 	const room = store.ensureRoom(projection, dirId("test-dir"), "generation", { persistId: "generation" });

@@ -2,9 +2,9 @@
 import { Suspense, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { arriving, loadSessionChips } from "../chunks.ts";
-import type { Conv } from "../conversation.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { arriving, loadSessionChips } from "../page/chunks.ts";
+import type { Conv } from "../rooms/conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationColumnContext } from "../panes/conversation_column.ts";
 import type { State } from "../store/projection.ts";

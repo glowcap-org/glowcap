@@ -1,7 +1,7 @@
 // Conversation-card archive share controls. Incoming offers draw on the DM
 // that carried them. A room card names a member and hands a facet over that DM.
 
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { useRef, useState } from "react";
 import {
 	archiveHistoryTitle,
@@ -44,30 +44,30 @@ import {
 	archiveWhatStandingSaid,
 	archiveWhatTitle,
 } from "../../../lib/text/archive.ts";
-import type { DmConv, RoomConv } from "../conversation.ts";
-import type { ArchiveShareView } from "../archive_model.ts";
+import type { DmConv, RoomConv } from "../rooms/conversation.ts";
+import type { ArchiveShareView } from "../content/archive_model.ts";
 import { useShallow } from "zustand/react/shallow";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
-import { useArchiveShareBearer } from "../session_fact.ts";
+import { useArchiveShareBearer } from "../rooms/session_fact.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { Button } from "../Button.tsx";
-import { Submodal } from "../Submodal.tsx";
-import { Icon } from "../icons.tsx";
-import { useOpenModal } from "../modal.ts";
-import { Confirm } from "../Confirm.tsx";
-import { KeptLink } from "../KeptLink.tsx";
-import { Said } from "../Said.tsx";
-import { Field } from "../Field.tsx";
-import { identifierField } from "../field.ts";
-import { Input } from "../Input.tsx";
-import { Choice, Choices } from "../Choices.tsx";
-import { MenuLayer } from "../Menu.tsx";
-import { useSuggest } from "../Suggest.tsx";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { useAsyncAction } from "../async_action.ts";
-import { useFormSave } from "../form_save.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { Button } from "../controls/Button.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
+import { Confirm } from "../controls/Confirm.tsx";
+import { KeptLink } from "../rooms/KeptLink.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Field } from "../controls/Field.tsx";
+import { identifierField } from "../behavior/field.ts";
+import { Input } from "../controls/Input.tsx";
+import { Choice, Choices } from "../controls/Choices.tsx";
+import { MenuLayer } from "../controls/Menu.tsx";
+import { useSuggest } from "../controls/Suggest.tsx";
+import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { useFormSave } from "../behavior/form_save.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 
 /** The way in to handing an archive account over. The form behind it is a
  * name, two questions and an act, which is a card's worth of work rather than

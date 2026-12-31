@@ -2,7 +2,7 @@
 import { timedOutOutcome } from "../support/managed_link.ts";
 import { assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { ConversationOpening } from "../../web/ui/session/managed/openings.ts";
+import { ConversationOpening } from "../../web/ui/session/managed/rooms/openings.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 

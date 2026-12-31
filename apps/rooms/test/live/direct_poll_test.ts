@@ -7,10 +7,10 @@ import {
 	type DirectRecoveryView,
 	updateDirectRecovery,
 } from "../../web/ui/live/direct_recovery.ts";
-import { observeDirectRoute } from "../../web/ui/session/managed/direct_route.ts";
+import { observeDirectRoute } from "../../web/ui/session/managed/rooms/direct_route.ts";
 import { snapshot } from "../support/managed_viewer.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { PRESENTATION } from "../../web/ui/presentation.ts";
+import { PRESENTATION } from "../../web/ui/behavior/presentation.ts";
 import { assert } from "../assert.ts";
 
 /** A scheduler the test fires by hand, recording each wait it was asked for. */

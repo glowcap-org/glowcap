@@ -10,8 +10,8 @@ import type {
 	ActivityRead,
 	ObservationView,
 } from "../../web/ui/session/managed/model.ts";
-import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
+import { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
 import type {
 	RoomsManagedApplication,
 	RoomsManagedFile,
@@ -24,7 +24,7 @@ import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { deferred, parkedReceive, snapshot, viewer } from "../support/managed_viewer.ts";
 import { FakeClock, fakeHandle } from "../support/managed_link.ts";
-import { FIRST_LINK } from "../../web/ui/session/managed/link_port.ts";
+import { FIRST_LINK } from "../../web/ui/session/managed/link/link_port.ts";
 
 const FIRST = { generation: FIRST_LINK };
 

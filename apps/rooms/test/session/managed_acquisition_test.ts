@@ -4,9 +4,9 @@ import { failedOutcome, fakeHandle, operationOf } from "../support/managed_link.
 import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { AcquisitionConflict } from "../../web/ui/session/managed/acquisition.ts";
-import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
-import { ConversationOpening } from "../../web/ui/session/managed/openings.ts";
+import { AcquisitionConflict } from "../../web/ui/session/managed/changes/acquisition.ts";
+import { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
+import { ConversationOpening } from "../../web/ui/session/managed/rooms/openings.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { refusalCode } from "../support/browser_failure.ts";

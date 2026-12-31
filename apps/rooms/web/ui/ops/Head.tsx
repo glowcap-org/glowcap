@@ -6,10 +6,10 @@
 
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router";
-import { IconButton } from "../IconButton.tsx";
-import { Said } from "../Said.tsx";
-import { classNames } from "../classes.ts";
-import { focusUnplaced } from "../focus.ts";
+import { IconButton } from "../controls/IconButton.tsx";
+import { Said } from "../controls/Said.tsx";
+import { classNames } from "../controls/classes.ts";
+import { focusUnplaced } from "../behavior/focus.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { OperationsCapability } from "../application_data.ts";

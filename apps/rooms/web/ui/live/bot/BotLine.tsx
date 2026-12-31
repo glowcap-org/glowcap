@@ -3,7 +3,7 @@
 import type { Bot } from "../../../../lib/live/bot.ts";
 import { liveBotStatusWords } from "../../../../lib/text/live.ts";
 import type { LiveDrawn } from "../kind.ts";
-import { ClampLabel } from "../../Clamp.tsx";
+import { ClampLabel } from "../../controls/Clamp.tsx";
 import { LiveWork } from "../LiveWork.tsx";
 import type { ProgressWord } from "../Marks.tsx";
 

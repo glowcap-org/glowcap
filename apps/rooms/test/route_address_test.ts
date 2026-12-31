@@ -1,6 +1,6 @@
 // Shared page addresses retain startup choices and omit private presentation state.
 import { assertEquals } from "./assert.ts";
-import { directoryAddress, dmAddress, roomAddress } from "../web/ui/route_address.ts";
+import { directoryAddress, dmAddress, roomAddress } from "../web/ui/page/route_address.ts";
 
 Deno.test("shared room and directory addresses carry only the DM startup choice", () => {
 	const prior = Object.getOwnPropertyDescriptor(globalThis, "location");

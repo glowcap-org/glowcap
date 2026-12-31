@@ -9,14 +9,14 @@ import { createElement as h } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
-import type { Item } from "../../web/ui/conversation.ts";
+import type { Item } from "../../web/ui/rooms/conversation.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
-import { rememberRefusal } from "../../web/ui/admission_feedback.ts";
+import { rememberRefusal } from "../../web/ui/rooms/admission_feedback.ts";
 import { setDraft } from "../../web/ui/store/drafts.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { Stream } from "../../web/ui/panes/Stream.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
-import { blocksOf } from "../../web/ui/log_blocks.ts";
+import { blocksOf } from "../../web/ui/content/log_blocks.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import { following } from "../../web/ui/live/sample.ts";
 import { assert, assertEquals } from "../assert.ts";
@@ -213,11 +213,15 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 
 Deno.test("no composer writes a height the page shares", () => {
 	const ui = new URL("../../web/ui/", import.meta.url);
-	for (const entry of Deno.readDirSync(ui)) {
-		if (!entry.isFile || !/\.(css|tsx?)$/.test(entry.name)) continue;
-		const text = Deno.readTextFileSync(new URL(entry.name, ui));
-		assert(!text.includes("--composer-h"), `${entry.name} holds no page-wide composer height`);
-	}
+	const scan = (folder: URL) => {
+		for (const entry of Deno.readDirSync(folder)) {
+			if (entry.isDirectory) scan(new URL(`${entry.name}/`, folder));
+			if (!entry.isFile || !/\.(css|tsx?)$/.test(entry.name)) continue;
+			const text = Deno.readTextFileSync(new URL(entry.name, folder));
+			assert(!text.includes("--composer-h"), `${entry.name} holds no page-wide composer height`);
+		}
+	};
+	scan(ui);
 	for (const entry of Deno.readDirSync(new URL("composer/", ui))) {
 		const text = Deno.readTextFileSync(new URL(`composer/${entry.name}`, ui));
 		assert(!text.includes("documentElement"), `composer/${entry.name} writes nothing on the page's root`);

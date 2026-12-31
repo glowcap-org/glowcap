@@ -2,8 +2,8 @@
 // releases that wait without starting work.
 import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { LOCAL_LIMITS } from "../../web/ui/session/managed/local_limits.ts";
-import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
+import { LOCAL_LIMITS } from "../../web/ui/session/managed/changes/local_limits.ts";
+import { ManagedReads } from "../../web/ui/session/managed/link/reads.ts";
 
 Deno.test("a waiting read starts when the local read budget has room", async () => {
 	const reads = new ManagedReads();

@@ -10,7 +10,7 @@ import {
 	operatorSweepUnsure,
 } from "../../../lib/text/operator.ts";
 import type { OperatorReach } from "../controller/session.ts";
-import { mayHaveCommitted } from "../session/managed/operation.ts";
+import { mayHaveCommitted } from "../session/managed/changes/operation.ts";
 import type { OperatorInventoryScope } from "./capabilities.ts";
 import type { ChoiceCategory } from "./operator_choice.ts";
 

@@ -5,7 +5,7 @@
 
 import { assertEquals } from "./assert.ts";
 import { replacing } from "./support/page_globals.ts";
-import { holdHistory } from "../web/ui/history_hold.ts";
+import { holdHistory } from "../web/ui/page/history_hold.ts";
 
 /** Longer than history is left still before it is moved. */
 const SETTLED_MS = 90;

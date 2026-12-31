@@ -7,8 +7,8 @@ import { loopbackTcpDesignator } from "../../lib/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 import { saveAndReload } from "../../lib/text/controls.ts";
 import { joinNeedsAddress } from "../../lib/text/join.ts";
-import { SERVER_KEY } from "../../web/ui/server_choice.ts";
-import { PATH_OFFER } from "../../web/ui/page_base.ts";
+import { SERVER_KEY } from "../../web/ui/server/server_choice.ts";
+import { PATH_OFFER } from "../../web/ui/page/page_base.ts";
 import {
 	serverAskFor,
 	serverNeedAddress,

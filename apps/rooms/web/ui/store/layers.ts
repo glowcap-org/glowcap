@@ -5,8 +5,8 @@
 // back when that is gone. Others stand together, as an error's card does over
 // the card it came from. Both rules are the tables here.
 
-import type { DirId } from "../directory.ts";
-import type { MemberRef } from "../member_ref.ts";
+import type { DirId } from "../rooms/directory.ts";
+import type { MemberRef } from "../rooms/member_ref.ts";
 import type { PageProjection } from "./projection.ts";
 
 /** The room card's tab a control asks for. */

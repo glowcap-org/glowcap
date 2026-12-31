@@ -5,8 +5,8 @@ import "../support/browser_application.ts";
 import { assert, assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
-const { ActivityRosters } = await import("../../web/ui/session/managed/rosters.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { ActivityRosters } = await import("../../web/ui/session/managed/rooms/rosters.ts");
 const projection = new store.PageProjection();
 
 Deno.test("live presence changes only the roster", () => {

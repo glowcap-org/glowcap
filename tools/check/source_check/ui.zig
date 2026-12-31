@@ -29,7 +29,7 @@ const css_files = [_][]const u8{
 };
 
 const css_dirs = [_][]const u8{
-    "apps/rooms/web/ui",
+    "apps/rooms/web/ui/styles",
     "site/assets",
 };
 
@@ -113,7 +113,7 @@ const ui_consumers = [_]UiConsumer{
     .{
         .fonts_dir = "apps/rooms/web/ui/fonts",
         .fonts_target = "../../../../../ui/fonts/",
-        .names_faces_in = "apps/rooms/web/ui/tokens.css",
+        .names_faces_in = "apps/rooms/web/ui/styles/tokens.css",
         .miss_costs = "the Rooms stylesheet would omit its shared face",
     },
 };
@@ -401,19 +401,19 @@ pub fn checkUiProductTokens(
         try appendViolation(gpa, violations, "site/assets: could not read the site stylesheets", .{});
     }
 
-    const rooms = try source_tree.concatDirFiles(io, gpa, root, "apps/rooms/web/ui", struct {
+    const rooms = try source_tree.concatDirFiles(io, gpa, root, "apps/rooms/web/ui/styles", struct {
         fn keep(name: []const u8) bool {
             return std.mem.endsWith(u8, name, ".css") and !std.mem.eql(u8, name, "tokens.css") and !std.mem.eql(u8, name, "mark.css");
         }
     }.keep);
     if (rooms) |css| {
         defer gpa.free(css);
-        try checkSurfaceInk(gpa, violations, "apps/rooms/web/ui", css);
+        try checkSurfaceInk(gpa, violations, "apps/rooms/web/ui/styles", css);
         if (std.mem.find(u8, css, "var(--type-ui)") == null) {
-            try appendViolation(gpa, violations, "apps/rooms/web/ui: never uses var(--type-ui); the product type ramp lives in ui/tokens.css", .{});
+            try appendViolation(gpa, violations, "apps/rooms/web/ui/styles: never uses var(--type-ui); the product type ramp lives in ui/tokens.css", .{});
         }
     } else {
-        try appendViolation(gpa, violations, "apps/rooms/web/ui: could not read the rooms stylesheets", .{});
+        try appendViolation(gpa, violations, "apps/rooms/web/ui/styles: could not read the rooms stylesheets", .{});
     }
 }
 

@@ -15,17 +15,17 @@ import {
 } from "../support/managed_link.ts";
 import { settle, until, within } from "../support/wait.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { ManagedOperation, ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
-import { RELEASE_ASK_MS } from "../../web/ui/session/managed/release.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
+import { ManagedOperation, ResultAcquisitionError } from "../../web/ui/session/managed/changes/operation.ts";
+import { RELEASE_ASK_MS } from "../../web/ui/session/managed/changes/release.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import { cannotSendRegistrationEnded } from "../../lib/text/conversation.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
 import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import { RUNNING_BOUND_MS } from "../../lib/limits.ts";
 import type { DirectIntent, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
-import type { ConversationOpening } from "../../web/ui/session/managed/openings.ts";
-import { acquireDirect } from "../../web/ui/session/managed/direct.ts";
+import type { ConversationOpening } from "../../web/ui/session/managed/rooms/openings.ts";
+import { acquireDirect } from "../../web/ui/session/managed/rooms/direct.ts";
 
 function saved() {
 	const current = snapshot();

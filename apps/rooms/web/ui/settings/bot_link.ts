@@ -5,7 +5,7 @@ import { managedSessionText as managedText } from "../../../lib/text/managed_ses
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
-import { type SessionFact, useSessionFact } from "../session_fact.ts";
+import { type SessionFact, useSessionFact } from "../rooms/session_fact.ts";
 
 /** The operator link the bot row `id` holds, or null while the session has
  * no such row or this view may not show links. */

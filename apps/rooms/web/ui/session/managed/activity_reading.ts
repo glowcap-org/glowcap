@@ -7,7 +7,7 @@ import { accessAnswers as text } from "../../../../lib/text/access_answers.ts";
 import type { RoomsManagedActivityReader } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { ActivityDelivery } from "./activity.ts";
-import { type LinkHandle, type LinkPort, stampOf } from "./link_port.ts";
+import { type LinkHandle, type LinkPort, stampOf } from "./link/link_port.ts";
 import type { ActivityRead } from "./model.ts";
 
 /** What the reader needs from the session it reads for. */

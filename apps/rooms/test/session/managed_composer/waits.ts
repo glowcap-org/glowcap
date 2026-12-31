@@ -1,13 +1,13 @@
 // What a wait holds, and what leaves the composer beside a command or an edit.
 import { assert, assertEquals } from "../../assert.ts";
-import { reloadLosesWork } from "../../../web/ui/build_reload.ts";
+import { reloadLosesWork } from "../../../web/ui/page/build_reload.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
 import { heldRoom, snapshot, viewer } from "../../support/managed_viewer.ts";
-import type { CommandPowers } from "../../../web/ui/commands.ts";
+import type { CommandPowers } from "../../../web/ui/commands/commands.ts";
 import { fixture, limited, plan, posting, settled, store } from "./fixture.ts";
-const { managedComposer } = await import("../../../web/ui/session/managed/composer.ts");
-const { editLine } = await import("../../../web/ui/session/managed/edit.ts");
-const { presentationFiles } = await import("../../../web/ui/session/managed/files.ts");
+const { managedComposer } = await import("../../../web/ui/session/managed/lines/composer.ts");
+const { editLine } = await import("../../../web/ui/session/managed/lines/edit.ts");
+const { presentationFiles } = await import("../../../web/ui/session/managed/lines/files.ts");
 const { ManagedProjection } = await import("../../../web/ui/session/managed/projection.ts");
 const { RoomsPage } = await import("../../../web/ui/page.ts");
 

@@ -5,10 +5,10 @@ import { closed, FakeClock, fakeHandle, linkedWorkspace } from "../support/manag
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
 import { viewer } from "../support/managed_viewer.ts";
-import { LINK_WAIT_MS } from "../../web/ui/session/managed/link.ts";
+import { LINK_WAIT_MS } from "../../web/ui/session/managed/link/link.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
-import { Committed } from "../../web/ui/session/managed/committed.ts";
+import { Committed } from "../../web/ui/session/managed/changes/committed.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 
 Deno.test("a read that finds no link within the wait says the session could not be read, never that nothing was sent", async () => {

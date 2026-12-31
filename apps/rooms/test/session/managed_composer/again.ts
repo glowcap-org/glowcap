@@ -3,7 +3,7 @@
 /// <reference lib="dom" />
 import { assertEquals } from "../../assert.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { ResultExpired } from "../../../web/ui/session/managed/operation.ts";
+import { ResultExpired } from "../../../web/ui/session/managed/changes/operation.ts";
 import { fixture, store, tick } from "./fixture.ts";
 
 /** A fixture whose one send lost its receipt, with the line it left and the

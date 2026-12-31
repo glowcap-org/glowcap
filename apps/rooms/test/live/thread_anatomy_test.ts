@@ -30,8 +30,8 @@ import {
 } from "../../lib/text/live_opened.ts";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { CAUGHT_UP, type Conv, type DmConv, type Item, type RoomConv } from "../../web/ui/conversation.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { CAUGHT_UP, type Conv, type DmConv, type Item, type RoomConv } from "../../web/ui/rooms/conversation.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
@@ -40,7 +40,7 @@ import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
 import { titleOf } from "../../web/ui/live/transcript/title.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
-import { ModalProvider } from "../../web/ui/modal.ts";
+import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
@@ -443,7 +443,7 @@ Deno.test("typing is the main stream's, so a room session's composer names no on
 const source = (path: string) => Deno.readTextFileSync(new URL(`../../web/ui/${path}`, import.meta.url));
 
 Deno.test("a turn's card wears one look in both views: how work stands is colored only in a status bar", () => {
-	const opened = source("live-opened.css");
+	const opened = source("styles/live-opened.css");
 	assert(!/\.live-opened \.live-progress-mark\[/.test(opened), "no view colors the marks of the lines it holds");
 	for (const progress of ["working", "waiting", "done", "failed"]) {
 		assert(opened.includes(`.live-status-bar .live-progress-mark[data-progress="${progress}"]`), progress);

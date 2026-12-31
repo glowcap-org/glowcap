@@ -1,7 +1,7 @@
 // Controlled product wrappers for managed viewer recovery scenarios.
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { ObservationView, RoomIntent, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
-import type { LinkClock } from "../../web/ui/session/managed/link.ts";
+import type { LinkClock } from "../../web/ui/session/managed/link/link.ts";
 import { bindingHandle, fakeHandle } from "./managed_link.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 export function deferred<T>() {

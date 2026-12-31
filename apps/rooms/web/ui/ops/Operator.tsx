@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { listRow } from "./operator_choice.ts";
 import type { OperatorCategory, OperatorResetScope } from "../../../lib/operator_vocabulary.ts";
 import type { RoomsOperatorState, StewardshipView } from "./capabilities.ts";
 import { OperatorReferences } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";
-import { standingParts } from "../standing_parts.ts";
+import { standingParts } from "../rooms/standing_parts.ts";
 import { Section } from "./Section.tsx";
 import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
 import { TroubleList } from "./TroubleList.tsx";
@@ -14,7 +14,7 @@ import { OperatorSearch } from "./OperatorSearch.tsx";
 import { OperatorRowHead } from "./OperatorRow.tsx";
 import { useOperatorChoice } from "./OperatorChoice.tsx";
 import { OperatorRoomLinksCard } from "./OperatorRoomLinks.tsx";
-import { useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import {
 	operatorBridgedPart,
 	operatorDisconnectAsk,

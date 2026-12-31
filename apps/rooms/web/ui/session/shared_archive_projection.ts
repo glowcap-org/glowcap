@@ -1,7 +1,7 @@
 // Present an attributed archive account without acquiring archive authority.
 import * as store from "../store.ts";
 import type { RoomsPageContext } from "../page.ts";
-import type { Item } from "../conversation.ts";
+import type { Item } from "../rooms/conversation.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../lib/archive/record.ts";
 import {
 	archivedAttachmentsMatch,
@@ -9,7 +9,7 @@ import {
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
-} from "../archive_content.ts";
+} from "../content/archive_content.ts";
 import { sharedArchiveDivider, sharedArchiveStanding } from "../../../lib/text/attached.ts";
 import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 

@@ -1,6 +1,6 @@
 // DM transport selection: an explicit URL wins over the saved session preference.
 import { assertEquals } from "./assert.ts";
-import { dmFrom, writeDmMode } from "../web/ui/dm_transport.ts";
+import { dmFrom, writeDmMode } from "../web/ui/server/dm_transport.ts";
 
 Deno.test("dm: a URL route wins over the stored preference", () => {
 	assertEquals(dmFrom(new URLSearchParams("dm=relay"), "webrtc"), "relay", "url relay");

@@ -1,8 +1,8 @@
 import { roomAudienceText as words } from "../../../lib/text/conversation.ts";
 import { savedMentionsRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
-import { useAsyncAction } from "../async_action.ts";
-import type { RoomConv } from "../conversation.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import type { RoomConv } from "../rooms/conversation.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { ComposerContext } from "./ComposerContext.tsx";
 

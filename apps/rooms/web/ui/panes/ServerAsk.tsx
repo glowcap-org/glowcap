@@ -6,14 +6,14 @@
 
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { sessionServerTitle } from "../../../lib/text/session.ts";
-import { reloadNow } from "../boot.ts";
+import { reloadNow } from "../page/boot.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { pageBase } from "../page_base.ts";
-import { joinAddressHolds } from "../route_address.ts";
+import { pageBase } from "../page/page_base.ts";
+import { joinAddressHolds } from "../page/route_address.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
 import { JOIN_FORM, SERVER_ASK_GROUP, SESSION_ATTACH_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
-import { sessionOffer } from "../session_offer.ts";
+import { sessionOffer } from "../rooms/session_offer.ts";
 import * as store from "../store.ts";
 
 export function ServerAsk() {

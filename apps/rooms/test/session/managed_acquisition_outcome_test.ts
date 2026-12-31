@@ -6,8 +6,8 @@ import { snapshot, viewer } from "../support/managed_viewer.ts";
 import { failedOutcome } from "../support/managed_link.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { SubmissionRefused } from "../../web/ui/session/managed/acquisition.ts";
-import { openChanges } from "../../web/ui/session/managed/open_changes.ts";
+import { SubmissionRefused } from "../../web/ui/session/managed/changes/acquisition.ts";
+import { openChanges } from "../../web/ui/session/managed/changes/open_changes.ts";
 import { failureView } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 

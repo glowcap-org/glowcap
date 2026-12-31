@@ -36,15 +36,15 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 // Projection of live attached-session lines into the presentation store.
 
 import * as store from "../store.ts";
-import { keptLinks } from "../conversation.ts";
+import { keptLinks } from "../rooms/conversation.ts";
 import { sameArchiveCoordinates } from "../../../lib/archive/coordinates.ts";
-import { lineNotShowable } from "../text.ts";
-import { maybeNotify } from "../notify.ts";
-import { hasWords, isStateOnlyRoomEvent } from "../room_event.ts";
+import { lineNotShowable } from "../content/text.ts";
+import { maybeNotify } from "../content/notify.ts";
+import { hasWords, isStateOnlyRoomEvent } from "../rooms/room_event.ts";
 import { applicationModule } from "../application.ts";
 import type { PresenceDescription } from "../../../lib/text/admission.ts";
-import { applyTyping } from "../typing.ts";
-import { fetchesOnArrival } from "../media.ts";
+import { applyTyping } from "../content/typing.ts";
+import { fetchesOnArrival } from "../content/media.ts";
 import {
 	type AttachmentView,
 	type ChatItem,
@@ -52,8 +52,8 @@ import {
 	type Item,
 	silencedFrom,
 	type SysAudience,
-} from "../conversation.ts";
-import type { DirId } from "../directory.ts";
+} from "../rooms/conversation.ts";
+import type { DirId } from "../rooms/directory.ts";
 import type { AttachedSessionFiles } from "./attached_files.ts";
 import { earlierConnectionBytesUnavailable } from "../../../lib/text/attached.ts";
 import type { RoomsPageContext } from "../page.ts";

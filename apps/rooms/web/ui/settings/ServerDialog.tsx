@@ -4,11 +4,11 @@
 // and what saving leads to, and the form is the one the card holds in place.
 
 import { type ReactNode, Suspense } from "react";
-import { arriving, loadServerChoice } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { LoadingSurface } from "../Loading.tsx";
-import { Submodal } from "../Submodal.tsx";
-import { useCloseForm } from "../commitment.tsx";
+import { arriving, loadServerChoice } from "../page/chunks.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
+import { useCloseForm } from "../behavior/commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import type { RequestServerSave } from "./ServerChoice.tsx";
 

@@ -16,16 +16,16 @@ import {
 	settingsServerHint,
 } from "../../../lib/text/server_choice.ts";
 import { serverAddressName, settingsServerRefused } from "../../../lib/text/settings.ts";
-import { reloadNow } from "../boot.ts";
-import { Button } from "../Button.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
-import { Input } from "../Input.tsx";
-import { chooseServer, chosenServer, ownServer, serverBase } from "../server_choice.ts";
-import { probeOutcome, type Tested, testShown } from "../server_probe.ts";
-import { Said } from "../Said.tsx";
+import { reloadNow } from "../page/boot.ts";
+import { Button } from "../controls/Button.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
+import { Input } from "../controls/Input.tsx";
+import { chooseServer, chosenServer, ownServer, serverBase } from "../server/server_choice.ts";
+import { probeOutcome, type Tested, testShown } from "../server/server_probe.ts";
+import { Said } from "../controls/Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { useChangeGroup } from "../commitment.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 

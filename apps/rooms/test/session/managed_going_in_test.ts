@@ -4,11 +4,11 @@ import { assertEquals } from "../assert.ts";
 import { heldRoom } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import type { RoomIntent } from "../../web/ui/session/managed/model.ts";
-import { type RoomMembership, watcherRefused } from "../../web/ui/conversation.ts";
+import { type RoomMembership, watcherRefused } from "../../web/ui/rooms/conversation.ts";
 import { INVITATION_ENDED } from "../../lib/error_codes.ts";
 const store = await import("../../web/ui/store.ts");
-const { goInto } = await import("../../web/ui/session/managed/going_in.ts");
-const { membershipStatus } = await import("../../web/ui/session/managed/membership_status.ts");
+const { goInto } = await import("../../web/ui/session/managed/rooms/going_in.ts");
+const { membershipStatus } = await import("../../web/ui/session/managed/rooms/membership_status.ts");
 
 const seat = "1.1";
 const LISTED = {

@@ -5,15 +5,15 @@
 // is freed exactly once by the time the page closes, and none is used after
 // its free.
 import { assert, assertEquals } from "../assert.ts";
-import { described } from "../../web/ui/session/managed/held_control.ts";
+import { described } from "../../web/ui/session/managed/access/held_control.ts";
 import { settle } from "../support/wait.ts";
 import { noCeilings } from "../support/managed_link.ts";
 import { deferred } from "../support/managed_viewer.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import type { LocalRefusalKey } from "../../lib/text/local_refusals.ts";
-import { waitsOnSource } from "../../web/ui/session/managed/share_state.ts";
-import { rowOffers, rowShows } from "../../web/ui/session/managed/access_row.ts";
-import { cardOffers } from "../../web/ui/session/managed/access_card.ts";
+import { waitsOnSource } from "../../web/ui/session/managed/access/share_state.ts";
+import { rowOffers, rowShows } from "../../web/ui/session/managed/access/access_row.ts";
+import { cardOffers } from "../../web/ui/session/managed/access/access_card.ts";
 import type { ShareGesture } from "../support/share_offers.ts";
 import { gestures, loseSource, made, offers, prepareShare } from "../support/share_gestures.ts";
 import { closedClean, refused, relink } from "../support/held_access_gestures.ts";

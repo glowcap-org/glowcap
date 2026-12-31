@@ -1,9 +1,9 @@
 // The recovery card says what became of a change only when its own act ended
 // it, and names the change, because the change's row is gone.
 import { assert, assertEquals } from "../../assert.ts";
-import { actVerdicts, type EndedSaid } from "../../../web/ui/session/managed/open_changes.ts";
-import type { EndingListener } from "../../../web/ui/session/managed/effects.ts";
-import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
+import { actVerdicts, type EndedSaid } from "../../../web/ui/session/managed/changes/open_changes.ts";
+import type { EndingListener } from "../../../web/ui/session/managed/changes/effects.ts";
+import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/changes/effects_link.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 
 Deno.test("the recovery card names a change its act ended, and says nothing of one that ended on its own", async () => {

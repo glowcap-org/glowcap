@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerReadDraft, composerReadDraftFailed, composerStopReadingDraft } from "../../../lib/text/controls.ts";
-import { IconButton } from "../IconButton.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { useTopModalLayer } from "../modal.ts";
+import { useTopModalLayer } from "../behavior/modal.ts";
 import { toast } from "../store.ts";
 
 type StopSpeech = (update?: boolean) => void;

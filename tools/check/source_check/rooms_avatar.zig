@@ -28,18 +28,18 @@ pub fn checkAvatarRamp(
     root: std.Io.Dir,
     violations: *std.ArrayList([]const u8),
 ) !void {
-    const identity_ts = root.readFileAlloc(io, ui_dir ++ "/member_identity.ts", gpa, .limited(1 << 20)) catch |err| {
-        try appendViolation(gpa, violations, "{s}/member_identity.ts: could not be read for the avatar-ramp check with {s}", .{ ui_dir, @errorName(err) });
+    const identity_ts = root.readFileAlloc(io, ui_dir ++ "/rooms/member_identity.ts", gpa, .limited(1 << 20)) catch |err| {
+        try appendViolation(gpa, violations, "{s}/rooms/member_identity.ts: could not be read for the avatar-ramp check with {s}", .{ ui_dir, @errorName(err) });
         return;
     };
     defer gpa.free(identity_ts);
     const slots_decl = "const AVATAR_SLOTS = ";
     const at = std.mem.find(u8, identity_ts, slots_decl) orelse {
-        try appendViolation(gpa, violations, "{s}/member_identity.ts: `const AVATAR_SLOTS = ` is gone; hueOf's slot count is the half of the avatar ramp this check reads", .{ui_dir});
+        try appendViolation(gpa, violations, "{s}/rooms/member_identity.ts: `const AVATAR_SLOTS = ` is gone; hueOf's slot count is the half of the avatar ramp this check reads", .{ui_dir});
         return;
     };
     const slots = text_match.firstIntIn(identity_ts[at + slots_decl.len ..]) orelse {
-        try appendViolation(gpa, violations, "{s}/member_identity.ts: AVATAR_SLOTS is not a literal count", .{ui_dir});
+        try appendViolation(gpa, violations, "{s}/rooms/member_identity.ts: AVATAR_SLOTS is not a literal count", .{ui_dir});
         return;
     };
 

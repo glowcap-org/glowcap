@@ -12,8 +12,8 @@ import {
 	archivedWithdrawal,
 	archivedWords,
 	archivedWordsMatch,
-} from "../archive_content.ts";
-import type { Item } from "../conversation.ts";
+} from "../content/archive_content.ts";
+import type { Item } from "../rooms/conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
 import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 import {

@@ -19,9 +19,9 @@ import {
 	liveThreadStatusWords,
 } from "../../../../lib/text/live.ts";
 import { liveAnswerOpen } from "../../../../lib/text/live_opened.ts";
-import { Button } from "../../Button.tsx";
+import { Button } from "../../controls/Button.tsx";
 import { useConversationPosting } from "../posting.ts";
-import { Icon } from "../../icons.tsx";
+import { Icon } from "../../controls/icons.tsx";
 import type { Opened } from "../../session/managed/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";
 import { LiveChipFace } from "../LiveChip.tsx";

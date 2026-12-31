@@ -4,8 +4,8 @@
 // in `held_access_plan.ts`. This file builds the viewer over them and gives the
 // test its verbs.
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { HeldControl } from "../../web/ui/session/managed/held_control.ts";
-import { backoff } from "../../web/ui/session/managed/link.ts";
+import type { HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
+import { backoff } from "../../web/ui/session/managed/link/link.ts";
 import { assert } from "../assert.ts";
 import { settle, until } from "./wait.ts";
 import { deferred, viewer } from "./managed_viewer.ts";

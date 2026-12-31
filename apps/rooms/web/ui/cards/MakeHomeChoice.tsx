@@ -2,7 +2,7 @@
 // directory is missing or disconnected, to make that directory home.
 
 import { useState } from "react";
-import { Checkbox } from "../Checkbox.tsx";
+import { Checkbox } from "../controls/Checkbox.tsx";
 import { joinMakeHome } from "../../../lib/text/join.ts";
 
 /** The form field that carries the choice. */

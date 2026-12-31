@@ -7,7 +7,7 @@ import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { closed, FakeClock, fakeHandle, linkedWorkspace } from "../support/managed_link.ts";
 import { failureView } from "../../lib/text/failure.ts";
 import { RUNNING_BOUND_MS } from "../../lib/limits.ts";
-import { RELEASE_ASK_MS } from "../../web/ui/session/managed/release.ts";
+import { RELEASE_ASK_MS } from "../../web/ui/session/managed/changes/release.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 
 /** A page whose session answers each release of a receipt with the next of

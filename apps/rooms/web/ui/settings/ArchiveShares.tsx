@@ -2,17 +2,17 @@
 
 import { useMemo, useState } from "react";
 import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
-import { useAnswer } from "../answer.ts";
-import type { ArchiveTargetView } from "../archive_model.ts";
+import { useAnswer } from "../behavior/answer.ts";
+import type { ArchiveTargetView } from "../content/archive_model.ts";
 import { copyNamed, revokeRefused } from "../../../lib/text/controls.ts";
-import { useAskedAction } from "../late_refusal.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { CopyField } from "../Copy.tsx";
+import { useAskedAction } from "../behavior/late_refusal.ts";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { CopyField } from "../controls/Copy.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { Said } from "../Said.tsx";
-import { useProgress } from "../presentation.ts";
-import { ReadRefused } from "../ReadRefused.tsx";
+import { Said } from "../controls/Said.tsx";
+import { useProgress } from "../behavior/presentation.ts";
+import { ReadRefused } from "../controls/ReadRefused.tsx";
 import {
 	archiveShareKeep,
 	archiveShareRevoke,

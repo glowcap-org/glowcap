@@ -2,16 +2,16 @@
 // transfer. The bubble asks this how to draw them.
 
 import { useEffect, useId, useState } from "react";
-import type { AttachmentView, ChatItem } from "../conversation.ts";
+import type { AttachmentView, ChatItem } from "../rooms/conversation.ts";
 import { AUTO_IMAGE_BYTES } from "../limits.ts";
-import { fileSize, kindOf, pictureOf, presentedKind } from "../media.ts";
-import { saveAs } from "../download.ts";
+import { fileSize, kindOf, pictureOf, presentedKind } from "../content/media.ts";
+import { saveAs } from "../content/download.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useOpenModal } from "../modal.ts";
-import { Icon } from "../icons.tsx";
-import { IconButton } from "../IconButton.tsx";
-import { Said } from "../Said.tsx";
-import { fillIn } from "../motion.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { Icon } from "../controls/icons.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { Said } from "../controls/Said.tsx";
+import { fillIn } from "../behavior/motion.ts";
 import {
 	attachmentPlay,
 	attachmentRetry,

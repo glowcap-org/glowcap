@@ -7,8 +7,8 @@
 import { useEffect, useState } from "react";
 import { type MatchingWords, opsSweepKeep, sweepConfirmation } from "../../../lib/text/operator.ts";
 import { asking } from "../../../lib/text/ops.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";

@@ -7,10 +7,10 @@ import { formatOpsBundle, type OpsBundleDraft, parseOpsBundleDraft } from "../op
 import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { useSessionPaused } from "../hooks.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { operationsLinksRefused } from "../../../lib/text/controls.ts";
-import { useChangeGroup, useCommitSettling } from "../commitment.tsx";
+import { useChangeGroup, useCommitSettling } from "../behavior/commitment.tsx";
 
 interface CapabilitySetModel {
 	readonly draft: OpsBundleDraft;

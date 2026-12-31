@@ -7,16 +7,16 @@
 // control know which one it is on.
 
 import type { Theme } from "../../../lib/view_state.ts";
-import { type AttachmentView, type ViewerDirection } from "../conversation.ts";
+import { type AttachmentView, type ViewerDirection } from "../rooms/conversation.ts";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { ListenerRow } from "../../../lib/listeners.ts";
-import type { DirId } from "../directory.ts";
+import type { DirId } from "../rooms/directory.ts";
 import type { PeeringState, RoomsOperatorState, TracePublishState } from "../ops/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { ToastKind, ToastNotice } from "../toast.ts";
-import type { ArchiveTargetView } from "../archive_model.ts";
-import { presentedKind } from "../media.ts";
+import type { ArchiveTargetView } from "../content/archive_model.ts";
+import { presentedKind } from "../content/media.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 import type { OpenOrigin } from "../session/managed/open.ts";
 import { type HelpTab, type NameAsk, type PageProjection, type RoomsServerView, type State } from "./projection.ts";

@@ -5,18 +5,18 @@ import { createRoot } from "react-dom/client";
 import { fixture } from "../support/managed_controller.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { rememberJoinRefusal } from "../../web/ui/admission_feedback.ts";
-import { CommitmentProvider } from "../../web/ui/commitment.tsx";
+import { rememberJoinRefusal } from "../../web/ui/rooms/admission_feedback.ts";
+import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { Sidebar } from "../../web/ui/shell/Sidebar.tsx";
 import { JoinCard } from "../../web/ui/cards/JoinCard.tsx";
-import { SurfaceScope } from "../../web/ui/Menu.tsx";
-import { ModalProvider } from "../../web/ui/modal.ts";
-import { Toasts } from "../../web/ui/Toast.tsx";
+import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
+import { ModalProvider } from "../../web/ui/behavior/modal.ts";
+import { Toasts } from "../../web/ui/controls/Toast.tsx";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider, useRoomsState } from "../../web/ui/hooks.ts";
-import { JoinFormProvider } from "../../web/ui/join_form.tsx";
+import { JoinFormProvider } from "../../web/ui/rooms/join_form.tsx";
 import * as store from "../../web/ui/store.ts";
 
 export interface PhonePage {

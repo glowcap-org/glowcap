@@ -5,8 +5,8 @@
 import { memo, Suspense } from "react";
 import type { LineLink } from "../../../lib/archive/record.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
-import { arriving, loadLiveLine } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { arriving, loadLiveLine } from "../page/chunks.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { drawsCard } from "./drawn.ts";
 import { LiveLinesBox } from "./LiveLinesBox.tsx";
 import { LiveWaitingCard } from "./LiveWaiting.tsx";

@@ -1,7 +1,7 @@
 // An opened record that grows, in the card that shows it, and a log its reader
 // comes back to.
 import { useLayoutEffect, useRef } from "react";
-import { useEndScroll } from "../../web/ui/end_scroll.ts";
+import { useEndScroll } from "../../web/ui/behavior/end_scroll.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { type LiveReading, UNDRAWN } from "../../web/ui/live/kind.ts";
 import { OpenedCard } from "../../web/ui/live/OpenedCard.tsx";

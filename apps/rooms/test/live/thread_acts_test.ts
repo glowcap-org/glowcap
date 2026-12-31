@@ -11,7 +11,7 @@ import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { liveSettingRefused, liveStopName, liveWaitingOnYou } from "../../lib/text/live.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { type RoomsSessionController } from "../../web/ui/controller/session.ts";
-import type { Conv } from "../../web/ui/conversation.ts";
+import type { Conv } from "../../web/ui/rooms/conversation.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
@@ -21,7 +21,7 @@ import { useStop } from "../../web/ui/live/transcript/Stop.tsx";
 import { holdsSetting, setBody } from "../../web/ui/live/thread/Settings.tsx";
 import { answerAct } from "../../web/ui/live/transcript/Request.tsx";
 import { liveKind } from "../../web/ui/live/kinds.ts";
-import { postAct } from "../../web/ui/session/managed/act.ts";
+import { postAct } from "../../web/ui/session/managed/changes/act.ts";
 import type { ManagedRoomsSession, Sending } from "../../web/ui/session/managed/session.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
@@ -336,7 +336,7 @@ Deno.test("an act refused after its view closed is said in a notice, unless the 
 });
 
 Deno.test("an act whose result expired was posted, and one that was refused says so", async () => {
-	const { ResultExpired } = await import("../../web/ui/session/managed/operation.ts");
+	const { ResultExpired } = await import("../../web/ui/session/managed/changes/operation.ts");
 	const row = fakeHandle<Conv>({ type: "dm", persistId: "direct" });
 	const ending = (error: Error) =>
 		postAct(fakeHandle<ManagedRoomsSession>({ press: () => Promise.reject(error) }), row, null, act("stop", ""));

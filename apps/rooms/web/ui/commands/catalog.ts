@@ -2,8 +2,8 @@
 import { invariant } from "../../../lib/invariant.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../application.ts";
-import type { Conv } from "../conversation.ts";
-import { canWatchInstead } from "../room_policy.ts";
+import type { Conv } from "../rooms/conversation.ts";
+import { canWatchInstead } from "../rooms/room_policy.ts";
 import type { Command, CommandHere } from "./types.ts";
 import { runCommand } from "./execute.ts";
 

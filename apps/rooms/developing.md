@@ -77,7 +77,7 @@ served as, once the reload would lose nothing a person made, such as text the
 session holds no saved write of, picked files, a form with unsaved text
 (`useUnsavedForm`), a change still being prepared, or a failure notice
 nobody has read. A change the session holds a receipt of is picked up again by the
-reloaded page (`web/ui/build_reload.ts` and `web/ui/served_build.ts`, proved
+reloaded page (`web/ui/page/build_reload.ts` and `web/ui/page/served_build.ts`, proved
 by `test/build_reload_test.ts` and `test/session/managed_reload_loss_test.ts`).
 In development the build is named by the Wasm application file, so component
 edits keep using Fast Refresh.
@@ -91,7 +91,7 @@ needs `zig build rooms-browser-build` first.
 ### Cancelling a join in the browser
 
 Joining a room adds the conversation without opening it. The
-[openings module](web/ui/session/managed/openings.ts) cancels and cleans up each
+[openings module](web/ui/session/managed/rooms/openings.ts) cancels and cleans up each
 attempt, and hands off to [navigation](web/ui/session/managed/navigation.ts)
 before the open conversation changes. `test/session/managed_navigation_test.ts`,
 `test/session/managed_cancellation_test.ts`, and the browser departure scene
@@ -110,12 +110,12 @@ or why reading the link failed, with **Try now** to read it again.
 `test/proofs/shared_session_proof.ts` shows how it settles.
 
 A page attached to a session another process runs keeps one connection to it,
-the page's [link to the session](web/ui/session/managed/link.ts). When the
+the page's [link to the session](web/ui/session/managed/link/link.ts). When the
 connection drops, the link dials again with a growing wait, never while the
 page is hidden or the device is offline. It then moves the page's handles onto
 the new connection, keeping drafts, the activity position, and pending
 operations. A visible page whose session stays quiet asks it every
-<!-- value web/ui/session/managed/link.ts QUIET_PROBE_MS milliseconds -->30 seconds<!-- /value -->
+<!-- value web/ui/session/managed/link/link.ts QUIET_PROBE_MS milliseconds -->30 seconds<!-- /value -->
 whether the connection still answers.
 
 A command the session already took is read back by its operation id. One the
@@ -123,17 +123,17 @@ session no longer holds ends with `local-result-expired` if the page saw it
 commit and `local-receipt-lost` if not. One only prepared is prepared again or
 ends with `local-not-sent`, and an access the new connection cannot reach ends
 one prepared through it. The rules for each kind of request live with
-[held changes](web/ui/session/managed/held_acquisitions.ts),
-[edits](web/ui/session/managed/access_edit.ts),
-[shares](web/ui/session/managed/access_share.ts), and
-[narrower controls](web/ui/session/managed/access_narrower.ts), and
+[held changes](web/ui/session/managed/changes/held_acquisitions.ts),
+[edits](web/ui/session/managed/access/access_edit.ts),
+[shares](web/ui/session/managed/access/access_share.ts), and
+[narrower controls](web/ui/session/managed/access/access_narrower.ts), and
 [`lib/text/local_refusals.ts`](lib/text/local_refusals.ts) owns the refusal
 codes.
 
 Held access changes one event at a time, in the order the page asked for them,
 so no event acts on what another is changing. A read or call made outside that
 order only brings back what it found, and the page keeps it in an event of its
-own. [`ManagedAccess`](web/ui/session/managed/access.ts) states the rule and
+own. [`ManagedAccess`](web/ui/session/managed/access/access.ts) states the rule and
 lists the events. The access list and an access's Manage card keep no answer
 of their own: what they say, and the revision the card's next change starts
 from, come from that owner's state.
@@ -195,7 +195,7 @@ dependencies. `zig build rooms-web-page` exercises the selected output in
 Chromium.
 
 To remove Vite entirely, keep the generation launch in
-`tools/build/rooms/browser_front.zig`, delete the Vite launch, the `web/dev.ts`
+`tools/build/rooms/browser_front.zig`, delete the Vite launch, the `web/dev/dev.ts`
 supervisor and their tests, remove `web/vite.config.ts` and the Vite imports
 from `deno.json`, then update the app's check task and regenerate its
 lockfile.
@@ -634,11 +634,11 @@ The server therefore enforces limits:
 | `rust/product/` | Private executable entry points, workspace and roster supervision, and process proofs |
 | `rust/testing/` | Test support the crates share, listed in the [crate map](rust/README.md) |
 | `web/ui/` | The browser page: React components, the store, the session projection |
-| `web/ui/emoji.ts` | The tray, shortcode substitution and completion share this curated table. For full coverage, generate it from a pinned CLDR release. |
+| `web/ui/content/emoji.ts` | The tray, shortcode substitution and completion share this curated table. For full coverage, generate it from a pinned CLDR release. |
 | `web/compiler.json` | The production compiler invocation and additional source-identity inputs |
 | `deno.json` | TypeScript dependencies and checks for the application |
 | `web/vite.config.ts` | Browser bundling and the development server |
-| `web/dev.ts`, `web/dev_bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
+| `web/dev/dev.ts`, `web/dev/bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
 | `lib/` | The Rooms protocol as TypeScript, for the browser page, the Deno client, the demos, and the tests |
 | `lib/text/` | Every sentence the page shows a reader |

@@ -20,9 +20,9 @@ import { Fragment, useContext } from "react";
 import { useTypingSaid } from "./bits.tsx";
 import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
-import { useTextArrival } from "../text_arrival.ts";
+import { useTextArrival } from "../behavior/text_arrival.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import { composerHint, composerHintFormatting } from "../../../lib/text/writing.ts";
 
 export function ComposerStatus(

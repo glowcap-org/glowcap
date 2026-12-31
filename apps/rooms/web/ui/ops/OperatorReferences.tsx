@@ -19,7 +19,7 @@ import { useState } from "react";
 import { OPERATOR_REFERENCE_KINDS } from "../../../lib/application_data.ts";
 import type { OperatorReferenceKind } from "../../../lib/operator_vocabulary.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import type { OperatorChoice } from "./OperatorChoice.tsx";
 import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";

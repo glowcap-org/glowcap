@@ -6,14 +6,14 @@ import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.
 import { fixture } from "../support/managed_controller.ts";
 import { failureView, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { managedWorkspaceActions } from "../../web/ui/session/managed/workspace.ts";
-import { managedOperations } from "../../web/ui/session/managed/operations.ts";
-import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
+import { managedOperations } from "../../web/ui/session/managed/operations/operations.ts";
+import { managedRoomActions } from "../../web/ui/session/managed/rooms/rooms.ts";
 import type { RoomsRoomController } from "../../web/ui/controller/session.ts";
-import { ManagedHistory } from "../../web/ui/session/managed/history.ts";
-import { planJoinDestination } from "../../web/ui/joining.ts";
+import { ManagedHistory } from "../../web/ui/session/managed/lines/history.ts";
+import { planJoinDestination } from "../../web/ui/rooms/joining.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
 import * as store from "../../web/ui/store.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { initializeApplication } from "../support/application.ts";
 await initializeApplication();
 
@@ -164,7 +164,7 @@ Deno.test("publishing a held room without peering access selects its own refusal
 
 Deno.test("the join-link command returns the catalog refusal without a second sentence", async () => {
 	const { managedCommandPowers } = await import("../../web/ui/session/managed/commands.ts");
-	const { managedRoomActions } = await import("../../web/ui/session/managed/rooms.ts");
+	const { managedRoomActions } = await import("../../web/ui/session/managed/rooms/rooms.ts");
 	const page = new RoomsPage();
 	const session = viewer({});
 	store.openDir(page.projection, dirId("directory"), "directory");

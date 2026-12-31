@@ -9,7 +9,7 @@ import {
 	layersAfter,
 	NO_LAYERS,
 } from "../../web/ui/store/layers.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 
 const LAYERS: Readonly<Record<LayerKind, Layer>> = {
 	settings: { kind: "settings" },

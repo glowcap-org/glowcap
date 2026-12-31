@@ -8,9 +8,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
 import { fakeHandle } from "./support/managed_link.ts";
 const { askBeforeLeaving, CommitmentProvider, useChangeGroup, useCommitments } = await import(
-	"../web/ui/commitment.tsx"
+	"../web/ui/behavior/commitment.tsx"
 );
-const { UnsavedForms } = await import("../web/ui/unsaved_forms.ts");
+const { UnsavedForms } = await import("../web/ui/behavior/unsaved_forms.ts");
 
 /** The boundary a page's provider gives the forms under it. */
 function boundary(unsavedForms = new UnsavedForms()): ReturnType<typeof useCommitments> {

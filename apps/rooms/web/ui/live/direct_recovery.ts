@@ -1,6 +1,6 @@
 // One retry sequence for the selected reciprocal direct route.
 import type { LaterScheduler } from "../session/managed/following.ts";
-import { PRESENTATION } from "../presentation.ts";
+import { PRESENTATION } from "../behavior/presentation.ts";
 
 export interface DirectRecoveryRead {
 	readonly watches: readonly string[];

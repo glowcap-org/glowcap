@@ -17,8 +17,8 @@ import {
 } from "./store.ts";
 import { serverAskFor } from "../../lib/text/session.ts";
 import type { RoomsPermission } from "../../lib/session_content_data.ts";
-import type { Conv, Standing } from "./conversation.ts";
-import type { DirView } from "./directory.ts";
+import type { Conv, Standing } from "./rooms/conversation.ts";
+import type { DirView } from "./rooms/directory.ts";
 
 /** The subscription of a store that is absent or never changes. */
 export const noSubscription = () => () => {};

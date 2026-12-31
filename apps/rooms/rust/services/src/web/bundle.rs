@@ -121,7 +121,7 @@ fn package(root: &Path, outdir: &Path) -> Result<(), String> {
 	)?;
 	std::fs::create_dir(outdir.join("fonts")).map_err(|e| e.to_string())?;
 	copy(&root.join("../../../ui/fonts/OFL.txt"), &outdir.join("fonts/OFL.txt"))?;
-	for (source, destination, extension) in [("ui", "", "css"), ("ui/fonts", "fonts", "woff2")] {
+	for (source, destination, extension) in [("ui/styles", "", "css"), ("ui/fonts", "fonts", "woff2")] {
 		for entry in std::fs::read_dir(root.join(source)).map_err(|e| e.to_string())? {
 			let entry = entry.map_err(|e| e.to_string())?;
 			if entry.path().extension().is_some_and(|ext| ext == extension) {

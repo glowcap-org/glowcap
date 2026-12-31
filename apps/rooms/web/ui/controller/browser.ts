@@ -3,14 +3,14 @@
 
 import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext, useSyncExternalStore } from "react";
-import type { ServerInUse } from "../server_choice.ts";
+import type { ServerInUse } from "../server/server_choice.ts";
 import type { RoomsControllerSelection } from "../../../lib/rooms_state.ts";
-import type { RoomPreset } from "../room_policy.ts";
-import type { Reach } from "../intent.ts";
+import type { RoomPreset } from "../rooms/room_policy.ts";
+import type { Reach } from "../page/intent.ts";
 import type { HelpTab } from "../store/projection.ts";
-import type { AttachmentView } from "../conversation.ts";
-import type { DirId } from "../directory.ts";
-import type { MemberRef } from "../member_ref.ts";
+import type { AttachmentView } from "../rooms/conversation.ts";
+import type { DirId } from "../rooms/directory.ts";
+import type { MemberRef } from "../rooms/member_ref.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ToastKind } from "../toast.ts";

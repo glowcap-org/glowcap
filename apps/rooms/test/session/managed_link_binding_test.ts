@@ -5,10 +5,10 @@ import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 import { closed, FakeClock } from "../support/managed_link.ts";
 import { settle } from "../support/wait.ts";
-import { ManagedLink } from "../../web/ui/session/managed/link.ts";
+import { ManagedLink } from "../../web/ui/session/managed/link/link.ts";
 
 const { RoomsPage } = await import("../../web/ui/page.ts");
-const { bindLinkToPage } = await import("../../web/ui/session/managed/link_binding.ts");
+const { bindLinkToPage } = await import("../../web/ui/session/managed/link/link_binding.ts");
 const { bindNetwork, bindTabVisibility } = await import("../../web/ui/hooks.ts");
 
 function bound() {

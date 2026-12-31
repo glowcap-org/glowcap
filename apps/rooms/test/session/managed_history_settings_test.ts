@@ -13,9 +13,9 @@ import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { createRoomsBrowserController } from "../../web/ui/controller/create_browser.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import { ModalProvider } from "../../web/ui/modal.ts";
-import { CommitmentProvider } from "../../web/ui/commitment.tsx";
-import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import { ModalProvider } from "../../web/ui/behavior/modal.ts";
+import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
+import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { historyKeptByPeer } from "../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle, sessionSettingsLocation } from "../../lib/text/session_places.ts";
@@ -27,7 +27,7 @@ for (
 		"connecting",
 		"connected",
 		"unavailable",
-	] satisfies import("../../web/ui/archive_model.ts").ArchiveTargetView["status"][]
+	] satisfies import("../../web/ui/content/archive_model.ts").ArchiveTargetView["status"][]
 ) {
 	Deno.test(`history retry is offered only for failed reads: ${status}`, () => {
 		const f = fixture();

@@ -1,4 +1,4 @@
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
+import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
 // The band at the foot of the message column: what other members are typing,
 // the formatting hint, the emoji tray, and the field itself.
 //
@@ -32,26 +32,26 @@ import {
 import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
-import { commandIn, movesPage } from "../commands.ts";
-import { useLeavePage } from "../commitment.tsx";
+import { commandIn, movesPage } from "../commands/commands.ts";
+import { useLeavePage } from "../behavior/commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { composerSpeaks } from "../typing.ts";
-import { type Conv, conversationTakesFiles } from "../conversation.ts";
-import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../complete.ts";
+import { composerSpeaks } from "../content/typing.ts";
+import { type Conv, conversationTakesFiles } from "../rooms/conversation.ts";
+import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../content/complete.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
-import { Said } from "../Said.tsx";
-import { lineCapSaid, roomCalled } from "../text.ts";
+import { Said } from "../controls/Said.tsx";
+import { lineCapSaid, roomCalled } from "../content/text.ts";
 import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
-import { IconButton } from "../IconButton.tsx";
-import { kindOf } from "../media.ts";
+import { IconButton } from "../controls/IconButton.tsx";
+import { kindOf } from "../content/media.ts";
 import { FileChip, useTypingSignal } from "../composer/bits.tsx";
 import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
 import { ComposerStatus } from "../composer/status.tsx";
 import { DraftSync, useDraftFailure } from "../composer/DraftSync.tsx";
 import { markerFor, wrapSelection } from "../composer/keys.ts";
-import { useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import { ComposerTools } from "../composer/ComposerTools.tsx";
 import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";

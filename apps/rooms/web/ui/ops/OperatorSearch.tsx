@@ -23,13 +23,13 @@ import {
 } from "../../../lib/text/operator.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
-import { Button } from "../Button.tsx";
-import { Icon } from "../icons.tsx";
-import { Refusal } from "../Refusal.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { useReading } from "./reading.ts";
-import { Input } from "../Input.tsx";
+import { Input } from "../controls/Input.tsx";
 
 /** How long the pane waits after the last keystroke. Long enough that a
  * typed word is one scan rather than five, short enough to feel like the page

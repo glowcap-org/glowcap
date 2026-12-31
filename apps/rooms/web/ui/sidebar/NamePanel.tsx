@@ -7,21 +7,21 @@
 
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import { useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
-import { MenuLayer, useMenu } from "../Menu.tsx";
+import { MenuLayer, useMenu } from "../controls/Menu.tsx";
 import { tooLong } from "../../../lib/text/directory.ts";
-import { identifierField } from "../field.ts";
-import { useSuggest } from "../Suggest.tsx";
-import { Icon } from "../icons.tsx";
-import { roomMarkGlyph } from "../room_mark.tsx";
-import { IconButton } from "../IconButton.tsx";
-import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
+import { identifierField } from "../behavior/field.ts";
+import { useSuggest } from "../controls/Suggest.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { roomMarkGlyph } from "../rooms/room_mark.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Said } from "../controls/Said.tsx";
 import { JoinPrefix } from "../cards/JoinField.tsx";
-import { JOIN_DEFAULT_ROOM } from "../joining.ts";
-import { nextRoomPreset, type RoomPreset } from "../room_policy.ts";
+import { JOIN_DEFAULT_ROOM } from "../rooms/joining.ts";
+import { nextRoomPreset, type RoomPreset } from "../rooms/room_policy.ts";
 import { joinAccessFixedLabel, joinAccessLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
-import { useLeavePage, useUnsavedForm } from "../commitment.tsx";
+import { useLeavePage, useUnsavedForm } from "../behavior/commitment.tsx";
 
 /** One "+" and the field under it, wherever it is being held.
  *

@@ -10,9 +10,9 @@ import { unsentGone, unsentGoneWithAccess } from "../../lib/text/conversation.ts
 import { ROOM_SENDER } from "../../lib/protocol_data.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { directoryId } = await import("../../web/ui/application.ts");
-const { named } = await import("../../web/ui/intent.ts");
+const { named } = await import("../../web/ui/page/intent.ts");
 await initializeApplication();
 
 const { fixture, room, direct } = await import("./managed_projection/fixture.ts");

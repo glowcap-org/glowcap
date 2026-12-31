@@ -5,7 +5,7 @@
 // its field, travels down with the card's edge and lets out the record's new
 // end on the way, so the foot of the card is never seen to jump.
 import { Component, type RefObject } from "react";
-import { move, pace, still, type Timing } from "../motion.ts";
+import { move, pace, still, type Timing } from "../behavior/motion.ts";
 import { type LogStanding, planned, stand } from "../panes/log_travel.tsx";
 
 /** Where the record and its card stood before a change: the rows the record

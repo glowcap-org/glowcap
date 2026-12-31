@@ -10,12 +10,19 @@ import { placed } from "../../../../lib/room/thread_line.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
 import { directoryId } from "../../application.ts";
-import { type DirId, dirId } from "../../directory.ts";
-import { isSessionConv, type Item, joinStop, type RoomConv, roomIssue, type SessionConv } from "../../conversation.ts";
+import { type DirId, dirId } from "../../rooms/directory.ts";
+import {
+	isSessionConv,
+	type Item,
+	joinStop,
+	type RoomConv,
+	roomIssue,
+	type SessionConv,
+} from "../../rooms/conversation.ts";
 import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../application_data.ts";
-import type { ArchiveShareView } from "../../archive_model.ts";
+import type { ArchiveShareView } from "../../content/archive_model.ts";
 import type { ManagedRoomsSession } from "./session.ts";
-import type { ManagedOperation } from "./operation.ts";
+import type { ManagedOperation } from "./changes/operation.ts";
 import {
 	type ActivityEvent,
 	type ActivityNotice,
@@ -25,20 +32,20 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
-import { keptDraft } from "./drafts.ts";
-import { showOwnDraft } from "./own_draft.ts";
-import { resolveDirectoryConnectionStatus } from "./directory_connection.ts";
+import { keptDraft } from "./lines/drafts.ts";
+import { showOwnDraft } from "./lines/own_draft.ts";
+import { resolveDirectoryConnectionStatus } from "./rooms/directory_connection.ts";
 import { AttachedLineProjection } from "../line_projection.ts";
-import { type PresentedFile, presentFile } from "./files.ts";
+import { type PresentedFile, presentFile } from "./lines/files.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
-import { ActivityRosters } from "./rosters.ts";
+import { ActivityRosters } from "./rooms/rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../../lib/text/attached.ts";
-import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./unsent_gone.ts";
-import { applyTyping } from "../../typing.ts";
-import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../admission_feedback.ts";
-import { occupancyPolicy } from "../../room_policy.ts";
-import { operationSelection, operationsHeld } from "./operations_selection.ts";
-import { changedRoomPresentation } from "./room_presentation.ts";
+import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./lines/unsent_gone.ts";
+import { applyTyping } from "../../content/typing.ts";
+import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../../rooms/admission_feedback.ts";
+import { occupancyPolicy } from "../../rooms/room_policy.ts";
+import { operationSelection, operationsHeld } from "./operations/operations_selection.ts";
+import { changedRoomPresentation } from "./rooms/room_presentation.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;

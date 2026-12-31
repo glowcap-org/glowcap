@@ -18,8 +18,8 @@ import {
 	liveSettingOn,
 	liveSharedSettings,
 } from "../../lib/text/live_opened.ts";
-import { ActionRun } from "../../web/ui/async_action.ts";
-import { menuEscape } from "../../web/ui/Menu.tsx";
+import { ActionRun } from "../../web/ui/behavior/async_action.ts";
+import { menuEscape } from "../../web/ui/controls/Menu.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";

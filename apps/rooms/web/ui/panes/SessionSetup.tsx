@@ -7,19 +7,19 @@
 // data this page keeps in this browser profile.
 
 import { type ReactNode, useRef, useState } from "react";
-import { chooseWorkspace } from "../workspace_choice.ts";
-import { reloadNow } from "../boot.ts";
-import { useOpenModal } from "../modal.ts";
-import { withSessionOffer } from "../session_offer.ts";
+import { chooseWorkspace } from "../rooms/workspace_choice.ts";
+import { reloadNow } from "../page/boot.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { withSessionOffer } from "../rooms/session_offer.ts";
 import { type ServerChoosing, SessionServer } from "./SessionServer.tsx";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
-import { Icon, Wordmark } from "../icons.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
+import { Icon, Wordmark } from "../controls/icons.tsx";
+import { Said } from "../controls/Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
-import { actionRefusal } from "../async_action.ts";
+import { actionRefusal } from "../behavior/async_action.ts";
 import { linkNeedsServer } from "../application.ts";
 import { separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import {
@@ -48,7 +48,7 @@ import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { refusalText, sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
-import { Input } from "../Input.tsx";
+import { Input } from "../controls/Input.tsx";
 
 export interface SavedWorkspaceControls {
 	readonly disabled: boolean;

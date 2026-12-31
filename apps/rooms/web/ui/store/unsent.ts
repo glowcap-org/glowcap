@@ -1,7 +1,7 @@
 // What the reader has not sent in a conversation, as leaving it or losing it
 // would drop.
-import { holdsUnsentLine } from "../conversation.ts";
-import type { DirId } from "../directory.ts";
+import { holdsUnsentLine } from "../rooms/conversation.ts";
+import type { DirId } from "../rooms/directory.ts";
 import type { Draft } from "./projection.ts";
 import type { State } from "./projection.ts";
 import { draftConv } from "./convs.ts";

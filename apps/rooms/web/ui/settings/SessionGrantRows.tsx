@@ -1,7 +1,7 @@
 // The rows of a held control's Manage card. Each reads what the card offers
 // and the edit's answer from `access_card.ts`, and presses through the card.
-import { PRESENTATION, useProgress } from "../presentation.ts";
-import { TextLine } from "../TextLine.tsx";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
+import { TextLine } from "../controls/TextLine.tsx";
 import type { ReactNode } from "react";
 import {
 	accessLabelSaid,
@@ -9,20 +9,20 @@ import {
 	currentPermissions,
 	managedAccessText as text,
 } from "../../../lib/text/managed_access.ts";
-import type { CardOffers } from "../session/managed/access_card.ts";
-import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access_powers.ts";
-import type { EditIntent } from "../session/managed/edit_state.ts";
-import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import type { CardOffers } from "../session/managed/access/access_card.ts";
+import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access/access_powers.ts";
+import type { EditIntent } from "../session/managed/access/edit_state.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/access/held_control.ts";
 import { knownPermissions } from "./control_facts.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { accessLabelFits } from "../../../lib/limits.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { Input } from "../Input.tsx";
-import { Said } from "../Said.tsx";
-import { Switch } from "../Switch.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Field } from "../controls/Field.tsx";
+import { Input } from "../controls/Input.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Switch } from "../controls/Switch.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { permissionSummary } from "./PermissionFields.tsx";
 

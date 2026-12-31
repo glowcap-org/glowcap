@@ -5,7 +5,7 @@ import { assertThrows } from "@std/assert";
 import type { RoomsManagedFile } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import * as store from "../../../web/ui/store.ts";
 import { fixture } from "./fixture.ts";
-import { FIRST_LINK } from "../../../web/ui/session/managed/link_port.ts";
+import { FIRST_LINK } from "../../../web/ui/session/managed/link/link_port.ts";
 
 const FIRST = { generation: FIRST_LINK };
 

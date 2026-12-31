@@ -13,7 +13,7 @@ import {
 	savedHandle,
 	timedOutOutcome,
 } from "../support/managed_link.ts";
-import { canTryNow } from "../../web/ui/session/managed/held_control.ts";
+import { canTryNow } from "../../web/ui/session/managed/access/held_control.ts";
 import { settle, until } from "../support/wait.ts";
 import { deferred } from "../support/managed_viewer.ts";
 

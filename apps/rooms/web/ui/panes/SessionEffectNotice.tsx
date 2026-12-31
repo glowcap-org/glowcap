@@ -1,11 +1,11 @@
 // Persistent promotion for durable operations that require an explicit choice.
 
 import { useCallback, useState } from "react";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import { useRoomsState } from "../hooks.ts";
-import { useOpenModal } from "../modal.ts";
-import { useLayerOpen } from "../use_layer.ts";
-import { useTextArrival } from "../text_arrival.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { useLayerOpen } from "../behavior/use_layer.ts";
+import { useTextArrival } from "../behavior/text_arrival.ts";
 import { SessionRecoveryModal } from "./SessionRecovery.tsx";
 import { sessionEffectMany, sessionEffectOne, sessionEffectReview } from "../../../lib/text/page.ts";
 

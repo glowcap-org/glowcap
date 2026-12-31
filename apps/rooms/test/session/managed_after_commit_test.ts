@@ -11,11 +11,11 @@ import { LocalRefusal } from "../../lib/text/failure.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { fixture } from "../support/managed_controller.ts";
-import { ConversationOpening } from "../../web/ui/session/managed/openings.ts";
+import { ConversationOpening } from "../../web/ui/session/managed/rooms/openings.ts";
 import { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import { LINK_WAIT_MS } from "../../web/ui/session/managed/link.ts";
+import { LINK_WAIT_MS } from "../../web/ui/session/managed/link/link.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 
 import { lossyOperations, managedOperations, RoomsPage } from "../support/managed_operations.ts";

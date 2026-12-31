@@ -3,7 +3,7 @@
 import { closed, everyReached, noCeilings } from "../support/managed_link.ts";
 import "../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
-import { described, reached } from "../../web/ui/session/managed/held_control.ts";
+import { described, reached } from "../../web/ui/session/managed/access/held_control.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
 import { drawnWith } from "../support/managed_markup.ts";
 import { settle } from "../support/wait.ts";
@@ -212,7 +212,7 @@ Deno.test("a changed grant identity refuses inspection rather than adopting anot
 		configured: { permissions: [], bounds: [] },
 		ceiling: { permissions: [], bounds: [] },
 		delegationDepth: 0,
-	} satisfies import("../../web/ui/session/managed/access_powers.ts").GrantView;
+	} satisfies import("../../web/ui/session/managed/access/access_powers.ts").GrantView;
 	f.control.state = { ...f.control.state, grant };
 	reached(f.control).describe = () => Promise.resolve({ available: true, inspect: true });
 	reached(f.control).inspect = () => Promise.resolve({ ...grant, generation: "2" });
@@ -245,12 +245,12 @@ for (
 	const phase of [
 		"conflict",
 		"uncertain",
-	] satisfies import("../../web/ui/session/managed/share_state.ts").PendingIssue["phase"][]
+	] satisfies import("../../web/ui/session/managed/access/share_state.ts").PendingIssue["phase"][]
 ) {
 	Deno.test(`a new issuance failure has failure styling over a held ${phase}`, async () => {
 		const { createElement: h } = await import("react");
 		const { renderToStaticMarkup } = await import("react-dom/server");
-		const { ModalProvider } = await import("../../web/ui/modal.ts");
+		const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 		const { IssueReply } = await import("../../web/ui/settings/SessionIssue.tsx");
 		const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 		const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");

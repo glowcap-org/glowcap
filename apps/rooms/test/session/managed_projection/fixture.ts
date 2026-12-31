@@ -6,12 +6,12 @@ import type {
 	WorkspaceSnapshot,
 } from "../../../web/ui/session/managed/model.ts";
 import type { ManagedRoomsSession } from "../../../web/ui/session/managed/session.ts";
-import type { ManagedOperation } from "../../../web/ui/session/managed/operation.ts";
+import type { ManagedOperation } from "../../../web/ui/session/managed/changes/operation.ts";
 import type { ManagedNavigation } from "../../../web/ui/session/managed/navigation.ts";
 import { ManagedProjection } from "../../../web/ui/session/managed/projection.ts";
-import type { EndingListener } from "../../../web/ui/session/managed/effects.ts";
-import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/effects_link.ts";
-import { presentationFiles } from "../../../web/ui/session/managed/files.ts";
+import type { EndingListener } from "../../../web/ui/session/managed/changes/effects.ts";
+import { type ReceiptVerdict, verdictRefusal } from "../../../web/ui/session/managed/changes/effects_link.ts";
+import { presentationFiles } from "../../../web/ui/session/managed/lines/files.ts";
 import { RoomsPage } from "../../../web/ui/page.ts";
 import * as store from "../../../web/ui/store.ts";
 

@@ -11,10 +11,10 @@ import { actBody, type LineAct, type LinePlace } from "../../lib/room/thread_lin
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/conversation.ts";
+import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/rooms/conversation.ts";
 import { ensureRoom } from "../../web/ui/store/convs.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
-import { ModalProvider } from "../../web/ui/modal.ts";
+import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
@@ -29,7 +29,7 @@ import { openDir, patchDir } from "../../web/ui/store/dirs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { registrationId } from "../support/registration.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { initializeApplication } from "../support/application.ts";
 
 await initializeApplication();

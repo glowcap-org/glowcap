@@ -5,9 +5,9 @@ import "../support/browser_application.ts";
 import { assert } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
-const { ActivityRosters } = await import("../../web/ui/session/managed/rosters.ts");
-const { changedRoomPresentation } = await import("../../web/ui/session/managed/room_presentation.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { ActivityRosters } = await import("../../web/ui/session/managed/rooms/rosters.ts");
+const { changedRoomPresentation } = await import("../../web/ui/session/managed/rooms/room_presentation.ts");
 const { room: intent } = await import("../session/managed_projection/fixture.ts");
 
 Deno.test("file authority and the bridge’s message policy arrive independently", () => {

@@ -8,15 +8,15 @@
 // drawing, the secret custody, and the declared second steps. This owns only
 // fetching the declaration and routing a submission to the session.
 
-import { LoadingSurface } from "../Loading.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
 import { roomBridgeAway, roomBridgeName, roomBridgeNoForm } from "../../../lib/text/room_authority.ts";
 import { useCallback } from "react";
-import { useAnswer } from "../answer.ts";
+import { useAnswer } from "../behavior/answer.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { BridgeFormView } from "./BridgeFormView.tsx";
-import { type RoomConv, roomSeat } from "../conversation.ts";
-import type { MemberIdentity } from "../member_identity.ts";
-import { ReadRefused } from "../ReadRefused.tsx";
+import { type RoomConv, roomSeat } from "../rooms/conversation.ts";
+import type { MemberIdentity } from "../rooms/member_identity.ts";
+import { ReadRefused } from "../controls/ReadRefused.tsx";
 
 export function BridgeIdentityForm(
 	{ conv, identity, connected, stateKey }: {

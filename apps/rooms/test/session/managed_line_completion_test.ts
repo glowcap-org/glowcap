@@ -3,10 +3,10 @@ import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { operationOf } from "../support/managed_link.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { snapshot, viewer } from "../support/managed_viewer.ts";
-import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
-import { AcquisitionConflict } from "../../web/ui/session/managed/acquisition.ts";
-import { CompletedLine } from "../../web/ui/session/managed/completed_line.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
+import { ResultAcquisitionError } from "../../web/ui/session/managed/changes/operation.ts";
+import { AcquisitionConflict } from "../../web/ui/session/managed/changes/acquisition.ts";
+import { CompletedLine } from "../../web/ui/session/managed/lines/completed_line.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
 
 for (const kind of ["room", "direct"] as const) {
 	for (const change of ["none", "refresh", "presentation", "uncertain", "other viewer"] as const) {

@@ -2,21 +2,21 @@
 // stands on it, and the way to leave.
 
 import { useEffect, useState } from "react";
-import type { DirView } from "../directory.ts";
+import type { DirView } from "../rooms/directory.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { leavingDropsOn } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { Confirm } from "../Confirm.tsx";
-import { Button } from "../Button.tsx";
-import { WorkingAction } from "../WorkingAction.tsx";
-import { StandingMenu } from "../Standing.tsx";
-import { CopyField } from "../Copy.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Button } from "../controls/Button.tsx";
+import { WorkingAction } from "../controls/WorkingAction.tsx";
+import { StandingMenu } from "../rooms/Standing.tsx";
+import { CopyField } from "../controls/Copy.tsx";
 import { DirectoryFacts } from "./DirectoryFacts.tsx";
-import { Said } from "../Said.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { Said } from "../controls/Said.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	directoryLeaveKeep,
 	directoryLeaveLabel,
@@ -39,10 +39,10 @@ import {
 	directoryRetryStop,
 	directoryThisCloses,
 } from "../../../lib/text/directory_card.ts";
-import { useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 import { standsIn } from "../ops/address.ts";
-import { heldNickname } from "../join_nick.ts";
+import { heldNickname } from "../rooms/join_nick.ts";
 
 /** What leaving costs, in the things a reader would miss. Counted rather than
  * described, because "your conversations" is exactly the wording that makes

@@ -1,7 +1,7 @@
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { useLayoutEffect, useState } from "react";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { Said } from "../Said.tsx";
+import { Said } from "../controls/Said.tsx";
 import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
 import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
@@ -11,10 +11,10 @@ import {
 	savedWorkspacesHint,
 	selectedWorkspaceRemoved,
 } from "../../../lib/text/workspaces.ts";
-import { Button } from "../Button.tsx";
-import { Icon } from "../icons.tsx";
-import { chooseWorkspace, lastWorkspace } from "../workspace_choice.ts";
-import { useWorkspaceInventory, type WorkspaceInventory } from "../saved_workspaces.ts";
+import { Button } from "../controls/Button.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { chooseWorkspace, lastWorkspace } from "../rooms/workspace_choice.ts";
+import { useWorkspaceInventory, type WorkspaceInventory } from "../rooms/saved_workspaces.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "./WorkspaceChoices.tsx";
 import type { SavedWorkspaceControls } from "./SessionSetup.tsx";
 

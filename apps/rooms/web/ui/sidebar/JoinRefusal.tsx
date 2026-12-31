@@ -1,11 +1,11 @@
 import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 // A failed new selection still owns its target after the temporary row retires.
-import { RefusalSaid, useActionCooldown } from "../ActionFeedback.tsx";
-import { useAsyncAction } from "../async_action.ts";
-import { useLeavePage } from "../commitment.tsx";
-import { Button } from "../Button.tsx";
-import { IconButton } from "../IconButton.tsx";
+import { RefusalSaid, useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { useLeavePage } from "../behavior/commitment.tsx";
+import { Button } from "../controls/Button.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
@@ -16,8 +16,8 @@ import {
 	type RefusedJoin,
 	refusedJoinKey,
 	standingRefusedJoins,
-} from "../admission_feedback.ts";
-import { refusedJoinName } from "../joining.ts";
+} from "../rooms/admission_feedback.ts";
+import { refusedJoinName } from "../rooms/joining.ts";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
 export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {

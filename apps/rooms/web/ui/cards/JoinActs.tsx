@@ -24,9 +24,9 @@ import {
 	joinStopOpening,
 	joinWatchRoom,
 } from "../../../lib/text/join.ts";
-import type { JoinAct } from "../joining.ts";
+import type { JoinAct } from "../rooms/joining.ts";
 import { useSessionPermission } from "../hooks.ts";
-import { WorkingAction } from "../WorkingAction.tsx";
+import { WorkingAction } from "../controls/WorkingAction.tsx";
 
 /** The form field a press on Watch sends. */
 export const WATCH_FIELD = "watch";

@@ -5,8 +5,8 @@
 
 import "../support/match_media.ts";
 import type { ArchiveLine } from "../../lib/archive/record.ts";
-import { blocksOf } from "../../web/ui/log_blocks.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { blocksOf } from "../../web/ui/content/log_blocks.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { reconcileAttachedHistory } from "../../web/ui/session/history_reconciliation.ts";
 import { RoomsPage } from "../../web/ui/page.ts";
 import * as store from "../../web/ui/store.ts";

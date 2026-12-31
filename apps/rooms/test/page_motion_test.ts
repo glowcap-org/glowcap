@@ -2,16 +2,16 @@
 // from, which rows of a roster are arrivals, and how an opened view's record
 // takes the same moves.
 import { ownPost, planTravel, type TravelRow } from "../web/ui/panes/log_travel.tsx";
-import { arrivals } from "../web/ui/conversation.ts";
-import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../web/ui/motion.ts";
-import { PRESENTATION } from "../web/ui/presentation.ts";
+import { arrivals } from "../web/ui/rooms/conversation.ts";
+import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../web/ui/behavior/motion.ts";
+import { PRESENTATION } from "../web/ui/behavior/presentation.ts";
 import { recordMoves } from "../web/ui/live/record_travel.ts";
 import { assert, assertEquals } from "./assert.ts";
 
 const source = (path: string) => Deno.readTextFileSync(new URL(`../web/ui/${path}`, import.meta.url));
 
 Deno.test("a barred control dims when a busy mark would come", () => {
-	assertEquals(source("page.css").match(/--wait-shown: (.+)s;/)?.[1], `${PRESENTATION.busy / 1000}`.slice(1));
+	assertEquals(source("styles/page.css").match(/--wait-shown: (.+)s;/)?.[1], `${PRESENTATION.busy / 1000}`.slice(1));
 });
 
 Deno.test("a thread reply cannot take a main-chat reader to the end", () => {
@@ -173,7 +173,7 @@ Deno.test("an opened record moves as the log does: its rows within it, and a car
 Deno.test("an opened view reads its record before a change", () => {
 	const view = source("live/LiveOpenedView.tsx");
 	assert(view.includes("<RecordStood scroll={ref} drawn={reading} into={stood} />"), "the reading is taken");
-	assert(!source("live-steps.css").includes("[data-arrived]"), "a step has no entrance of its own");
+	assert(!source("styles/live-steps.css").includes("[data-arrived]"), "a step has no entrance of its own");
 	for (const step of ["transcript/Step.tsx", "transcript/Asked.tsx", "transcript/Beneath.tsx"]) {
 		assert(!source(`live/${step}`).includes("data-arrived"), step);
 	}
@@ -207,22 +207,28 @@ Deno.test("a status that changes is filled in where it stands, and a step folds 
 	assert(marks.split("ref={drawn}").length === 3, "each form of the mark is filled in");
 	assert(source("live/LiveWork.tsx").includes("useFilledIn<HTMLSpanElement>(said)"), "and the words");
 	assert(source("live/transcript/TranscriptLine.tsx").includes("useFilledIn<"), "as the line's step is");
-	assert(!source("live-opened.css").includes("scale(.7)"), "no mark pops in as the view opens");
-	assert(!source("live-steps.css").includes("scale(.7)"), "nor does a step's");
+	assert(!source("styles/live-opened.css").includes("scale(.7)"), "no mark pops in as the view opens");
+	assert(!source("styles/live-steps.css").includes("scale(.7)"), "nor does a step's");
 	assert(
-		source("live-steps.css").includes("grid-template-rows var(--motion-travel) var(--ease-travel),"),
+		source("styles/live-steps.css").includes("grid-template-rows var(--motion-travel) var(--ease-travel),"),
 		"a fold opens over a travel",
 	);
-	const page = source("tokens.css");
+	const page = source("styles/tokens.css");
 	assert(page.includes(`--motion-travel: ${TRAVEL.duration}ms;`), "the page's travel is the script's");
 	assert(page.includes(`--ease-travel: ${TRAVEL.easing};`), "and so is its easing");
 });
 
 Deno.test("the way back to the newest line comes in the same way in the conversation and an opened view", () => {
-	const work = source("workarea.css");
+	const work = source("styles/workarea.css");
 	const show = work.slice(work.indexOf("\n.jump.show {"), work.indexOf("\n}", work.indexOf("\n.jump.show {")));
 	assert(show.includes(`animation: jump-in var(--motion-arrive) ${ARRIVAL.easing} backwards`), show);
-	assert(source("tokens.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`), "an arrival is the script's");
-	assert(source("tokens.css").includes(`--motion-open: ${OPEN.duration}ms;`), "an opening uses the shared time");
-	assert(!source("live-opened.css").includes(".jump.show"), "with no motion of the view's own");
+	assert(
+		source("styles/tokens.css").includes(`--motion-arrive: ${ARRIVAL.duration}ms;`),
+		"an arrival is the script's",
+	);
+	assert(
+		source("styles/tokens.css").includes(`--motion-open: ${OPEN.duration}ms;`),
+		"an opening uses the shared time",
+	);
+	assert(!source("styles/live-opened.css").includes(".jump.show"), "with no motion of the view's own");
 });

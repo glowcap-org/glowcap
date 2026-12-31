@@ -2,15 +2,15 @@
 import { snapshot } from "./managed_viewer.ts";
 import { type ActionPieces, closed, oneLinkDoor, ownerEntry, unread } from "./managed_link.ts";
 import "./match_media.ts";
-import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
+import { ManagedReads } from "../../web/ui/session/managed/link/reads.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { fakeHandle } from "./managed_link.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
+import type { OperationsSession } from "../../web/ui/session/managed/operations/operations.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 
 export const { RoomsPage } = await import("../../web/ui/page.ts");
-export const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
+export const { managedOperations } = await import("../../web/ui/session/managed/operations/operations.ts");
 
 /** An operations session whose link is lost for every read that does not
  * wait, and whose waiting reads end as a first send does once the bound

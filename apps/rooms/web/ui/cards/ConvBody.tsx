@@ -3,36 +3,36 @@
 // in the shell graph and this body loads inside it, so the dialog opens at
 // once and a slow or failed load is explained within it.
 
-import { SurfaceScope } from "../Menu.tsx";
+import { SurfaceScope } from "../controls/Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
-import { type RoomConv, roomSeat, type SessionConv } from "../conversation.ts";
-import { canWatchInstead } from "../room_policy.ts";
-import { memberIdentity } from "../member_identity.ts";
-import type { DirView } from "../directory.ts";
+import { type RoomConv, roomSeat, type SessionConv } from "../rooms/conversation.ts";
+import { canWatchInstead } from "../rooms/room_policy.ts";
+import { memberIdentity } from "../rooms/member_identity.ts";
+import type { DirView } from "../rooms/directory.ts";
 import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { leavingDrops, standingFor } from "../store.ts";
 import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { Confirm } from "../Confirm.tsx";
-import { Button } from "../Button.tsx";
-import { StandingMenu } from "../Standing.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Button } from "../controls/Button.tsx";
+import { StandingMenu } from "../rooms/Standing.tsx";
 import { ConvFacts } from "./ConvFacts.tsx";
 import { RoomCapabilities } from "./RoomCapabilities.tsx";
 import { RoomModeration } from "./RoomModeration.tsx";
 import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
-import { roomCalled } from "../text.ts";
-import { Said } from "../Said.tsx";
-import { type TabFace, Tabs } from "../Tabs.tsx";
+import { roomCalled } from "../content/text.ts";
+import { Said } from "../controls/Said.tsx";
+import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
 import type { ConversationPane } from "../store/layers.ts";
-import { useCommitments, useConfirmedAct } from "../commitment.tsx";
+import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { onOperations } from "../ops/address.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	leaveDmAsk,
 	leaveDmCommit,

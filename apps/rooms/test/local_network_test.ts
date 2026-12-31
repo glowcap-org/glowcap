@@ -6,7 +6,7 @@ import {
 	localNetworkBlock,
 	type PermissionsQuery,
 	reachesLocalNetwork,
-} from "../web/ui/local_network.ts";
+} from "../web/ui/server/local_network.ts";
 
 Deno.test("a browser is asked about the local network when a page reaches a more private space", async () => {
 	const spaces: Record<AddressSpace, string[]> = {

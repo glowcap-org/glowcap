@@ -32,7 +32,7 @@ pub const page_reloads = [_]Ban{.{
     .where = .{ .tree = .{
         .dir = "apps/rooms/web/ui",
         .suffixes = &.{ ".ts", ".tsx" },
-        .exclude = &.{"apps/rooms/web/ui/page_base.ts"},
+        .exclude = &.{"apps/rooms/web/ui/page/page_base.ts"},
     } },
     .kind = .forbid,
     .needles = &.{"location.reload("},

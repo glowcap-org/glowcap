@@ -11,8 +11,8 @@ import { registrationId } from "./support/registration.ts";
 import { directDirectoryAway, directPeerUnavailable } from "../lib/text/direct_reconnect.ts";
 import type { RoomsBrowserController } from "../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../web/ui/controller/session.ts";
-import type { DmConv } from "../web/ui/conversation.ts";
-import { dirId, type SessionPhase } from "../web/ui/directory.ts";
+import type { DmConv } from "../web/ui/rooms/conversation.ts";
+import { dirId, type SessionPhase } from "../web/ui/rooms/directory.ts";
 
 const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { put } = await import("../web/ui/store/convs.ts");

@@ -4,14 +4,14 @@
 // and what one meets is said on its row. It loads inside the open card, which
 // keeps what outlives it: the acts still running and what became of them.
 import { useState } from "react";
-import { Button } from "../Button.tsx";
-import { MovingRows } from "../MovingRows.tsx";
-import { Said } from "../Said.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Tick, TickAll, TickBar, TickName } from "../TickBar.tsx";
+import { Button } from "../controls/Button.tsx";
+import { MovingRows } from "../controls/MovingRows.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Tick, TickAll, TickBar, TickName } from "../controls/TickBar.tsx";
 import { useManagedSession } from "../session/managed/context.tsx";
-import type { OpenChange } from "../session/managed/open_changes.ts";
-import { isRetainedCommandIntent } from "../session/managed/admission.ts";
+import type { OpenChange } from "../session/managed/changes/open_changes.ts";
+import { isRetainedCommandIntent } from "../session/managed/rooms/admission.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { sentLineShown } from "../store.ts";
 import { recoveryFinish, recoveryLetGoAsk, recoveryStatus } from "../../../lib/text/recovery.ts";

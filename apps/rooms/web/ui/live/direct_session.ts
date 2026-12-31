@@ -7,7 +7,7 @@ import { noSubscription, useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { noteTrouble } from "../store.ts";
 import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
 import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
-import { type DirectRoute, observeDirectRoute } from "../session/managed/direct_route.ts";
+import { type DirectRoute, observeDirectRoute } from "../session/managed/rooms/direct_route.ts";
 import { coordinate } from "../session/managed/model.ts";
 import type { Wanted } from "../session/managed/following.ts";
 import { later } from "../session/managed/following.ts";

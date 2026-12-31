@@ -6,7 +6,7 @@
     "check": "deno task static && deno task test",
     "static": "deno fmt --check && deno lint && deno task lint:hooks && deno check lib clients demos irc test tools web rust/proofs/browser",
     "lint:hooks": "oxlint --config ../oxlint.json --report-unused-disable-directives --deny-warnings web test",
-    "test": "deno test -A web/dev_test.ts web/dev_process_test.ts"
+    "test": "deno test -A web/dev/dev_test.ts web/dev/process_test.ts"
   },
   "nodeModulesDir": "auto",
   "compilerOptions": {
@@ -121,8 +121,8 @@
   },
   "test": {
     "include": [
-      "web/dev_test.ts",
-      "web/dev_process_test.ts"
+      "web/dev/dev_test.ts",
+      "web/dev/process_test.ts"
     ]
   },
   "exclude": [

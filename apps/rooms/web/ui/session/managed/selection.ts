@@ -7,7 +7,7 @@ import type {
 	RoomsManagedApplication,
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { submitAcquisition, throwUnlessCommitted } from "./acquisition.ts";
+import { submitAcquisition, throwUnlessCommitted } from "./changes/acquisition.ts";
 import { ACTIVE_VIEW, type WorkspaceSnapshot } from "./model.ts";
 
 export class ManagedSelection {

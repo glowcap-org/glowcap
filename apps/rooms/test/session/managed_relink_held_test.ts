@@ -6,8 +6,8 @@ import { settle, until, within } from "../support/wait.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { backedOff, closed, FakeClock, linkedWorkspace } from "../support/managed_link.ts";
 import { refusalCode } from "../support/browser_failure.ts";
-import { actVerdicts, type EndedSaid } from "../../web/ui/session/managed/open_changes.ts";
-import type { ReceiptVerdict } from "../../web/ui/session/managed/effects_link.ts";
+import { actVerdicts, type EndedSaid } from "../../web/ui/session/managed/changes/open_changes.ts";
+import type { ReceiptVerdict } from "../../web/ui/session/managed/changes/effects_link.ts";
 
 /** A page whose startup adoption the first link's loss cut short, so the move
  * to the second link goes on with it there and waits until `gate` opens. The

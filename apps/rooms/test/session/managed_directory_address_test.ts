@@ -5,8 +5,8 @@ import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 import { initializeApplication } from "../support/application.ts";
 
-const { dirId } = await import("../../web/ui/directory.ts");
-const { dirAddress } = await import("../../web/ui/page_bootstrap.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { dirAddress } = await import("../../web/ui/page/page_bootstrap.ts");
 await initializeApplication();
 const { fixture, room } = await import("./managed_projection/fixture.ts");
 

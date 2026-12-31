@@ -4,8 +4,8 @@
 import type { Browser, Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
 import { fail } from "../support/fail.ts";
-import { GLIDING } from "../../web/ui/end_scroll.ts";
-import { OPEN } from "../../web/ui/motion.ts";
+import { GLIDING } from "../../web/ui/behavior/end_scroll.ts";
+import { OPEN } from "../../web/ui/behavior/motion.ts";
 import { cardRise } from "./card_growth.ts";
 
 declare const notices: NoticesPage;

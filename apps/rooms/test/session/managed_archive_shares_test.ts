@@ -9,13 +9,13 @@ import { archiveRecordDocument } from "../../lib/archive/record_document.ts";
 import type { ReceivedArchive, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { oneLinkDoor } from "../support/managed_link.ts";
 import { deferred } from "../support/managed_viewer.ts";
-import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
-import type { ArchiveSession } from "../../web/ui/session/managed/archive_shares.ts";
-const { managedArchiveReading } = await import("../../web/ui/session/managed/archive_shares.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+import { ManagedReads } from "../../web/ui/session/managed/link/reads.ts";
+import type { ArchiveSession } from "../../web/ui/session/managed/lines/archive_shares.ts";
+const { managedArchiveReading } = await import("../../web/ui/session/managed/lines/archive_shares.ts");
+const { presentationFiles } = await import("../../web/ui/session/managed/lines/files.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 await initializeApplication();
 type ArchivePage = { next: string; more: boolean; records: { record: ArchiveLine }[] };
 function fixture(read: () => Promise<ArchivePage>) {

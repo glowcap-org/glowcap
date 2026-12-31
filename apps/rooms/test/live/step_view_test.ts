@@ -396,7 +396,7 @@ Deno.test("a card names a step that holds code as code, and a question in words,
 		false,
 		"a question reads in words though its body is withheld, as a brief copy holds it",
 	);
-	const css = Deno.readTextFileSync(new URL("../../web/ui/live.css", import.meta.url));
+	const css = Deno.readTextFileSync(new URL("../../web/ui/styles/live.css", import.meta.url));
 	const plain = css.slice(css.indexOf("\n.live-step-title,\n.live-command {"));
 	ok(!plain.slice(0, plain.indexOf("}")).includes("font-mono"), "a step's name is not code by default");
 	ok(
@@ -406,7 +406,7 @@ Deno.test("a card names a step that holds code as code, and a question in words,
 });
 
 Deno.test("a step's row and a line's card wash under a pointer only, and answer a press", () => {
-	const read = (path: string) => Deno.readTextFileSync(new URL(`../../web/ui/${path}`, import.meta.url));
+	const read = (path: string) => Deno.readTextFileSync(new URL(`../../web/ui/styles/${path}`, import.meta.url));
 	for (
 		const [sheet, hover, press] of [
 			["live-steps.css", "button.live-entry-head:hover", "button.live-entry-head:active::before {"],

@@ -9,12 +9,12 @@ import {
 	ResultAcquisitionError,
 	ResultExpired,
 	TerminalObservationError,
-} from "../../../web/ui/session/managed/operation.ts";
-import type { CommandPowers } from "../../../web/ui/commands.ts";
-import { discardable } from "../../../web/ui/conversation.ts";
-import { editLine } from "../../../web/ui/session/managed/edit.ts";
+} from "../../../web/ui/session/managed/changes/operation.ts";
+import type { CommandPowers } from "../../../web/ui/commands/commands.ts";
+import { discardable } from "../../../web/ui/rooms/conversation.ts";
+import { editLine } from "../../../web/ui/session/managed/lines/edit.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
-import { keptFiles } from "../../../web/ui/session/managed/upload.ts";
+import { keptFiles } from "../../../web/ui/session/managed/lines/upload.ts";
 import { fixture, limited, lines, losesWork, plan, posting, settled, store } from "./fixture.ts";
 
 for (const unsure of ["terminal", "receipt lost", "result unread", "result expired"] as const) {

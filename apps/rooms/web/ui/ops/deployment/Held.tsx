@@ -2,7 +2,7 @@
 // them leaves and comes back. Saving an edit does both, between one step and
 // the next.
 import { Component, createRef, type ReactNode, type RefObject } from "react";
-import { fillIn, move, pace, still } from "../../motion.ts";
+import { fillIn, move, pace, still } from "../../behavior/motion.ts";
 
 type Props = {
 	/** Whether the report's own sections are drawn above. */

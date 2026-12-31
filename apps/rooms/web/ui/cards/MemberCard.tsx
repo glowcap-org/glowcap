@@ -15,23 +15,23 @@
 
 import { memo, Suspense, useMemo, useRef } from "react";
 import { memberAway, memberCardPart, memberHereNow, memberOffline } from "../../../lib/text/conversation.ts";
-import { Surface } from "../async_action.ts";
-import { PresenceAvatar, type PresenceState } from "../Avatar.tsx";
-import { arriving, loadMemberBody } from "../chunks.ts";
-import { useCloseForm } from "../commitment.tsx";
+import { Surface } from "../behavior/async_action.ts";
+import { PresenceAvatar, type PresenceState } from "../controls/Avatar.tsx";
+import { arriving, loadMemberBody } from "../page/chunks.ts";
+import { useCloseForm } from "../behavior/commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import type { Standing } from "../conversation.ts";
-import type { DirId, DirView } from "../directory.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import type { Standing } from "../rooms/conversation.ts";
+import type { DirId, DirView } from "../rooms/directory.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useConversationMembers, useRoomsState } from "../hooks.ts";
-import { LoadingSurface } from "../Loading.tsx";
-import { type MemberIdentity, memberIdentity } from "../member_identity.ts";
-import { useLast, useModalDialog } from "../modal.ts";
-import { useLayer } from "../use_layer.ts";
-import { ModalCard } from "../ModalCard.tsx";
-import { ModalHead } from "../ModalHead.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
+import { type MemberIdentity, memberIdentity } from "../rooms/member_identity.ts";
+import { useLast, useModalDialog } from "../behavior/modal.ts";
+import { useLayer } from "../behavior/use_layer.ts";
+import { ModalCard } from "../controls/ModalCard.tsx";
+import { ModalHead } from "../controls/ModalHead.tsx";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
-import { directoryName } from "../text.ts";
+import { directoryName } from "../content/text.ts";
 
 /** Everything the card paints, gathered while the member is still on screen.
  *

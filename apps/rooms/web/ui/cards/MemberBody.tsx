@@ -21,8 +21,8 @@ import {
 	memberYou,
 	memberYourNames,
 } from "../../../lib/text/member_card.ts";
-import { Button } from "../Button.tsx";
-import { useCommitments, useLeavePage } from "../commitment.tsx";
+import { Button } from "../controls/Button.tsx";
+import { useCommitments, useLeavePage } from "../behavior/commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useSessionPermission } from "../hooks.ts";

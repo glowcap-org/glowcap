@@ -1,18 +1,18 @@
 // Whether a refusal is too much to keep next to the control it answers.
 
-import { actionRefusal } from "../web/ui/async_action.ts";
+import { actionRefusal } from "../web/ui/behavior/async_action.ts";
 import { attachedSessionFailureText } from "../web/ui/session/attached_failure.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
-import { readResult, TerminalObservationError } from "../web/ui/session/managed/operation.ts";
-import { admissionRefusal } from "../web/ui/admission_feedback.ts";
+import { readResult, TerminalObservationError } from "../web/ui/session/managed/changes/operation.ts";
+import { admissionRefusal } from "../web/ui/rooms/admission_feedback.ts";
 import {
 	AcquisitionConflict,
 	OperationsAcquisitionRefused,
 	submissionError,
 	type SubmissionFailureContext,
 	SubmissionRefused,
-} from "../web/ui/session/managed/acquisition.ts";
+} from "../web/ui/session/managed/changes/acquisition.ts";
 import { NICK_TAKEN, ROOMS_FAILURES, RoomsError, roomsErrorIn } from "../lib/error_codes.ts";
 import { BreakCause, BreakReason, parseLocator, VowBroken } from "@glowcap/runtime";
 import { roomsErrorOf } from "../lib/errors.ts";
@@ -407,7 +407,7 @@ Deno.test("access outcomes keep the recovery instructions of their own dialog", 
 
 Deno.test("known managed failures retain their recovery type and catalog projection", async () => {
 	const { WorkspaceConflict, ResultExpired, ResultAcquisitionError } = await import(
-		"../web/ui/session/managed/operation.ts"
+		"../web/ui/session/managed/changes/operation.ts"
 	);
 	for (
 		const [failure, code] of [

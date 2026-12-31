@@ -2,8 +2,8 @@
 // conversation open, its recovery step takes the place of the join form.
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
 import { openSessionSettings, sessionAccessNext, sessionPausedSaid } from "../../../lib/text/page.ts";
-import { Button } from "../Button.tsx";
-import { TextLine } from "../TextLine.tsx";
+import { Button } from "../controls/Button.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
 

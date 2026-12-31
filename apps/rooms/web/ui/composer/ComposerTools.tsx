@@ -1,7 +1,7 @@
 import { type MouseEventHandler, type ReactNode, useContext } from "react";
 import { composerAttach, composerEmoji } from "../../../lib/text/controls.ts";
 import { composerHintFormatting } from "../../../lib/text/writing.ts";
-import { IconButton } from "../IconButton.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { ComposerScope } from "./pops.tsx";
 
 /** The compose controls beside the send action. The conversation says which

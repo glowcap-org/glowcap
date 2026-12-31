@@ -29,18 +29,18 @@ import {
 	opsListenerServingThisPage,
 } from "../../../lib/text/listeners.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { CopyField } from "../Copy.tsx";
-import { Field } from "../Field.tsx";
-import { Said } from "../Said.tsx";
-import { Switch } from "../Switch.tsx";
-import { identifierField } from "../field.ts";
-import { useFocusHeir } from "../focus_heir.ts";
+import { CopyField } from "../controls/Copy.tsx";
+import { Field } from "../controls/Field.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Switch } from "../controls/Switch.tsx";
+import { identifierField } from "../behavior/field.ts";
+import { useFocusHeir } from "../behavior/focus_heir.ts";
 import type { ListenerRow } from "../../../lib/listeners.ts";
-import { standingParts } from "../standing_parts.ts";
+import { standingParts } from "../rooms/standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
-import { useFormSave } from "../form_save.ts";
-import { Input } from "../Input.tsx";
-import { useChangeGroup } from "../commitment.tsx";
+import { useFormSave } from "../behavior/form_save.ts";
+import { Input } from "../controls/Input.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
 
 /** This page's own relay endpoint, which registers rendezvous peers at
  * `/register` beside it: the natural relay for this server to ride, so a

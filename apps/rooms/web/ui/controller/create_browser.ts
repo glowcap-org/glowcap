@@ -3,19 +3,19 @@
 
 import { refusalText } from "../../../lib/text/failure.ts";
 import * as store from "../store.ts";
-import * as net from "../page_navigation.ts";
+import * as net from "../page/page_navigation.ts";
 import { addFiles } from "../composer/files.ts";
 import { draftPreviewRequests } from "../composer/previews.ts";
-import { recordWorkspaceChoice, workspaceChosen } from "../workspace_choice.ts";
+import { recordWorkspaceChoice, workspaceChosen } from "../rooms/workspace_choice.ts";
 import { attachedSessionFailureText } from "../session/attached_failure.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { RoomsBrowserController } from "./browser.ts";
-import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../boot.ts";
+import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../page/boot.ts";
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import { requestBrowserDataDeletion } from "./browser_data.ts";
-import { pagePath } from "../page_base.ts";
-import { addressAt } from "../route_address.ts";
-import { serverInUse } from "../server_choice.ts";
+import { pagePath } from "../page/page_base.ts";
+import { addressAt } from "../page/route_address.ts";
+import { serverInUse } from "../server/server_choice.ts";
 import type { PageProjection } from "../store/projection.ts";
 import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 

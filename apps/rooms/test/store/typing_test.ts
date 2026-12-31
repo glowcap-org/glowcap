@@ -6,7 +6,7 @@ import "../support/browser_application.ts";
 import { assert } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { assertEquals } = await import("../assert.ts");
 
 Deno.test("a typing flag does not replace the conversation", () => {
@@ -63,7 +63,7 @@ function clock() {
 
 /** A composer in conversation "a", with what it sent and when. */
 async function composer() {
-	const { ComposerTyping } = await import("../../web/ui/typing.ts");
+	const { ComposerTyping } = await import("../../web/ui/content/typing.ts");
 	const time = clock();
 	const sent: [number, string, boolean][] = [];
 	const typing = new ComposerTyping((conversation, on) => sent.push([time.now(), conversation, on]), time);
@@ -116,7 +116,7 @@ Deno.test("a draft that changes with no keystroke is not typing", async () => {
 });
 
 Deno.test("a composer speaks only for a draft that a line can follow", async () => {
-	const { composerSpeaks } = await import("../../web/ui/typing.ts");
+	const { composerSpeaks } = await import("../../web/ui/content/typing.ts");
 	const projection = new store.PageProjection();
 	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-speaks", { persistId: "typing-speaks" });
 	const writing: Parameters<typeof composerSpeaks>[1] = {
@@ -155,7 +155,7 @@ Deno.test("a stop names the conversation that heard the start", async () => {
 Deno.test("a line said now ends its author's typing, and a replayed one does not", async () => {
 	const { AttachedLineProjection } = await import("../../web/ui/session/line_projection.ts");
 	const { RoomsPage } = await import("../../web/ui/page.ts");
-	const { applyTyping } = await import("../../web/ui/typing.ts");
+	const { applyTyping } = await import("../../web/ui/content/typing.ts");
 	const page = new RoomsPage();
 	const directory = dirId("typing-line");
 	store.openDir(page.projection, directory, "127.0.0.1:1");

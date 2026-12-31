@@ -2,9 +2,9 @@
 // settings, so it gives the commands that replace them.
 import { Fragment, type Ref } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { Button } from "../../Button.tsx";
-import { CopyField } from "../../Copy.tsx";
-import { still } from "../../motion.ts";
+import { Button } from "../../controls/Button.tsx";
+import { CopyField } from "../../controls/Copy.tsx";
+import { still } from "../../behavior/motion.ts";
 import { Section } from "../Section.tsx";
 
 const SECTION = "deploymentChange";

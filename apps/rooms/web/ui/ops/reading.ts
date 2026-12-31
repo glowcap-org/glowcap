@@ -1,7 +1,7 @@
 // Reading an operator's lists for one asker, where only the newest answer counts.
 
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { actionRefusal } from "../async_action.ts";
+import { actionRefusal } from "../behavior/async_action.ts";
 
 /** One read at a time, answered by `then` once the page has drawn what the read
  * brought. A newer read, `stop` or leaving the page ends the one before. */

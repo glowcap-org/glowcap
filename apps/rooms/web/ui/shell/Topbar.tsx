@@ -8,9 +8,9 @@
 // them rewriting a label another left describing a wait that was over.
 
 import { memo, useLayoutEffect, useRef } from "react";
-import { GoesWithPage } from "../commitment.tsx";
-import { RollingCount } from "../RollingCount.tsx";
-import { still, TRAVEL } from "../motion.ts";
+import { GoesWithPage } from "../behavior/commitment.tsx";
+import { RollingCount } from "../controls/RollingCount.tsx";
+import { still, TRAVEL } from "../behavior/motion.ts";
 import {
 	factLineClosed,
 	factLineNotOpen,
@@ -29,27 +29,27 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../conversation.ts";
-import type { DirId } from "../directory.ts";
-import { DirectAvatar } from "../Avatar.tsx";
-import { Icon } from "../icons.tsx";
-import { roomMarkGlyph } from "../room_mark.tsx";
-import { roomPreset } from "../room_policy.ts";
-import { IconButton } from "../IconButton.tsx";
+import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../rooms/conversation.ts";
+import type { DirId } from "../rooms/directory.ts";
+import { DirectAvatar } from "../controls/Avatar.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { roomMarkGlyph } from "../rooms/room_mark.tsx";
+import { roomPreset } from "../rooms/room_policy.ts";
+import { IconButton } from "../controls/IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
-import { loadOpsPage, useArrived } from "../chunks.ts";
+import { loadOpsPage, useArrived } from "../page/chunks.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
-import { StandingMenu } from "../Standing.tsx";
+import { StandingMenu } from "../rooms/Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useOpenModal } from "../modal.ts";
-import { useLayerOpen } from "../use_layer.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { useLayerOpen } from "../behavior/use_layer.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { standingFor } from "../store.ts";
 import { useWriting } from "../panes/writing.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { peerHere } from "../store/writing.ts";
-import { directoryName, roomCalled } from "../text.ts";
+import { directoryName, roomCalled } from "../content/text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 
 /** What the title says, and what its mark would do. */
