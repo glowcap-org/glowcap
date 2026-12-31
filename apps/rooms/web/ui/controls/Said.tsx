@@ -24,10 +24,9 @@
 import type { ElementType, ReactNode } from "react";
 import { classNames } from "./classes.ts";
 import { Clamp } from "./Clamp.tsx";
-import { CopyButton } from "./Copy.tsx";
+import { CopyError } from "./Copy.tsx";
 import { Icon } from "./icons.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
-import { copyError } from "../../../lib/text/controls.ts";
 
 /** Failure stays with a field that would not take the value. Warning stays with
  * a control whose standing condition the reader can still act on. Success says
@@ -61,9 +60,7 @@ export function Said(
 				: typeof children === "string" && kind !== "success"
 				? <Clamp className="said-clamp">{children}</Clamp>
 				: children}
-			{error != null && (
-				<CopyButton className="said-copy" text={error} label={copyError} size="small" variant="ghost" />
-			)}
+			{error != null && <CopyError text={error} />}
 		</Tag>
 	);
 }

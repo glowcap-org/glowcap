@@ -9,7 +9,7 @@
 // - Held in place: text of more than one line, such as an exact command or a
 //   refusal, ends at its last line in the ellipsis and the page's word,
 //   `More`, in the line itself where the cut is. The word is the control, so
-//   the text around it can be selected. It shows the rest where it stands,
+//   the text around it can be selected, and a tap on the text presses it too. It shows the rest where it stands,
 //   with `Less` to take it back (`Clamp`, `Said`). Shown whole past
 //   its place's bound, the text scrolls inside that bound, and the edge with
 //   more beyond it fades.
@@ -32,7 +32,7 @@
 // that fits is plain text and no control opens onto nothing more. The lines
 // are the place's to choose: one unless its rule sets `--clamp-lines`.
 
-import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { classNames } from "./classes.ts";
 import { clampEllipsis, clampLess, clampMore } from "../../../lib/text/controls.ts";
 
@@ -89,8 +89,12 @@ export function Clamp({ className, children }: { className?: string; children: R
 	const { ref, clamped } = useClamped(children, whole);
 	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
 	const word = whole ? clampLess : clampMore;
+	// A tap never selects text, so by touch all of the held text is the target.
+	const tapped = (event: MouseEvent<HTMLElement>) => {
+		if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") setWhole(true);
+	};
 	return (
-		<span className="clamp-held">
+		<span className="clamp-held" onClick={whole ? undefined : tapped}>
 			<span ref={ref} className={classNames("clamp", className)} data-whole={whole ? "" : undefined}>
 				{
 					/* The word floats to the end of the last line, so it stands in the text where the cut is.

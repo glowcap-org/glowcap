@@ -100,6 +100,7 @@
 .clamp-more {
 	all: unset;
 	flex: none;
+	padding-inline: var(--gap-hair);
 	cursor: pointer;
 	/* The box the target margin (controls.css) stands on. */
 	position: relative;
@@ -145,8 +146,10 @@
 .clamp-more::after {
 	inset-block: min(0px, calc(100% - var(--hit))) 0;
 }
+/* The text clips what leaves it, so the ring is drawn inside. */
 .clamp-more:focus-visible {
 	border-radius: var(--radius-chip);
+	outline-offset: var(--focus-inset);
 }
 .clamp-show {
 	flex: none;

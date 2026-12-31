@@ -18,6 +18,7 @@ import { linkPreviewLoading } from "../../../lib/text/link_preview.ts";
 import { CrashCard } from "../controls/ErrorBoundary.tsx";
 import { Field } from "../controls/Field.tsx";
 import { Icon } from "../controls/icons.tsx";
+import { CopyError } from "../controls/Copy.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { Refusal } from "../controls/Refusal.tsx";
@@ -173,6 +174,8 @@ export function KitchenAnswers() {
 								hello
 								<div className="delivery-failure" role="status">
 									<span>Not sent</span>
+									<span>The room is closed.</span>
+									<CopyError text="The room is closed." tone="on-accent" />
 									<IconButton
 										icon="retry"
 										label={messageRetry}
@@ -195,12 +198,19 @@ export function KitchenAnswers() {
 				<div className="kitchen-viewer">
 					<span className="viewer-failure" role="alert">
 						The peer closed before those bytes arrived.
-						<IconButton
-							icon="retry"
-							label={kitchenTryPictureAgain}
-							variant="ghost"
-							tone="inverse"
-						/>
+						<span className="actions">
+							<CopyError
+								text="The peer closed before those bytes arrived."
+								tone="inverse"
+								size="normal"
+							/>
+							<IconButton
+								icon="retry"
+								label={kitchenTryPictureAgain}
+								variant="ghost"
+								tone="inverse"
+							/>
+						</span>
 					</span>
 				</div>
 				<CrashCard
