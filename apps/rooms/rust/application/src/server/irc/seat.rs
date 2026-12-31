@@ -168,7 +168,8 @@ pub fn identity_form(
 	}
 	let mut actions = alloc::vec::Vec::new();
 	// Rooms only has nothing to leave. Cancelling takes nobody off IRC, so it
-	// asks nothing, though like disconnecting it forgets a remembered login.
+	// asks nothing. Cancelling the link a returning member's page began forgets
+	// the remembered login, as disconnecting does.
 	if linking {
 		actions.push(Action::new(
 			CANCEL_ACTION,

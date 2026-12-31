@@ -433,13 +433,13 @@ export function endedLine({ line }: DmConv): Extract<DmLine, { state: "uncertain
 
 /** Whether this conversation takes files: a direct line always does, and a
  * room does when this membership holds the files facet the room handed over
- * at subscribe. That is what the attach control, the drop target, and a
- * pasted file are drawn from, so a room that cannot hold bytes never shows
- * a way to send one. */
+ * at subscribe. The facet leaves with the seat, so a room this session is not
+ * in has not said no, unless its bridge is known to carry text only. The
+ * attach control, the drop target, and a pasted file are drawn from this. */
 export function conversationTakesFiles(conv: Conv | null): boolean {
 	if (conv === null || conv.type === "directory") return false;
 	if (conv.type === "dm") return true;
-	return conv.grants.has("files");
+	return conv.grants.has("files") || (conv.membership.state !== "joined" && conv.bridge == null);
 }
 
 /** Whether a log holds a line not sent, the only copy of what it says. */
