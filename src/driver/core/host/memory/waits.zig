@@ -1,0 +1,209 @@
+//! One session's wait for the Host's memory. A session can wait for three
+//! things at once, and each is marked by itself, so what ends one wait never
+//! ends or hurries another. `Wait.after` is the only step a wait takes, and
+//! the wait laws prove it (`test/driver/memory_wait_laws/LAWS.bend`).
+
+const foundation = @import("foundation");
+const HostSession = @import("../../host.zig").HostSession;
+const limits = @import("limits.zig");
+const holdings = @import("holdings.zig");
+
+/// Each cause owns two bits. The two remaining bits of the session's
+/// room byte say which directions the Host must offer again.
+pub const Wait = packed struct(u6) {
+    input: Mark = .none,
+    read_buffer: Mark = .none,
+    write_buffer: Mark = .none,
+
+    pub const idle: Wait = .{};
+
+    /// What a session waits for.
+    pub const Cause = enum {
+        /// Memory refused the session's input.
+        input,
+        /// The buffer its transport reads into, or keeps unread bytes in.
+        read_buffer,
+        /// The buffer for the wire form of its next sealed frame.
+        write_buffer,
+    };
+
+    /// How long one cause has been refused, in patience boundaries.
+    pub const Mark = enum(u2) {
+        /// It is not refused.
+        none,
+        /// It was refused, and no boundary has passed since.
+        since,
+        /// It was still refused at a boundary. The Host may end a session for
+        /// it at the next one.
+        through,
+
+        /// The mark of `cause` once `event` has happened.
+        pub fn after(self: Mark, cause: Cause, event: Event) Mark {
+            return switch (event) {
+                .refused => |refused| if (refused == cause and self == .none) .since else self,
+                .ended => |ended| if (ended == cause) .none else self,
+                .frame_read => if (cause == .write_buffer) self else .none,
+                .measured => if (self == .since) .through else self,
+                .restarted => if (self == .through) .none else self,
+                .stopped => .none,
+            };
+        }
+    };
+
+    pub const Event = union(enum) {
+        /// Memory refused this. A cause that already waits is not started over.
+        refused: Cause,
+        /// What was refused was given: the buffer was made, or the input no
+        /// longer waits for memory.
+        ended: Cause,
+        /// One of the session's frames was read, which took its input and the
+        /// buffer the input was read into. Output still waits for its own.
+        frame_read,
+        /// A patience boundary passed.
+        measured,
+        /// The Host ended a session for the waits a boundary had measured, so
+        /// those start over. A wait that began since keeps its place.
+        restarted,
+        /// The limit stopped refusing, or the session ended.
+        stopped,
+    };
+
+    pub fn mark(self: Wait, cause: Cause) Mark {
+        return switch (cause) {
+            .input => self.input,
+            .read_buffer => self.read_buffer,
+            .write_buffer => self.write_buffer,
+        };
+    }
+
+    pub fn after(self: Wait, event: Event) Wait {
+        return .{
+            .input = self.input.after(.input, event),
+            .read_buffer = self.read_buffer.after(.read_buffer, event),
+            .write_buffer = self.write_buffer.after(.write_buffer, event),
+        };
+    }
+
+    pub fn isIdle(self: Wait) bool {
+        return self == idle;
+    }
+
+    pub fn inputDue(self: Wait) bool {
+        return self.input == .through or self.read_buffer == .through;
+    }
+
+    pub fn isDue(self: Wait) bool {
+        return self.inputDue() or self.write_buffer == .through;
+    }
+};
+
+/// Pass on the result of a feed or resume its embedder made for `session`,
+/// noting one that was refused for memory.
+pub fn noting(session: *HostSession, result: anytype) @TypeOf(result) {
+    return result catch |err| {
+        if (err == error.OutOfMemory) markRefused(session, .input);
+        return err;
+    };
+}
+
+/// Mark a refusal only under a live limit. Queued output waits for
+/// the Host to offer it again, even when it belongs to a closing session.
+pub inline fn markRefused(session: *HostSession, cause: Wait.Cause) void {
+    // Repeated input offers cannot restart a wait. A write must still
+    // enroll another flush after each failed attempt to seal its frame.
+    if (cause != .write_buffer and session.room.wait.mark(cause) != .none) return;
+    // Output the Host could not put on the wire tells us nothing about
+    // the transport's ability to drain it, even if the retry succeeds.
+    if (cause == .write_buffer) session.undrained_bytes = 0;
+    if (limits.refusing(session.host) == null) return;
+    if (cause == .write_buffer) {
+        hold(session);
+        session.room.output = true;
+    }
+    if (!session.canServeInput()) return;
+    if (!session.room.held()) observe(session);
+    session.room.wait = session.room.wait.after(.{ .refused = cause });
+    const state = &session.host.memory_state;
+    if (state.wait == .idle) state.wait = .pending;
+}
+
+fn observe(session: *HostSession) void {
+    session.host.memory_state.observed.set(foundation.handle_table.index(session.peer_handle));
+}
+
+pub fn forgetSession(session: *HostSession) void {
+    cancelRetry(session);
+    if (session.host.memory != null) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
+fn hold(session: *HostSession) void {
+    if (session.room.held()) return;
+    observe(session);
+    const state = &session.host.memory_state;
+    state.retries.set(foundation.handle_table.index(session.peer_handle));
+    state.held += 1;
+}
+
+/// Retire the retry before its row can be reused. Offering the session
+/// hands both directions to a single flush.
+pub fn cancelRetry(session: *HostSession) void {
+    if (!session.room.held()) return;
+    const state = &session.host.memory_state;
+    state.retries.unset(foundation.handle_table.index(session.peer_handle));
+    state.held -= 1;
+    if (state.held == 0) state.offer = .untimed;
+    session.room.input = false;
+    session.room.output = false;
+    if (session.room.wait.isIdle() and session.undrained_bytes == 0)
+        state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
+/// A frame consumed the held input. A blocked sealed write still needs
+/// its retry even when this read succeeded.
+pub fn frameRead(session: *HostSession) void {
+    session.room.wait = session.room.wait.after(.frame_read);
+    cancelInputRetry(session);
+}
+
+pub fn cancelInputRetry(session: *HostSession) void {
+    if (!session.room.input) return;
+    if (!session.room.output) return cancelRetry(session);
+    session.room.input = false;
+}
+
+/// The buffer `markRefused` waited for was made, or nothing needs it any
+/// longer, so its wait is over.
+pub fn bufferMade(session: *HostSession, buffer: Wait.Cause) void {
+    session.room.wait = session.room.wait.after(.{ .ended = buffer });
+    if (buffer == .input) cancelInputRetry(session);
+    if (buffer == .write_buffer and session.room.output) {
+        if (session.room.input) session.room.output = false else cancelRetry(session);
+    }
+}
+
+/// `session` holds input the limit refused, with no
+/// caller to offer it again. The Host hands the session its flush once
+/// there is room (`wakeHeld`), and the refusal starts a wait as a refused
+/// feed does.
+pub fn holdForRoom(session: *HostSession) void {
+    hold(session);
+    session.room.input = true;
+    markRefused(session, .input);
+}
+
+pub fn stopWait(session: *HostSession) void {
+    session.room.wait = session.room.wait.after(.stopped);
+    session.undrained_bytes = 0;
+    if (!session.room.held()) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
+pub fn sampleOutput(session: *HostSession) void {
+    const bytes = holdings.queuedOutput(session);
+    if (bytes != 0) observe(session);
+    if (bytes != session.undrained_bytes) session.undrained_bytes = bytes;
+}
+
+pub fn measureWait(session: *HostSession, sample: bool) void {
+    session.room.wait = session.room.wait.after(.measured);
+    if (sample) sampleOutput(session);
+}

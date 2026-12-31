@@ -14,7 +14,8 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const stream_feed = @import("stream_feed.zig");
 const host_pump = @import("../pump.zig");
-const host_memory = @import("../memory.zig");
+const waits = @import("../memory/waits.zig");
+const memory_limits = @import("../memory/limits.zig");
 const HostFailure = @import("../failure.zig").HostFailure;
 
 const Host = host_mod.Host;
@@ -29,7 +30,7 @@ const HostSession = session_wire.HostSession;
 /// typed `op:abort` onto the outbound queue. The flush action is still queued
 /// so the embedder writes it before closing the transport.
 pub fn feed(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
-    return host_memory.noting(session, feedFrame(self, session, frame));
+    return waits.noting(session, feedFrame(self, session, frame));
 }
 
 fn feedFrame(self: *Host, session: *HostSession, frame: foundation.FrameView) !void {
@@ -104,7 +105,7 @@ fn settleStartedDispatch(self: *Host, session: *HostSession, err: anytype) @Type
 /// success. Whole-frame callers continue to use `feed`.
 /// Intrinsically message-framed transports do not add this envelope.
 pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
-    return host_memory.noting(session, feedStream(self, session, bytes));
+    return waits.noting(session, feedStream(self, session, bytes));
 }
 
 /// `feedBytes` for the Host's own resume of a sealed session's staged
@@ -144,7 +145,7 @@ fn feedPlainBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
 /// Message-framed packets are exactly one bare codec frame. The transport
 /// profile, not the binding or adapter language, owns that distinction.
 pub fn feedTransportPacket(self: *Host, session: *HostSession, packet: []const u8) !void {
-    return host_memory.noting(session, switch (session.wire.framing) {
+    return waits.noting(session, switch (session.wire.framing) {
         .byte_stream => feedStream(self, session, packet),
         .message => feedMessagePacket(self, session, packet),
     });
@@ -193,7 +194,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
             s.host.allocator.free(s.park_room.*);
             s.park_room.* = &.{};
             const parked = parked: {
-                const freeing = host_memory.freeingWhileRefusing(s.host);
+                const freeing = memory_limits.freeingWhileRefusing(s.host);
                 defer freeing.end();
                 break :parked s.channel.park(s.host.allocator, suffix);
             };
@@ -212,8 +213,8 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
             var park_room: []u8 = &.{};
             defer gpa.free(park_room);
             const to_park = s.channel.parkingBytes(s.bytes.len);
-            if (to_park != 0 and host_memory.mayRefuseWithin(s.host, to_park)) {
-                const freeing = host_memory.freeingWhileRefusing(s.host);
+            if (to_park != 0 and memory_limits.mayRefuseWithin(s.host, to_park)) {
+                const freeing = memory_limits.freeingWhileRefusing(s.host);
                 defer freeing.end();
                 park_room = try gpa.alloc(u8, to_park);
             }
@@ -273,7 +274,7 @@ fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedCh
                 // memory limit refuses new work the channel stages and opens
                 // in the room above the hard limit. A release could not be
                 // read there otherwise.
-                const freeing = host_memory.freeingWhileRefusing(s.host);
+                const freeing = memory_limits.freeingWhileRefusing(s.host);
                 const ingested = s.channel.ingest(gpa, s.bytes[consumed..]);
                 freeing.end();
                 const step = ingested catch |err| {

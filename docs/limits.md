@@ -3,9 +3,11 @@ type: static
 description: The two numbers that keep a glowcap program inside its memory and its disk, and what each refusal means.
 audience: human
 sources:
-  - resource: /src/driver/core/host/frame_room.zig
+  - resource: /src/driver/core/host/memory/limits.zig
   - resource: /src/driver/core/host/memory.zig
-  - resource: /src/driver/core/host/holdings.zig
+  - resource: /src/driver/core/host/memory/holdings.zig
+  - resource: /src/driver/core/host/memory/frames.zig
+  - resource: /src/driver/core/host/memory/waits.zig
   - resource: /src/net/machine_memory.zig
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig

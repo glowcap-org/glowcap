@@ -6,8 +6,8 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const fixture = @import("memory_limit_fixture.zig");
-const harness = @import("harness.zig");
+const fixture = @import("fixture.zig");
+const harness = @import("../harness.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;

@@ -1,7 +1,7 @@
 //! The limits the Host memory limit tests share, sized for the harness frame cap.
 const std = @import("std");
 const glowcap = @import("glowcap");
-const harness = @import("harness.zig");
+const harness = @import("../harness.zig");
 const Host = glowcap.driver.core.Host;
 
 /// The least room the Host keeps between two limits for the frame cap.

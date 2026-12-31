@@ -3,15 +3,15 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const model = glowcap.ocapn.model;
-const widget_pair = @import("vow/widget_pair.zig");
+const widget_pair = @import("../vow/widget_pair.zig");
 const openWidgetPair = widget_pair.open;
 /// How long these Hosts wait on refused input before ending a session, the default.
 const patience_ms: i64 = driver.core.transport_close_ms;

@@ -5,8 +5,8 @@
 const std = @import("std");
 const Allocator = @import("foundation").pressure.Allocator;
 const Refusal = Allocator.Refusal;
-const Host = @import("../host.zig").Host;
-const HostSession = @import("../host.zig").HostSession;
+const Host = @import("../../host.zig").Host;
+const HostSession = @import("../../host.zig").HostSession;
 
 /// The partner's share outside the Peer, including an unfinished write.
 fn portAndTransport(session: *const HostSession) usize {

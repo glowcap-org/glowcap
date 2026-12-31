@@ -7,22 +7,22 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const stream_framing = glowcap.foundation.stream_framing;
 const model = glowcap.ocapn.model;
-const openWidgetPair = @import("vow/widget_pair.zig").open;
+const openWidgetPair = @import("../vow/widget_pair.zig").open;
 const frame_cap = harness.frame_cap;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
 const tcpLocator = harness.tcpLocator;
 const expectEqual = std.testing.expectEqual;
 const expectError = std.testing.expectError;
 
-const fixture = @import("memory_limit_fixture.zig");
+const fixture = @import("fixture.zig");
 const band = fixture.band;
 const wide_cap = fixture.wide_cap;
 const roomy = fixture.roomy;

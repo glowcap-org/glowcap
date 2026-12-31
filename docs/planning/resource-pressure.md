@@ -409,17 +409,18 @@ the partner releases them or the session ends.
 
 ## Where the code is
 
-- The limiter and its allocator: `src/foundation/pressure.zig` indexes
-  `src/foundation/pressure/`. Their tests and laws are in
-  `test/foundation/pressure/`.
-- Where the Host sorts a frame before reading it: `src/driver/core/host/session/stream_feed.zig`.
-- `src/driver/core/host/frame_room.zig` sizes the memory bands.
-  `src/driver/core/host/memory.zig` owns the wait. The floor and session selection share `src/driver/core/host/holdings.zig`.
-- Host settings and the session count: `src/driver/core/host/configuration.zig`.
-- Session limits: `src/ocapn/session/limits.zig`.
-- The record cache: `src/loam/core/residency.zig`.
-- Store limits live in `src/loam/core/limits.zig`.
-- Collection and its bounds: `docs/loam/collection.md` describes them.
-- The store's capacity boundary: `docs/boundaries.md` and
-  `docs/threat-model.md`.
-- Rooms: `apps/rooms/`.
+Start with `src/foundation/pressure.zig` for the allocator and
+`test/foundation/pressure/` for the laws it has to satisfy.
+
+In `src/driver/core/host/`, `memory.zig` drives retries and decides when
+to close a session. Follow one read through `memory/frames.zig` for
+admission and `memory/waits.zig` for the marks a refusal leaves.
+`memory/limits.zig` sizes the bands. The floor and the choice of session
+share the accounting in `memory/holdings.zig`. The matching scenarios
+are in `test/driver/core_host/memory/`.
+
+The Host settings live in `src/driver/core/host/configuration.zig`
+and the session limits in `src/ocapn/session/limits.zig`.
+For storage, start with `src/loam/core/size.zig` for capacity,
+`residency.zig` for the cache and `schedule.zig` for collection.
+[Loam collection](../loam/collection.md) explains the bounds.

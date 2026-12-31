@@ -20,6 +20,8 @@ const host_mod = @import("host.zig");
 const host_close = @import("host/close.zig");
 const host_pump = @import("host/pump.zig");
 const host_memory = @import("host/memory.zig");
+const limits = @import("host/memory/limits.zig");
+const waits = @import("host/memory/waits.zig");
 const host_transports = @import("host/transports.zig");
 const dial_plan = @import("dial_plan.zig");
 const capability_promise = @import("capability_promise.zig");
@@ -449,7 +451,7 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     // A session is new work: its tables, its buffers and everything its
     // partner sends. A Host that refuses new work refuses it before it
     // costs anything, and the open may be tried again.
-    if (host_memory.refusing(self) != null) {
+    if (limits.refusing(self) != null) {
         self.memory_state.counts.sessions_refused +%= 1;
         return error.OutOfMemory;
     }
@@ -464,12 +466,7 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
         .over => |peer| try self.node.registerPeerOver(peer),
     };
     errdefer self.node.removePeer(peer_handle);
-    // A refusal must never need memory to mark its session for retry.
-    const marks = &self.memory_state;
-    try self.sessions.reserveWithMarks(self.allocator, peer_handle, if (self.memory != null)
-        &.{ &marks.retries, &marks.observed }
-    else
-        &.{});
+    try host_memory.reserveSession(self, peer_handle);
     return mintShell(self, source, peer_handle, spec, transport);
 }
 
@@ -594,7 +591,7 @@ pub const spawnHosted = publication.spawnHosted;
 /// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
 pub fn retireSessionShell(self: *Host, session: *HostSession) void {
-    host_memory.forgetSession(session);
+    waits.forgetSession(session);
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();

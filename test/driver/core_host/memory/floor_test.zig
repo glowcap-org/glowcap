@@ -5,17 +5,17 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const test_host = @import("../../support/core_host.zig");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
+const test_host = @import("../../../support/core_host.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
 
 const driver = glowcap.driver;
 const Host = driver.core.Host;
 const pressure = glowcap.foundation.pressure;
 const stream_framing = glowcap.foundation.stream_framing;
 const model = glowcap.ocapn.model;
-const openWidgetPair = @import("vow/widget_pair.zig").open;
-const sealed_pair = @import("../../support/sealed_pair.zig");
+const openWidgetPair = @import("../vow/widget_pair.zig").open;
+const sealed_pair = @import("../../../support/sealed_pair.zig");
 
 const floor_bytes = 16 * 1024;
 

@@ -17,7 +17,7 @@ const enliven = @import("../enliven.zig");
 const capability_promise = @import("../capability_promise.zig");
 const action = @import("action.zig");
 const admission = @import("admission.zig");
-const frame_room = @import("frame_room.zig");
+const memory_limits = @import("memory/limits.zig");
 const host_close = @import("close.zig");
 const host_pump = @import("pump.zig");
 
@@ -83,7 +83,7 @@ pub fn initLimited(
     opts: Host.Options,
 ) Host.InitError!Host {
     try opts.validate();
-    if (!frame_room.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
+    if (!memory_limits.roomFits(memory.limitsNow(), opts.limits.max_frame_bytes)) return error.InvalidMemoryLimit;
     return construct(memory.allocator(), memory, seed, session_seed_root, opts);
 }
 
@@ -199,8 +199,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     }
     self.vows.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
-    self.memory_state.retries.deinit(self.allocator);
-    self.memory_state.observed.deinit(self.allocator);
+    self.memory_state.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

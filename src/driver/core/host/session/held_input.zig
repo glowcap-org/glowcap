@@ -6,7 +6,8 @@ const foundation = @import("foundation");
 
 const host_mod = @import("../../host.zig");
 const host_pump = @import("../pump.zig");
-const host_memory = @import("../memory.zig");
+const waits = @import("../memory/waits.zig");
+const memory_limits = @import("../memory/limits.zig");
 const stream_feed = @import("stream_feed.zig");
 
 const HostSession = host_mod.HostSession;
@@ -29,12 +30,12 @@ pub fn resumeAtDrain(self: *HostSession) void {
         if (!self.canServeInput()) return;
         // tolerant: the refusal latched the relief that wakes this again.
         if (err == error.OutboundBackpressure) return;
-        if (err == error.OutOfMemory and host_memory.refusing(self.host) != null) {
+        if (err == error.OutOfMemory and memory_limits.refusing(self.host) != null) {
             // The failed dispatch queued this session's flush again.
             // With the flag down that flush moves nothing, so the drain
             // ends, and the wake hands the flush out once there is room.
             self.flow.feed_resume_pending = false;
-            host_memory.holdForRoom(self);
+            waits.holdForRoom(self);
             return;
         }
         host_pump.endSession(self.host, self, err);
@@ -64,7 +65,7 @@ fn awaitRelief(self: *HostSession) error{OutOfMemory}!void {
 /// session to the waterline succeeds and keeps the rest of its input held
 /// for that call.
 pub fn resumeFeed(self: *HostSession) !void {
-    return host_memory.noting(self, resumeOffered(self));
+    return waits.noting(self, resumeOffered(self));
 }
 
 fn resumeOffered(self: *HostSession) !void {

@@ -4,9 +4,9 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const harness = @import("harness.zig");
-const fixture = @import("memory_limit_fixture.zig");
-const sealed_pair = @import("../../support/sealed_pair.zig");
+const harness = @import("../harness.zig");
+const fixture = @import("fixture.zig");
+const sealed_pair = @import("../../../support/sealed_pair.zig");
 
 const Host = glowcap.driver.core.Host;
 const pressure = glowcap.foundation.pressure;
