@@ -14,6 +14,7 @@ import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/
 import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/rooms/conversation.ts";
 import { ensureRoom } from "../../web/ui/store/convs.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
@@ -159,7 +160,17 @@ export function onPage(
 							h(
 								ManagedSessionProvider,
 								{ value: viewer },
-								h(ModalProvider, null, h(LivePlaceProvider, { value: place }, node)),
+								h(
+									ModalProvider,
+									null,
+									h(
+										LivePlaceProvider,
+										{ value: place },
+										h(WritingProvider, {
+											conv: projection.get().convs.get(place?.conv ?? room.key) ?? null,
+										}, node),
+									),
+								),
 							),
 						),
 					),

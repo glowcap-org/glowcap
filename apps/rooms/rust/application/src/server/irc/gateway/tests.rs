@@ -151,8 +151,7 @@ fn a_chosen_identity_returns_only_with_the_proved_member_and_the_same_network() 
 		assert!(new.sasl.is_none() && !new.enabled);
 	}
 	// A member who disconnected stays off IRC when they return.
-	gateway.identity_mut(2, "net").unwrap().enabled = false;
-	gateway.keep_identity(2, "net", "key");
+	gateway.forget_kept("net", "key");
 	gateway.retire_seat(&one, 2);
 	assert!(!arrive(&mut gateway, 5, Some("key")).enabled);
 	assert_eq!(gateway.seat(&one, 5).unwrap().phase, Phase::Rooms);

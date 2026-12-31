@@ -70,6 +70,7 @@ Deno.test("a directory's card says what it is doing beside the phase", () => {
 		route: "",
 	});
 	assertEquals(dirConnection("connected", ""), { said: "Connected", why: "", route: "" });
+	assertEquals(dirConnection("connected", "could not reach the room directory. Retrying…").why, "");
 	assertEquals(dirConnection("disconnected", "not connected"), { said: "Not connected", why: "", route: "" });
 });
 

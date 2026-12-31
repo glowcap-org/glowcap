@@ -13,10 +13,7 @@ import { phoneJoins } from "../page/phone_joins.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
-	archiveHistoryTitle,
-	archiveShareWith,
 	closeDmRefused,
-	historyShareRefused,
 	invitationDeclineRefused,
 	invitationTakeRefused,
 	kickRefused,
@@ -25,12 +22,16 @@ import {
 	messageSendAgain,
 	operationsLinksRefused,
 	pressRefused,
-	profileRefused,
 	roomAccessRefused,
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { archiveChoosePeer } from "../../lib/text/conversation_card.ts";
+import {
+	archiveChoosePeer,
+	archiveHistoryTitle,
+	archiveShareWith,
+	historyShareRefused,
+} from "../../lib/text/conversation_card.ts";
 import {
 	historyKeepLabel,
 	historySwitchBackRefused,
@@ -49,7 +50,7 @@ import {
 	rowTakeInvitation,
 	standingWhyLabel,
 } from "../../lib/text/conversation.ts";
-import { memberProfileText } from "../../lib/text/member_card.ts";
+import { memberProfileText, profileRefused } from "../../lib/text/member_card.ts";
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 import { lateDeployment } from "../page/late_deployment.ts";

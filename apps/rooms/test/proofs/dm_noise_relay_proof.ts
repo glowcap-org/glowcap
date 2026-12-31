@@ -29,7 +29,7 @@ async function join(browser: Browser, port: number, nick: string): Promise<Page>
 	await tab.fill("#nick", nick);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 10_000 }).catch(() => fail(`${nick} did not join`));
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 10_000 }).catch(() => fail(`${nick} did not join`));
 	return tab;
 }
 

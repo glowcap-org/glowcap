@@ -52,7 +52,7 @@ try {
 		await page.fill("#nick", nick);
 		await page.fill("#room", "design");
 		await page.click("#joinBtn");
-		await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+		await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 		return { page, ctx };
 	};
 
@@ -103,10 +103,10 @@ try {
 	// registration merely because it has the same display name.
 	await zoe.page.click("#dmList li .dm-open");
 	const closedComposer = await zoe.page.evaluate(() => ({
-		disabled: (document.getElementById("line") as HTMLTextAreaElement | null)?.disabled ?? null,
+		sendable: document.querySelector("[data-sendable] #line") != null,
 		said: document.getElementById("composerAvailability")?.textContent?.trim() ?? "",
 	}));
-	if (closedComposer.disabled !== true || closedComposer.said !== directPeerUnavailable) {
+	if (closedComposer.sendable || closedComposer.said !== directPeerUnavailable) {
 		fail(`the old conversation composer remained actionable: ${JSON.stringify(closedComposer)}`);
 	}
 

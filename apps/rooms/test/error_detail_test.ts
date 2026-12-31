@@ -29,10 +29,10 @@ import {
 	needsErrorDetail,
 	refusalText,
 	renderFailure,
-	sessionCapabilityRefusal,
 	transportBreak,
 	tryNowCanHelp,
 } from "../lib/text/failure.ts";
+import { sessionCapabilityRefusal } from "../lib/text/session_link.ts";
 import { browserFailure } from "./support/browser_failure.ts";
 
 Deno.test("a refusal that never clears names the step the reader takes instead", () => {

@@ -42,7 +42,7 @@ try {
 	await tab.fill("#nick", "ada");
 	await tab.fill("#room", "refresh-proof");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	for (let index = 0; index < 35; index += 1) {
 		const name = `page-${String(index).padStart(2, "0")}`;
 		await tab.click("#newRoomBtn");

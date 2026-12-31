@@ -5,21 +5,30 @@
 // composer's band follows the region its conversation scrolls in.
 /// <reference lib="dom" />
 import "../support/match_media.ts";
-import { createElement as h } from "react";
+import { createElement as h, type DragEvent } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import type { Item } from "../../web/ui/rooms/conversation.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { rememberRefusal } from "../../web/ui/rooms/admission_feedback.ts";
+import { useRoomsState } from "../../web/ui/hooks.ts";
+import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
+import { useFileDrop } from "../../web/ui/composer/files.ts";
+import { useColumnTakesFiles } from "../../web/ui/panes/writing.tsx";
+import { draftKey } from "../../web/ui/store/convs.ts";
+import { patchDir } from "../../web/ui/store/dirs.ts";
+import { setRoomMembership } from "../../web/ui/store/rooms.ts";
 import { setDraft } from "../../web/ui/store/drafts.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { Stream } from "../../web/ui/panes/Stream.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { blocksOf } from "../../web/ui/content/log_blocks.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";
+import { useLinePlace } from "../../web/ui/live/place.ts";
 import { following } from "../../web/ui/live/sample.ts";
 import { assert, assertEquals } from "../assert.ts";
+import { fakeHandle } from "../support/managed_link.ts";
 import {
 	at,
 	direct,
@@ -27,6 +36,7 @@ import {
 	kindOf,
 	line,
 	onPage,
+	PUBLIC,
 	room,
 	settles,
 	threadLines,
@@ -174,6 +184,76 @@ Deno.test("Send runs a command through a wait that holds messages", () => {
 		return send.includes("disabled");
 	};
 	assertEquals([held("hello", false), held("hello", true), held("/topic hello", true)], [false, true, false]);
+});
+
+Deno.test("a short drop leaves the reader named in the sessions they opened", () => {
+	const Reader = () => useLinePlace("builder", room.key, PUBLIC).reader;
+	const read = (dropped: boolean) =>
+		onPage(h(Reader), null, HISTORY, {}, true, (projection) => {
+			if (dropped) patchDir(projection, room.dir, { session: "reconnecting", nick: "" });
+		});
+	assertEquals([read(false), read(true)], ["ann", "ann"]);
+});
+
+Deno.test("a drop stops the send and leaves the words to go on with", () => {
+	const drawn = (text: string, dropped: boolean, canPost = true) => {
+		const page = onPage(composer, at("bo"), HISTORY, {}, canPost, (projection) => {
+			setDraft(projection, text, room.key);
+			if (!dropped) return;
+			patchDir(projection, room.dir, { session: "disconnected", overdue: true });
+			setRoomMembership(projection, room.key, { state: "joining" });
+		});
+		const tag = (name: RegExp) => page.match(name)?.[0].includes("disabled");
+		return { field: tag(/<textarea[^>]*>/), send: tag(/<button[^>]*id="sendBtn"[^>]*>/) };
+	};
+	assertEquals(drawn("half a sent", false), { field: false, send: false });
+	assertEquals(drawn("half a sent", true), { field: false, send: true });
+	assertEquals(drawn("", true), { field: true, send: undefined }, "an empty field folds away");
+	assertEquals(
+		drawn("their draft", false, false),
+		{ field: true, send: true },
+		"a link that only reads keeps no draft",
+	);
+});
+
+Deno.test("a dropped file goes once, to the nearest field that stands under it", () => {
+	const dropped = (text: string, closed: boolean, thread?: string, under = true) => {
+		const added: (string | undefined)[] = [];
+		let answered = false;
+		const event = {
+			dataTransfer: fakeHandle<DataTransfer>({ types: ["Files"], files: fakeHandle<FileList>([]) }),
+			currentTarget: fakeHandle<HTMLElement>({ contains: () => under }),
+			defaultPrevented: false,
+			preventDefault() {
+				this.defaultPrevented = true;
+			},
+		};
+		const Drop = () => {
+			const conv = useRoomsState((state) => state.convs.get(room.key) ?? null);
+			const field = useFileDrop(!closed || text !== "", thread);
+			const column = useFileDrop(useColumnTakesFiles(conv));
+			for (const { over } of [field, column]) over(fakeHandle<DragEvent>(event));
+			answered = event.defaultPrevented;
+			event.defaultPrevented = false;
+			for (const { drop } of [field, column]) drop(fakeHandle<DragEvent>(event));
+			return null;
+		};
+		const browser = fakeHandle<RoomsBrowserController>({ addFiles: (_, into) => added.push(into ?? "main") });
+		onPage(h(RoomsBrowserProvider, { value: browser }, h(Drop)), null, HISTORY, {}, true, (projection) => {
+			setDraft(projection, text, draftKey(room.key, thread));
+			if (!closed) return;
+			patchDir(projection, room.dir, { session: "disconnected", overdue: true });
+			setRoomMembership(projection, room.key, { state: "joining" });
+		});
+		return { added, answered };
+	};
+	for (const thread of [undefined, "word"]) {
+		const taken = { added: [thread ?? "main"], answered: true };
+		assertEquals(dropped("", false, thread), taken);
+		assertEquals(dropped("half a sent", true, thread), taken, "words keep the field standing");
+		assertEquals(dropped("", true, thread), { added: [], answered: false });
+		assertEquals(dropped("", false, thread, false), { added: [], answered: false }, "a dialog covers the field");
+	}
 });
 
 Deno.test("each composer's band follows the region its conversation scrolls in, outside it", () => {

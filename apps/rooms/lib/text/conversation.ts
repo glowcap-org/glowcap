@@ -226,16 +226,6 @@ export function directoryLeaveLabel(name: string): string {
 }
 export const directoryLeaveKeep = "Stay";
 
-/** What a card says of a directory, on its own card and on a room's. */
-export const directoryNameNotGranted = "Not granted yet";
-export const directoryNoNameYet = "Not yet: no name granted here";
-export const directoryReachable = "Others can reach you here";
-export function directoryRoomsCount(rooms: number): string {
-	return rooms === 1 ? "1 room" : `${rooms} rooms`;
-}
-export const directoryRoomsNone = "None";
-export const directoryRoomsYouAreIn = "Rooms you’re in";
-
 /** The roster beside a room. */
 export function rosterManageIdentity(badge: string): string {
 	return `Manage your ${badge} identity`;

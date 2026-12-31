@@ -5,7 +5,11 @@
 // already opened with another server.
 
 import { saveAndReload } from "../../../lib/text/controls.ts";
+import { sessionServerTitle } from "../../../lib/text/session.ts";
 import {
+	serverChange,
+	serverChangeAct,
+	serverChangeLead,
 	sessionServerAttachLead,
 	sessionServerChoose,
 	sessionServerLead,
@@ -13,9 +17,7 @@ import {
 	sessionServerNone,
 	sessionServerSave,
 	sessionServerSaveAttach,
-	sessionServerTitle,
-} from "../../../lib/text/session.ts";
-import { serverChange, serverChangeAct, serverChangeLead } from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/settings_panels.ts";
 import { Button } from "../controls/Button.tsx";
 import { useOpenModal } from "../behavior/modal.ts";
 import type { ServerInUse } from "../server/server_choice.ts";

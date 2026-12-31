@@ -44,7 +44,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // failed says nothing. Dropping the retry from `endSession` fails at (2);
 // discarding the conversations with the session fails at (3); reconnecting
 // without re-entering the room fails at (1). Each names its own cause, which is
-// the reason the disabled-composer check asks for an attached element rather
+// the reason the closed-composer check asks for an attached element rather
 // than a visible one, a vanished composer also refuses lines, and would
 // otherwise be reported as a page that had not noticed.
 //
@@ -120,7 +120,7 @@ try {
 	await tab.fill("#nick", "ada");
 	await tab.fill("#room", "workshop");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 
 	const before = "sent before the room went away";
 	await tab.fill("#line", before);
@@ -136,7 +136,7 @@ try {
 	// control, then return to the listed room before the server is killed. The
 	// reconnect below has to recover both by their different authorities.
 	await makeRoom(tab, "retained", true);
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 	const privateBefore = "private before the room went away";
 	await tab.fill("#line", privateBefore);
 	await tab.press("#line", "Enter");
@@ -175,7 +175,7 @@ try {
 			// vanished also refuses lines, but for a different reason (the page
 			// has no conversation open at all), and asking for a visible one would
 			// report that as this, sending a reader after the wrong thing.
-			if (document.querySelector("#line[disabled]") != null) seen.closed = true;
+			if (document.querySelector("form:not([data-sendable]) #line") != null) seen.closed = true;
 			// A room whose directory is away is a room this reader cannot reach,
 			// which is a fact about that row, so the row that carries the
 			// directory carries how it is doing. One directory is the case with no
@@ -218,7 +218,7 @@ try {
 	// ── It comes back by itself ──────────────────────────────────────────
 	// Nobody touches the browser here. `rooms-web` respawns the room, the page
 	// reconnects on its own backoff and re-enters the room it was in.
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 90_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 90_000 })
 		.catch(() => fail("the page never reconnected and re-entered its room"));
 	const locatorAfter = (await fetch(`http://127.0.0.1:${httpPort}/locator`).then((res) => res.text())).trim();
 	const authority = (locator: string) => {
@@ -331,7 +331,7 @@ try {
 	// Press its rail row and send over the recovered membership. The old line is
 	// still page history and the new echo proves the live capability returned.
 	await openRailRoom(tab, "retained", true);
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the linked private room did not re-enter after the directory reconnected"));
 	const privateKept = await tab.evaluate(
 		(text) => [...document.querySelectorAll(".bubble")].some((bubble) => bubble.textContent?.includes(text)),
@@ -355,7 +355,7 @@ try {
 	// answers, and the private address waits for that answer rather than
 	// sending the reader to the join card.
 	await tab.reload();
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail(`a reload left the private room for ${tab.url()}`));
 	if (!new URL(tab.url()).pathname.startsWith("/room/retained")) {
 		fail(`a reload left the private room for ${tab.url()}`);
@@ -392,7 +392,7 @@ try {
 	const reloaded = tab.waitForEvent("load", { timeout: 60_000 });
 	await tab.fill("#serverAddress", "");
 	await reloaded.catch(() => fail("the page stayed on its build after its server came back on another"));
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 90_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 90_000 })
 		.catch(() => fail(`the page reloaded for the new build but never re-entered its room at ${tab.url()}`));
 	// The reloaded page still differs from what `/ui-version` names, because the
 	// route answers for a build that never arrives. What keeps that from looping

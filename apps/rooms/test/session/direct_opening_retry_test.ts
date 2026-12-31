@@ -18,6 +18,7 @@ import { membershipStatus } from "../../web/ui/session/managed/rooms/membership_
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import * as store from "../../web/ui/store.ts";
@@ -66,7 +67,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 				h(
 					RoomsBrowserProvider,
 					{ value: fakeHandle<RoomsBrowserController>({}) },
-					h(RoomsSessionProvider, { value: f.controller }, h(Slot)),
+					h(RoomsSessionProvider, { value: f.controller }, h(WritingProvider, { conv: line() }, h(Slot))),
 				),
 			),
 		);

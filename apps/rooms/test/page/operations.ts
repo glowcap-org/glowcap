@@ -498,7 +498,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	// history, but its expired connection must be explicitly reintroduced.
 	await tab.waitForSelector("#dmReconnect", { timeout: 20_000 });
 	await tab.click("#dmReconnect");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 20_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 20_000 });
 	await tab.fill("#line", "workspace dm history proof");
 	await tab.press("#line", "Enter");
 	await tab.waitForSelector('.bubble:has-text("workspace dm history proof")');

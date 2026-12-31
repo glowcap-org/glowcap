@@ -51,7 +51,7 @@ async function joinHome(page: Page): Promise<void> {
 	await reachDirectoryOnCard(page);
 	await page.fill("#room", "hosted-room");
 	await page.click("#joinBtn");
-	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 }
 
 /** A fresh browser on the other Rooms page opens the shared session. */
@@ -97,7 +97,7 @@ try {
 
 	await opensShared(browser, attachingHttp, link, "after the hosting nickname changed");
 	await host.page.reload({ waitUntil: "domcontentloaded" });
-	await host.page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await host.page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	await opensShared(browser, attachingHttp, link, "after the hosting page reloaded");
 
 	console.log("PASS: a shared session opened from another Rooms page before a room, after one, and after a reload");

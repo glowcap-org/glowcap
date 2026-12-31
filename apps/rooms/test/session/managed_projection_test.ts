@@ -13,6 +13,7 @@ const store = await import("../../web/ui/store.ts");
 const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { directoryId } = await import("../../web/ui/application.ts");
 const { named } = await import("../../web/ui/page/intent.ts");
+const { conversationTakesFiles } = await import("../../web/ui/rooms/conversation.ts");
 await initializeApplication();
 
 const { fixture, room, direct } = await import("./managed_projection/fixture.ts");
@@ -163,6 +164,8 @@ Deno.test("managed connection loss retires live grants while preserving the conv
 		assertEquals(after.key, before.key);
 		assertEquals(after.linkToken, "entrance-one");
 		assertEquals([after.grants.has("files"), after.grants.has("subject")], [false, false]);
+		assert(conversationTakesFiles(after), "a room being joined again has not refused files");
+		assert(!conversationTakesFiles({ ...after, membership: { state: "joined" } }), "a seat without files has");
 		assertEquals(store.historyOf(f.page.projection, after.key).length, 1);
 		assertEquals(store.draftFor(f.page.projection, after.key).text, "kept draft");
 	} finally {

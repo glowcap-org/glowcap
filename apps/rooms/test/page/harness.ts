@@ -89,7 +89,7 @@ export async function fillSettled(tab: Page, selector: string, value: string): P
 /** During a layout change or reconnection the field may still be inert.
  * Playwright can deliver a key elsewhere or fill without an input event. */
 export function activeComposer(tab: Page): Locator {
-	return tab.locator("#line:not(:disabled):not([inert] *)");
+	return tab.locator("[data-sendable] #line:not([inert] *)");
 }
 
 /** Type `text` into the composer and send it. */
@@ -167,7 +167,7 @@ export async function directOpened(tab: Page, peer: string, timeout = 30_000): P
 			(document.getElementById("roomName")?.textContent ?? "").trim() === peer &&
 			(() => {
 				const line = document.getElementById("line");
-				return line instanceof HTMLTextAreaElement && !line.disabled;
+				return line instanceof HTMLTextAreaElement && line.matches("[data-sendable] #line");
 			})(),
 		peer,
 		{ timeout },
@@ -267,7 +267,7 @@ export async function reachDirectoryOnCard(
 		({ expectedRoom, takesPress }) => {
 			const lineEnabled = () => {
 				const line = document.getElementById("line");
-				return line instanceof HTMLTextAreaElement && !line.disabled;
+				return line instanceof HTMLTextAreaElement && line.matches("[data-sendable] #line");
 			};
 			const button = document.getElementById("joinBtn");
 			if (!(button instanceof HTMLButtonElement)) {

@@ -49,7 +49,7 @@ impl Change<'_> {
 			.identity(self.connection, &self.network)
 			.is_some_and(|claimed| claimed.incarnation == self.incarnation)
 	}
-	/// The change took effect, so it is what a returning member finds.
+	/// The link was made, so it is what a returning member finds.
 	fn keep(&self, state: &State) {
 		if let Some(member) = state.claimant(self.connection) {
 			state
@@ -71,8 +71,6 @@ impl Change<'_> {
 	}
 	/// Take the member off IRC as `held`, which links again when they ask. The
 	/// room says so before the connection closes, so its end is no news to it.
-	/// It is kept before then too, because the member may be gone by the time
-	/// it has closed.
 	async fn rest(&self, held: Claimed) -> Result<(), String> {
 		let old = {
 			let mut state = self.shared.borrow_mut();
@@ -80,11 +78,22 @@ impl Change<'_> {
 			self.hold(&state, &nick, held.sasl, false)?;
 			let old = detach(&mut state, self.connection, &self.network);
 			show_all(&state, self.connection, &self.network, Phase::Rooms, Some(&nick));
-			self.keep(&state);
 			old
 		};
 		self.close(old, "closing the prior IRC identity").await;
 		Ok(())
+	}
+	/// Take the member off IRC because they asked, so their next page begins no
+	/// link. That is settled first, because they may be gone by the time the
+	/// connection has closed.
+	async fn leave(&self, held: Claimed) -> Result<(), String> {
+		{
+			let state = self.shared.borrow();
+			if let Some(member) = state.claimant(self.connection) {
+				state.irc.core.borrow_mut().forget_kept(&self.network, member);
+			}
+		}
+		self.rest(held).await
 	}
 	/// Link again as `prior`, the way a linked member who returns is. That says
 	/// in the room why it failed, and can be cancelled on its own.
@@ -195,12 +204,12 @@ pub(in crate::server::irc::members) async fn change(
 		Asked::Cancel => {
 			let status = status(&shared.borrow(), change.connection, &change.network);
 			return match status {
-				Some(Status::Starting) => change.rest(prior).await,
+				Some(Status::Starting) => change.leave(prior).await,
 				Some(Status::Registered(nick)) => Err(format!("you are already on IRC as {nick}")),
 				Some(Status::Ended(_)) | None => Ok(()),
 			};
 		}
-		Asked::Disconnect => return change.rest(Claimed { sasl: None, ..prior }).await,
+		Asked::Disconnect => return change.leave(Claimed { sasl: None, ..prior }).await,
 	};
 	let stopped = change.stoppable(&mut shared.borrow_mut());
 	change.close(change.detach(), "closing the prior IRC identity").await;

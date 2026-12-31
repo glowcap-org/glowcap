@@ -1,11 +1,31 @@
-// What the Connection tab and its server card say. It loads with the tab.
+// What the Connection tab, its server card, the server dialog and setup's
+// server line say, and why a link to this browser needs a server. It loads with
+// whichever a person opens first.
 // `session_settings.ts` has the Session tab, `holdings.ts` the Holdings tab, and
 // `settings.ts` what is drawn before a tab is open.
 //
 // Mostly operator-adjacent, so these stay precise. The subject is whoever is
 // reading, not the machinery.
 
-import { serverModel, serverNeedDm } from "./session.ts";
+import { serverNeedAddress, serverNeedDm } from "./session.ts";
+
+export const serverNeedLink = "A link to this browser works through its Rooms server.";
+
+/** The Rooms server line under the session choices. It is how this browser is
+ * reached, so setup names it before anything opens. */
+export const sessionServerName = "Rooms server";
+export const sessionServerNone = "None yet. You need one to reach some addresses and to share links to this browser.";
+export const sessionServerChoose = "Choose…";
+/** What a Rooms server is, said once and composed into every dialog that
+ * asks for one. */
+export const serverModel =
+	"A Rooms server is how this browser reaches addresses it can’t open on its own, and how people reach it.";
+/** The server dialog over setup. Nothing has opened, so saving keeps the
+ * choice in place. Opened by Attach, it says why, and saving attaches. */
+export const sessionServerLead = `${serverModel} Test its address, then save it.`;
+export const sessionServerAttachLead = `${serverNeedAddress} Test a server’s address, and saving it attaches.`;
+export const sessionServerSave = "Save";
+export const sessionServerSaveAttach = "Save and attach";
 
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";

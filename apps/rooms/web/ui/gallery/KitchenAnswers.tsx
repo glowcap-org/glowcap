@@ -40,6 +40,13 @@ const phases: readonly SessionPhase[] = [
 const LONG_REFUSAL = "Could not reach ocapn://abcdefghijklmnopqrstuvwxyz0123456789.onion/s/" +
 	"unreachableswissnum: the peer closed the session before the handshake finished.";
 
+const NOTICES = [
+	["success", "Success"],
+	["failure", "Failure"],
+	["warning", "Warning"],
+] as const;
+const noticeSaid = (kind: string) => `A ${kind} notice`;
+
 export function KitchenAnswers() {
 	const browser = useRoomsBrowser();
 	const [dynamicRefusal, setDynamicRefusal] = useState("");
@@ -50,25 +57,26 @@ export function KitchenAnswers() {
 				note="A refusal with nowhere on the control to live. It leaves on its own. Press to see one live, above this card."
 			>
 				<div className="kitchen-toasts">
-					<ToastCard kind="success" text="A success notice" onDismiss={() => undefined} />
-					<ToastCard kind="failure" text="A failure notice" onDismiss={() => undefined} />
-					<ToastCard
-						kind="failure"
-						text={LONG_REFUSAL}
-						onDismiss={() => undefined}
-					/>
-					<ToastCard kind="warning" text="A warning notice" onDismiss={() => undefined} />
+					{NOTICES.map(([kind]) => (
+						<ToastCard
+							key={kind}
+							kind={kind}
+							text={noticeSaid(kind)}
+							onDismiss={() => undefined}
+						/>
+					))}
+					<ToastCard kind="failure" text={LONG_REFUSAL} onDismiss={() => undefined} />
 				</div>
 				<Row>
-					<Button variant="quiet" onClick={() => browser.toast("success", "A success notice")}>
-						Success
-					</Button>
-					<Button variant="quiet" onClick={() => browser.toast("failure", "A failure notice")}>
-						Failure
-					</Button>
-					<Button variant="quiet" onClick={() => browser.toast("warning", "A warning notice")}>
-						Warning
-					</Button>
+					{NOTICES.map(([kind, name]) => (
+						<Button
+							key={kind}
+							variant="quiet"
+							onClick={() => browser.toast(kind, noticeSaid(kind))}
+						>
+							{name}
+						</Button>
+					))}
 				</Row>
 			</Sample>
 			<Sample

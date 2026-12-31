@@ -84,6 +84,6 @@ export async function run(tab: Page): Promise<void> {
 		.catch(() => fail("the join card's list of rooms stayed up over the name field after the caret left"));
 	await tab.fill("#room", "");
 	await namedRoomRow(tab, room).locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the room did not come back after naming it on the join card"));
 }

@@ -46,7 +46,7 @@ import { useOpenModal } from "../behavior/modal.ts";
 import { useLayerOpen } from "../behavior/use_layer.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { standingFor } from "../store.ts";
-import { useWriting } from "../panes/writing.ts";
+import { useWriting } from "../panes/writing.tsx";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { peerHere } from "../store/writing.ts";
 import { directoryName, roomCalled } from "../content/text.ts";
@@ -140,7 +140,7 @@ function TopbarPane(
 			</span>
 		</span>
 	);
-	const { place } = useWriting(conv);
+	const { place } = useWriting();
 	const aboutOpen = useLayerOpen(conv?.type === "directory" ? "directory" : "conversation");
 	if (ops) {
 		return (

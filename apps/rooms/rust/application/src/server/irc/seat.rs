@@ -167,8 +167,9 @@ pub fn identity_form(
 		)?));
 	}
 	let mut actions = alloc::vec::Vec::new();
-	// Nobody on IRC has a way out to take. Cancelling a link takes
-	// nobody off IRC. Disconnecting ends one and forgets its login, so it asks first.
+	// Rooms only has nothing to leave. Cancelling takes nobody off IRC, so it
+	// asks nothing. Cancelling the link a returning member's page began forgets
+	// the remembered login, as disconnecting does.
 	if linking {
 		actions.push(Action::new(
 			CANCEL_ACTION,

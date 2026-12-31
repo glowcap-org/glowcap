@@ -109,7 +109,7 @@ async function makeRoom(tab: Page, name: string, privateRoom: boolean): Promise<
 				el.textContent?.trim() === room
 			) &&
 			document.getElementById("roomName")?.textContent?.trim() === room &&
-			(document.getElementById("line") as HTMLTextAreaElement | null)?.disabled === false,
+			document.getElementById("line")?.matches("[data-sendable] #line") === true,
 		name,
 		{ timeout: 30_000 },
 	).catch(() => fail(`naming ${JSON.stringify(name)} in the rail did not put a row for it in the list`));
@@ -135,7 +135,7 @@ async function leaveRoom(tab: Page, name: string): Promise<void> {
 async function sayInto(peer: Page, room: string, line: string): Promise<void> {
 	await peer.fill("#room", room);
 	await peer.click("#joinBtn");
-	await peer.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await peer.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail(`the second peer could not walk into ${JSON.stringify(room)} to say anything`));
 	await peer.fill("#line", line);
 	await peer.press("#line", "Enter");
@@ -452,7 +452,7 @@ export async function run(
 	// The page as the next scene expects to find it: in the lobby, holding the
 	// two rooms it held before this one.
 	await tab.click('.room-open:has-text("lobby")');
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the lobby did not come back after the filter scene"));
 	await leaveRoom(tab, "orchard");
 	await leaveRoom(tab, "council");

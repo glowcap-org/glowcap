@@ -13,7 +13,7 @@ import { roomPreset } from "../rooms/room_policy.ts";
 import { directoryName } from "../content/text.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { RoomPlace } from "../store/rooms.ts";
-import { useWriting } from "./writing.ts";
+import { useWriting } from "./writing.tsx";
 import {
 	conversationBeginning,
 	conversationClosedDirect,
@@ -46,7 +46,7 @@ function introBody(conv: Conv, place: RoomPlace | null): string {
  * back its messages go. */
 export function ConvIntro({ conv }: { conv: Conv }) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
-	const { place } = useWriting(conv);
+	const { place } = useWriting();
 	return (
 		<div className="conv-intro" data-motion="reflow">
 			{

@@ -2,6 +2,10 @@
 // message can reach them, and the reader's own introduction. It loads with the
 // card's body.
 
+import { couldnt } from "./controls.ts";
+
+export const profileRefused = (room: string, why: string): string => couldnt(`save your profile in ${room}`, why);
+
 export const memberYou = "You";
 export const memberAMember = "A member";
 export function memberOf(room: string): string {

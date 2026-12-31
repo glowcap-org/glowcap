@@ -1,14 +1,51 @@
-// File-picker admission and composer feedback; Rust owns the submitted files.
+// Where a picked, pasted or dropped file goes, and what the composer says of it.
+// Rust owns the submitted files.
 import type { DragEvent } from "react";
 import * as store from "../store.ts";
 import { MAX_MESSAGE_FILES } from "../limits.ts";
 import type { RoomsPageContext } from "../page.ts";
+import { useRoomsBrowser } from "../controller/browser.ts";
 import { conversationTakesFiles } from "../rooms/conversation.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/attached.ts";
 
-/** Whether a drag carries files. */
-export function carriesFiles(event: DragEvent): boolean {
-	return event.dataTransfer.types.includes("Files");
+const carriesFiles = (carried: DataTransfer) => carried.types.includes("Files");
+
+/** Whether a drag carries files over the element that hears it. A dialog's
+ * events also reach the component that opened it, which the dialog covers. */
+export function filesOver(event: DragEvent): boolean {
+	return carriesFiles(event.dataTransfer) && event.currentTarget.contains(event.target as Node);
+}
+
+/** Refuse a file dropped where nothing on the page takes it, so the browser
+ * never opens it. A message field that takes the file has
+ * answered by the time this hears of it, and a file control answers for itself. */
+export function refuseStrayFiles(): void {
+	const refuse = (event: globalThis.DragEvent) => {
+		const { dataTransfer, target } = event;
+		if (event.defaultPrevented || dataTransfer == null || !carriesFiles(dataTransfer)) return;
+		if (target instanceof Element && target.matches("input[type=file]:enabled")) return;
+		event.preventDefault();
+		dataTransfer.dropEffect = "none";
+	};
+	for (const type of ["dragover", "drop"] as const) document.addEventListener(type, refuse);
+}
+
+/** Answer files dropped on an element, for the draft at `thread`, while it
+ * `takes` them. */
+export function useFileDrop(takes: boolean, thread?: string) {
+	const browser = useRoomsBrowser();
+	/** Answer the drag, unless a field inside this one already has. */
+	const taken = (event: DragEvent) => {
+		if (!takes || event.defaultPrevented || !filesOver(event)) return false;
+		event.preventDefault();
+		return true;
+	};
+	return {
+		over: taken,
+		drop(event: DragEvent) {
+			if (taken(event)) browser.addFiles([...event.dataTransfer.files], thread);
+		},
+	};
 }
 
 /** Put files on the draft, whichever way they arrived: the picker, a paste,

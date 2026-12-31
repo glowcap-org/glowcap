@@ -1,5 +1,7 @@
-// Recipes come from the session selected custody under ShareCustody admission.
-// Presentation tokens identify local fields. They are never publication names.
+// What the page asks the session for at use time rather than keeps: the link
+// behind a row, and the path an open direct line takes. A link comes from the
+// custody the session selected, under its ShareCustody admission, and the
+// token that names a row's field is never a publication name.
 import { conversationById } from "./managed/conversation_lookup.ts";
 import type { ManagedRoomsSession } from "./managed/session.ts";
 import { coordinate } from "./managed/model.ts";
@@ -28,4 +30,15 @@ export async function archiveShareBearer(session: ManagedRoomsSession, id: strin
 	const share = session.current?.intent.archiveShares?.find((row) => row.id === id);
 	if (share == null || !session.permits("shareCustody")) return null;
 	return await session.request((workspace) => workspace.custodyRecipe(coordinate("archiveAccess", share.access)));
+}
+
+/** The transport the open direct line `id` runs over, or null while the session
+ * holds no installed route for it, the line is closed, or this view may not
+ * observe the workspace. It is a fact of the live connection, so a saved copy
+ * would outlive what it describes. */
+export async function directRoute(session: ManagedRoomsSession, id: string | undefined): Promise<string | null> {
+	const row = conversationById(session.current, id);
+	if (row?.kind !== "direct" || row.access == null || row.closed || !session.permits("observeWorkspace")) return null;
+	const access = coordinate("directAccess", row.access);
+	return await session.request((workspace) => workspace.directRoute(access));
 }

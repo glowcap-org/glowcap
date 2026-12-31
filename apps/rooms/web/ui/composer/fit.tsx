@@ -5,16 +5,15 @@
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
 export function useComposerFit(
-	{ field, band, draft, enabled, placeholder }: {
+	{ field, band, draft, placeholder }: {
 		/** The message box being fitted. */
 		field: RefObject<HTMLTextAreaElement | null>;
 		/** The band it sits in. */
 		band: RefObject<HTMLDivElement | null>;
 		/** What the box is showing: the draft when there is one, the placeholder
-		 * when there is not, and whether it can be used at all. Each is a
-		 * separate reason for the box to need a different height. */
+		 * when there is not. Each is a separate reason for the box to need a
+		 * different height. */
 		draft: string;
-		enabled: boolean;
 		placeholder: string;
 	},
 ): void {
@@ -32,7 +31,7 @@ export function useComposerFit(
 	}, [field, band]);
 
 	// The placeholder is content too: a longer addressee wraps onto more lines.
-	useLayoutEffect(fit, [draft, enabled, placeholder, fit]);
+	useLayoutEffect(fit, [draft, placeholder, fit]);
 
 	const fitted = useRef(0);
 	useLayoutEffect(() => {

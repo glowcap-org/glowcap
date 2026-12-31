@@ -1,6 +1,7 @@
-// Whether the reader can write in the conversation, and what its message box
-// says when they cannot.
-import { useState } from "react";
+// Whether the reader can write in the conversation on screen, and what its
+// message box says when they cannot. One provider follows it for the page, so
+// the title, the welcome card and the message box move together.
+import { createContext, type ReactNode, useContext, useState } from "react";
 import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -20,9 +21,11 @@ import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { type Conv, type DmConv, type RoomConv, roomIssue } from "../rooms/conversation.ts";
 import { saidSession } from "../rooms/directory.ts";
-import { useRoomPlace, useRoomsState } from "../hooks.ts";
+import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { invariant } from "../../../lib/invariant.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { sessionPermits, type State } from "../store/projection.ts";
+import { fillsField } from "../store/drafts.ts";
+import { NO_DRAFT, sessionPermits, type State } from "../store/projection.ts";
 import { type RoomPlace, roomPlace } from "../store/rooms.ts";
 import { directOpening, headedToWrite, peerReplaced, writingPhase } from "../store/writing.ts";
 import { dirStanding } from "../content/text.ts";
@@ -40,6 +43,9 @@ interface Look {
 export interface Writing extends Look {
 	/** Whether a line can go. */
 	readonly open: boolean;
+	/** Whether words written here are kept as a draft, which goes on through a
+	 * wait. */
+	readonly drafts: boolean;
 	/** Whether this is the last look, kept while Rooms goes on to the next. */
 	readonly held: boolean;
 }
@@ -55,11 +61,50 @@ export function writingLook(last: Settled | null, now: Settled, between: boolean
 	return waitShown ? { ...now, tall: last.tall } : last;
 }
 
-/** Where the reader stands with writing in `conv`. A join or an opening says
- * nothing until it has run long enough to be a wait. */
-export function useWriting(conv: Conv | null): Writing {
+const WritingContext = createContext<Writing | null>(null);
+
+/** Follow writing in `conv`, the conversation on screen, for everything under
+ * this. Only what reads `useWriting` draws again as it changes. */
+export function WritingProvider({ conv, children }: { conv: Conv | null; children?: ReactNode }) {
+	return <WritingContext value={useFollowedWriting(conv)}>{children}</WritingContext>;
+}
+
+/** Where the reader stands with writing in the conversation on screen. */
+export function useWriting(): Writing {
+	const writing = useContext(WritingContext);
+	invariant(writing != null, "rooms: writing was read outside its provider");
+	return writing;
+}
+
+/** Whether a message field folds away: when there is nothing to write in this
+ * conversation (`tall`) and the field holds nothing unsent. A field that stood
+ * for what it held stays once that is cleared, until the reader leaves it, so
+ * it never folds from under their typing. `slot` names the draft it shows. */
+export function useFolded(
+	{ slot, tall, holds, focused }: { slot: string | null; tall: boolean; holds: boolean; focused: boolean },
+): boolean {
+	const [stood, setStood] = useState<string | null>(null);
+	const stands = holds || (focused && slot != null && stood === slot);
+	const standing = !tall && stands ? slot : null;
+	if (standing !== stood) setStood(standing);
+	return !tall && !stands;
+}
+
+/** Whether the message field of `conv` stands for a file dropped anywhere on
+ * its column. The column can't tell that an emptied field is still being
+ * written in, so there only the field takes the file. */
+export function useColumnTakesFiles(conv: Conv | null): boolean {
+	const { tall, drafts } = useWriting();
+	const holds = useRoomsState((state) => conv != null && fillsField(state.drafts.get(conv.key) ?? NO_DRAFT));
+	return conv != null && conv.type !== "directory" && drafts && (tall || holds);
+}
+
+/** A join or an opening says nothing until it has run long enough to be a
+ * wait. */
+function useFollowedWriting(conv: Conv | null): Writing {
 	const phase = useRoomsState((state) => conv == null ? "closed" : writingPhase(state, conv));
 	const headed = useRoomsState((state) => conv != null && headedToWrite(state, conv));
+	const permitted = useSessionPermission("interactWorkspace");
 	const place = useRoomPlace(conv);
 	const between = phase === "between";
 	const waitShown = useProgress(
@@ -79,7 +124,7 @@ export function useWriting(conv: Conv | null): Writing {
 		(settled?.key !== now.key || settled.tall !== now.tall || settled.place !== place || settled.why !== why)
 	) setSettled(now);
 	const look = writingLook(settled, now, between, waitShown);
-	return { ...look, open: phase === "open", held: between && !waitShown };
+	return { ...look, open: phase === "open", drafts: permitted || between, held: between && !waitShown };
 }
 
 function said(state: Readonly<State>, conv: Conv): string {

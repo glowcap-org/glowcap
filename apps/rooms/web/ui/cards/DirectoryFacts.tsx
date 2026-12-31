@@ -8,17 +8,15 @@
 import type { DirView } from "../rooms/directory.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { dirConnection, directoryDmBlocked } from "../content/text.ts";
+import { directoryConnection, factYourName, memberDirectMessages } from "../../../lib/text/conversation.ts";
 import {
-	directoryConnection,
 	directoryNameNotGranted,
 	directoryNoNameYet,
 	directoryReachable,
 	directoryRoomsCount,
 	directoryRoomsNone,
 	directoryRoomsYouAreIn,
-	factYourName,
-	memberDirectMessages,
-} from "../../../lib/text/conversation.ts";
+} from "../../../lib/text/directory_facts.ts";
 
 /** Whether anyone can message you on this directory, which takes a name it
  * granted and a connection to it.
@@ -32,9 +30,8 @@ export function dmSaid(dir: DirView) {
 	return dir.session === "connected" ? directoryReachable : directoryDmBlocked(dir.session);
 }
 
-export function grantedNameSaid(dir: Pick<DirView, "nick"> | null): string {
-	if (dir == null || dir.nick === "") return directoryNameNotGranted;
-	return dir.nick;
+export function grantedNameSaid(nick: string | undefined): string {
+	return nick == null || nick === "" ? directoryNameNotGranted : nick;
 }
 
 export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) {
@@ -65,7 +62,7 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 				{connection.route !== "" && <span className="dirfact-why" id="dirfactRoute">{connection.route}</span>}
 			</dd>
 			<dt>{factYourName}</dt>
-			<dd>{grantedNameSaid(dir)}</dd>
+			<dd>{grantedNameSaid(dir.nick)}</dd>
 			{
 				/* Whether anyone can message you here, which is the next question a
 				    granted name raises and the one this row answers. Being

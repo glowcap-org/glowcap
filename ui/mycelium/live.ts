@@ -1,7 +1,8 @@
 // Shared background for Rooms and the documentation site. Touch-first
 // devices use the plain page background. Desktop threads grow once, then
 // react to the pointer and occasional runs of light. Network and GPU data
-// belong here; activity.ts owns when animation work may run.
+// belong here. activity.ts owns when animation work may run, and opacity.ts
+// how much of the ground shows.
 
 /// <reference lib="dom" />
 
@@ -9,6 +10,7 @@ import { Activity } from "./activity.ts";
 import { readColors } from "../gpu/color.ts";
 import { FrameGate, keepOnPageDevice } from "../gpu/device.ts";
 import { grow, type Links, linksOf, type Network, READING } from "./network.ts";
+import { Opacity } from "./opacity.ts";
 import { onOpenGround } from "./open_ground.ts";
 import { runAlong, TRAIL, WAVE_BAND, WAVE_REACH, WAVE_SPEED, waveAlong } from "./light.ts";
 import { GroundRenderer, type PlaneLook, type Sheet } from "./renderer.ts";
@@ -19,12 +21,10 @@ const GROW_MS = 800;
 /** How long the growing front takes to cool once growth ends, in ms. */
 const COOL_MS = 500;
 /** How long the threads take to fade in when the page is an arrival, and
- * when it is one more page in a tab that has seen them. */
-const ARRIVE_MS = 1200;
-const RETURN_MS = 300;
-const RETURNING = { duration: RETURN_MS, easing: "cubic-bezier(.4, 0, .2, 1)" };
-/** One slow breath of the threads, in and out, in ms. */
-const BREATH_MS = 18000;
+ * when it is one more page in a tab that has seen them. An arrival rises early
+ * and settles slowly, so the growth is not spent in the dark. */
+const ARRIVING = { duration: 1200, easing: "cubic-bezier(.25, .5, .3, 1)" };
+const RETURNING = { duration: 300, easing: "cubic-bezier(.4, 0, .2, 1)" };
 const GROWN_KEY = "glowcap.mycelium.grown";
 /** How long the light under the mouse takes to rise once it is back over
  * open ground, and to fade once it rests, in ms. */
@@ -54,10 +54,12 @@ const FLICKER_WIDTH = 0.3;
  * past this change in height, in CSS pixels, after this quiet, in ms. */
 const RESIZE_SLACK = 140;
 const RESIZE_QUIET = 220;
-/** How much of their light the threads keep while dimmed, and how long
- * they take to dim, in ms. */
-const DIM = 0.3;
-const DIM_MS = 800;
+/** How long the threads take to fade away. */
+const LEAVING = { duration: 800, easing: "cubic-bezier(.4, 0, .2, 1)" };
+/** The sparks that run through threads grown back after a fade: how many, and
+ * how long after one the next starts, in ms. Each lays out its own light, so
+ * one starts at a time. */
+const SPARKS = { count: 5, apart: 90 } as const;
 
 /** The planes of threads, far to near. Each grows for a window `grown` times
  * the real one and is drawn shrunk to fit, so a far plane is finer and
@@ -90,12 +92,12 @@ function surged(ms: number): number {
 export interface Mycelium {
 	/** Send a point of light along a thread. Ignored under reduced motion. */
 	pulse(): void;
-	/** Fade the threads down and stop their life of their own. Ignored while
-	 * dimmed. */
-	dim(): void;
-	/** Undo `dim()`: the threads fade back up while the same network grows in
-	 * again from the edges. Under reduced motion or in a hidden tab only the
-	 * fade runs. Ignored unless dimmed. */
+	/** Fade the threads away and stop their life of their own. Ignored while
+	 * they are away. */
+	fade(): void;
+	/** Undo `fade()`: the same network grows in again from the edges, and a few
+	 * sparks run through it once it has. Under reduced motion or in a hidden
+	 * tab the threads only fade back up. Ignored unless they are away. */
 	regrow(): void;
 	/** Remove the canvases and stop every timer and listener. */
 	stop(): void;
@@ -204,8 +206,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		relit: () => {
 			renderer!.load(planes, FOCUS);
 			links = null;
-			waves.length = 0;
-			runs.length = 0;
+			putOut();
 			growth = null;
 			activity?.refresh();
 		},
@@ -225,9 +226,18 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	let paintedUpTo = -1;
 	// When the growth in progress on an arrival began.
 	let growth: number | null = null;
+	// The sparks still to start once that growth ends, and when the next may.
+	let sparks = 0;
+	let sparkAt = 0;
 	// The waves and runs alight, each in the slot its layout is written to.
 	const waves: { slot: number; at: number; reach: number; peak: number }[] = [];
 	const runs: { slot: number; at: number; speed: number; length: number }[] = [];
+	// Put out every wave and run, and the sparks still to start.
+	const putOut = () => {
+		waves.length = 0;
+		runs.length = 0;
+		sparks = 0;
+	};
 	// Where the mouse last moved over open ground, when, since when it has
 	// been there without leaving for content, and whether it has left.
 	const mouse = { x: 0, y: 0, at: -Infinity, since: -Infinity, away: true };
@@ -322,6 +332,15 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		}
 		renderer.light(lightSheet(), { mouse, hover, upTo, front, waves: alight, runs: running }, colors.light, scale);
 		gate.submitted(device);
+		if (sparks > 0) {
+			const grown = growth === null || now - growth >= GROW_MS;
+			if (grown && now >= sparkAt) {
+				spark();
+				sparks--;
+				sparkAt = now + SPARKS.apart;
+			}
+			busy = true;
+		}
 		return busy;
 	};
 
@@ -334,8 +353,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		planes = PLANES.map((p) => grow(size.w * p.grown, size.h * p.grown, p.fuzz));
 		focus = planes[FOCUS];
 		links = null;
-		waves.length = 0;
-		runs.length = 0;
+		putOut();
 		renderer?.load(planes, FOCUS);
 		// A new size can cross a width where the tokens change.
 		colors = readColors(document.body, COLORS) ?? colors;
@@ -353,9 +371,10 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		activity?.cancelFrame();
 		paintedUpTo = -1;
 		drawPlanes(planes.map(() => -1));
-		waves.length = 0;
-		runs.length = 0;
+		putOut();
 		growth = performance.now();
+		sparks = SPARKS.count;
+		sparkAt = 0;
 		wake();
 	};
 
@@ -413,6 +432,11 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		if (from >= 0) startWave(focus!, from, 220 + Math.random() * 160, 0.55);
 	};
 
+	const spark = () => {
+		if (Math.random() < RUN_SHARE) pulse();
+		else flicker();
+	};
+
 	const touch = (event: PointerEvent) => {
 		if (!lively() || event.button > 0 || !onOpenGround(event.target)) return;
 		const from = focus!.nearest(event.clientX, event.clientY + risen);
@@ -464,7 +488,6 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		});
 	};
 
-	let stopped = false;
 	let arrival = options.arriving === true;
 	try {
 		arrival ||= sessionStorage.getItem(GROWN_KEY) === null;
@@ -473,73 +496,28 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		// tolerant: no storage means no memory of a first visit, so it never grows in
 	}
 
-	// The threads fade in, then breathe very slowly. The compositor runs the
-	// fades, so they cost no drawing. A fade is not motion, so it runs for
-	// everyone. An arrival rises early and settles slowly, so the growth is
-	// not spent in the dark.
-	let rest = still.matches ? 1 : 0.82;
-	const depths = sheetLayers.map(({ canvas }) => canvas);
-	// The fades that hold each shown canvas where it is, and the timer that
-	// moves the breath once the threads are fully up.
-	let fades: Animation[] = [];
-	let breathBegan = 0;
-	let dimmed = false;
-	// The near plane breathes half a breath behind, so the depths move apart,
-	// and holds at rest until its breath begins. Each breath eases in and out.
-	const breathe = (began: number) => {
-		if (!lively() || dimmed || stopped) return;
-		breathBegan = began;
-		for (const canvas of depths) canvas.style.opacity = String(rest);
-		for (const fade of fades.slice(0, depths.length)) fade.cancel();
+	// The threads fade in, then breathe very slowly. A fade is not motion, so it
+	// runs for everyone.
+	const breathe = () => {
+		if (!lively()) return;
+		opacity.beginBreath(performance.now());
 		activity?.breathe();
 	};
-
-	// Each shown canvas fades from `from` to `level` of its full light.
-	const fadeTo = (from: readonly (number | string)[], level: number, timing: KeyframeAnimationOptions) => {
-		fades = shown.map((l, k) =>
-			l.canvas.animate([{ opacity: from[k] }, { opacity: (l === light ? 1 : rest) * level }], {
-				...timing,
-				fill: "forwards",
-			})
-		);
-		const mine = fades;
-		mine[0].finished.then(() => {
-			if (still.matches || stopped || dimmed || fades !== mine) return;
-			breathe(performance.now());
-		}, () => {
-			// tolerant: a cancelled fade leaves nothing to breathe
-		});
-	};
-	// Stop every fade and the breath, and say where each canvas stood.
-	const halt = () => {
-		const from = shown.map(({ canvas }) => getComputedStyle(canvas).opacity);
-		for (const a of fades) a.cancel();
+	const opacity = new Opacity(sheetLayers.map(({ canvas }) => canvas), near.canvas, light.canvas, breathe);
+	const fadeTo = (level: number, timing: KeyframeAnimationOptions) => {
 		activity?.cancelBreath();
-		return from;
+		opacity.fade(level, timing);
 	};
 	activity = new Activity({
 		ready: () => renderer !== null,
 		frame,
-		ambient: () => {
-			if (Math.random() < RUN_SHARE) pulse();
-			else flicker();
-		},
-		breath: (now) => {
-			depths.forEach((canvas) => {
-				const t = (now - breathBegan) / (BREATH_MS / 2) - (canvas === near.canvas ? 1 : 0);
-				if (t < 0) return;
-				const x = Math.floor(t) % 2 === 0 ? t % 1 : 1 - (t % 1);
-				canvas.style.opacity = String(rest + ((1 - rest) * (1 - Math.cos(Math.PI * x))) / 2);
-			});
-		},
+		ambient: spark,
+		breath: (now) => opacity.breath(now),
 		suspend: () => {
 			growth = null;
-			waves.length = 0;
-			runs.length = 0;
+			putOut();
 			mouse.at = -Infinity;
-			for (const fade of fades) fade.cancel();
-			rest = still.matches ? 1 : 0.82;
-			for (const l of shown) l.canvas.style.opacity = String((l === light ? 1 : rest) * (dimmed ? DIM : 1));
+			opacity.hold(activity?.away ? 0 : 1);
 			if (!document.hidden && renderer !== null) {
 				paint();
 				renderer.light(
@@ -551,43 +529,33 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 			}
 		},
 		// Each canvas eases to rest from where its breath or fade stood.
-		settle: () => fadeTo(halt(), dimmed ? DIM : 1, RETURNING),
+		settle: () => fadeTo(activity?.away ? 0 : 1, RETURNING),
 		resume: () => {
 			activity?.scheduleAmbient();
 			// A fade still running starts the breath itself when it ends.
-			if (fades[0]?.playState !== "running") breathe(performance.now());
+			if (!opacity.fading) breathe();
 		},
 	});
 	rebuild(arrival && activity.lively);
 	activity.scheduleAmbient(arrival ? GROW_MS + COOL_MS + 400 : 1200);
 
-	const arriving = {
-		duration: ARRIVE_MS,
-		easing: "cubic-bezier(.25, .5, .3, 1)",
-	};
-	fadeTo(
-		shown.map(() => 0),
-		1,
-		arrival ? arriving : RETURNING,
-	);
+	for (const { canvas } of shown) canvas.style.opacity = "0";
+	fadeTo(1, arrival ? ARRIVING : RETURNING);
 
-	const dim = () => {
-		if (dimmed || stopped) return;
-		dimmed = true;
-		activity?.setDimmed(true);
-		fadeTo(halt(), DIM, { duration: DIM_MS, easing: "cubic-bezier(.4, 0, .2, 1)" });
+	const fade = () => {
+		if (!activity?.setAway(true)) return;
+		sparks = 0;
+		fadeTo(0, LEAVING);
 	};
 
 	const regrow = () => {
-		if (!dimmed || stopped) return;
-		dimmed = false;
-		activity?.setDimmed(false);
-		const from = halt();
-		// Behind a dialog the ground brightens and the threads do not grow in.
-		const growing = lively();
+		if (!activity?.setAway(false)) return;
+		// Threads still fading brighten from where they are. Behind a dialog the
+		// ground brightens too, and the threads do not grow in.
+		const growing = lively() && !opacity.fading;
 		if (growing) replay();
-		fadeTo(from, 1, arriving);
-		activity?.scheduleAmbient(growing ? GROW_MS + COOL_MS + 400 : 1200);
+		fadeTo(1, ARRIVING);
+		activity.scheduleAmbient(growing ? GROW_MS + COOL_MS + 400 : 1200);
 	};
 
 	let resizing: ReturnType<typeof setTimeout> | undefined;
@@ -614,13 +582,12 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 
 	return {
 		pulse,
-		dim,
+		fade,
 		regrow,
 		stop() {
-			stopped = true;
 			release();
 			activity?.stop();
-			for (const a of fades) a.cancel();
+			opacity.stop();
 			clearTimeout(resizing);
 			themes.disconnect();
 			removeEventListener("resize", onResize);

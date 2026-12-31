@@ -47,7 +47,7 @@ export function roomNameOf(conv: Conv | undefined): string | null {
 /** The nick this reader goes by in the conversation at `convKey`, or "". */
 function readerIn(state: Readonly<State>, convKey: string): string {
 	const conv = state.convs.get(convKey);
-	return conv == null ? "" : state.dirs.get(conv.dir)?.nick ?? "";
+	return conv == null ? "" : state.dirs.get(conv.dir)?.saidNick ?? "";
 }
 
 /** The place of the line `poster` posted in the conversation `convKey`

@@ -22,7 +22,7 @@ import { type ConversationOpening, gaveUp } from "./rooms/openings.ts";
 import { commandGrants, type CommandPowers } from "../../commands/commands.ts";
 import { type DirId, liveRoomCounts } from "../../rooms/directory.ts";
 import { convCalled, directoryName, roomCalled } from "../../content/text.ts";
-import { roomBearer } from "../bearer.ts";
+import { roomBearer } from "../custody_reads.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
 import { heldNickname } from "../../rooms/join_nick.ts";
 import { dirAddress } from "../../page/page_bootstrap.ts";

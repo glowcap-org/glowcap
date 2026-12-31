@@ -40,6 +40,7 @@ import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
 import { titleOf } from "../../web/ui/live/transcript/title.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
+import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
@@ -213,7 +214,11 @@ function onPage(
 							h(
 								ManagedSessionProvider,
 								{ value: viewer },
-								h(ModalProvider, null, h(LivePlaceProvider, { value: place }, node)),
+								h(
+									ModalProvider,
+									null,
+									h(LivePlaceProvider, { value: place }, h(WritingProvider, { conv }, node)),
+								),
 							),
 						),
 					),

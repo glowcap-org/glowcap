@@ -149,7 +149,7 @@ export async function run(tab: Page): Promise<void> {
 		.catch(() => fail("the person card opened from the foot did not close"));
 
 	await namedRoomRow(tab, "lobby").locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 10_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 10_000 })
 		.catch(() => fail("returning from the directory did not put a room back"));
 
 	// The same two questions once the reader is somewhere else. Before this the pip

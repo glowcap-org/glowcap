@@ -92,7 +92,7 @@ export interface DirView {
  * it is overdue, everywhere at the same moment. Whatever a press depends on
  * reads `session`, which changes at once, and so does the directory's own
  * card. */
-export function saidSession(dir: DirView | undefined): SessionPhase {
+export function saidSession(dir: DirView | null | undefined): SessionPhase {
 	return dir == null ? "disconnected" : dir.overdue ? dir.session : "connected";
 }
 

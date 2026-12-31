@@ -172,8 +172,8 @@ const fixture = {
 		Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
 		document.dispatchEvent(new Event("visibilitychange"));
 	},
-	dim() {
-		ground?.dim();
+	fade() {
+		ground?.fade();
 	},
 	regrow() {
 		ground?.regrow();

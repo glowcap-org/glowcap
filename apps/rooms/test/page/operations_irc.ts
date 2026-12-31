@@ -211,14 +211,14 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await tab.waitForFunction(
 		() => {
 			const input = document.querySelector<HTMLTextAreaElement>("#line");
-			return input?.disabled === true &&
+			return input?.matches("[data-sendable] #line") === false &&
 				document.getElementById("composerAvailability")?.textContent?.includes("parted");
 		},
 		undefined,
 		{ timeout: 10_000 },
 	).catch(async () => {
 		const composer = await tab.locator("#line").evaluate((input: HTMLTextAreaElement) => ({
-			disabled: input.disabled,
+			sendable: input.matches("[data-sendable] #line"),
 			value: input.value,
 		}));
 		const availability = (await tab.locator("#composerAvailability").textContent()) ?? "";
@@ -301,7 +301,7 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 async function saysUnlinked(tab: Page, otherwise: string): Promise<void> {
 	await tab.waitForFunction(
 		(said) =>
-			document.querySelector<HTMLTextAreaElement>("#line")?.disabled === true &&
+			document.querySelector<HTMLTextAreaElement>("#line")?.matches("[data-sendable] #line") === false &&
 			document.getElementById("composerAvailability")?.textContent?.includes(said),
 		cannotSendOffBridge("IRC"),
 	).catch(() => fail(otherwise));
@@ -378,7 +378,9 @@ async function linksAndStops(tab: Page): Promise<void> {
 		document.querySelector("#convcardBridgePanel form")?.getAttribute("aria-busy") === "false"
 	).catch(() => fail("a link IRC answered was not shown as made"));
 	await tab.click("#convcardClose");
-	await tab.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#line")?.disabled === false)
+	await tab.waitForFunction(() =>
+		document.querySelector<HTMLTextAreaElement>("#line")?.matches("[data-sendable] #line") === true
+	)
 		.catch(() => fail("a member on IRC was not offered the message box"));
 	const own = tab.locator('#members li[data-network="rooms-linked"]');
 	const said = (await own.textContent({ timeout: 10_000 })) ?? "";

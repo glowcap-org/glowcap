@@ -54,8 +54,8 @@ export interface RoomsServerView {
 	readonly base: string;
 	/** Whether this device chose it, else the page came from it. */
 	readonly chosen: boolean;
-	/** The directory it hosts, which a blank address names. It is read when the
-	 * page opens and again when the server is first reached. */
+	/** The directory it hosts, which a blank address names, as `readServedDirectory`
+	 * last read it. */
 	readonly directory: string | null;
 	/** What the server last said to this page, or why it said nothing. Missing
 	 * until a read has ended. */

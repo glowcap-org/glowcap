@@ -6,8 +6,7 @@ import { managedSessionText as managedText } from "../../../lib/text/managed_ses
 import { type Answer, useAnswer } from "../behavior/answer.ts";
 import type { DmConv, RoomConv } from "./conversation.ts";
 import { useRoomsProjection } from "../hooks.ts";
-import { archiveShareBearer, roomBearer, type RoomBearerKind } from "../session/bearer.ts";
-import { directRoute } from "../session/direct_route.ts";
+import { archiveShareBearer, directRoute, roomBearer, type RoomBearerKind } from "../session/custody_reads.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { conversationById } from "../session/managed/conversation_lookup.ts";
 import { noteTrouble } from "../store.ts";

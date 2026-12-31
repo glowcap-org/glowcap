@@ -10,7 +10,7 @@ import { useChangeGroup, useCommitments, useCommitSettling } from "../behavior/c
 import { useSayLate } from "../behavior/late_refusal.ts";
 import { Submodal } from "../controls/Submodal.tsx";
 import { Said } from "../controls/Said.tsx";
-import { workspaceDeleteRefused } from "../../../lib/text/controls.ts";
+import { workspaceDeleteRefused } from "../../../lib/text/session_settings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";

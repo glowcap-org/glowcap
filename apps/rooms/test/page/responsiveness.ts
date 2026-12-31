@@ -207,7 +207,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 			await page.fill("#nick", nick);
 			await page.fill("#room", "responsiveness");
 			await page.click("#joinBtn");
-			await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+			await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 		}
 		// Opening an existing direct conversation must also remain quiet. Do this
 		// before the tracked room posts: selecting a different log may remount it.
@@ -233,7 +233,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		hold = false;
 		for (const send of buffered.splice(0)) send();
 		await alice.locator("#roomList .room-open").filter({ hasText: "responsiveness" }).click();
-		await alice.waitForSelector("#line:not([disabled])");
+		await alice.waitForSelector("[data-sendable] #line");
 		await alice.click("#newRoomBtn");
 		await alice.fill("#newRoomInput", "cancel-sidebar-join");
 		hold = true;
@@ -333,7 +333,7 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 		await alice.waitForSelector("#settingsTitle", { state: "hidden", timeout: 5_000 })
 			.catch(() => fail("settings stayed open after Escape"));
 		await alice.reload();
-		await alice.waitForSelector("#line:not([disabled])");
+		await alice.waitForSelector("[data-sendable] #line");
 		if (await alice.locator("#roomList .rname-text").filter({ hasText: /^cancel-/ }).count()) {
 			fail("reloading restored a cancelled room from retained membership");
 		}

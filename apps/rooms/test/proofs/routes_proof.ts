@@ -123,7 +123,7 @@ try {
 	).catch(() => fail("a cold room link did not arrive with that room named"));
 	await tab.fill("#nick", "ada");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("the room named by the link never opened"));
 	if (await addressOf(tab) !== `/room/${FIRST}`) {
 		fail(`joining moved the address to ${await addressOf(tab)}`);
@@ -529,7 +529,7 @@ try {
 	await holder.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
 	await holder.fill("#nick", "bob");
 	await holder.click("#joinBtn");
-	await holder.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await holder.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("the nickname holder did not enter its room"));
 	await holder.locator('#members li:has-text("bob")').waitFor({ timeout: 30_000 })
 		.catch(() => fail("the nickname holder's room did not grant bob"));
@@ -570,7 +570,7 @@ try {
 		fail("taking an available nickname suggestion did not enable Join");
 	}
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("the explicitly chosen nickname suggestion did not join"));
 	await tab.locator('#members li:has-text("bob-2")').waitFor({ timeout: 30_000 })
 		.catch(() => fail("the room did not grant the nickname the reader explicitly chose"));
@@ -618,7 +618,7 @@ try {
 	await watcher.locator("#roomReconnect:enabled").click();
 	await watcher.fill("#nameAskNick", "cy");
 	await watcher.click("#nameAskTake");
-	await watcher.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await watcher.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("a watcher who chose a name did not join the room"));
 	await watcher.locator('#members li:has-text("cy")').waitFor({ timeout: 30_000 })
 		.catch(() => fail("a watcher who joined is not on the roster"));

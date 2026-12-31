@@ -20,7 +20,7 @@ export async function proveRoomDepartures(tab: Page, room: string): Promise<void
 		await tab.waitForFunction(
 			(room) =>
 				document.getElementById("roomName")?.textContent?.trim() === room &&
-				(document.getElementById("line") as HTMLTextAreaElement | null)?.disabled === false,
+				document.getElementById("line")?.matches("[data-sendable] #line") === true,
 			room,
 			{ timeout: 15_000 },
 		).catch(async () => fail(`${leave} leave prevented rejoin: ${await tab.locator("body").innerText()}`));

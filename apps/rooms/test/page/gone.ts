@@ -80,7 +80,7 @@ export async function run(
 	// by typing into a dead page, which the composer already refuses, but by
 	// having said something a moment before the ground moved.
 	await namedRoomRow(tab, "elsewhere").locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the room on the second server would not take a line before that server went"));
 	// And a file posted into it while it was up. A file reference is only good on
 	// the connection it arrived over, so this one is about to become unfetchable
@@ -376,8 +376,7 @@ export async function run(
 		const line = document.getElementById("line") as HTMLTextAreaElement | null;
 		const availability = document.getElementById("composerAvailability");
 		return line === null ? null : {
-			disabled: line.disabled,
-			said: line.placeholder,
+			sendable: line.matches("[data-sendable] #line"),
 			detail: availability?.textContent?.trim() ?? "",
 			// What the rail and the header actually hold, so a wrong answer names
 			// the state it was taken in rather than leaving it to be guessed at.
@@ -389,21 +388,11 @@ export async function run(
 		};
 	});
 	if (refusing === null) fail("the conversation on a directory that went away drew no composer at all");
-	else if (!refusing.disabled) {
+	else if (refusing.sendable) {
 		fail("the composer stayed usable on a directory that had gone away");
-	} else if (refusing.said !== "") {
-		// A field that cannot be sent from does not invite a message, and does not
-		// carry the reason either: whatever the reader had already typed covers a
-		// placeholder, and the reason has to be readable then. It goes on the row
-		// under the field, once.
-		fail(
-			`a disabled composer still put ${JSON.stringify(refusing.said)} in the field, with ` +
-				`${JSON.stringify(refusing.open)} open and the ` +
-				`rail holding ${JSON.stringify(refusing.rows)}`,
-		);
 	} else if (refusing.detail === "") {
 		fail(
-			`a disabled composer said nothing about what the directory is doing, with ` +
+			`a closed composer said nothing about what the directory is doing, with ` +
 				`${JSON.stringify(refusing.open)} open and the ` +
 				`rail holding ${JSON.stringify(refusing.rows)}`,
 		);

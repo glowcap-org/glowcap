@@ -538,7 +538,7 @@ try {
 	await tab2.fill("#room", ROOM);
 	await tab2.click("#joinBtn");
 	await tab2.waitForSelector(`.room-open:has-text("${ROOM}")`, { state: "visible", timeout: 30_000 });
-	await tab2.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+	await tab2.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 	await settles(
 		picture,
 		"the receiving member rejoined through its retained directory connection",

@@ -5,6 +5,11 @@ import type { RoomsErrorCode } from "../error_codes.ts";
 import type { FailureWords } from "./failure.ts";
 import { workspaceDeletionUnfinished } from "./session.ts";
 
+/** Said on session setup when this browser's saved session can't be read, over
+ * the option to start a separate workspace. */
+export const sessionUnreadableSay =
+	"This version of Rooms can’t read this saved workspace. You can set up a separate workspace and keep the original on this device.";
+
 /** Under a saved workspace this tab has open. */
 export const workspaceOpenHere = "Open in this tab.";
 /** A Store lock is held during startup, use, and removal. */

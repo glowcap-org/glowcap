@@ -121,10 +121,10 @@ export async function invitedRoomOnCard(ada: Page, bo: Page, label: string): Pro
 	// A reload ends every live reference the page held. The saved link seats
 	// bo in the room again: ada hears him there, and he still hears her.
 	await bo.reload();
-	await bo.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await bo.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("bo's reloaded page never re-entered a room"));
 	await openRailRoom(bo, label, true);
-	await bo.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await bo.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("bo's reloaded page did not re-enter the room he was invited to"));
 	const back = "back after the reload";
 	await say(bo, back);

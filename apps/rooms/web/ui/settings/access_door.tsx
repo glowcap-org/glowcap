@@ -1,7 +1,7 @@
 // The cards opened on a held access: managing it, or sharing from it. The
 // Session tab's Share and the access list open them the same way.
 import { useEffect, useEffectEvent, useState } from "react";
-import { serverNeedLink } from "../../../lib/text/session.ts";
+import { serverNeedLink } from "../../../lib/text/settings_panels.ts";
 import { useServerGate } from "../hooks.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { cardSubject } from "../session/managed/access/access_card.ts";

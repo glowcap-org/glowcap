@@ -144,7 +144,8 @@ export function dirConnection(
 	const route = ROUTE_SAID.get(transport);
 	return {
 		said: PHASE_SAID[session],
-		why: statusText !== "" && statusText !== phaseWord(session) ? statusText : "",
+		// A drop too short to say leaves its reason unsaid too.
+		why: session !== "connected" && statusText !== phaseWord(session) ? statusText : "",
 		route: session !== "connected" || route === undefined
 			? ""
 			: local && !BROWSER_OWN_DOORS.has(transport)

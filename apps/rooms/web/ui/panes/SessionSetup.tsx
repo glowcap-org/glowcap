@@ -21,7 +21,7 @@ import { Said } from "../controls/Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
 import { actionRefusal } from "../behavior/async_action.ts";
 import { linkNeedsServer } from "../application.ts";
-import { separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
+import { separateWorkspace, sessionUnreadableSay } from "../../../lib/text/saved_workspaces.ts";
 import {
 	sessionAdvanced,
 	sessionChangeLabel,
@@ -42,12 +42,12 @@ import {
 	sessionSignInHint,
 	sessionSignInState,
 	sessionSignInTitle,
-	sessionUnreadableSay,
 } from "../../../lib/text/session.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { refusalText, sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
+import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
 import { Input } from "../controls/Input.tsx";
 
 export interface SavedWorkspaceControls {
@@ -82,6 +82,17 @@ export function SessionSetup(
 	const [error, setError] = useState(initialError);
 	const [confirmDelete, setConfirmDelete] = useState(false);
 	const running = useRef<SetupAct | null>(null);
+	/** Take the card for `act`. False while another act has it. */
+	const begin = (act: SetupAct) => {
+		if (running.current != null) return false;
+		running.current = act;
+		setBusy(act);
+		return true;
+	};
+	const end = () => {
+		running.current = null;
+		setBusy(null);
+	};
 	// The server the opening session takes: the kept choice at load, and the
 	// one saved here after.
 	const [server, setServer] = useState(() => browser.server());
@@ -108,15 +119,12 @@ export function SessionSetup(
 		}
 	};
 	const useLocal = async () => {
-		if (running.current != null || openingBlocked) return;
-		running.current = "local";
+		if (openingBlocked || !begin("local")) return;
 		setError("");
-		setBusy("local");
 		try {
 			setError(await actionRefusal(() => browser.useLocalRoomsSession()));
 		} finally {
-			setBusy(null);
-			running.current = null;
+			end();
 		}
 	};
 	const attach = async () => {
@@ -134,13 +142,11 @@ export function SessionSetup(
 			if (attachButton.current != null) openModalFrom(attachButton.current, () => setChoosing("attach"));
 			return;
 		}
-		running.current = "attach";
-		setBusy("attach");
+		begin("attach");
 		try {
 			setAttachError(await actionRefusal(() => browser.attachRoomsSession(link)));
 		} finally {
-			running.current = null;
-			setBusy(null);
+			end();
 		}
 	};
 	// A session that has opened keeps its server, so a choice made after a
@@ -159,17 +165,14 @@ export function SessionSetup(
 		if (then === "attach") void attach();
 	};
 	const deleteBrowserData = async () => {
-		if (running.current !== null) return;
-		running.current = "delete";
+		if (!begin("delete")) return;
 		setError("");
-		setBusy("delete");
 		try {
 			const why = await actionRefusal(() => browser.deleteBrowserData());
 			setError(why);
 			if (why !== "") setConfirmDelete(false);
 		} finally {
-			running.current = null;
-			setBusy(null);
+			end();
 		}
 	};
 	return (
@@ -193,16 +196,9 @@ export function SessionSetup(
 					{renderSavedWorkspaces?.({
 						disabled: busy != null,
 						primary: link === "",
-						beginDelete: () => {
-							if (running.current != null) return false;
-							running.current = "workspace-delete";
-							setBusy("workspace-delete");
-							return true;
-						},
+						beginDelete: () => begin("workspace-delete"),
 						finishDelete: () => {
-							if (running.current !== "workspace-delete") return;
-							running.current = null;
-							setBusy(null);
+							if (running.current === "workspace-delete") end();
 						},
 						onWorkspaceState: setWorkspaceState,
 						openSeparate,

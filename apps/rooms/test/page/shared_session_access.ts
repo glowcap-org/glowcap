@@ -90,7 +90,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.fill("#sessionSetupCapability", link);
 		await Promise.all([observer.waitForNavigation(), observer.click("#sessionAttach")]);
 		// The box with nothing typed in it folds away while it is closed.
-		await observer.waitForSelector("#line[disabled]", { state: "attached" });
+		await observer.waitForSelector("form:not([data-sendable]) #line", { state: "attached" });
 		await observer.locator("#roomList").getByText("mirror-one", { exact: true }).waitFor();
 		await access.locator("li.entry").filter({ hasText: "Page observer" }).getByRole("button", {
 			name: text.manage,
@@ -210,7 +210,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.locator("#roomList").getByText("mirror-one", { exact: true }).click();
 		await editor.getByRole("radio", { name: /^Collaborator/ }).check();
 		await editor.getByRole("button", { name: text.savePermissions, exact: true }).click();
-		await observer.waitForSelector("#line:not([disabled])");
+		await observer.waitForSelector("[data-sendable] #line");
 		await observer.fill("#line", "Collaborator draft");
 		await owner.waitForFunction(() =>
 			(document.querySelector("#line") as HTMLTextAreaElement)?.value === "Collaborator draft"
@@ -261,7 +261,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await editor.getByRole("radio", { name: /^Observer/ }).check();
 		await editor.getByRole("radio", { name: /^None/ }).check();
 		await editor.getByRole("button", { name: text.savePermissions, exact: true }).click();
-		await observer.waitForSelector("#line[disabled]", { state: "attached" });
+		await observer.waitForSelector("form:not([data-sendable]) #line", { state: "attached" });
 		await editor.getByRole("switch", { name: text.activeLabel, exact: true }).click();
 		await observer.locator(".session-paused-notice").waitFor().catch(async () =>
 			fail(
@@ -330,7 +330,8 @@ async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 		await join?.();
 		await visitor.waitForFunction((room) => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
-			return document.querySelector("#roomName")?.textContent === room && line != null && !line.disabled;
+			return document.querySelector("#roomName")?.textContent === room && line != null &&
+				line.matches("[data-sendable] #line");
 		}, room);
 	}
 	async function leave() {
@@ -353,7 +354,7 @@ async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 	if (screenshot != null) await visitor.screenshot({ path: screenshot, fullPage: true });
 	await leave();
 	await namedRoomRow(visitor, "mirror-one").click();
-	await visitor.waitForSelector("#line:not([disabled])");
+	await visitor.waitForSelector("[data-sendable] #line");
 }
 
 /** Open the hold card from Session access, hold `control` there, and wait for it to close. */

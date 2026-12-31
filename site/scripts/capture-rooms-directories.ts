@@ -107,7 +107,7 @@ async function joinHome(page: Page, room: string, nick: string): Promise<void> {
 	await reachDirectoryOnCard(page);
 	await page.fill("#room", room);
 	await page.click("#joinBtn");
-	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 }
 
 /** From inside a room, open another directory's room beside it, on film:
@@ -144,7 +144,7 @@ async function visitOnFilm(
 	await typeInto("#room", dir.name);
 	await glideClick(page, page.locator("#joinBtn"));
 	await page.locator("#roomName", { hasText: dir.name }).waitFor({ timeout: 60_000 });
-	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 }
 
 /** Bring a conversation in the rail forward by its name. */
@@ -346,7 +346,7 @@ try {
 		await phone.locator("#dmList li .rname", { hasText: new RegExp(`^${zines.member}$`) }).click();
 	}
 	await phone.locator("#roomName", { hasText: zines.member }).waitFor({ timeout: 30_000 });
-	await phone.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await phone.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	await phone.fill("#line", fromPhone);
 	await phone.click("#sendBtn");
 	await oskar.locator(".bubble", { hasText: plainRun(fromPhone) }).last().waitFor({ timeout: 30_000 });

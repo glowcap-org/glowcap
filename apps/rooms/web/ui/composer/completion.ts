@@ -50,7 +50,7 @@ export function useComposerCompletion(
 			conv,
 			draft,
 			dir?.dmablePeers.keys() ?? [],
-			dir?.nick ?? "",
+			dir?.saidNick ?? "",
 			members,
 			rooms,
 			agentCommands,

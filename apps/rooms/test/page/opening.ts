@@ -532,7 +532,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	await proveConversationArrival(tab, () => tab.press("#newRoomInput", "Enter"));
 
 	// The composer's line input becomes usable once we are in the room.
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	const sendHint = await tab.evaluate(() => {
 		const line = document.getElementById("line");
 		return line instanceof HTMLTextAreaElement ? line.enterKeyHint : "";
@@ -580,7 +580,7 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	await tab.keyboard.press("Escape");
 	await tab.waitForSelector("#dircardTitle", { state: "detached", timeout: 10_000 });
 	await namedRoomRow(tab, "lobby").locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])").catch(() =>
+	await tab.waitForSelector("[data-sendable] #line").catch(() =>
 		fail("returning from the directory did not put the room back")
 	);
 }

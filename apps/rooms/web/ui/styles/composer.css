@@ -218,9 +218,9 @@
 	transition: border-color var(--motion-state) ease, background-color var(--motion-state) ease, box-shadow
 		var(--motion-state) ease;
 }
-/* A field nobody can type in. Resting on the column is how this card says a
-   message can be written here, so when one cannot be it stops resting: flat
-   paper, a softer edge, and a pointer that says so. It stays where it is,
+/* A message that cannot go. Resting on the column is how this card says one can
+   be sent from here, so when none can it stops resting: flat paper and a softer
+   edge. A field with words in it still takes them. It stays where it is,
    because it holds the reason and because a band that vanished would move the
    whole conversation up and back down again as access came and went.
 
@@ -228,11 +228,10 @@
    way is not open here: the buttons inside this
    card can be refused controls that already carry the fade, and a second one on
    their container multiplies through them into near invisibility. */
-.composer form:has(textarea:disabled) {
+.composer form:not([data-sendable]) {
 	border-color: color-mix(in srgb, var(--rule) 60%, transparent);
 	background: color-mix(in srgb, var(--paper-raised) 55%, var(--paper));
 	box-shadow: none;
-	cursor: not-allowed;
 }
 .composer-input {
 	display: grid;

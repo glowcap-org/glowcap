@@ -9,7 +9,7 @@ import { openDir, setDmable } from "../../web/ui/store/dirs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { headedToWrite, mayWrite, writingPhase } from "../../web/ui/store/writing.ts";
 import { ensureRoom, patchDir, setRoomMembership } from "../../web/ui/store.ts";
-import { writingLook } from "../../web/ui/panes/writing.ts";
+import { writingLook } from "../../web/ui/panes/writing.tsx";
 
 const home = dirId("127.0.0.1:1");
 const peer = registrationId(7);

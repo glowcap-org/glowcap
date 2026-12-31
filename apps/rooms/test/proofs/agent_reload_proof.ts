@@ -87,7 +87,7 @@ try {
 	await reachDirectoryOnCard(asker);
 	await fillSettled(asker, "#room", "carrier-warmup");
 	await asker.click("#joinBtn");
-	await asker.locator("#line:not([disabled])").waitFor({ timeout: 60_000 });
+	await asker.locator("[data-sendable] #line").waitFor({ timeout: 60_000 });
 	if (warmDials[0] !== "iroh" || warmDials.includes("noise-relay")) {
 		throw new Error("the warm-session fixture did not establish explicit forwarded iroh: " + warmDials.join(", "));
 	}
@@ -100,7 +100,8 @@ try {
 	await asker.waitForFunction(
 		(room) => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
-			return document.getElementById("roomName")?.textContent?.trim() === room && line != null && !line.disabled;
+			return document.getElementById("roomName")?.textContent?.trim() === room && line != null &&
+				line.matches("[data-sendable] #line");
 		},
 		room,
 		{ timeout: 60_000 },
@@ -118,7 +119,7 @@ try {
 	await reachDirectoryOnCard(bare);
 	await fillSettled(bare, "#room", room);
 	await bare.click("#joinBtn");
-	await bare.locator("#line:not([disabled])").waitFor({ timeout: 60_000 });
+	await bare.locator("[data-sendable] #line").waitFor({ timeout: 60_000 });
 	if (bareDials[0] !== "noise-relay" || bareDials.includes("iroh")) {
 		throw new Error("the cold pasted directory did not use Noise first: " + bareDials.join(", "));
 	}
@@ -189,7 +190,7 @@ try {
 		// Hold retries until the selected room connection is observably gone.
 		// Require the room to notice its lost directory as well as the socket
 		// closure, so an unrelated idle wire cannot satisfy the outage.
-		await asker.locator("#line[disabled]").waitFor({ state: "attached", timeout: 30_000 });
+		await asker.locator("form:not([data-sendable]) #line").waitFor({ state: "attached", timeout: 30_000 });
 		await asker.waitForFunction(
 			() =>
 				[...document.querySelectorAll("#roomList li")].some((row) =>
@@ -201,7 +202,7 @@ try {
 	} finally {
 		wire.restore();
 	}
-	await asker.locator("#line:not([disabled])").waitFor({ timeout: 90_000 });
+	await asker.locator("[data-sendable] #line").waitFor({ timeout: 90_000 });
 	if (!await keptItself(asker)) throw new Error("the browser reloaded instead of recovering its connection");
 	if (warmDials.slice(beforeCut).includes("iroh")) throw new Error("the browser fell back to forwarded iroh");
 	await mine(asker, bot).click();
@@ -226,7 +227,7 @@ try {
 	await fillSettled(watcher, "#joinAddressField", shared);
 	await fillSettled(watcher, "#nick", "watcher");
 	await watcher.click("#joinBtn");
-	await watcher.locator("#line:not([disabled])").waitFor({ timeout: 60_000 });
+	await watcher.locator("[data-sendable] #line").waitFor({ timeout: 60_000 });
 	await watcher.locator(`#members li:has-text("${bot}")`).waitFor();
 	if (dials[0] !== "noise-relay" || dials.includes("iroh")) {
 		throw new Error(

@@ -43,7 +43,7 @@ const TRAP: CommandPowers = new Proxy({}, {
 }) as CommandPowers;
 
 const NO_GRANTS: ReadonlySet<string> = new Set();
-const ROOM = { type: "room", lineBytes: 8192, grants: NO_GRANTS } as Conv;
+const ROOM = { type: "room", lineBytes: 8192, grants: NO_GRANTS, membership: { state: "joined" } } as Conv;
 
 function draft(text: string, files: readonly File[] = []): ComposerDraft {
 	return { text, files, previews: [] };

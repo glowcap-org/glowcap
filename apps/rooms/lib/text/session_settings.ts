@@ -10,6 +10,8 @@ import { couldnt } from "./controls.ts";
 import { accessAnswers } from "./access_answers.ts";
 import { sessionSettingsLocation } from "./session_places.ts";
 
+export const workspaceDeleteRefused = (why: string): string => couldnt("delete that saved workspace", why);
+
 /** Message history: whether it is kept, and where. */
 export const historyKeepLabel = "Keep message history";
 export const historyOffSession =

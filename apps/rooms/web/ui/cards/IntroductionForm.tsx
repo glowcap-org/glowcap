@@ -9,9 +9,8 @@ import {
 	type ProfileKind,
 	ProfileKindSchema,
 } from "../../../lib/room/presence.ts";
-import { profileRefused } from "../../../lib/text/controls.ts";
 import { memberProfileLabels } from "../../../lib/text/conversation.ts";
-import { memberProfileText } from "../../../lib/text/member_card.ts";
+import { memberProfileText, profileRefused } from "../../../lib/text/member_card.ts";
 import { Button } from "../controls/Button.tsx";
 import { useChangeGroup } from "../behavior/commitment.tsx";
 import { Field } from "../controls/Field.tsx";

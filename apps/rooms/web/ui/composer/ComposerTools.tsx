@@ -6,8 +6,8 @@ import { ComposerScope } from "./pops.tsx";
 
 /** The compose controls beside the send action. The conversation says which
  * tools are available, and this row presents them as they take their place.
- * A field that takes no words has no use for them, so the row says why it is
- * closed instead (`panes/Composer.tsx`). `children` stay either way. */
+ * When nothing can be sent, the row says why in their place
+ * (`panes/Composer.tsx`). `children` stay either way. */
 export function ComposerTools({ enabled, mobile, emojiOpen, onAttach, onToggleEmoji, onFormatting, children }: {
 	enabled: boolean;
 	mobile: boolean;

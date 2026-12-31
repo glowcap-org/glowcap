@@ -82,7 +82,7 @@ async function joinHostedReader(
 	await reader.fill("#sessionSetupCapability", link);
 	await Promise.all([reader.waitForNavigation(), reader.click("#sessionAttach")]);
 	await namedRoomRow(reader, room).click();
-	await reader.locator("#line:not([disabled])").waitFor();
+	await reader.locator("[data-sendable] #line").waitFor();
 	await reader.click("#settingsBtn");
 	await reader.click("#sessionTab");
 	await reader.locator('#keepHistoryToggle[aria-checked="true"]').click();

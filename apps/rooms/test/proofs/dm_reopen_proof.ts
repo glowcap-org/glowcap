@@ -219,7 +219,7 @@ async function joinAs(
 	await tab.fill("#nick", nick);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () => {
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () => {
 		const status = await tab.textContent("#status").catch(() => "?");
 		fail(`${nick} never joined; status="${status}"`);
 	});
@@ -409,12 +409,14 @@ try {
 		await opener.waitForSelector("#opsNotFound", { timeout: 20_000 });
 		await opener.locator("#dmList .dm-open").last().click();
 		await opener.waitForSelector("#dmReconnect", { timeout: 20_000 });
-		if (!await opener.locator("#line").isDisabled()) fail("a cold direct route presented a sendable composer");
+		if (!await opener.locator("form:not([data-sendable]) #line").count()) {
+			fail("a cold direct route presented a sendable composer");
+		}
 		if (await opener.inputValue("#line") !== `${mode.name}: saved reload draft`) {
 			fail("reload lost the direct draft");
 		}
 		await opener.click("#dmReconnect");
-		await opener.waitForSelector("#line:not([disabled])", { timeout: 20_000 });
+		await opener.waitForSelector("[data-sendable] #line", { timeout: 20_000 });
 		if (await opener.locator("#dmList .dm-open").count() !== rows) {
 			fail("reconnect duplicated the saved conversation");
 		}
@@ -435,7 +437,7 @@ try {
 		await other.locator(`#dmList li:not(.closed) .dm-open:has(.rname:text-is("${mode.first}"))`).click({
 			timeout: 20_000,
 		});
-		await other.waitForSelector("#line:not([disabled])", { timeout: 20_000 });
+		await other.waitForSelector("[data-sendable] #line", { timeout: 20_000 });
 		await sees(other, `${mode.name}: after reload`, mode.second);
 		await other.waitForSelector('.attach-file:has(.name:text-is("reconnect-file.txt"))', { timeout: 20_000 });
 		if (await other.locator(`.bubble:has-text("${mode.name}: first line")`).count() !== 0) {

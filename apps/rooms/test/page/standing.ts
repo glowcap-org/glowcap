@@ -191,7 +191,7 @@ export async function run(
 		// about the directory the reader is in and the section above left them
 		// somewhere else.
 		await tab.locator('#roomList li:has-text("lobby") .room-open').first().click();
-		await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+		await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 		// Waited for in the whole log rather than read off the last line: a room
 		// with people in it is saying things of its own, and the newest line when
 		// an answer arrives is not always the answer.
@@ -257,7 +257,7 @@ export async function run(
 			await finger.fill("#nick", "touchy");
 			await finger.fill("#room", "lobby");
 			await finger.click("#joinBtn");
-			await finger.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+			await finger.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 			await finger.click("#roomsRailToggle");
 			await finger.waitForSelector("#roomList li", { timeout: 10_000 })
 				.catch(() => fail("the rooms list never opened under a finger"));
@@ -319,7 +319,7 @@ export async function run(
 				await fillSettled(finger, "#nick", "roamer");
 				await finger.click("#joinBtn");
 			}
-			await finger.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+			await finger.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 				.catch(() => fail("the tab under a finger could not reach a room on the second directory"));
 			await finger.click("#roomsRailToggle");
 			await finger.waitForSelector("#roomList li .rwhere", { timeout: 20_000 })
@@ -373,7 +373,7 @@ export async function run(
 		// than assumed.
 		await second.fill("#room", "lobby");
 		await second.click("#joinBtn");
-		await second.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+		await second.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 			.catch(() => fail("the second peer could not walk back into the room"));
 		await second.waitForFunction(
 			() =>

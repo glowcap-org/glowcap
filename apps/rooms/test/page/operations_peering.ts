@@ -22,7 +22,7 @@ async function joinForeignRoom(tab: Page, foreignLocator: string): Promise<void>
 		.catch(() => fail("the rail offered no way to reach a room on another server"));
 	await tab.fill("#joinAddressField", foreignLocator);
 	if (await reachDirectoryOnCard(tab, "annex") === "question") await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("the second directory's room did not open for the peering scene"));
 }
 
@@ -77,7 +77,7 @@ async function openListing(tab: Page): Promise<void> {
 async function sayIn(tab: Page, name: string, text: string): Promise<void> {
 	await namedRoomRow(tab, name, true).waitFor({ timeout: 15_000 })
 		.catch(() => fail(`${name} did not open`));
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail(`${name} opened without a seat`));
 	await tab.fill("#line", text);
 	await tab.press("#line", "Enter");

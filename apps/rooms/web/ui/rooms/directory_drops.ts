@@ -14,9 +14,11 @@ import type { PageProjection } from "../store/projection.ts";
  * reader's name again before the page stops saying it. Returns the
  * unsubscribe. */
 export function watchDrops(projection: PageProjection, later = clock.later): () => void {
-	const waits = new Map<DirId, () => void>();
+	/** What each wait is for: a drop to end, or a connected directory to grant
+	 * the name. */
+	const waits = new Map<DirId, { readonly connected: boolean; readonly cancel: () => void }>();
 	const settle = (id: DirId) => {
-		waits.get(id)?.();
+		waits.get(id)?.cancel();
 		waits.delete(id);
 	};
 	const look = () => {
@@ -24,13 +26,14 @@ export function watchDrops(projection: PageProjection, later = clock.later): () 
 		for (const id of waits.keys()) if (!dirs.has(id)) settle(id);
 		for (const [id, dir] of dirs) {
 			const connected = dir.session === "connected";
+			if (waits.has(id) && waits.get(id)?.connected !== connected) settle(id);
 			if (connected && dir.saidNick === dir.nick) settle(id);
 			else if (!dir.overdue && !waits.has(id)) {
-				waits.set(
-					id,
-					later(() => {
+				waits.set(id, {
+					connected,
+					cancel: later(() => {
 						waits.delete(id);
-						if (projection.get().dirs.get(id)?.session === "connected") {
+						if (connected) {
 							patchDir(projection, id, { saidNick: "" });
 							return;
 						}
@@ -40,7 +43,7 @@ export function watchDrops(projection: PageProjection, later = clock.later): () 
 						);
 						forgetRosters(projection, out.map((conv) => conv.key));
 					}, PRESENTATION.connection),
-				);
+				});
 			}
 		}
 	};

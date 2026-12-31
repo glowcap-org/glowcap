@@ -209,10 +209,10 @@ export function refusalBesideCountdown(err: unknown): string {
 }
 
 /** An unexplained failure while the Rooms server this browser connects through
- * turns it away. That server is the cause a person can do something about,
- * and Settings, under Connection, is where. */
+ * turns it away or doesn't answer. That server is the cause a person can do
+ * something about, and Settings, under Connection, is where. */
 export const relayUnreachable = (host: string, detail: string) =>
-	`Rooms couldn’t reach the Rooms server at ${host}, which this browser connects through. Rooms keeps trying. To use another server, open Settings, under Connection. (${detail})`;
+	`Rooms couldn’t connect through the Rooms server at ${host}. Rooms keeps trying. Settings, under Connection, says what’s wrong and lets you use another server. (${detail})`;
 
 /** This browser stands between a public page and a server on the person's own
  * computer or network, asking once or refusing until they allow it. */
@@ -287,20 +287,4 @@ export function transportBreak(error: unknown): string | null {
  * session's own among them, so it is false even when it carries that code. */
 export function connectionLost(error: unknown): boolean {
 	return roomsErrorIn(error)?.code === SESSION_UNREACHABLE && structuredFailure(error)?.status == null;
-}
-
-/** What a session capability has to look like before it is worth trying.
- *
- * The establishment screen and the Settings attach card both ask this first.
- * It catches the two mistakes readers make, and neither is worth a round trip
- * to the peer. The parser's own answer is `UriParseError`, which does not say
- * which of a reader's several ocapn:// strings to use. */
-export function sessionCapabilityRefusal(capability: string): string {
-	if (capability === "") return "";
-	if (!capability.startsWith("ocapn://")) return "That doesn’t look like a session link. They start with ocapn://.";
-	if (!capability.includes("/s/")) {
-		return "That’s a server address, not a session link. " +
-			"A session link has /s/ in it, after the address.";
-	}
-	return "";
 }

@@ -20,11 +20,11 @@ import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	directoryLeaveKeep,
 	directoryLeaveLabel,
-	directoryRoomsCount,
 	factCopyAddressFor,
 	leaveDropsUnsent,
 	memberStanding,
 } from "../../../lib/text/conversation.ts";
+import { directoryRoomsCount } from "../../../lib/text/directory_facts.ts";
 import {
 	directoryAnd,
 	directoryDirectCount,

@@ -9,13 +9,8 @@ import { saveAndReload } from "../../lib/text/controls.ts";
 import { joinNeedsAddress } from "../../lib/text/join.ts";
 import { SERVER_KEY } from "../../web/ui/server/server_choice.ts";
 import { PATH_OFFER } from "../../web/ui/page/page_base.ts";
-import {
-	serverAskFor,
-	serverNeedAddress,
-	serverNeedHome,
-	sessionServerNone,
-	sessionServerSaveAttach,
-} from "../../lib/text/session.ts";
+import { sessionServerNone, sessionServerSaveAttach } from "../../lib/text/settings_panels.ts";
+import { serverAskFor, serverNeedAddress, serverNeedHome } from "../../lib/text/session.ts";
 
 /** Serve this server's page to `open` the way a host that serves one file per
  * address serves the static export: marked static, and answering nothing below

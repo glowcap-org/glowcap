@@ -4,7 +4,7 @@ import {
 	capabilitySetSaveTo,
 	capabilitySetUriRefused,
 	capabilityUriLabel,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/holdings.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import { Button } from "../controls/Button.tsx";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
