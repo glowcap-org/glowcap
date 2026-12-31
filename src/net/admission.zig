@@ -7,11 +7,13 @@ const std = @import("std");
 const sealed_bit = @as(usize, 1) << (@bitSizeOf(usize) - 1);
 const count_mask = sealed_bit - 1;
 
+pub const Error = error{ Closing, ConcurrencyUnavailable };
+
 /// A worker that can poll for a short registration uses just the counter.
 pub const Counter = struct {
     state: std.atomic.Value(usize) = .init(0),
 
-    pub fn acquire(self: *Counter) error{ Closing, ConcurrencyUnavailable }!void {
+    pub fn acquire(self: *Counter) Error!void {
         var state = self.state.load(.acquire);
         while (true) {
             // A full count is the last unsealed word.
@@ -47,11 +49,8 @@ pub const Barrier = struct {
     drained: std.Io.Condition = .init,
     counter: Counter = .{},
 
-    pub fn acquire(self: *Barrier) bool {
-        self.counter.acquire() catch |err| switch (err) {
-            error.Closing, error.ConcurrencyUnavailable => return false,
-        };
-        return true;
+    pub fn acquire(self: *Barrier) Error!void {
+        return self.counter.acquire();
     }
 
     pub fn beginShutdown(self: *Barrier) bool {

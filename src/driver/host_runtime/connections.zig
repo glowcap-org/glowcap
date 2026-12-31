@@ -135,6 +135,31 @@ pub fn retireClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_res
     }
 }
 
+/// External dials name the provider's verified peer. An accepted session
+/// uses our advertised location. Only a bound wire takes the claim.
+pub fn adoptExternalSession(
+    self: *HostRuntime,
+    transport: []const u8,
+    role: HostRuntime.ExternalAdoptionRole,
+    resident_index: usize,
+    claimed: *net.multiplexed_resident.ClaimedConnection,
+) !*driver_core.HostSession {
+    const conn_id = claimed.borrow() orelse return error.ProviderContract;
+    const key = try claimed.resident.connRemoteKey(conn_id) orelse return error.InvalidAddress;
+
+    const session = switch (role) {
+        .dialed => blk: {
+            const designator = key.toDesignator();
+            break :blk try self.core.openDialedEnsuringLocator(.hintless(transport, &designator));
+        },
+        .accepted => try self.core.openAcceptedAdvertised(transport),
+    };
+    errdefer Internal.abandonFreshSession(self, session);
+    session.served.port.peer.bindVerifiedChannelKey(key);
+    try adoptResidentConn(self, session, resident_index, claimed);
+    return session;
+}
+
 pub fn adoptResidentConn(
     self: *HostRuntime,
     session: *driver_core.HostSession,

@@ -10,14 +10,12 @@ const carrier = @import("carrier.zig");
 const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
 const open_verdicts = @import("open_verdicts.zig");
-const pending_state = @import("pending.zig");
 const resident_state = @import("resident.zig");
 const host_runtime = @import("../host_runtime.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
-const PendingOpen = pending_state.Open;
 const ResidentRequestKey = resident_state.RequestKey;
 const SessionAcceptObservation = lifecycle.SessionAcceptObservation;
 const Wire = HostRuntime.Wire;
@@ -249,9 +247,8 @@ fn startAcceptedConn(
         Internal.dropWire(self, session.peer_handle);
         rollback.cleanup = Internal.releaseCoreSession(self, session);
     }
-    const row = try self.allocator.create(PendingOpen);
+    const row = try admission.reserveRow();
     errdefer self.allocator.destroy(row);
-    try self.pending_opens.ensureUnusedCapacity(self.allocator, 1);
     const remote_key = resident.connRemoteKey(conn_id) catch |err| {
         ensureProviderCause(self);
         rollback.provider_latched = true;
@@ -261,13 +258,7 @@ fn startAcceptedConn(
         session.served.port.peer.bindVerifiedChannelKey(key);
     }
     try Internal.adoptResidentConn(self, session, resident_index, conn);
-    row.* = .{
-        .admission = admission,
-        .stage = .{ .handshake = .{ .session = session, .deadline_ms = Internal.handshakeDeadline(self) } },
-        .outcome = .{ .listener_accept = observation },
-    };
-    self.pending_opens.appendAssumeCapacity(row);
-    Internal.startAdoptedWire(self, session);
+    row.startHandshake(admission, session, .{ .listener_accept = observation });
 }
 
 /// Drain a resident connection until the runtime window refuses, feeding each

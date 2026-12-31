@@ -40,6 +40,7 @@ const opts = residents.opts;
 /// each is registered under.
 pub const ExternalAdoptionResident = struct {
     wake: net.wake_channel.WakeChannel,
+    claim_calls: usize = 0,
     close_calls: usize = 0,
     close_mode: ?net.multiplexed_resident.CloseMode = null,
     close_ready: bool = false,
@@ -211,6 +212,7 @@ pub const ExternalAdoptionResident = struct {
 
     fn claimExternal(ctx: *anyopaque, subject: usize) net.MultiplexedExternalClaimRawOutcome {
         const self = of(ctx);
+        self.claim_calls += 1;
         if (subject != self.conn) return .{ .failed = .init(error.InvalidAddress) };
         return .{ .claimed = self.conn };
     }
@@ -318,11 +320,21 @@ pub const ObservedOpen = struct {
         return @ptrCast(@alignCast(ctx));
     }
 
-    pub fn reserve(ctx: *anyopaque, _: u64) anyerror!void {
+    pub fn observer(self: *ObservedOpen) driver.HostRuntime.SessionOpenObserver {
+        return .{
+            .ctx = self,
+            .reserve = reserve,
+            .release = release,
+            .opened = opened,
+            .failed = failed,
+        };
+    }
+
+    fn reserve(ctx: *anyopaque, _: u64) anyerror!void {
         of(ctx).reservations += 1;
     }
 
-    pub fn release(ctx: *anyopaque, _: u64) void {
+    fn release(ctx: *anyopaque, _: u64) void {
         const self = of(ctx);
         std.debug.assert(self.reservations != 0);
         self.reservations -= 1;
@@ -338,7 +350,7 @@ pub const ObservedOpen = struct {
         self.reservations -= 1;
     }
 
-    pub fn opened(ctx: *anyopaque, _: u64, session: *driver_core.HostSession) !void {
+    fn opened(ctx: *anyopaque, _: u64, session: *driver_core.HostSession) !void {
         const self = of(ctx);
         release(ctx, 0);
         self.did_open = true;
@@ -349,7 +361,7 @@ pub const ObservedOpen = struct {
         if (self.on_opened) |hook| hook(self.hook_ctx, session);
     }
 
-    pub fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
+    fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
         const self = of(ctx);
         release(ctx, 0);
         self.failure = failure.chain.cause;

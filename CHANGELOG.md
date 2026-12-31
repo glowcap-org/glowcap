@@ -95,6 +95,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- When `glowcap_driver_adopt_external` returns `GLOWCAP_OK`, read `OPENED` or `OPEN_FAILED` for the returned operation ID. This now includes setup failures after the provider handed over the connection. The driver closes an unusable connection, so do not submit it again. Zig callers of `HostRuntime.startAdoptExternal` receive the same failure through their observer.
 - Rebuild Loam and its storage engine archives together. Their fingerprints now include the worker slot they share. Zig callers that inspect a slot can use `slot.active()` in place of `slot.active`.
 - Zig embedders can register a pinned Peer with only one Node at a time. A second registration returns `error.PeerAlreadyRegistered`. Use `Node.removePeer` in place of `Peer.detachNodeServices` to release a registration. For a Host session, use `Host.releaseSession`. Request a visit through `Peer.requestVisit` in place of `NodeServices.queueVisit`.
 - Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.

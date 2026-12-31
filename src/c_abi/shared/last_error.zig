@@ -58,6 +58,12 @@ pub fn failInternal(comptime operation: []const u8, cause: anyerror) i32 {
     return result.GLOWCAP_ERR_INTERNAL;
 }
 
+/// A saturated call counter can admit work again. Only shutdown is final.
+pub fn failAdmission(err: @import("net_admission").Error) i32 {
+    if (err == error.ConcurrencyUnavailable) set("Too many concurrent calls", .{});
+    return result.taskStartCode(err);
+}
+
 /// Refuse a blocking verb whose I/O task did not start, naming the cause
 /// after `subject` (for example "connect: TCP netlayer").
 pub fn failTaskStart(comptime subject: []const u8, err: error{ Closing, ConcurrencyUnavailable }) i32 {

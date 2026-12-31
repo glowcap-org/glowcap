@@ -643,6 +643,7 @@ pub const Internal = struct {
     pub const releaseListenerProfile = HostRuntime.releaseListenerProfile;
     pub const bindWire = runtime_connections.bindWire;
     pub const retireClaim = runtime_connections.retireClaim;
+    pub const adoptExternalSession = runtime_connections.adoptExternalSession;
     pub const adoptResidentConn = runtime_connections.adoptResidentConn;
     pub const startAdoptedWire = runtime_connections.startAdoptedWire;
 };

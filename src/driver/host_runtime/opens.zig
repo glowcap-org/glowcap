@@ -20,7 +20,6 @@ const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
-const crypto = @import("crypto");
 const Error = driver_core.Error;
 const ExternalAdoptionRole = HostRuntime.ExternalAdoptionRole;
 const OpenAdmissionAuthority = lifecycle.OpenAdmissionAuthority;
@@ -77,9 +76,8 @@ pub fn startDial(
 /// pumping its handshake. The provider owns the subject namespace and
 /// supplies the authenticated durable key. This face owns only the
 /// resulting wire.
-/// No locator is supplied by the caller. A dialed adoption uses the
-/// provider's proved key as its target, while an accepted adoption uses
-/// the Host's selected advertised location.
+/// A direct error leaves the provider untouched. Once claimed, any setup
+/// failure goes to the reserved observer, just like a handshake failure.
 pub fn startAdoptExternal(
     self: *HostRuntime,
     transport: []const u8,
@@ -96,44 +94,33 @@ pub fn startAdoptExternal(
     const resident_index = provider.resident;
     const runtime = self.residents.items[resident_index].resident;
     const claimer = runtime.externalClaimer() orelse return Error.UnknownTransport;
+    const row = try admission.reserveRow();
+    errdefer self.allocator.destroy(row);
     try observer.reserve(observer.ctx, tag);
-    errdefer observer.release(observer.ctx, tag);
-    var claimed = switch (claimer.claimExternal(subject)) {
-        .claimed => |connection| connection,
-        .failed => |failure| {
-            admission.release();
-            observer.failed(observer.ctx, tag, .fromChain(failure.chain));
+
+    // Calling the provider commits the operation. Even a connection we
+    // cannot use has changed hands, so the result belongs to this tag.
+    const failure: OperationFailure = switch (claimer.claimExternal(subject)) {
+        // A claim has no dial retry policy. Report the provider's own cause.
+        .failed => |refusal| .fromReport(.{
+            .chain = refusal.chain,
+            .phase = refusal.carrier_phase,
+            .detail = refusal.carrier_detail,
+        }),
+        .claimed => |connection| failed: {
+            var claimed = connection;
+            const session = Internal.adoptExternalSession(self, transport, role, resident_index, &claimed) catch |err| {
+                const cause = self.operationFailure(err);
+                Internal.retireClaim(self, resident_index, &claimed);
+                break :failed cause;
+            };
+            row.startHandshake(admission, session, .{ .operation = .{ .observer = observer, .tag = tag } });
             return;
         },
     };
-    defer Internal.retireClaim(self, resident_index, &claimed);
-    const conn_id = claimed.borrow() orelse return error.ProviderContract;
-    const key = try runtime.connRemoteKey(conn_id) orelse return error.InvalidAddress;
-
-    var designator_storage: [crypto.PeerKey.designator_len]u8 = undefined;
-    const session = switch (role) {
-        .dialed => blk: {
-            designator_storage = key.toDesignator();
-            break :blk try self.core.openDialedEnsuringLocator(.hintless(transport, &designator_storage));
-        },
-        .accepted => try self.core.openAcceptedAdvertised(transport),
-    };
-    errdefer Internal.abandonFreshSession(self, session);
-    session.served.port.peer.bindVerifiedChannelKey(key);
-    try Internal.adoptResidentConn(self, session, resident_index, &claimed);
-    const row = try self.allocator.create(PendingOpen);
-    errdefer self.allocator.destroy(row);
-    try self.pending_opens.ensureUnusedCapacity(self.allocator, 1);
-    row.* = .{
-        .admission = admission,
-        .stage = .{ .handshake = .{ .session = session, .deadline_ms = handshakeDeadline(self) } },
-        .outcome = .{ .operation = .{ .observer = observer, .tag = tag } },
-    };
-    // Publish the ownership row before bytes move. A synchronous EOF must
-    // settle through this operation's observer, never the close observer
-    // for application-owned sessions.
-    self.pending_opens.appendAssumeCapacity(row);
-    Internal.startAdoptedWire(self, session);
+    self.allocator.destroy(row);
+    admission.release();
+    observer.failed(observer.ctx, tag, failure);
 }
 
 /// Everything `stageDial` proves before a row owns the dial. Each field is
@@ -187,9 +174,8 @@ fn prepareDial(
     const resident_index = provider.resident;
     const runtime = &self.residents.items[resident_index];
     const dialer = runtime.resident.dialer() orelse return Error.UnknownTransport;
-    const row = try self.allocator.create(PendingOpen);
+    const row = try admission.reserveRow();
     errdefer self.allocator.destroy(row);
-    try self.pending_opens.ensureUnusedCapacity(self.allocator, 1);
     // The row owns a copy of the caller's borrowed locator so a transient
     // failure can re-issue the dial after the call returns (ADR-0018).
     // Redeem rows re-read the route's own view instead, so they leave the

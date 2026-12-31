@@ -265,13 +265,7 @@ test "a stepped Host wakes its embedder when a read stopped at the opening hello
     defer hello.deinit(allocator);
     try partner.takeWire(&hello);
     const reads = [_][]const u8{ hello.items, "3:" };
-    try runtime.startAdoptExternal(Fixture.transport, Fixture.conn_id, .accepted, 7, .{
-        .ctx = &observed,
-        .reserve = residents.ObservedOpen.reserve,
-        .release = residents.ObservedOpen.release,
-        .opened = residents.ObservedOpen.opened,
-        .failed = residents.ObservedOpen.failed,
-    });
+    try runtime.startAdoptExternal(Fixture.transport, Fixture.conn_id, .accepted, 7, observed.observer());
     resident.inbound = &reads;
     _ = try resident.wake.nudge();
     const ready_fd = try runtime.readinessDescriptor();

@@ -23,7 +23,7 @@ test "connection release waits for admitted foreign operations" {
         leave: *std.Io.Semaphore,
 
         fn run(self: @This()) void {
-            std.debug.assert(self.payload.operations.acquire());
+            self.payload.operations.acquire() catch unreachable;
             self.entered.post(self.payload.stream.io);
             self.leave.waitUncancelable(self.payload.stream.io);
             self.payload.operations.release(self.payload.stream.io);
@@ -54,7 +54,7 @@ test "connection release waits for admitted foreign operations" {
     var destroy = try io.concurrent(Payload.destroy, .{payload});
     shutdown_called.waitUncancelable(io);
     try std.testing.expect(!deinitialized.load(.acquire));
-    try std.testing.expect(!payload.operations.acquire());
+    try std.testing.expectError(error.Closing, payload.operations.acquire());
 
     leave.post(io);
     operation.await(io);
@@ -183,16 +183,34 @@ test "connection direction gates serialize peers and preserve full duplex" {
 }
 
 test "a full barrier refuses admission without sealing or losing a call" {
-    var barrier: c.ForeignCallBarrier = .{};
+    const Stream = struct {
+        io: std.Io = std.Io.failing,
+
+        pub fn writeFrame(_: *@This(), _: []const u8) error{UnexpectedWrite}!void {
+            unreachable;
+        }
+
+        fn failed(_: *c.FramedConnection(@This()), _: error{UnexpectedWrite}) void {
+            unreachable;
+        }
+    };
+    const Payload = c.FramedConnection(Stream);
+    const payload = try Payload.begin(std.testing.allocator, 1);
+    defer payload.freeStorage();
+    payload.stream = .{};
+    defer c.lastErrorClear();
+    const frame: c.GlowcapFrame = .{ .bytes = "x", .len = 1, .shape = c.GLOWCAP_FRAME_SHAPE_BYTE };
+    const barrier = &payload.operations;
     const full = std.math.maxInt(usize) >> 1;
     barrier.counter.state.store(full, .monotonic);
-    try std.testing.expectError(error.ConcurrencyUnavailable, barrier.counter.acquire());
-    try std.testing.expect(!barrier.acquire());
+    try std.testing.expectError(error.ConcurrencyUnavailable, barrier.acquire());
+    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, payload.writeFrame(&frame, Stream.failed));
     try std.testing.expectEqual(full, barrier.counter.active());
     barrier.release(std.Io.failing);
-    try std.testing.expect(barrier.acquire());
+    try barrier.acquire();
     try std.testing.expect(barrier.beginShutdown());
-    try std.testing.expectError(error.Closing, barrier.counter.acquire());
+    try std.testing.expectError(error.Closing, barrier.acquire());
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, payload.writeFrame(&frame, Stream.failed));
     try std.testing.expectEqual(full, barrier.counter.active());
 }
 
@@ -214,8 +232,8 @@ test "the call that drains a sealed barrier counts down under the gate" {
     table.futexWaitUncancelable = Closer.handOff;
     const io: std.Io = .{ .userdata = &closer, .vtable = &table };
     const barrier = &closer.barrier;
-    try std.testing.expect(barrier.acquire());
-    try std.testing.expect(barrier.acquire());
+    try barrier.acquire();
+    try barrier.acquire();
     try std.testing.expect(barrier.beginShutdown());
     try std.testing.expect(!barrier.beginShutdown());
 
@@ -225,7 +243,7 @@ test "the call that drains a sealed barrier counts down under the gate" {
     barrier.release(io);
     try std.testing.expectEqual(@as(?usize, 1), closer.observed);
     try std.testing.expectEqual(0, barrier.counter.active());
-    try std.testing.expect(!barrier.acquire());
+    try std.testing.expectError(error.Closing, barrier.acquire());
     try std.testing.expect(barrier.gate.tryLock());
     barrier.gate.unlock(io);
 }

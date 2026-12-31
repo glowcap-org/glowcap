@@ -99,13 +99,7 @@ pub const Sibling = struct {
         defer hello_bytes.deinit(allocator);
         try self.partner.takeWire(&hello_bytes);
         var hello: [1][]const u8 = .{hello_bytes.items};
-        try rig.runtime.startAdoptExternal(transport, conn, .accepted, 8, .{
-            .ctx = &self.observed,
-            .reserve = residents.ObservedOpen.reserve,
-            .release = residents.ObservedOpen.release,
-            .opened = residents.ObservedOpen.opened,
-            .failed = residents.ObservedOpen.failed,
-        });
+        try rig.runtime.startAdoptExternal(transport, conn, .accepted, 8, self.observed.observer());
         self.resident.offer(&hello);
         _ = try self.step();
         // The hello is consumed inside that step, so the offer holds no borrow.

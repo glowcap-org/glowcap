@@ -126,13 +126,7 @@ test "a packet read while unattended parks, and attending feeds it to the core, 
         ExternalAdoptionResident.conn_id,
         .dialed,
         41,
-        .{
-            .ctx = &observed,
-            .reserve = ObservedOpen.reserve,
-            .release = ObservedOpen.release,
-            .opened = ObservedOpen.opened,
-            .failed = ObservedOpen.failed,
-        },
+        observed.observer(),
     );
 
     const wire = runtime.resident_wires.get(.{ .resident = index, .conn = ExternalAdoptionResident.conn_id }).?;

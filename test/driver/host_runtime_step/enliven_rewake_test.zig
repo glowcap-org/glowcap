@@ -57,13 +57,7 @@ const Scene = struct {
     /// An application dial to the partner's key whose connect never
     /// completes, so its session stays handshaking.
     fn startHeldDial(self: *Scene) !*glowcap.driver.core.HostSession {
-        try self.rig.runtime.startDial(self.peer(), .inherit, 5, .{
-            .ctx = &self.observed,
-            .reserve = residents.ObservedOpen.reserve,
-            .release = residents.ObservedOpen.release,
-            .opened = residents.ObservedOpen.opened,
-            .failed = residents.ObservedOpen.failed,
-        });
+        try self.rig.runtime.startDial(self.peer(), .inherit, 5, self.observed.observer());
         const session = self.rig.runtime.core.dialedSessionFor(Holder.transport, &self.key) orelse return error.MissingDial;
         try std.testing.expect(!session.sessionOpen());
         return session;

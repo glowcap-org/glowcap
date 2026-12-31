@@ -399,8 +399,8 @@ fn providerListen(
     const profile = profileFrom(ctx);
     // The bind runs on the caller's thread, so no task start reads the seal
     // `glowcap_tcp_netlayer_shutdown` sets: the call barrier reads it.
-    if (!profile.owner.calls.acquire())
-        return c.transport_provider.failProvider(out_failure, c.taskStartCode(error.Closing), error.Closing);
+    profile.owner.calls.acquire() catch |err|
+        return c.transport_provider.failProvider(out_failure, c.taskStartCode(err), err);
     defer profile.owner.calls.release(profile.owner.io());
     const slot = out_result orelse
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_NULL_POINTER, error.NullPointer);

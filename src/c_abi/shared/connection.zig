@@ -113,7 +113,7 @@ pub fn FramedConnection(comptime Stream: type) type {
             out_frame: *GlowcapManagedFrame,
             comptime onConnectionLost: fn (*Payload) void,
         ) i32 {
-            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+            payload.operations.acquire() catch |err| return last_error.failAdmission(err);
             defer payload.operations.release(payload.stream.io);
             payload.directions.read.lockUncancelable(payload.stream.io);
             defer payload.directions.read.unlock(payload.stream.io);
@@ -140,7 +140,7 @@ pub fn FramedConnection(comptime Stream: type) type {
             frame_in: *const GlowcapFrame,
             comptime onWriteErr: fn (*Payload, WriteError) void,
         ) i32 {
-            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+            payload.operations.acquire() catch |err| return last_error.failAdmission(err);
             defer payload.operations.release(payload.stream.io);
             const bytes_ptr = frame_in.bytes orelse return GLOWCAP_ERR_NULL_POINTER;
             payload.directions.write.lockUncancelable(payload.stream.io);
