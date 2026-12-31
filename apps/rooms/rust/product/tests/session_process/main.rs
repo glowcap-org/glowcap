@@ -7,45 +7,26 @@ use std::{
 	sync::mpsc,
 	time::{Duration, Instant},
 };
-#[path = "session_process/access.rs"]
 mod access;
-#[path = "session_process/access_files.rs"]
 mod access_files;
-#[path = "session_process/attached.rs"]
 mod attached;
-#[path = "session_process/attached_links.rs"]
 mod attached_links;
-#[path = "session_process/client.rs"]
 mod client;
-#[path = "session_process/direct_continuation.rs"]
 mod direct_continuation;
-#[path = "session_process/direct_copy.rs"]
 mod direct_copy;
-#[path = "session_process/direct_window.rs"]
 mod direct_window;
-#[path = "session_process/fallback.rs"]
 mod fallback;
-#[path = "session_process/journey.rs"]
 mod journey;
-#[path = "session_process/live.rs"]
 mod live;
-#[path = "session_process/live_following.rs"]
 mod live_following;
-#[path = "session_process/live_named.rs"]
 mod live_named;
-#[path = "session_process/paused.rs"]
 mod paused;
-#[path = "session_process/receipts.rs"]
 mod receipts;
-#[path = "session_process/receipts_conflict.rs"]
 mod receipts_conflict;
-#[path = "session_process/receipts_late.rs"]
 mod receipts_late;
-#[path = "session_process/receipts_result.rs"]
 mod receipts_result;
-#[path = "session_rig/mod.rs"]
+#[path = "../session_rig/mod.rs"]
 mod session_rig;
-#[path = "session_process/team.rs"]
 mod team;
 use session_rig::{assert_same_secret, command};
 #[test]

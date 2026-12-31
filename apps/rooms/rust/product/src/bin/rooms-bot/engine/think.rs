@@ -18,8 +18,8 @@ mod recovery_tests;
 #[cfg(feature = "test-support")]
 mod start_tests;
 use super::{Backoff, Env, Step, failure_part, feed, report_failure, stopping, waited};
-use crate::bot::words::SAVE_RETRIED_WITHOUT_RUNNING;
-use crate::bot::{
+use crate::words::SAVE_RETRIED_WITHOUT_RUNNING;
+use crate::{
 	act, actions, config, context,
 	error::Error,
 	fault::{self, Fail},
@@ -155,7 +155,7 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			// stop, which the reader's call may have failed to make. A
 			// transient error tries this step again, and any other fails the
 			// turn as it would anywhere in the step.
-			crate::bot::background::stop_turn(env.store.root(), id, crate::bot::reminders::now())?;
+			crate::background::stop_turn(env.store.root(), id, crate::reminders::now())?;
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}
@@ -291,7 +291,7 @@ fn answer_parts<R: Rooms>(env: &Env<'_, R>, id: TurnId, text: &str) -> Result<Ve
 			reply::MAX_PARTS
 		));
 	}
-	let key = crate::bot::identity::action_key(env.store.root())?;
+	let key = crate::identity::action_key(env.store.root())?;
 	parts
 		.into_iter()
 		.map(|text| {
@@ -460,7 +460,7 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish, cut_short: bool
 			))
 		}
 		Finish::SessionNotSaved(detail) => {
-			let file = crate::bot::harness_sessions::SHARED_FILE;
+			let file = crate::harness_sessions::SHARED_FILE;
 			env.store.log(&format!("{tag}: could not keep {file}: {detail}"));
 			Run::GiveUp(Cause::decided(
 				None,

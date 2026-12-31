@@ -4,7 +4,7 @@ mod session;
 
 use super::super::shown_threads::{self, turn_link};
 use super::*;
-use crate::bot::runner::thread;
+use crate::runner::thread;
 
 /// Everything one invocation needs, so a failed resume can run again fresh.
 struct Inputs<'a> {
@@ -20,7 +20,7 @@ struct Inputs<'a> {
 	system: &'a str,
 	place: Place<'a>,
 	/// Where the lines the turn sends belong.
-	sends: crate::bot::rooms::Spot,
+	sends: crate::rooms::Spot,
 	/// Where the turn runs, which a thread it opens is shown as running in.
 	origin: &'a super::super::shown_threads::Origin,
 	state: &'a std::path::Path,
@@ -225,7 +225,7 @@ async fn invoke_with<R: Rooms>(
 	let turn = Turn {
 		prompt: &prompt,
 		system: inputs.system,
-		session: session.map(|id| crate::bot::harness::Resume {
+		session: session.map(|id| crate::harness::Resume {
 			id: id.to_owned(),
 			chosen: env.chosen_in(id),
 		}),
@@ -266,7 +266,7 @@ async fn invoke_with<R: Rooms>(
 	let (_open, told) = told();
 	let opened = match thread::open_for_turn(
 		invocation,
-		crate::bot::fault::thread_idle(),
+		crate::fault::thread_idle(),
 		&inputs.place,
 		&mut *stop,
 		inputs.shared,
@@ -320,7 +320,7 @@ fn park<R: Rooms>(
 	env: &Env<'_, R>,
 	inputs: &Inputs<'_>,
 	kept: Option<thread::Live>,
-	shown: Option<crate::bot::rooms::Handle>,
+	shown: Option<crate::rooms::Handle>,
 ) {
 	if let Some(live) = kept {
 		env.threads.borrow_mut().put(
@@ -391,7 +391,7 @@ pub(super) async fn attempt<R: Rooms>(
 	let origin = shown_threads::Origin {
 		conversation: conversation.clone(),
 		kind: asked.kind,
-		direct_scope: data_scope.filter(|scope| scope.kind() == crate::bot::rooms::Kind::Direct),
+		direct_scope: data_scope.filter(|scope| scope.kind() == crate::rooms::Kind::Direct),
 	};
 	let managed_workdir = env.store.workdir(&stem)?;
 	// Each turn's attachments live in its own managed directory. Fetch them

@@ -1,6 +1,6 @@
 //! Reconcile a queued turn view with its exact agent-line delivery receipt.
 use super::{Env, Rooms, Shared, Turn, TurnId};
-use crate::bot::{error::Error, ledger::AgentLine};
+use crate::{error::Error, ledger::AgentLine};
 use rooms_application::agents::thread::Asked;
 
 pub(super) type Source = (Asked, AgentNumber);
@@ -33,7 +33,7 @@ fn awaiting_receipt(shared: &mut Shared, id: TurnId) -> Option<&mut Turn> {
 
 /// Only the turn's queued publication can use its eventual receipt. An
 /// earlier route inspection or a displaced view removes that opportunity.
-pub(in crate::bot::engine) fn settle_line<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Result<(), Error> {
+pub(in crate::engine) fn settle_line<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Result<(), Error> {
 	let mut shared = env.shown_threads.shared.borrow_mut();
 	let Some(turn) = awaiting_receipt(&mut shared, id) else {
 		return Ok(());

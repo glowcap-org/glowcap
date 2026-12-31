@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::acp::{answer_delivery, run::testing::parsed};
+use crate::harness::acp::{answer_delivery, run::testing::parsed};
 use rooms_application::live::transcript::Answer;
 
 #[test]

@@ -16,7 +16,7 @@
 //! write its end. Every other outcome is the end of the action's story, and
 //! its one wording is [`says`] with its one word, [`word`], which the prompt
 //! prints and the `actions` verb lists.
-use crate::bot::{group::Verb, ledger::TurnId, rooms::Standing};
+use crate::{group::Verb, ledger::TurnId, rooms::Standing};
 use serde::{Deserialize, Serialize};
 
 /// The longest name of a conversation, member, or command a claim keeps.

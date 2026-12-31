@@ -1,5 +1,3 @@
-#[path = "../announce.rs"]
-mod announce;
 use rooms_services::irc_server::{self, Config};
 use std::rc::Rc;
 
@@ -30,7 +28,7 @@ async fn start() -> Result<(), String> {
 			tokio::select! {_=interrupt.recv()=>(), _=terminate.recv()=>()}
 		},
 		|ready| {
-			announce::announce(&format!(
+			rooms_product::announce(&format!(
 				"ROOMS-IRC-SERVER-LISTENING {} {} DM {}",
 				ready.port, ready.directory, ready.dm
 			));

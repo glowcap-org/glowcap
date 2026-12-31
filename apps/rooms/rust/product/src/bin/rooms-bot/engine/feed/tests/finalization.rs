@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	config::SessionScope,
 	engine::{Ended, Left, Loop, Stage, finalizing, fixture},
 	harness::Act,

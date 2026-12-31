@@ -1,7 +1,7 @@
 //! Which work a Rooms turn can show or ask someone to answer when several
 //! conversations use one ACP session.
 use super::{Client, Open, Stage, Work, work::AudienceLimit, work_origins};
-use crate::bot::harness::{Act, Exchanged, QuestionStatus, Signal, Step, Thread, lines};
+use crate::harness::{Act, Exchanged, QuestionStatus, Signal, Step, Thread, lines};
 use serde_json::Value;
 
 pub(super) fn project(
@@ -40,11 +40,11 @@ impl Client {
 		self.session() == Some(session) || self.work.knows(session)
 	}
 
-	pub(in crate::bot::harness::acp) fn shared_audiences(&self) -> bool {
+	pub(in crate::harness::acp) fn shared_audiences(&self) -> bool {
 		self.work.separate_audiences
 	}
 
-	pub(in crate::bot::harness::acp) fn request_belongs_to_audience(
+	pub(in crate::harness::acp) fn request_belongs_to_audience(
 		&mut self,
 		session: Option<&str>,
 		params: &Value,

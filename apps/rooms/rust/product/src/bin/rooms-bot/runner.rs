@@ -226,7 +226,7 @@ pub struct Place<'a> {
 	/// Whose agent runs here, which names its record in `groups`.
 	pub whose: Whose<'a>,
 	pub log: &'a Log,
-	pub chosen: &'a crate::bot::harness::Choices,
+	pub chosen: &'a crate::harness::Choices,
 }
 
 /// Whose agent a run is: the session every conversation shares, or one

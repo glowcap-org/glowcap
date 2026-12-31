@@ -206,7 +206,7 @@ impl Scope {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::{rooms::ConversationId, store};
+	use crate::{rooms::ConversationId, store};
 	use rooms_application::content::session::workspace::Intent;
 	use serde_json::json;
 

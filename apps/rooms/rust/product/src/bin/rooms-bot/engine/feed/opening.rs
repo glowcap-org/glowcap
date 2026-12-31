@@ -2,7 +2,7 @@
 //! posted and settled, and the share that line gives. A failed host leaves
 //! the turn with an ordinary reply. A committed line stays with delivery.
 use super::{Asker, Feed, HOSTING_DEADLINE, Inner, Lifecycle, OPENING_BOUND, Slot, answers::Answers};
-use crate::bot::{
+use crate::{
 	classify::Trigger,
 	config::Config,
 	engine::{
@@ -111,9 +111,9 @@ async fn begin<R: Rooms>(
 	let managed = store::work_dir(env.store.root(), &stem);
 	let workdir = env.config.agent_directory(env.store.root(), &managed);
 	let places = Places {
-		inbox: (workdir.as_ref() != managed).then(|| crate::bot::inbox::path(&managed)),
+		inbox: (workdir.as_ref() != managed).then(|| crate::inbox::path(&managed)),
 		workdir: workdir.into_owned(),
-		home: crate::bot::home::path(env.store.root()),
+		home: crate::home::path(env.store.root()),
 	};
 	let producer = env.harness.name();
 	// A turn's lines each open an entry of their own, so each is drawn by the
@@ -132,7 +132,7 @@ async fn begin<R: Rooms>(
 		}
 	}
 	let question_askers =
-		(!asked.triggers.is_empty() && asked.kind == crate::bot::rooms::Kind::Direct) || !room_askers.is_empty();
+		(!asked.triggers.is_empty() && asked.kind == crate::rooms::Kind::Direct) || !room_askers.is_empty();
 	let mut record = Record::new(
 		&Record::titled(&Trigger::subject(&asked.triggers)),
 		producer,
@@ -149,7 +149,7 @@ async fn begin<R: Rooms>(
 	drop(record.take());
 	let share = shown(env.config);
 	// Local work that can fail comes first, so a failure leaves nothing hosted.
-	let operation = crate::bot::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
+	let operation = crate::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
 	let hosted = match preparation {
 		Some(until) if Instant::now() >= until => return Err("the transcript preparation budget elapsed".into()),
 		Some(until) => turn_link::host_transcript(env, record.transcript(), &share, until).await,
@@ -173,7 +173,7 @@ async fn begin<R: Rooms>(
 			.iter()
 			.map(|trigger| Asker {
 				scope: trigger.scope.clone(),
-				from: if asked.kind == crate::bot::rooms::Kind::Direct {
+				from: if asked.kind == crate::rooms::Kind::Direct {
 					trigger.from.clone()
 				} else {
 					None
@@ -255,7 +255,7 @@ fn agent_place<R: Rooms>(env: &Env<'_, R>, asked: &Asked) -> Result<Spot, Error>
 /// The share every link the bot posts gives: the work at the operator's
 /// watch detail, and no control. A reader stops the turn, answers it, or
 /// changes a setting by an act in the conversation, which names its sender.
-pub(in crate::bot::engine) fn shown(config: &Config) -> Share {
+pub(in crate::engine) fn shown(config: &Config) -> Share {
 	Share {
 		detail: config.watch_detail,
 		controls: Controls::none(),

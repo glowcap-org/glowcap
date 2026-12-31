@@ -16,7 +16,7 @@ use super::{
 	Echo, Handback, Handle, Holder, Hosted, LineLink, OpenSettled, Outcome, Outgoing, RoomWatch, Rooms, RoomsError,
 	RoomsErrorKind, Share, Shared, Wait,
 };
-use crate::bot::{
+use crate::{
 	error::Error,
 	identity,
 	link::Link,
@@ -92,7 +92,7 @@ impl Attached {
 		}
 	}
 
-	pub(in crate::bot) async fn live(&self) -> Result<Rc<Live>, RoomsError> {
+	pub(crate) async fn live(&self) -> Result<Rc<Live>, RoomsError> {
 		if let Some(live) = self.connection.borrow().clone() {
 			return Ok(live);
 		}
@@ -129,7 +129,7 @@ impl Attached {
 	}
 
 	/// Drop the connection when `cause` says it is gone.
-	pub(in crate::bot) async fn lost(&self, live: &Rc<Live>, cause: &attached::Error) {
+	pub(crate) async fn lost(&self, live: &Rc<Live>, cause: &attached::Error) {
 		if map::connection_lost(cause) {
 			self.forget(live, cause).await;
 		}
@@ -188,12 +188,12 @@ impl Rooms for Attached {
 		&self,
 		conversation: &ConversationId,
 		author: rooms_application::room::author::Author,
-	) -> Option<crate::bot::runner::AskerWatch> {
+	) -> Option<crate::runner::AskerWatch> {
 		let live = self.connection.borrow().clone()?;
 		Some(presence::Readers::observe(&live, conversation, author))
 	}
 
-	async fn opening(&self, scope: &crate::bot::rooms::Scope, events: &[Cursor]) -> Result<super::Opening, RoomsError> {
+	async fn opening(&self, scope: &crate::rooms::Scope, events: &[Cursor]) -> Result<super::Opening, RoomsError> {
 		let live = self.live().await?;
 		self.answered(
 			&live,
@@ -203,7 +203,7 @@ impl Rooms for Attached {
 		)
 		.await
 	}
-	async fn scoped_base(&self, scope: &crate::bot::rooms::Scope) -> Result<Option<Base>, RoomsError> {
+	async fn scoped_base(&self, scope: &crate::rooms::Scope) -> Result<Option<Base>, RoomsError> {
 		let live = self.live().await?;
 		let snapshot = match live.view.posting_snapshot().await {
 			Ok(snapshot) => snapshot,
@@ -214,7 +214,7 @@ impl Rooms for Attached {
 	async fn publish_direct_thread(
 		&self,
 		handle: Handle,
-		scope: &crate::bot::rooms::Scope,
+		scope: &crate::rooms::Scope,
 		link: &LineLink,
 		present: bool,
 	) -> Result<(), RoomsError> {
@@ -321,7 +321,7 @@ impl Rooms for Attached {
 	}
 
 	async fn held(&self) -> Result<Vec<String>, RoomsError> {
-		if crate::bot::fault::fails(crate::bot::fault::Fail::HeldList) {
+		if crate::fault::fails(crate::fault::Fail::HeldList) {
 			return Err(RoomsError::new(
 				RoomsErrorKind::Unreachable,
 				"a fault made the list fail",
@@ -454,10 +454,10 @@ impl Rooms for Attached {
 		base: Base,
 		introduction: &attached::Introduction,
 	) -> Result<OpenSettled, RoomsError> {
-		if crate::bot::fault::fails(crate::bot::fault::Fail::SettlePending) {
+		if crate::fault::fails(crate::fault::Fail::SettlePending) {
 			return Ok(OpenSettled::Pending);
 		}
-		if crate::bot::fault::fails(crate::bot::fault::Fail::SettleUnknown) {
+		if crate::fault::fails(crate::fault::Fail::SettleUnknown) {
 			return Ok(OpenSettled::Unknown);
 		}
 		let live = self.live().await?;
@@ -500,7 +500,7 @@ impl Rooms for Attached {
 	}
 
 	async fn settle_action(&self, operation: &str) -> Result<ActionSettled, RoomsError> {
-		if crate::bot::fault::fails(crate::bot::fault::Fail::SettlePending) {
+		if crate::fault::fails(crate::fault::Fail::SettlePending) {
 			return Ok(ActionSettled::Pending);
 		}
 		let live = self.live().await?;

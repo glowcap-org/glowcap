@@ -3,7 +3,7 @@
 //! answered with, the greeting that opens an adapter's session, and what
 //! the plug shows the agent and replies to its commands.
 
-use crate::bot::harness::FailureKind;
+use crate::harness::FailureKind;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
 	collections::BTreeMap,

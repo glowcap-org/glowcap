@@ -2,7 +2,7 @@
 //! agent has written its input yet, whether it is an edit waiting for its
 //! diff, the subagents it hands tasks to, and the tool an edit of one file
 //! is.
-use crate::bot::harness::{
+use crate::harness::{
 	Edit, Tool,
 	lines::{self, str_at},
 };

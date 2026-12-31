@@ -3,7 +3,7 @@
 //! as long as the session does. A choice counts once the agent accepts it,
 //! and a choice the agent no longer takes is forgotten. The set lives beside
 //! the saved session id it belongs to, which
-//! [`HarnessSessions`](crate::bot::harness_sessions::HarnessSessions) owns.
+//! [`HarnessSessions`](crate::harness_sessions::HarnessSessions) owns.
 use rooms_application::agents::thread::{MAX_NAME_BYTES, MAX_SETTINGS, Set, SetValue};
 use serde::{Deserialize, Serialize};
 use std::{

@@ -1,6 +1,6 @@
 use super::*;
-use crate::bot::rooms::Spot;
-use crate::bot::rooms::transcript_links;
+use crate::rooms::Spot;
+use crate::rooms::transcript_links;
 use rooms_application::content::session::custody::MAX_EFFECTS;
 use rooms_testing::scratch::Scratch;
 

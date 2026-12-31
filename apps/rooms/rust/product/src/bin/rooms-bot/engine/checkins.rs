@@ -2,7 +2,7 @@
 //! Admission and the occurrence identity reach disk together before the clock
 //! receives an acknowledgement. A scheduled turn never covers an inbox event.
 use super::*;
-use crate::bot::{
+use crate::{
 	gate::Charge,
 	ledger::Scheduled,
 	reminders::{self, Admission, CheckIn},

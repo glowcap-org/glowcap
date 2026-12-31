@@ -3,7 +3,7 @@
 //! with lines for the harness and events in ACP's terms. A plug does no I/O:
 //! the agent writes the events to the client, and the adapter's loop runs
 //! the harness and carries the lines both ways.
-use crate::bot::harness::{Prepare, Skipped, acp::rpc::Refusal};
+use crate::harness::{Prepare, Skipped, acp::rpc::Refusal};
 use serde_json::Value;
 use std::{borrow::Cow, ffi::OsString, path::PathBuf};
 

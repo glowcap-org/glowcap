@@ -7,7 +7,7 @@
 //! would, echoed and edited a line at a time. The terminal is not the
 //! command's controlling terminal, so the command is ended by a signal to
 //! its group and never by a key.
-use crate::bot::{background::End, error::Error, group::Group};
+use crate::{background::End, error::Error, group::Group};
 use nix::{
 	errno::Errno,
 	fcntl::{FcntlArg, FdFlag, OFlag, fcntl},
@@ -99,8 +99,7 @@ impl Terminal {
 			.stdout(Stdio::from(end))
 			.stderr(Stdio::from(error));
 		shell.as_std_mut().process_group(0);
-		let exits =
-			crate::bot::group::child_signals().map_err(Error::io("subscribing to a background command's exit"))?;
+		let exits = crate::group::child_signals().map_err(Error::io("subscribing to a background command's exit"))?;
 		let child = shell.spawn().map_err(Error::io("starting a background command"))?;
 		let Some(leader) = child.id() else {
 			return Err(Error::Usage(
@@ -115,7 +114,7 @@ impl Terminal {
 				// forked meanwhile ends with it. A group that refuses the
 				// signal outlives the bot's record of it, and the start
 				// reports the failure that left it unrecorded.
-				let _ = crate::bot::group::end_unrecorded(leader);
+				let _ = crate::group::end_unrecorded(leader);
 				return Err(error);
 			}
 		};

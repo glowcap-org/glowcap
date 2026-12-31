@@ -6,7 +6,7 @@
 //! so the delivery machine (`engine/deliver.rs`) treats the agent line, a
 //! rewrite of it, and an ordinary reply line the same way.
 use super::{Attempt, Content, FILE, Ledger, MAX_REPLACED, Part, Phase, Replaced, TurnId, missing};
-use crate::bot::{
+use crate::{
 	error::Error,
 	rooms::{ConversationId, Does, LineLinks, Place, Spot},
 	store::Store,

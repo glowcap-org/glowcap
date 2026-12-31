@@ -8,9 +8,8 @@ use std::{
 	sync::mpsc,
 	time::Duration,
 };
-#[path = "session_rig/link_secret.rs"]
+#[path = "../session_rig/link_secret.rs"]
 mod link_secret;
-#[path = "server_process/operator.rs"]
 mod operator;
 fn command() -> Command {
 	let installed = std::env::var_os("GLOWCAP_ROOMS_SERVER_TEST_BIN");

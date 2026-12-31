@@ -1,6 +1,6 @@
 //! Publish a turn's transcript alongside the running agent.
 use super::Feed;
-use crate::bot::rooms::Rooms;
+use crate::rooms::Rooms;
 use std::future::Future;
 use tokio::sync::Notify;
 

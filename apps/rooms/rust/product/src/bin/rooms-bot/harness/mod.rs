@@ -27,9 +27,9 @@ use std::{
 };
 pub use step::{Act, Ask, Asking, Edit, QuestionStatus, Step, Tool};
 
-use crate::bot::adapter::PlugName;
+use crate::adapter::PlugName;
 
-pub use crate::bot_settings::Permission;
+pub use rooms_product::bot_settings::Permission;
 
 /// What a harness loads of what its operator installed in it, whatever the
 /// agent calls those: extensions, skills, plugins, hooks, MCP servers. `None`
@@ -83,7 +83,7 @@ pub struct Turn<'a> {
 	pub home: &'a Path,
 	/// The inboxes the agent reads the turn's attachments from, when they
 	/// lie outside its working directory.
-	pub inbox: Option<&'a crate::bot::inbox::Reach>,
+	pub inbox: Option<&'a crate::inbox::Reach>,
 	/// Where the adapter keeps its own state for this conversation, beside the
 	/// working directory and outside what a safe run may read.
 	pub state: &'a Path,

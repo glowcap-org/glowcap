@@ -108,7 +108,7 @@ pub(crate) const MAX_TERMINALS: usize = 256;
 /// The lines the relay holds behind an echo can include the whole answer
 /// before the adapter answers the prompt, and a resumed session can report
 /// its history before it opens. Bound the raw bytes and the line count.
-pub(crate) const MAX_HELD_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
+pub(crate) const MAX_HELD_BYTES: usize = 2 * crate::runner::MAX_LINE_BYTES;
 pub(crate) const MAX_HELD_LINES: usize = 4096;
 
 /// Why a run fails when the adapter writes past what [`Held`] keeps.

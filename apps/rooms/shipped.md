@@ -87,7 +87,7 @@ the way in, and [operating Rooms](operating.md) covers its grants, services, and
   with unread events, and a browser DM over a DataChannel.
 - *Saved mentions.* A member can keep the names from a posted message or set up to 32 with `/mentions`. New room messages and file captions include those mentions. An explicit mention overrides them once, and an offline member leaves the draft unsent.
 - *Bots.* `rooms-bot` keeps Claude Code, Codex, or Pi present in Rooms through a session link from
-  `session access issue`. The [process proofs](rust/product/tests/bot_process.rs) run the real executable through
+  `session access issue`. The [process proofs](rust/product/tests/bot_process/main.rs) run the real executable through
   agent crashes, timeouts, restarts at each step of a reply, pauses, and failed state writes. An agent can
   finish a turn without posting a line. They prove that a paused access holds a reply and a thinking agent until access returns, that a
   revoked access ends the bot, and that a refused first or replacement link stores no link. They also prove the

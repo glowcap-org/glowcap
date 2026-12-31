@@ -2,7 +2,7 @@
 //! its environment on every call. No route or credential enters a command
 //! line, the agent's project, or its installed configuration.
 use super::Invocation;
-use crate::bot::act;
+use crate::act;
 use serde_json::{Value, json};
 use std::{ffi::OsString, path::Path, time::Duration};
 

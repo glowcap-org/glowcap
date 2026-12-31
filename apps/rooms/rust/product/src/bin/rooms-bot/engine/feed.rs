@@ -16,7 +16,7 @@
 //! record. After a failed change, the feed stops sending and closes the
 //! transcript as lost when the turn ends.
 use super::{Env, deliver::within};
-use crate::bot::{
+use crate::{
 	harness::Step,
 	ledger::TurnId,
 	record::{Out, Record, STOP},
@@ -98,7 +98,7 @@ pub struct Feed {
 	/// The link every reader of the turn's agent line follows to the record.
 	link: LineLink,
 	conversation: ConversationId,
-	kind: crate::bot::rooms::Kind,
+	kind: crate::rooms::Kind,
 	askers: Vec<Asker>,
 	id: TurnId,
 	log: Log,
@@ -126,8 +126,8 @@ struct Asker {
 }
 
 impl Asker {
-	fn borrowed(&self) -> crate::bot::classify::Asker<'_> {
-		crate::bot::classify::Asker {
+	fn borrowed(&self) -> crate::classify::Asker<'_> {
+		crate::classify::Asker {
 			scope: self.scope.as_ref(),
 			from: self.from.as_deref(),
 			author: self.author,
@@ -253,7 +253,7 @@ impl Feed {
 	}
 
 	/// The feed retains who may act while the turn owns background work.
-	pub fn asked_by(&self, asker: crate::bot::classify::Asker<'_>) -> bool {
+	pub fn asked_by(&self, asker: crate::classify::Asker<'_>) -> bool {
 		self.direct
 			.borrow()
 			.asked_by(asker)
@@ -261,7 +261,7 @@ impl Feed {
 	}
 
 	pub fn room_asker(&self) -> Option<rooms_application::room::author::Author> {
-		if self.kind != crate::bot::rooms::Kind::Room {
+		if self.kind != crate::rooms::Kind::Room {
 			return None;
 		}
 		let author = self.askers.first()?.author?;
@@ -292,7 +292,7 @@ impl Feed {
 	}
 
 	/// Hold this record's terminal change briefly for its exact queued view.
-	pub(in crate::bot::engine) fn publishing(&self) -> Rc<watch::Sender<()>> {
+	pub(in crate::engine) fn publishing(&self) -> Rc<watch::Sender<()>> {
 		let (done, waiting) = watch::channel(());
 		self.publication.replace(Some(waiting));
 		Rc::new(done)

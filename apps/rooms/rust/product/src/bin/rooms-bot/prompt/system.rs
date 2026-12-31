@@ -1,5 +1,5 @@
 //! The instructions delivered to a harness and the facts of this turn.
-use crate::bot::{
+use crate::{
 	actions::MAX_ACTIONS_PER_TURN,
 	adapter::PlugName,
 	background::MAX_RUNNING,

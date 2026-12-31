@@ -2,9 +2,9 @@
 //! of conversations. Keep history through the host's normal closed retention.
 //! Unconfirmed transcript admissions share the host's capacity.
 use super::{Env, Handle, Rooms, Shared, Shown};
-use crate::bot::engine::shown_threads::{Change, HOSTING_DEADLINE, One, Status, Thread, withdraw_direct, within};
-use crate::bot::ledger::MAX_OPEN;
-use crate::bot::rooms::{Hosted, OpenLiveError, RoomsError, RoomsErrorKind, Share, Transcript, TranscriptHostError};
+use crate::engine::shown_threads::{Change, HOSTING_DEADLINE, One, Status, Thread, withdraw_direct, within};
+use crate::ledger::MAX_OPEN;
+use crate::rooms::{Hosted, OpenLiveError, RoomsError, RoomsErrorKind, Share, Transcript, TranscriptHostError};
 use rooms_application::live::hosting;
 use tokio::time::Instant;
 
@@ -64,7 +64,7 @@ pub(super) fn space<R: Rooms>(env: &Env<'_, R>, held: &[One], shared: &Shared, r
 
 /// How to settle the exact host object once its standing view is removed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::bot::engine::shown_threads) enum Disposition {
+pub(in crate::engine::shown_threads) enum Disposition {
 	Archive(Status),
 	CloseAndWithdraw,
 	Withdraw,
@@ -94,7 +94,7 @@ impl Disposition {
 	}
 }
 
-pub(in crate::bot::engine::shown_threads) async fn retire<R: Rooms>(
+pub(in crate::engine::shown_threads) async fn retire<R: Rooms>(
 	env: &Env<'_, R>,
 	handle: Handle,
 	disposition: Disposition,
@@ -133,7 +133,7 @@ pub(in crate::bot::engine::shown_threads) async fn retire<R: Rooms>(
 /// preparation stopped waiting. The publisher settles known objects on the
 /// attachment that admitted them. An unknown handle holds capacity until
 /// that attachment is gone.
-pub(in crate::bot::engine) async fn host_transcript<R: Rooms>(
+pub(in crate::engine) async fn host_transcript<R: Rooms>(
 	env: &Env<'_, R>,
 	state: &Transcript,
 	share: &Share,
@@ -161,13 +161,13 @@ pub(in crate::bot::engine) async fn host_transcript<R: Rooms>(
 	}
 }
 
-pub(in crate::bot::engine) fn withdraw_unlinked(shown: &Shown, handle: Handle) {
+pub(in crate::engine) fn withdraw_unlinked(shown: &Shown, handle: Handle) {
 	shown.shared.borrow_mut().unconfirmed.queue_unlinked(handle);
 	shown.news.notify_one();
 }
 
 /// A shared open that may have allocated an object still owns its slot.
-pub(in crate::bot::engine::shown_threads) async fn open_standing<R: Rooms>(
+pub(in crate::engine::shown_threads) async fn open_standing<R: Rooms>(
 	env: &Env<'_, R>,
 	thread: &Thread,
 ) -> Result<Handle, RoomsError> {
@@ -345,7 +345,7 @@ fn an_unlinked_transcript_can_withdraw_before_another_workspace_inspection() {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn unconfirmed_withdrawals_leave_no_space_for_a_replacement() {
-	let parts = crate::bot::engine::fixture::parts("bot-unconfirmed-archive-budget");
+	let parts = crate::engine::fixture::parts("bot-unconfirmed-archive-budget");
 	let env = parts.env();
 	let mut shared = Shared::default();
 	for id in 1..=MAX_STANDING {
@@ -370,7 +370,7 @@ fn unconfirmed_withdrawals_leave_no_space_for_a_replacement() {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn an_open_without_a_reply_holds_capacity_until_the_attachment_changes() {
-	let parts = crate::bot::engine::fixture::parts("bot-unconfirmed-open");
+	let parts = crate::engine::fixture::parts("bot-unconfirmed-open");
 	let env = parts.env();
 	let mut shared = Shared::default();
 	let probing = std::cell::Cell::new(false);

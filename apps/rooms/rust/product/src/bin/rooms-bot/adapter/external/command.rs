@@ -6,7 +6,7 @@ use super::{
 	SOCKET, directory_of, no_kind, reportable,
 	wire::{Command, Line, MAX_REQUEST_BYTES, MAX_TEXT_BYTES, Outcome, RESULT_WAIT, TOO_LONG, Verb, frame, write_line},
 };
-use crate::bot::{
+use crate::{
 	error::{Declined, Error},
 	harness::FailureKind,
 	request::Request,

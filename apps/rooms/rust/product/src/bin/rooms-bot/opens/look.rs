@@ -8,7 +8,7 @@ use super::{
 	Looked,
 	note::{Name, Notes, State},
 };
-use crate::bot::{
+use crate::{
 	engine::receipt::{self, Given, Receipt, Running},
 	error::Error,
 	fault::{self, Fail},

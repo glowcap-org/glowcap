@@ -117,7 +117,7 @@ impl Conversations {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::{context, store::file_stem};
+	use crate::{context, store::file_stem};
 	use rooms_testing::scratch::Scratch;
 
 	fn ids(names: &[String]) -> BTreeSet<ConversationId> {
@@ -131,7 +131,7 @@ mod tests {
 		let mut sessions = HarnessSessions::default();
 		let mut kept = Conversations::default();
 		let open = ids(&["c0".into()]);
-		let memory = crate::bot::home::create(store.root()).unwrap().join("memory/c1.md");
+		let memory = crate::home::create(store.root()).unwrap().join("memory/c1.md");
 		std::fs::write(&memory, "Saved while c1 was kept\n").unwrap();
 		for n in 0..MAX_CONVERSATIONS + 2 {
 			let name = format!("c{n}");

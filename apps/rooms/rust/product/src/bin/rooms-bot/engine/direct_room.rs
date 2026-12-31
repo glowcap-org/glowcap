@@ -4,7 +4,7 @@
 //! ago that nothing is using. A member whose conversation was left writes
 //! again and opens a new one.
 use super::{Backoff, Env};
-use crate::bot::rooms::{Base, ConversationId, Crowded, DIRECT_ROOM, Rooms, RoomsError};
+use crate::rooms::{Base, ConversationId, Crowded, DIRECT_ROOM, Rooms, RoomsError};
 use std::{collections::BTreeSet, convert::Infallible, time::Duration};
 
 /// How long the bot waits between looks at how full its workspace is. A look
@@ -64,7 +64,7 @@ async fn made<R: Rooms>(
 		let Some(conversation) = spare(env, &crowded, &failed).map_err(|error| error.to_string())? else {
 			break;
 		};
-		let operation = crate::bot::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
+		let operation = crate::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
 		match leave(operation, conversation.clone(), crowded.base).await {
 			Ok(true) => {
 				env.conversations
@@ -100,14 +100,14 @@ fn spare<R: Rooms>(
 	env: &Env<'_, R>,
 	crowded: &Crowded,
 	failed: &BTreeSet<ConversationId>,
-) -> Result<Option<ConversationId>, crate::bot::error::Error> {
+) -> Result<Option<ConversationId>, crate::error::Error> {
 	let mut in_use = env.ledger.borrow().open_conversations();
 	in_use.extend(env.threads.borrow().conversations().cloned());
 	in_use.extend(env.in_use.borrow().iter().cloned());
 	let root = env.store.root();
-	let scheduled = crate::bot::reminders::waiting_conversations(root)?;
+	let scheduled = crate::reminders::waiting_conversations(root)?;
 	in_use.extend(scheduled.iter().map(ConversationId::new));
-	let commands = crate::bot::background::rows(root)?;
+	let commands = crate::background::rows(root)?;
 	let running = commands.iter().filter(|row| row.active());
 	in_use.extend(running.map(|row| ConversationId::new(row.scope.conversation())));
 	let mut kept = env.conversations.borrow_mut();
@@ -123,7 +123,7 @@ fn spare<R: Rooms>(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::{engine::fixture, rooms::RoomsErrorKind};
+	use crate::{engine::fixture, rooms::RoomsErrorKind};
 	use std::cell::RefCell;
 
 	fn id(name: &str) -> ConversationId {
@@ -133,7 +133,7 @@ mod tests {
 	/// A workspace whose open direct conversations are `open`, and which has
 	/// room once `left` holds `enough` of them.
 	async fn look(
-		env: &Env<'_, crate::bot::rooms::files::Files>,
+		env: &Env<'_, crate::rooms::files::Files>,
 		open: &[&str],
 		enough: usize,
 		answer: impl Fn(&str) -> Result<bool, RoomsError>,
@@ -164,7 +164,7 @@ mod tests {
 		(made, left.into_inner())
 	}
 
-	fn hear(env: &Env<'_, crate::bot::rooms::files::Files>, name: &str) {
+	fn hear(env: &Env<'_, crate::rooms::files::Files>, name: &str) {
 		let heard = BTreeSet::from([id(name)]);
 		env.conversations
 			.borrow_mut()
@@ -178,7 +178,7 @@ mod tests {
 		env.store.workdir(name).unwrap();
 	}
 
-	fn keeps(env: &Env<'_, crate::bot::rooms::files::Files>, name: &str) -> bool {
+	fn keeps(env: &Env<'_, crate::rooms::files::Files>, name: &str) -> bool {
 		env.conversations.borrow().unheard([id(name)].iter()).is_empty()
 			&& env.store.root().join("work").join(name).exists()
 	}
@@ -186,7 +186,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_leave_that_fails_costs_its_conversation_nothing_and_the_look_goes_on() {
 		let parts = fixture::parts("bot-direct-room-failed-leave");
-		crate::bot::identity::seed(&parts.store).unwrap();
+		crate::identity::seed(&parts.store).unwrap();
 		let env = parts.env();
 		for name in ["old", "mid"] {
 			hear(&env, name);
@@ -210,7 +210,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_conversation_not_heard_from_yet_is_the_last_one_left() {
 		let parts = fixture::parts("bot-direct-room-unheard");
-		crate::bot::identity::seed(&parts.store).unwrap();
+		crate::identity::seed(&parts.store).unwrap();
 		let env = parts.env();
 		for name in ["old", "mid"] {
 			hear(&env, name);
@@ -222,9 +222,9 @@ mod tests {
 
 	#[tokio::test]
 	async fn a_conversation_with_a_schedule_still_to_run_is_not_left() {
-		use crate::bot::reminders::{self, Kind, Request, When};
+		use crate::reminders::{self, Kind, Request, When};
 		let parts = fixture::parts("bot-direct-room-scheduled");
-		crate::bot::identity::seed(&parts.store).unwrap();
+		crate::identity::seed(&parts.store).unwrap();
 		let env = parts.env();
 		for name in ["old", "mid"] {
 			hear(&env, name);

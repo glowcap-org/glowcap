@@ -1,7 +1,7 @@
 //! A question or an approval opens as a request entry with its own control,
 //! and settles once: with its answer, declined, or when the turn ends.
 use super::*;
-use crate::bot::harness::{Ask, Asking};
+use crate::harness::{Ask, Asking};
 use rooms_application::live::transcript::{Answer, Request, Status};
 use rooms_application::live::{Controls, Depth, Detail, Follow, Live, Share};
 

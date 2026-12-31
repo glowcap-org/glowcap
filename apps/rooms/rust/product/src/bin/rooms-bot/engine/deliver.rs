@@ -65,8 +65,8 @@ mod refusal;
 pub(super) use pace::within;
 mod replaced;
 use super::{Core, Env, Step, shown_threads::turn_link};
-use crate::bot::words::{AGENT_LINE_LEFT, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT};
-use crate::bot::{
+use crate::words::{AGENT_LINE_LEFT, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT};
+use crate::{
 	error::Error,
 	fault::{self, Fail, Kill},
 	gate::{self, Notice},
@@ -381,7 +381,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 				self.env.ledger.borrow_mut().reissue(
 					self.env.store,
 					self.id,
-					crate::bot::identity::new_action(self.env.store.root())?,
+					crate::identity::new_action(self.env.store.root())?,
 				)?;
 				self.failed(&error, tries)
 			}
@@ -541,14 +541,14 @@ pub(super) fn finish<R: Rooms>(env: &Core<'_, R>, id: TurnId) -> Result<(), Erro
 			.phase(id)
 			.and_then(Phase::conversation)
 			.ok_or_else(|| Ledger::invariant("a finished reply has no original conversation"))?;
-		crate::bot::store::data_stem(origin, ledger.scope(id))
+		crate::store::data_stem(origin, ledger.scope(id))
 	};
 	env.ledger.borrow_mut().done(env.store, id)?;
 	env.store.remove_inbox(&stem, id);
 	Ok(())
 }
 
-fn send_scope<R: Rooms>(env: &Core<'_, R>, id: TurnId, slot: Slot) -> Option<crate::bot::rooms::Scope> {
+fn send_scope<R: Rooms>(env: &Core<'_, R>, id: TurnId, slot: Slot) -> Option<crate::rooms::Scope> {
 	let ledger = env.ledger.borrow();
 	if slot == Slot::Reply
 		&& let Some(route) = ledger.reply_route(id)

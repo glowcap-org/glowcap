@@ -1,7 +1,7 @@
 //! Admission against a real ledger: more conversations than the ledger has
 //! rows, with triggers before and after the one that waits.
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	inbox::Outcomes,
 	ledger::{MAX_OPEN, MAX_ROWS, Phase, TurnId},
@@ -116,7 +116,7 @@ fn the_oldest_unheld_trigger_gets_a_turn_once_the_turns_older_than_it_end() {
 /// How many rows the ledger file holds, open or finished.
 fn rows_on_disk(store: &Store) -> usize {
 	let file: serde_json::Value =
-		serde_json::from_slice(&std::fs::read(store.root().join(crate::bot::ledger::FILE)).unwrap()).unwrap();
+		serde_json::from_slice(&std::fs::read(store.root().join(crate::ledger::FILE)).unwrap()).unwrap();
 	file["turns"].as_array().unwrap().len()
 }
 
@@ -216,7 +216,7 @@ fn a_line_that_cannot_join_the_working_turn_takes_a_turn_of_its_own() {
 /// Queue line 2, from the asker of the working turn, with one file.
 fn queue_filed(lanes: &mut Lanes, room: &ConversationId) {
 	let mut filed = said(2, Some("ann"), "@bot this one");
-	filed.trigger.files = vec![crate::bot::rooms::Attachment {
+	filed.trigger.files = vec![crate::rooms::Attachment {
 		token: "t".into(),
 		index: 0,
 		name: "a".into(),
@@ -302,7 +302,7 @@ fn a_line_whose_move_is_not_written_keeps_its_waiting_turn() {
 	let (_open, mut heard) = at.steers.open(&at.room, at.id, None, Outcomes::default());
 	queue_filed(&mut at.lanes, &at.room);
 	let wanted = only(held!(at).unwrap());
-	let displaced = crate::bot::store::Displaced::new(at.store.root());
+	let displaced = crate::store::Displaced::new(at.store.root());
 	let failed = join(
 		&mut at.lanes,
 		&mut at.ledger,
@@ -371,7 +371,7 @@ fn a_run_that_takes_nothing_more_leaves_the_line_for_the_next_turn() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_fetch_whose_run_ends_mid_write_leaves_nothing_in_the_inbox() {
-	use crate::bot::{
+	use crate::{
 		inbox::tests::{between, names},
 		rooms::files::Files,
 	};
@@ -423,7 +423,7 @@ mod fetches;
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_fetch_first_polled_after_its_run_left_makes_no_directory() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	use std::slice::from_ref;
 	let mut at = working("bot-intake-fetch-after-gone");
 	let root = at.store.root().to_owned();

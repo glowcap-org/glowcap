@@ -2,7 +2,7 @@
 //! group's record, the exit the reaper hears, a start that fails, and an end
 //! that takes every process the harness left behind.
 use super::*;
-use crate::bot::{
+use crate::{
 	group,
 	harness::{Act, Step},
 	runner::{COULD_NOT_START, Spawned, spawn},

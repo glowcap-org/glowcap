@@ -1,5 +1,5 @@
 //! Termination and bounded diagnostics for a recorded harness process.
-use crate::bot::group::Group;
+use crate::group::Group;
 use std::time::Duration;
 use tokio::{process::Child, task::JoinHandle, time::timeout};
 

@@ -1,7 +1,7 @@
 //! One advertised room watch per hosted thread object. Its lifetime comes
 //! from its exact share, while the private key keeps the logical thread word.
 use super::{ConversationId, Env, HOSTING_DEADLINE, Handle, Rooms, Thread, within};
-use crate::bot::rooms::RoomWatch;
+use crate::rooms::RoomWatch;
 use std::rc::Rc;
 use tokio::sync::Mutex;
 
@@ -10,7 +10,7 @@ pub(super) type Watch = Rc<Mutex<Option<RoomWatch>>>;
 /// Publish this object's watch once a turn has posted through the open
 /// thread. Serialize the watch's first registration with concurrent retries.
 /// Reseating reuses its share and link with a fresh private observation.
-pub(in crate::bot::engine) async fn publish<R: Rooms>(env: &Env<'_, R>, handle: Handle, conversation: &ConversationId) {
+pub(in crate::engine) async fn publish<R: Rooms>(env: &Env<'_, R>, handle: Handle, conversation: &ConversationId) {
 	let Some(key) = env.thread_words().publication(conversation) else {
 		return;
 	};

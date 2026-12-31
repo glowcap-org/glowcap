@@ -1,6 +1,6 @@
 //! The private continuation of the first answerable question in a direct turn.
 use super::{Feed, HOSTING_DEADLINE, within};
-use crate::bot::{
+use crate::{
 	classify::Asker,
 	engine::continuation::{Issuer, Redemption, Refusal, Verification, Verifier},
 	error::Error,
@@ -210,7 +210,7 @@ impl Feed {
 	}
 
 	/// Clear the original session before handing the replacement a watch.
-	pub(in crate::bot::engine) async fn detach_thread<R: Rooms>(&self, rooms: &R) -> Result<(), RoomsError> {
+	pub(in crate::engine) async fn detach_thread<R: Rooms>(&self, rooms: &R) -> Result<(), RoomsError> {
 		self.inner.borrow_mut().record.detach_thread();
 		self.send_thread(rooms, &TranscriptChange::Within(None)).await
 	}

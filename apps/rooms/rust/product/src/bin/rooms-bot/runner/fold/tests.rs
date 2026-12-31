@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::Tool;
+use crate::harness::Tool;
 
 fn fold(signals: Vec<Signal>) -> Fold {
 	let mut fold = Fold::new();

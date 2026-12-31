@@ -2,7 +2,7 @@
 //! answers each under. At most [`MAX_ASKS`] wait, and a request that reuses
 //! the id of one that waits is refused.
 use super::super::plug::{Event, MAX_ASKS, Out};
-use crate::bot::harness::acp::rpc;
+use crate::harness::acp::rpc;
 use serde_json::Value;
 use std::collections::BTreeMap;
 

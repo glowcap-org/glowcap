@@ -3,7 +3,7 @@
 //! a call past that is refused. A command that reads nothing therefore holds
 //! at most [`MAX_TYPED`] calls and the one its terminal is taking, each at
 //! most [`MAX_CALL_BYTES`](rooms_application::live::hosting::MAX_CALL_BYTES).
-use crate::bot::background::process::Input;
+use crate::background::process::Input;
 use std::{future::pending, io};
 use tokio::sync::mpsc::{self, error::TrySendError};
 

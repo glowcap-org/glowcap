@@ -1,7 +1,7 @@
 //! The child sessions the relay passes on: which it knows, and how many it
 //! holds.
 use super::*;
-use crate::bot::harness::acp::bounds::MAX_SUBAGENTS;
+use crate::harness::acp::bounds::MAX_SUBAGENTS;
 
 /// Only the session's own announcements admit a child. A child's
 /// announcement passes on as its update, and the child it names stays

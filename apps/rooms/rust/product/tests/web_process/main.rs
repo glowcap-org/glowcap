@@ -19,17 +19,11 @@ struct Web {
 }
 /// A launch's `--name=value` options, one value per name.
 type Options = std::collections::BTreeMap<&'static str, String>;
-#[path = "web_process/capabilities.rs"]
 mod capabilities;
-#[path = "web_process/ice.rs"]
 mod ice;
-#[path = "web_process/preparation.rs"]
 mod preparation;
-#[path = "web_process/startup.rs"]
 mod startup;
-#[path = "web_process/supervision.rs"]
 mod supervision;
-#[path = "web_process/trace.rs"]
 mod trace;
 impl Web {
 	fn binary() -> std::path::PathBuf {

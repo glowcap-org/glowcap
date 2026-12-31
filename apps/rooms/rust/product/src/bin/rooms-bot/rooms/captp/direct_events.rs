@@ -1,7 +1,7 @@
 //! An activity read checks each original inbox on the session owner. Bracket
 //! that check with the posting route before attaching its identity to a DM.
 use super::*;
-use crate::bot::rooms::Scope;
+use crate::rooms::Scope;
 use std::collections::BTreeMap;
 
 pub(super) fn peers(raw: &attached::Batch) -> Vec<&attached::Event> {
@@ -19,7 +19,7 @@ pub(super) fn peers(raw: &attached::Batch) -> Vec<&attached::Event> {
 		.collect()
 }
 
-use crate::bot::rooms::{Cursor, Opening, Sender};
+use crate::rooms::{Cursor, Opening, Sender};
 use rooms_application::direct::RECIPROCAL_ROUTE_TIMEOUT_MS;
 
 pub(super) async fn admitted(
@@ -34,7 +34,7 @@ pub(super) async fn admitted(
 			.map(Sender::DirectPeer)
 			.or_else(|| {
 				let scope = Scope::opening(&live.grant, id, before)?;
-				let until = crate::bot::stamp::seconds().saturating_add(RECIPROCAL_ROUTE_TIMEOUT_MS.div_ceil(1000));
+				let until = crate::stamp::seconds().saturating_add(RECIPROCAL_ROUTE_TIMEOUT_MS.div_ceil(1000));
 				Some(Sender::OpeningPeer(scope, until))
 			});
 		if let Some(sender) = sender

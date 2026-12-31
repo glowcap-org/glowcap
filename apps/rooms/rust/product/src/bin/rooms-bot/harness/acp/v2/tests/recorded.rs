@@ -85,7 +85,7 @@ const CONTEXT: &str = "thread Context(Context { used: 105, size: 258400 })";
 
 #[test]
 fn a_recorded_codex_summary_and_edit_reach_the_reader_once_in_order() {
-	use crate::bot::record::{Places, Record};
+	use crate::record::{Places, Record};
 	use rooms_application::live::transcript::{Body, Content, Status};
 
 	let places = Places {

@@ -1,6 +1,6 @@
 //! Portable bot settings and the checks a running agent must pass.
 use super::*;
-use crate::bot_settings::Permission;
+use rooms_product::bot_settings::Permission;
 use serde_json::Value;
 
 #[derive(Deserialize, serde::Serialize, Clone, PartialEq, Eq)]

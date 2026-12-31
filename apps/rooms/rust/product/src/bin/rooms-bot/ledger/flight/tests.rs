@@ -3,8 +3,8 @@ use super::super::{
 	tests::{asked, event, fresh, part, replaced},
 };
 use super::{AgentLine, Slot};
-use crate::bot::rooms::Spot;
-use crate::bot::{
+use crate::rooms::Spot;
+use crate::{
 	error::Error,
 	rooms::{Base, Does, LineLinks, transcript_links},
 };
@@ -22,7 +22,7 @@ fn sent_at(base: u64) -> Attempt {
 }
 
 /// A running turn that began its agent line under operation `agent`.
-fn posting(ledger: &mut Ledger, store: &crate::bot::store::Store) -> TurnId {
+fn posting(ledger: &mut Ledger, store: &crate::store::Store) -> TurnId {
 	let id = ledger.begin(store, asked(&[1])).unwrap();
 	ledger
 		.begin_agent_line(store, id, "agent".into(), links(), Spot::default())

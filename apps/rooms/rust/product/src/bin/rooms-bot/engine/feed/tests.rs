@@ -4,8 +4,8 @@ use super::{
 	answers::{Answers, NOT_OFFERED, REPLIES, REPLY_QUEUE_FULL, SETTLED},
 	*,
 };
-use crate::bot::runner::{AnswerDelivery, RequestedAnswer};
-use crate::bot::{config::Config, engine::Step as Next, error::Error, harness::Asking, record::Places};
+use crate::runner::{AnswerDelivery, RequestedAnswer};
+use crate::{config::Config, engine::Step as Next, error::Error, harness::Asking, record::Places};
 use rooms_application::live::Controls;
 use rooms_application::live::hosting::ObjectId;
 use rooms_application::live::transcript::Reply;
@@ -38,10 +38,10 @@ pub(super) fn feeding(root: &Scratch) -> Feed {
 			connection: 0,
 			object: ObjectId(1),
 		},
-		link: crate::bot::rooms::LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap(),
+		link: crate::rooms::LineLink::new("transcript", "ocapn://abc.tcp-testing-only/s/one").unwrap(),
 		id: TurnId(1),
 		conversation: ConversationId::new("test-conversation"),
-		kind: crate::bot::rooms::Kind::Direct,
+		kind: crate::rooms::Kind::Direct,
 		askers: Vec::new(),
 		log: Log::in_directory(root),
 		began: Instant::now(),
@@ -76,7 +76,7 @@ async fn a_feed_that_stops_holds_its_replys_deadline() {
 
 #[test]
 fn an_answer_reaches_the_waiting_run_only_when_the_request_offers_it() {
-	use crate::bot::harness::{Act, Ask};
+	use crate::harness::{Act, Ask};
 	use rooms_application::live::transcript::{Answer, Body, Content};
 	let root = Scratch::create("bot-feed-answer");
 	let feed = feeding(&root);
@@ -254,8 +254,8 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 		harness: "claude".into(),
 		model: None,
 		effort: None,
-		permission: crate::bot::harness::Permission::Safe,
-		extensions: crate::bot::harness::Extensions::None,
+		permission: crate::harness::Permission::Safe,
+		extensions: crate::harness::Extensions::None,
 		watch_detail: Detail::Full,
 		deadline_secs: 60,
 		glowcap: "/bin/true".into(),
@@ -273,7 +273,7 @@ fn every_link_the_bot_posts_watches_at_the_watch_detail_and_holds_no_control() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_finished_run_leaves_the_backlog_for_the_close() {
-	use crate::bot::{harness::Act, rooms::files::Files};
+	use crate::{harness::Act, rooms::files::Files};
 	let root = Scratch::create("bot-feed-backlog");
 	let feed = feeding(&root);
 	for _ in 0..3 {
@@ -290,15 +290,15 @@ async fn a_finished_run_leaves_the_backlog_for_the_close() {
 /// A feed whose transcript a stand-in session under `root` hosts, with the
 /// stand-in and its directory.
 #[cfg(feature = "test-support")]
-pub(super) async fn hosted_feed(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
-	use crate::bot::rooms::files::Files;
+pub(super) async fn hosted_feed(root: &Scratch) -> (Feed, crate::rooms::files::Files, std::path::PathBuf) {
+	use crate::rooms::files::Files;
 	let feed = feeding(root);
 	let session = root.join("session");
 	std::fs::create_dir_all(&session).unwrap();
 	std::fs::write(session.join("hosting"), "").unwrap();
 	let files = Files::open(&session);
 	drop(feed.inner.borrow_mut().record.take());
-	let share = crate::bot::rooms::Share {
+	let share = crate::rooms::Share {
 		detail: rooms_application::live::Detail::Full,
 		controls: Controls::none(),
 	};
@@ -319,7 +319,7 @@ pub(super) fn turns_transcript(session: &std::path::Path) -> Transcript {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
-	use crate::bot::harness::{Act, Tool};
+	use crate::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-open-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	std::fs::write(session.join("open-under-faults"), "unreachable\n").unwrap();
@@ -359,7 +359,7 @@ async fn a_subagent_that_cannot_open_in_the_close_ends_the_turn_lost() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_step_that_fails_in_the_close_ends_the_turn_lost() {
-	use crate::bot::harness::Act;
+	use crate::harness::Act;
 	let root = Scratch::create("bot-feed-close-change-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	std::fs::write(session.join("change-faults"), "unreachable\n").unwrap();
@@ -378,7 +378,7 @@ async fn a_step_that_fails_in_the_close_ends_the_turn_lost() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_held_back_end_of_the_answer_that_fails_in_the_close_ends_the_turn_lost() {
-	use crate::bot::harness::Act;
+	use crate::harness::Act;
 	let root = Scratch::create("bot-feed-close-held-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Prose("The answer".into())));
@@ -418,8 +418,8 @@ fn hosted_transcript(session: &std::path::Path, object: u64) -> Transcript {
 
 /// A feed that sent a tool use still running, whose next change fails.
 #[cfg(feature = "test-support")]
-async fn running_tool(root: &Scratch) -> (Feed, crate::bot::rooms::files::Files, std::path::PathBuf) {
-	use crate::bot::harness::{Act, Tool};
+async fn running_tool(root: &Scratch) -> (Feed, crate::rooms::files::Files, std::path::PathBuf) {
+	use crate::harness::{Act, Tool};
 	let (feed, files, session) = hosted_feed(root).await;
 	feed.step(Step::of(Act::Begin {
 		key: "t".into(),
@@ -453,7 +453,7 @@ async fn a_settle_that_fails_in_the_close_ends_the_turn_lost() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_subagents_close_that_fails_ends_the_turn_lost() {
-	use crate::bot::harness::{Act, Tool};
+	use crate::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-subagent-close-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Begin {
@@ -484,7 +484,7 @@ async fn a_subagents_close_that_fails_ends_the_turn_lost() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
-	use crate::bot::harness::{Act, Tool};
+	use crate::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-own-close-fails");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Prose("the answer".into())));
@@ -521,7 +521,7 @@ async fn a_turns_close_that_fails_is_followed_by_a_lost_close() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_second_close_sends_nothing() {
-	use crate::bot::harness::Act;
+	use crate::harness::Act;
 	let root = Scratch::create("bot-feed-close-twice");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Prose("the answer".into())));
@@ -540,7 +540,7 @@ async fn a_second_close_sends_nothing() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_closed_subagent_gets_no_lost_close_when_the_turns_close_fails() {
-	use crate::bot::harness::{Act, Tool};
+	use crate::harness::{Act, Tool};
 	let root = Scratch::create("bot-feed-close-subagent-closed");
 	let (feed, files, session) = hosted_feed(&root).await;
 	feed.step(Step::of(Act::Begin {

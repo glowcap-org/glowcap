@@ -1,6 +1,6 @@
 //! The workspace can retire a view while its provider session lives on.
 use super::{Disposition, Origin, Shown};
-use crate::bot::rooms::PublicationRoutes;
+use crate::rooms::PublicationRoutes;
 
 #[cfg(all(test, feature = "test-support"))]
 mod tests;

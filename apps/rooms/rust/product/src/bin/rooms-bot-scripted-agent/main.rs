@@ -23,13 +23,9 @@
 //! holds the last prompt's text, `prompts.log` gains a line per prompt, and
 //! `continued.txt` says whether that prompt continued a session an earlier
 //! prompt or run had.
-#[path = "rooms-bot-scripted/asking.rs"]
 mod asking;
-#[path = "rooms-bot-scripted/directives.rs"]
 mod directives;
-#[path = "rooms-bot-scripted/session.rs"]
 mod session;
-#[path = "rooms-bot-scripted/tour.rs"]
 mod tour;
 
 use directives::{

@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::{Extensions, Permission, lines::words, lookup};
+use crate::harness::{Extensions, Permission, lines::words, lookup};
 
 const SESSION: &str = "01a1fcd4-8519-7681-b1e9-f3bdca4296f6";
 
@@ -7,9 +7,9 @@ fn turn(session: Option<&'static str>, check_in: bool) -> Turn<'static> {
 	Turn {
 		prompt: "hello",
 		system: "be brief",
-		session: session.map(|id| crate::bot::harness::Resume {
+		session: session.map(|id| crate::harness::Resume {
 			id: id.into(),
-			chosen: crate::bot::harness::Chosen::default(),
+			chosen: crate::harness::Chosen::default(),
 		}),
 		workdir: Path::new("/w/bot/work/c1"),
 		home: Path::new("/w/bot/home"),

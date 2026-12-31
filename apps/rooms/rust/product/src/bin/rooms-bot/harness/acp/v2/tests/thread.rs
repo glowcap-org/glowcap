@@ -2,7 +2,7 @@
 //! with a record of its own, Stop cancels the turn's work, and the session
 //! closes.
 use super::*;
-use crate::bot::harness::{Exchanged, QuestionStatus};
+use crate::harness::{Exchanged, QuestionStatus};
 
 /// A thread whose first turn ended with `First.`.
 fn between_turns(steers: bool) -> Run {

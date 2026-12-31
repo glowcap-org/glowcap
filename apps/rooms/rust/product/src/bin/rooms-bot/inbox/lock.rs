@@ -3,7 +3,7 @@
 //! agent's working directory, so a clear or a removal of the inbox leaves it
 //! in place, and it goes when its holder lets go ([`Held`]).
 use super::unsettled;
-use crate::bot::ledger::TurnId;
+use crate::ledger::TurnId;
 use rooms_platform::storage::LocalLock;
 use rooms_services::session::control::Failure;
 use std::{

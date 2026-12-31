@@ -518,7 +518,7 @@ async fn serve<R: Rooms>(
 			env.publish();
 		}
 		leftovers.place(store, &mut env.ledger.borrow_mut())?;
-		crate::announce::announce(&format!("ROOMS-BOT-SERVING {name}"));
+		rooms_product::announce(&format!("ROOMS-BOT-SERVING {name}"));
 		if let Some(ready) = serving.ready.take() {
 			let _ = ready.send(());
 		}

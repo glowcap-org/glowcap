@@ -8,7 +8,7 @@ sources:
   - resource: /cli/app/rooms/deployment/private_tree.zig
   - resource: /cli/app/rooms/deployment/retire.zig
   - resource: /cli/app/rooms/deployment/retained.zig
-  - resource: /apps/rooms/rust/product/src/deployment/
+  - resource: /apps/rooms/rust/product/src/bin/rooms-session/deployment/
 ---
 
 # Restore a Rooms deployment

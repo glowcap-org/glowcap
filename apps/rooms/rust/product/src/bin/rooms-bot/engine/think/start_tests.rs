@@ -2,7 +2,7 @@
 //! every session call by name, in order, with the fsyncs between them,
 //! against the stand-in session and a shell agent that holds a thread.
 use super::*;
-use crate::bot::{
+use crate::{
 	adapter::PlugName,
 	classify::{Seq, Trigger},
 	config::Config,
@@ -369,7 +369,7 @@ async fn two_turns(label: &str, takes_next: bool) -> (Vec<String>, Vec<String>) 
 	std::fs::create_dir_all(&session).unwrap();
 	std::fs::write(session.join("hosting"), "").unwrap();
 	let store = Store::open(&bot).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
+	crate::identity::seed(&store).unwrap();
 	let calls = Calls::default();
 	let rooms = Counting {
 		files: Files::open(&session),

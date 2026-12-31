@@ -2,7 +2,7 @@
 //! client's capabilities and MCP servers, the adapter's state as written,
 //! a child session's updates, and the adapter's own questions.
 use super::*;
-use crate::bot::adapter::{
+use crate::adapter::{
 	io::through_a_late_reader,
 	plug::MAX_ASKS,
 	published::{Launch, MODE_IS_THE_OPERATORS, Published, UPDATE_THE_ADAPTER},

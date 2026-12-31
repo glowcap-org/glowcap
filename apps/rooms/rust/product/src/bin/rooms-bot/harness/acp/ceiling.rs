@@ -6,7 +6,7 @@
 //! searching, and thinking inside the conversation's working directory, and
 //! leaves everything else open. An open request offers only the choices that
 //! decide this one request, so an approval can never grant more than it shows.
-use crate::bot::harness::{Permission, lines};
+use crate::harness::{Permission, lines};
 use serde_json::{Value, json};
 use std::{
 	collections::HashSet,

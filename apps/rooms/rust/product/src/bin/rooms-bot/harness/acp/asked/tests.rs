@@ -1,7 +1,7 @@
 //! What the bot answers each request an adapter makes, and how a held
 //! request settles: answered, cancelled with the turn, or withdrawn.
 use super::*;
-use crate::bot::harness::Permission;
+use crate::harness::Permission;
 
 fn asked(permission: Permission) -> Asked {
 	Asked::new(Ceiling::new(permission, "/nowhere"))

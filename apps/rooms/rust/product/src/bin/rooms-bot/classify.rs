@@ -298,7 +298,7 @@ pub fn classify(event: &Incoming, seq: Seq, own: Option<ThreadWord>) -> Class {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::rooms::{ConversationId, Mentions};
+	use crate::rooms::{ConversationId, Mentions};
 
 	#[test]
 	fn room_askers_are_compared_by_seat() {
@@ -446,7 +446,7 @@ mod tests {
 	#[test]
 	fn a_timer_post_stays_context_even_when_it_addresses_another_bot() {
 		for (kind, sender) in [(Kind::Direct, Sender::Peer), (Kind::Room, member("other-bot"))] {
-			for prefix in [crate::bot::reminders::PREFIX, crate::bot::reminders::CHECK_IN_PREFIX] {
+			for prefix in [crate::reminders::PREFIX, crate::reminders::CHECK_IN_PREFIX] {
 				let mut incoming = event(kind, sender.clone(), Change::Said, MENTIONED);
 				let Body::Line(line) = &mut incoming.body else {
 					unreachable!()

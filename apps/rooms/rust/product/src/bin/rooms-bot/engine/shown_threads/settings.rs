@@ -1,7 +1,7 @@
 //! A settings call reserves its original view. Never retarget it to a
 //! replacement, even when the host handle or workspace directory is reused.
 use super::{Env, HOSTING_DEADLINE, One, Rooms, Route, SET, Shown, Watch, turn_link, within};
-use crate::bot::{
+use crate::{
 	engine::reopen::{self, park},
 	harness_sessions::SHARED_STEM,
 	rooms::Called,
@@ -87,7 +87,7 @@ impl Asked {
 
 	pub async fn settle<R: Rooms>(self, env: &Env<'_, R>) -> Result<(), &'static str> {
 		match self.set {
-			Request::Prepare { .. } => timeout(crate::bot::fault::reopen_wait(), self.route.idle(env, self.set))
+			Request::Prepare { .. } => timeout(crate::fault::reopen_wait(), self.route.idle(env, self.set))
 				.await
 				.map_err(|_| "The agent did not finish loading settings. Try again.")?,
 			Request::Change(set) => {
@@ -126,7 +126,7 @@ impl Route {
 	// Setup and a setting whose original process ended wait on the same
 	// worker, then recheck both the installed inbox and the reserved view.
 	async fn idle<R: Rooms>(&self, env: &Env<'_, R>, mut request: Request) -> Result<(), &'static str> {
-		let wait = crate::bot::fault::reopen_wait();
+		let wait = crate::fault::reopen_wait();
 		let shared = env.config.shared_session();
 		let _lease = if shared {
 			Some(timeout(wait, env.shared_agent.lock()).await.map_err(|_| UNANSWERED)?)
@@ -271,7 +271,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_setting_waiting_for_the_shared_worker_rechecks_its_view() {
 		use super::super::{Kind, Origin, routes::inspect};
-		use crate::bot::{
+		use crate::{
 			config::SessionScope,
 			engine::fixture,
 			rooms::{ConversationId, PublicationRoutes},

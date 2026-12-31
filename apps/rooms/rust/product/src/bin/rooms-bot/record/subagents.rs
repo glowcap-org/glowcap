@@ -9,7 +9,7 @@
 //! stand beside the agent's own, so a turn holds a bounded number of
 //! transcripts.
 use super::{Label, Out, Record, Unplaced, opening, tools::MAX_KEY_BYTES};
-use crate::bot::harness::{Act, Step};
+use crate::harness::{Act, Step};
 use rooms_application::live::{
 	Held, Linked,
 	transcript::{Body, Ending, EntryId, Status},

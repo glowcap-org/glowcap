@@ -2,7 +2,7 @@
 //! adapter runs and opens its session, which of its settings and commands a
 //! reader of the session is offered, and how its requests and failures read
 //! as the client reads them.
-use crate::bot::harness::{Prepare, acp::rpc, lines::str_at};
+use crate::harness::{Prepare, acp::rpc, lines::str_at};
 use serde_json::Value;
 use std::ffi::OsString;
 

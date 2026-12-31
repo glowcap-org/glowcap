@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	harness::Permission,
 	link::{EXAMPLE, Link},
 	store::Store,

@@ -1,6 +1,6 @@
 //! The first direct Answer control follows the private continuation offer.
 use super::{ActsOn, Feed, Offer, Rooms, RoomsError, TranscriptChange, within};
-use crate::bot::{engine::feed::Inner, record::Out, rooms::RoomsErrorKind};
+use crate::{engine::feed::Inner, record::Out, rooms::RoomsErrorKind};
 use rooms_application::live::{
 	Held,
 	transcript::{Answer, Body, Content, Entry, Status},
@@ -19,7 +19,7 @@ const RECOVERY_UNCONFIRMED: &str = "Rooms could not confirm recovery. You can st
 impl Feed {
 	/// The pump sends preceding changes before this specific opening. The title
 	/// and the control leave together when the offer's receipt is uncertain.
-	pub(in crate::bot::engine::feed) async fn publish_direct_question<R: Rooms>(
+	pub(in crate::engine::feed) async fn publish_direct_question<R: Rooms>(
 		&self,
 		rooms: &R,
 		out: &mut Out,
@@ -60,7 +60,7 @@ impl Feed {
 
 	/// A run that ended before reaching the question leaves its history,
 	/// without temporarily opening an answer on the way to closing it.
-	pub(in crate::bot::engine::feed) fn withhold_unpublished_direct_question(&self, out: &mut Out) {
+	pub(in crate::engine::feed) fn withhold_unpublished_direct_question(&self, out: &mut Out) {
 		if let Some((entry, _, _)) = self.take_direct_publication(out) {
 			self.finish_direct_question(&mut self.inner.borrow_mut(), entry);
 		}

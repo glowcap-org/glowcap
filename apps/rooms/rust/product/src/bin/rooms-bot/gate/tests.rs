@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::rooms::Cursor;
+use crate::rooms::Cursor;
 
 pub(super) fn event(n: u64) -> Trigger {
 	Trigger {

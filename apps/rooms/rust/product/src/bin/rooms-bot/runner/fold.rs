@@ -2,7 +2,7 @@
 //! holds every bound on what a harness says: the size of an answer, the size
 //! and form of a session id, and the size of a failure's detail.
 use super::{Heard, MAX_ANSWER_BYTES, MAX_SESSION_ID_BYTES, STDERR_TAIL_BYTES, SessionObserver};
-use crate::bot::{
+use crate::{
 	error::Error,
 	harness::{Act, FailureKind, Signal, Step, adapter_exit},
 };

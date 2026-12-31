@@ -5,7 +5,7 @@ use super::{
 	steer::Steers,
 	think::{Reply, Unsaved},
 };
-use crate::bot::{
+use crate::{
 	config::Config,
 	conversations::Conversations,
 	harness::Own,
@@ -143,14 +143,14 @@ pub struct Env<'a, R: Rooms> {
 	pub harness_sessions: RefCell<HarnessSessions>,
 	/// The settings members chose in live sessions, waiting for
 	/// [`Env::keep_chosen`] to keep them with their sessions.
-	pub chosen: crate::bot::harness::Choices,
+	pub chosen: crate::harness::Choices,
 	/// Serializes access to the bot-wide provider session and its active turn.
 	pub shared_agent: tokio::sync::Mutex<()>,
 	pub conversations: RefCell<Conversations>,
 	/// The conversations the last batch heard or found in use. Every turn
 	/// begins with a batch that hears its conversation, so this holds each
 	/// conversation whose triggers wait for a turn.
-	pub in_use: RefCell<BTreeSet<crate::bot::rooms::ConversationId>>,
+	pub in_use: RefCell<BTreeSet<crate::rooms::ConversationId>>,
 	/// What the runs of each turn still thinking share, by turn.
 	pub replies: RefCell<BTreeMap<TurnId, Reply>>,
 	/// The replies whose ledger write has not landed, by turn.
@@ -163,7 +163,7 @@ pub struct Env<'a, R: Rooms> {
 	/// The background commands this serving bot runs.
 	pub background: super::background::Started,
 	/// The harness processes that wait for their conversations' next turns.
-	pub threads: RefCell<crate::bot::runner::thread::Threads>,
+	pub threads: RefCell<crate::runner::thread::Threads>,
 	/// The acts members said in the agent's thread, waiting to be taken.
 	pub acts: super::acts::Acts,
 	/// The public links of the agent lines the bot posted.
@@ -196,7 +196,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 			config,
 			harness,
 			harness_sessions: harness_sessions.into(),
-			chosen: crate::bot::harness::Choices::default(),
+			chosen: crate::harness::Choices::default(),
 			shared_agent: tokio::sync::Mutex::new(()),
 			conversations: conversations.into(),
 			in_use: RefCell::default(),
@@ -222,7 +222,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 
 	/// Clear a provider-confirmed loss before retiring any standing view.
 	/// The caller holds the shared agent lease while settling the loss.
-	pub(super) fn clear_missing_shared_session(&self) -> Result<(), crate::bot::error::Error> {
+	pub(super) fn clear_missing_shared_session(&self) -> Result<(), crate::error::Error> {
 		self.harness_sessions
 			.borrow_mut()
 			.keep_shared(self.store, self.harness.name(), None)?;
@@ -248,7 +248,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 					for dropped in dropped {
 						self.store.log(&match dropped {
 							Dropped::Choice(set) => {
-								let set = crate::bot::harness::chosen::logged(&set);
+								let set = crate::harness::chosen::logged(&set);
 								format!("session {session} no longer keeps {set}, as a member chose")
 							}
 							Dropped::Unsaved(id) => {
@@ -274,7 +274,7 @@ impl<'a, R: Rooms> Env<'a, R> {
 
 	/// The settings a member chose in the saved session `id`, with every
 	/// report that waits kept first.
-	pub fn chosen_in(&self, id: &str) -> crate::bot::harness::Chosen {
+	pub fn chosen_in(&self, id: &str) -> crate::harness::Chosen {
 		self.keep_chosen(TryAgain::Later);
 		self.harness_sessions.borrow().chosen(self.harness.name(), id)
 	}
@@ -384,7 +384,7 @@ mod tests {
 	#[cfg(feature = "test-support")]
 	#[test]
 	fn the_status_counts_only_what_the_ledger_file_holds() {
-		use crate::bot::{
+		use crate::{
 			classify::{Seq, Trigger},
 			ledger::Asked,
 			rooms::{ConversationId, Cursor, Kind, files::Files},
@@ -445,7 +445,7 @@ mod tests {
 	#[cfg(feature = "test-support")]
 	#[test]
 	fn a_choice_the_store_refuses_is_kept_by_the_next_try() {
-		use crate::bot::{harness::Chosen, rooms::ConversationId};
+		use crate::{harness::Chosen, rooms::ConversationId};
 		use rooms_application::agents::thread::{Set, SetValue};
 		let parts = super::super::fixture::parts("bot-env-chosen-retry");
 		let env = parts.env();

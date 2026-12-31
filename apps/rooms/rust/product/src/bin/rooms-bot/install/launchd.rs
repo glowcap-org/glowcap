@@ -1,6 +1,6 @@
 //! The user's LaunchAgent loads at graphical login.
 use super::{Error, ownership::Stamp, shell};
-use crate::bot::serve::LOGIN_FLAG;
+use crate::serve::LOGIN_FLAG;
 use std::{
 	ffi::OsStr,
 	path::{Path, PathBuf},

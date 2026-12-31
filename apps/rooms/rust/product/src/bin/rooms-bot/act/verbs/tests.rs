@@ -1,7 +1,7 @@
 //! `send` opens only regular files beneath the turn's working directory,
 //! reached without following a link.
 use super::*;
-use crate::bot::rooms::ConversationId;
+use crate::rooms::ConversationId;
 use rooms_testing::scratch::Scratch;
 
 #[test]
@@ -42,7 +42,7 @@ fn a_relative_path_resolves_in_the_directory_its_route_names() {
 			by_tool,
 			bot: "unused".into(),
 			conversation: "c".into(),
-			id: crate::bot::ledger::TurnId(1),
+			id: crate::ledger::TurnId(1),
 			budget: Budget::starting(None),
 		}
 		.base_directory()
@@ -70,7 +70,7 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 		by_tool: false,
 		bot: "unused".into(),
 		conversation: "c".into(),
-		id: crate::bot::ledger::TurnId(1),
+		id: crate::ledger::TurnId(1),
 		budget: Budget::starting(Some(SystemTime::now() + Duration::from_millis(left_ms))),
 	};
 	for left_ms in [
@@ -103,7 +103,7 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 #[test]
 fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 	use super::super::Budget;
-	use crate::bot::{
+	use crate::{
 		actions, checkpoints,
 		classify::{Seq, Trigger},
 		ledger::{Asked, Ledger},
@@ -168,7 +168,7 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		let Err(Error::Declined(declined)) = outcome else {
 			panic!("the stopped turn admitted another action");
 		};
-		assert_eq!(declined, crate::bot::Declined::CalledOff);
+		assert_eq!(declined, crate::Declined::CalledOff);
 		assert_eq!(
 			declined.words(),
 			"The reader stopped this turn, so it can act no further."

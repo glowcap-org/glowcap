@@ -144,7 +144,7 @@ impl Store {
 		let path = directory(dir)?;
 		#[cfg(feature = "test-support")]
 		if matches!(Directory::open(path.clone(), LEASE), Err(StorageError::InUse(_))) {
-			crate::bot::fault::lease_met(&path);
+			crate::fault::lease_met(&path);
 		}
 		match Directory::open_within(path.clone(), LEASE, LEASE_WAIT) {
 			Ok(lease) => Ok(Self {
@@ -543,7 +543,7 @@ mod tests {
 
 	#[test]
 	fn a_status_is_written_again_only_when_it_says_something_new() {
-		use crate::bot::status::Facts;
+		use crate::status::Facts;
 		use std::os::unix::fs::MetadataExt;
 		let dir = Scratch::create("bot-status-unchanged");
 		let store = Store::open(&dir).unwrap();
@@ -560,7 +560,7 @@ mod tests {
 
 	#[test]
 	fn a_status_is_written_again_after_a_write_that_failed() {
-		use crate::bot::status::Facts;
+		use crate::status::Facts;
 		let dir = Scratch::create("bot-status-failed");
 		let store = Store::open(&dir).unwrap();
 		let file = store.root().join("status.json");

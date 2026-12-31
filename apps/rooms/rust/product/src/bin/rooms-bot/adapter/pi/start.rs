@@ -12,7 +12,7 @@
 //! own system prompt in place of Pi's, so it refuses a session to continue
 //! and any MCP server.
 use super::{NOTHING_INSTALLED, OPENING, command};
-use crate::bot::{
+use crate::{
 	adapter::{
 		Options,
 		plug::{NO_SERVERS, Open, Start, SystemMode},
@@ -150,7 +150,7 @@ fn server(servers: &Value, extensions: Extensions) -> Result<Option<Server>, Str
 		"name": name,
 		"command": command,
 		"args": args,
-		"timeout": crate::bot::harness::MCP_TIMEOUT_SECONDS,
+		"timeout": crate::harness::MCP_TIMEOUT_SECONDS,
 		"isolated": extensions == Extensions::None,
 	});
 	Ok(Some(Server { registration, env }))

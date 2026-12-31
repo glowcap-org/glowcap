@@ -2,7 +2,7 @@
 //! and stops it. The serving bot runs the command, so the verb only writes
 //! what it asks and reads what the bot recorded.
 use super::{Turn, Verb, held, required, with_view};
-use crate::bot::{
+use crate::{
 	background::{self, Asking},
 	config::Config,
 	error::Error,

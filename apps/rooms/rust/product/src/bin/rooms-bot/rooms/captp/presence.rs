@@ -1,7 +1,7 @@
 //! The existing activity batch wakes a scalar read. A quiet room holds no
 //! additional workspace operation open, even while a question is pending.
 use super::{ConversationId, Live};
-use crate::bot::runner::{AskerPresence, AskerWatch};
+use crate::runner::{AskerPresence, AskerWatch};
 use rooms_application::room::author::Author;
 use rooms_glowcap::client::workspace::RoomAuthorPresence;
 use rooms_platform::HostPlatform;

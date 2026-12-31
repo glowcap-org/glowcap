@@ -1,7 +1,7 @@
 //! A question can become eligible for early decline after an absence. Only
 //! the original seat's fresh confirmation can then shorten the hard wait.
 use super::*;
-use crate::bot::runner::{AskerPresence, AskerWatch};
+use crate::runner::{AskerPresence, AskerWatch};
 
 const RECONNECT_GRACE: Duration = Duration::from_secs(60);
 

@@ -22,7 +22,7 @@ use super::{
 	Options,
 	plug::{Event, MAX_ASKS, Open, Out, Plug, Start, Stop},
 };
-use crate::bot::harness::{
+use crate::harness::{
 	Permission, Skipped,
 	acp::rpc::{self, Refusal},
 	lines::{self, str_at},
