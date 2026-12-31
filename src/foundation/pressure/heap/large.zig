@@ -4,8 +4,8 @@
 //! returned when the block is freed. It grows and shrinks through the child,
 //! so a table that doubles leaves no hole behind it.
 
-const Heap = @import("heap.zig").Heap;
-const layout = @import("heap_layout.zig");
+const Heap = @import("../heap.zig").Heap;
+const layout = @import("layout.zig");
 
 const Block = layout.Block;
 const Pool = layout.Pool;

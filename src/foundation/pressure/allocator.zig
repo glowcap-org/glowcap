@@ -257,7 +257,7 @@ pub const Allocator = struct {
             self.limiter.release(bytes);
             // A heap held to the limit had no place for it, which is the
             // limit's refusal as much as the count's is.
-            if (self.limitsNow() != null and heap.Heap.holding(self.child) != null) self.refused(bytes);
+            if (heap.owner(self.child) != null and self.limitsNow() != null) self.refused(bytes);
             return null;
         };
         self.met(bytes);
