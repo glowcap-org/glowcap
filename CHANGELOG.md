@@ -208,6 +208,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Publishing a Rooms room to linked servers through a shared session now takes only that room’s ordinary link. Before, a modified client holding a session link with **Operations** access could publish the room’s moderator link in its place.
 - A Rooms session or bot whose message archive reaches its size limit now drops its oldest messages to make room. Before, it stopped recording new ones.
 - The Rooms message box now shows its whole reason when you cannot write, with its buttons at the bottom right. Before, it cut a long reason to two lines, and **Less** could stay beside a short one after you changed rooms.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
