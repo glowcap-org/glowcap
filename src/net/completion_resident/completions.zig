@@ -300,32 +300,27 @@ pub fn Machine(comptime Self: type) type {
                 comp.failure = error.SystemResources;
             }
             switch (kind) {
-                .connect => {
+                .connect, .dial_close => {
+                    defer recycle(self, comp);
                     const dial = self.dials.getPtr(id) orelse return;
                     dial.inflight -= 1;
                     switch (dial.state) {
                         .connecting => {
+                            std.debug.assert(kind == .connect);
                             if (comp.result < 0) {
                                 dial.state = .{ .failed = failure_projection.primary(comp, error.ConnectionRefused) };
                                 keepDialChain(self, id, comp);
                             } else dial.state = .connected;
-                            record(self, id, resident_mod.ev_connect);
                         },
-                        .cancelling => if (dial.inflight == 0) {
-                            dial.state = .cancelled;
-                            record(self, id, resident_mod.ev_connect);
+                        .cancelling => |*failure| {
+                            if (kind == .dial_close and comp.result < 0) {
+                                failure.* = failure_projection.primary(comp, error.CloseFailed);
+                                keepDialChain(self, id, comp);
+                            }
                         },
-                        else => {},
+                        .connected, .failed => unreachable,
                     }
-                    recycle(self, comp);
-                },
-                .dial_close => {
-                    const dial = self.dials.getPtr(id) orelse return;
-                    dial.inflight -= 1;
-                    if (dial.inflight == 0) {
-                        dial.state = .cancelled;
-                        record(self, id, resident_mod.ev_connect);
-                    }
+                    if (dial.inflight == 0) record(self, id, resident_mod.ev_connect);
                 },
                 .recv => {
                     const conn = self.conns.getPtr(id) orelse {
@@ -366,7 +361,7 @@ pub fn Machine(comptime Self: type) type {
                     record(self, id, resident_mod.ev_readable);
                 },
                 .send => {
-                    const conn = self.conns.getPtr(id) orelse return;
+                    const conn = self.conns.getPtr(id) orelse return recycle(self, comp);
                     conn.inflight -= 1;
                     // Only a marked send can confirm the ignored read's
                     // terminal failure. A successful or independent write
@@ -403,7 +398,7 @@ pub fn Machine(comptime Self: type) type {
                     }
                 },
                 .close => {
-                    const conn = self.conns.getPtr(id) orelse return;
+                    const conn = self.conns.getPtr(id) orelse return recycle(self, comp);
                     conn.inflight -= 1;
                     if (conn.close_wait == .awaited) {
                         // The awaiting caller's close answers through the seat
@@ -422,7 +417,10 @@ pub fn Machine(comptime Self: type) type {
                     recycle(self, comp);
                     retireIfQuiet(self, id, conn);
                 },
-                .listen_close => self.closing_listeners -= 1,
+                .listen_close => {
+                    self.closing_listeners -= 1;
+                    recycle(self, comp);
+                },
                 .watch => {
                     const row = &self.watches.items[id];
                     row.armed = false;
@@ -433,6 +431,7 @@ pub fn Machine(comptime Self: type) type {
                     recycle(self, comp);
                 },
                 .listen_ready => {
+                    defer recycle(self, comp);
                     self.listen_waits -= 1;
                     // A listener stopped during setup finds no row.
                     const listener = self.listeners.get(id) orelse return;
@@ -444,7 +443,7 @@ pub fn Machine(comptime Self: type) type {
                 },
                 .accept => {
                     const report = if (comp.borrowed.failureChain()) |chain| chain.* else null;
-                    if (comp.borrowed.active()) self.backend.recycleBorrowed(comp);
+                    recycle(self, comp);
                     const listener = self.listeners.get(id) orelse {
                         // A stopped listener's canceled accept, or one that
                         // won the race with the stop.

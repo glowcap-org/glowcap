@@ -434,14 +434,14 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// its own.
         fn collect(self: *Self, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (self.idle()) return completion.passThrough(&self.platform, out, wait_ms);
-            const owed = self.ready.drain(out);
-            const room = out[owed..];
+            const batch = self.ready.begin(out);
+            const room = batch.room(out.len);
             const count = if (wait_ms) |timeout_ms|
-                try self.platform.poll(room, if (owed > 0) 0 else timeout_ms)
+                try self.platform.poll(room, if (self.ready.len() != 0) 0 else timeout_ms)
             else
                 try self.platform.peek(room);
             const kept = try completion.keepForeign(room, count, Self, self);
-            return owed + kept + self.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. Every completion this adapter owns

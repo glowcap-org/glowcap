@@ -108,7 +108,7 @@ pub fn Machine(
             const leg = &pending.legs[slot];
             switch (Access.dialOp(comp.user_data)) {
                 .connect => onConnect(backend, pending, slot, leg, comp),
-                .close => onClose(backend, pending, slot, leg, comp),
+                .close => onClose(pending, leg, comp),
             }
             if (comp.borrowed.active()) backend.platform.recycleBorrowed(comp);
             service(backend, pending);
@@ -207,23 +207,11 @@ pub fn Machine(
             }
         }
 
-        fn onClose(
-            backend: *Backend,
-            pending: *PendingDial,
-            slot: u3,
-            leg: *DialLeg,
-            comp: completion.Completion,
-        ) void {
-            _ = slot;
+        fn onClose(pending: *PendingDial, leg: *DialLeg, comp: completion.Completion) void {
             if (!leg.close_pending) return;
             leg.close_pending = false;
-            if (comp.result < 0) {
-                noteCompletionCleanup(pending, comp, error.CloseFailed);
-                backend.platform.shutdownFd(leg.fd);
-            } else {
-                leg.closed = true;
-            }
-            retireClosedLeg(leg);
+            leg.closed = true;
+            if (comp.result < 0) noteCompletionCleanup(pending, comp, error.CloseFailed);
         }
 
         fn service(backend: *Backend, pending: *PendingDial) void {

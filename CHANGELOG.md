@@ -248,12 +248,15 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
+- Zig transport adapters should call `ReadyQueue.ensureUnusedCapacity` in place of `ensureUnreservedCapacity`. It now leaves room for every reserved completion.
 - **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those. `driver.core.Served.drainEvents` is removed as well. Call `driveFed`, which serves the same events.
 - **Breaking (Rust):** replace `driver.add_provider(endpoint.transport_provider()?)?` and `endpoint.relinquish_to_provider().await?` with `endpoint.install(&driver).await?`. Installation consumes the iroh endpoint so only one driver can read its events.
 - **Breaking:** the Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
 
 ### Fixed
 
+- A failed poll leaves queued completions available for the next call. Cancelling a dial reports a failed close once. Relay and onion connections no longer retry a close that completed with an error, since the operating system can already have reused the descriptor.
+- An onion listener can reopen as soon as its close completes, even if setup was still writing. The control reply limit now counts the same bytes whether a line arrives whole or split across reads.
 - A wire that loses a write releases the unsent frame while it waits for the partner’s last message. Closing the wire releases buffered input even if you keep the session handle. The close still reports any output the partner was owed.
 - An in-process connection now returns both ring buffers to the exchange that allocated them, whichever end closes last. You can give the exchange and the two backends different allocators.
 - The in-process and external transports keep a descriptor available when they refuse a dial or accept. The completion resident rejects a duplicate or oversized dial request ID with `error.InvalidOptions` and leaves any active dial alone. If cancellation fails and the backend drops the pending connect, shutdown reports the cause instead of waiting for a completion that cannot arrive.

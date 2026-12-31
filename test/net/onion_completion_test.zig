@@ -216,7 +216,7 @@ test "onion listener setup ends with the exact cause of a refused control receiv
     try std.testing.expectEqual(error.OutOfMemory, ready.failure.?);
     try std.testing.expectEqual(@as(?usize, null), backend.inner.refuse_recv_at);
     try std.testing.expect(!backend.listenerPending(fd));
-    try std.testing.expect(backend.control_fd == null);
+    try std.testing.expect(backend.listener.control_fd == null);
     try std.testing.expect((try pollOne(&backend)) == null);
 }
 
@@ -310,17 +310,24 @@ test "onion completion bounds control setup and drains the timed-out operation" 
     }, .{
         .socks = .socks,
         .control = .control,
-        .setup_timeout_ms = 0,
     });
     defer backend.deinit();
 
     const fd = try backend.openListener(.{ .onion = 0 });
     try std.testing.expect(backend.listenerPending(fd));
     try backend.submitListenReady(600, fd);
+    var out: [1]completion.Completion = undefined;
+    for ([_]i32{ -1, 1_000, 1, 0 }) |requested| {
+        const bound = backend.waitBoundMs(requested);
+        try std.testing.expect(bound >= 0 and (requested < 0 or bound <= requested));
+        try std.testing.expectEqual(0, try backend.poll(&out, requested));
+        try std.testing.expectEqual(bound, backend.inner.last_wait_ms.?);
+    }
+    backend.listener.setup.?.deadline_ms = 0;
     const ready = try waitFor(&backend, 600);
     try std.testing.expect(ready.result < 0);
     try std.testing.expectEqual(error.ControlSetupTimedOut, ready.failure.?);
-    try std.testing.expect(backend.control_fd == null);
+    try std.testing.expect(backend.listener.control_fd == null);
     try std.testing.expect(backend.inner.pending_connect_ud == null);
     try std.testing.expect(!backend.listenerPending(fd));
     try std.testing.expect((try pollOne(&backend)) == null);
@@ -342,7 +349,7 @@ test "onion completion returns a borrowed reply that lands past the setup deadli
     try std.testing.expectEqual(error.ControlSetupTimedOut, ready.failure.?);
     try std.testing.expectEqual(@as(usize, 1), backend.inner.recycled_tokens.items.len);
     try std.testing.expect(!backend.listenerPending(fd));
-    try std.testing.expect(backend.control_fd == null);
+    try std.testing.expect(backend.listener.control_fd == null);
     try std.testing.expect((try pollOne(&backend)) == null);
 }
 
@@ -364,7 +371,7 @@ test "onion completion closes a listener whose setup is still running" {
     try std.testing.expectEqual(error.ListenerClosed, ready.failure.?);
     const closed = try waitFor(&backend, 611);
     try std.testing.expectEqual(@as(i32, 0), closed.result);
-    try std.testing.expect(backend.control_fd == null);
+    try std.testing.expect(backend.listener.control_fd == null);
     try std.testing.expect(backend.inner.pending_connect_ud == null);
     try std.testing.expect(!backend.listenerPending(fd));
     try std.testing.expect((try pollOne(&backend)) == null);
@@ -397,4 +404,121 @@ test "onion completion fails the publish when the control connection refuses" {
     try std.testing.expectEqual(error.ControlRefused, ready.failure.?);
     try std.testing.expect(!backend.listenerPending(fd));
     try std.testing.expect((try pollOne(&backend)) == null);
+}
+
+test "completion storage: listener withdrawal needs no allocation to answer an admitted wait" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var backend = Backend.initOnion(failing.allocator(), .{
+        .allocator = std.testing.allocator,
+        .stall_control_connect = true,
+    }, .{ .socks = .socks, .control = .control });
+    defer backend.deinit();
+    const fd = try backend.openListener(.{ .onion = 0 });
+    try backend.submitListenReady(610, fd);
+    failing.fail_index = failing.alloc_index;
+    try backend.submitClose(611, fd);
+    const ready = try waitFor(&backend, 610);
+    try std.testing.expectEqual(error.ListenerClosed, ready.failure.?);
+    try std.testing.expectEqual(1, backend.ready.reserved);
+    failing.fail_index = std.math.maxInt(usize);
+    _ = try waitFor(&backend, 611);
+    try std.testing.expectEqual(0, backend.ready.reserved);
+    try std.testing.expectEqual(0, backend.listener.inflight);
+}
+
+test "completion storage: a control write outlives listener withdrawal until its completion" {
+    for ([_]bool{ false, true }) |close_first| for ([_]bool{ false, true }) |refuse_close| {
+        var backend = initBackend(std.testing.allocator, &.{});
+        defer backend.deinit();
+        backend.inner.close_first = close_first;
+        const fd = try backend.openListener(.{ .onion = 0 });
+        try backend.submitListenReady(1, fd);
+        try std.testing.expect(try pollOne(&backend) == null);
+        const send = backend.inner.sends.items[0];
+        if (refuse_close) backend.inner.refuse_close_once = send.fd;
+        try backend.submitClose(2, fd);
+        try std.testing.expect(std.mem.eql(u8, backend.inner.sent_bytes.items, send.ptr[0..send.len]));
+        try std.testing.expectError(error.ListenerAlreadyOpen, backend.openListener(.{ .onion = 0 }));
+        try std.testing.expectEqual(error.ListenerClosed, (try waitFor(&backend, 1)).failure.?);
+        _ = try waitFor(&backend, 2);
+        try std.testing.expectEqual(0, backend.listener.inflight);
+        try std.testing.expect(backend.listener.setup == null);
+        const next = try backend.openListener(.{ .onion = 0 });
+        backend.closeFd(next);
+        for (0..4) |_| try std.testing.expect(try pollOne(&backend) == null);
+    };
+}
+
+test "completion pass: a failed inner poll leaves the queued prefix for the next caller" {
+    for ([_]bool{ false, true }) |peek| {
+        var backend = initBackend(std.testing.allocator, &.{});
+        defer backend.deinit();
+        try backend.ready.append(std.testing.allocator, .{ .user_data = 1, .result = 0 });
+        try backend.inner.ready.append(std.testing.allocator, .{ .user_data = 2, .result = 0 });
+        backend.inner.refuse_next_poll = true;
+        var out: [2]completion.Completion = undefined;
+        try std.testing.expectError(error.PollFailed, if (peek) backend.peek(&out) else backend.poll(&out, 0));
+        try std.testing.expectEqual(2, try backend.poll(&out, 0));
+        try std.testing.expectEqual(1, out[0].user_data);
+        try std.testing.expectEqual(2, out[1].user_data);
+        try std.testing.expectEqual(0, try backend.peek(&out));
+    }
+}
+
+test "completion pass: a wide destination cannot enlarge the reserved inner batch" {
+    var backend = initBackend(std.testing.allocator, &.{});
+    defer backend.deinit();
+    try backend.ready.append(std.testing.allocator, .{ .user_data = 0, .result = 0 });
+    var out: [300]completion.Completion = undefined;
+    for (1..out.len) |i| try backend.inner.ready.append(std.testing.allocator, .{ .user_data = i, .result = 0 });
+    const n = try backend.peek(&out);
+    try std.testing.expect(n > 1 and n <= 257);
+    try std.testing.expectEqual(out.len - n, try backend.peek(out[n..]));
+    for (out, 0..) |record, i| try std.testing.expectEqual(i, record.user_data);
+}
+
+test "completion pass: a one-record listener poll fits a KiB of queue storage" {
+    const chunks = [_][]const u8{ "250 OK\r\n", "250-ServiceID=" ++ service_id ++ "\r\n250 OK\r\n" };
+    var storage: [1024]u8 = undefined;
+    var fixed = std.heap.FixedBufferAllocator.init(&storage);
+    var backend = Backend.initOnion(fixed.allocator(), .{
+        .allocator = std.testing.allocator,
+        .recv_chunks = &chunks,
+    }, .{ .socks = .socks, .control = .control });
+    defer backend.deinit();
+    const fd = try publishListener(&backend, 1);
+    try backend.submitClose(2, fd);
+    try std.testing.expectEqual(0, (try waitFor(&backend, 2)).result);
+    try std.testing.expect(backend.listener.idle());
+}
+
+test "an incomplete next reply cannot arrive before the publish request" {
+    var backend = initBackend(std.testing.allocator, &.{"250 OK\r\n250-"});
+    defer backend.deinit();
+    const fd = try backend.openListener(.{ .onion = 0 });
+    try backend.submitListenReady(1, fd);
+    try std.testing.expectEqual(error.ControlProtocolViolation, (try waitFor(&backend, 1)).failure.?);
+    try std.testing.expectEqual(1, backend.inner.sends.items.len);
+    try std.testing.expectEqual(1, backend.inner.recycled_tokens.items.len);
+    try backend.submitClose(2, fd);
+    _ = try waitFor(&backend, 2);
+}
+
+test "completion lifetime: a failed onion close returns its report and releases the descriptor once" {
+    const chunks = [_][]const u8{ &.{ 5, 0 }, &.{ 5, 0, 0, 1, 0, 0, 0, 0, 0, 0 } };
+    var backend = initBackend(std.testing.allocator, &chunks);
+    defer backend.deinit();
+    const fd = try openDial(&backend, 1);
+    const before = backend.inner.recycled_tokens.items.len;
+    try backend.submitClose(2, fd);
+    try std.testing.expectEqual(1, backend.inner.ready.items.len);
+    const report = glowcap.foundation.FailureChain.init(error.SocketCloseFailed);
+    backend.inner.ready.items[0].result = -1;
+    backend.inner.ready.items[0].borrowed = .failure(&report, 73);
+    const closed = try waitFor(&backend, 2);
+    try std.testing.expectEqual(before + 1, backend.inner.recycled_tokens.items.len);
+    try std.testing.expectEqual(73, backend.inner.recycled_tokens.items[before]);
+    try std.testing.expect(closed.result < 0);
+    try std.testing.expectEqual(error.SocketCloseFailed, closed.failure.?);
+    try std.testing.expectEqual(0, backend.inner.closed_fds.items.len);
 }

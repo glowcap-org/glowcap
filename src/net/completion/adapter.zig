@@ -11,10 +11,9 @@ const std = @import("std");
 /// Where a leg's inner descriptor stands in its own close.
 ///
 /// `open` means no close has been submitted. `in_flight` means the inner
-/// backend owns a close it has not completed. `failed` means that close
-/// completed negatively, so the descriptor is still owned and the adapter
-/// releases it directly once nothing is pending. `closed` means the
-/// descriptor is gone.
+/// backend owns a close it has not completed. Both `failed` and `closed`
+/// have released the descriptor. The adapter keeps any failure until the
+/// remaining operations retire.
 pub const InnerClose = enum { open, in_flight, failed, closed };
 
 /// Which inner operations one leg has submitted.

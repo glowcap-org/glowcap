@@ -191,7 +191,9 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
 
         pub const Dial = struct {
             fd: Fd,
-            state: union(enum) { connecting, connected, failed: anyerror, cancelling, cancelled },
+            /// Cancellation joins the connect and close in either order.
+            /// Its optional close failure is claimable when inflight reaches zero.
+            state: union(enum) { connecting, connected, failed: anyerror, cancelling: ?anyerror },
             inflight: u8 = 1,
             /// As `Conn.stranded`.
             stranded: bool = false,

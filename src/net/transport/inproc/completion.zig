@@ -369,12 +369,13 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// every pass settles the ends with news whether or not a nudge came.
         fn collect(self: *Self, out: []completion.Completion, wait_ms: ?i32) !usize {
             if (self.idle()) return completion.passThrough(&self.platform, out, wait_ms);
+            errdefer self.sink.look();
             try self.sink.wake_failure.check();
             try self.armWake();
-            const owed = self.ready.drain(out);
-            const room = out[owed..];
+            const batch = self.ready.begin(out);
+            const room = batch.room(out.len);
             const count = if (wait_ms) |timeout_ms| blk: {
-                const wait = if (owed > 0) 0 else timeout_ms;
+                const wait = if (self.ready.len() != 0) 0 else timeout_ms;
                 if (wait != 0) self.sink.park();
                 break :blk try self.platform.poll(room, wait);
             } else try self.platform.peek(room);
@@ -383,7 +384,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             // Every record the harvest publishes sits on a seat its row
             // reserved, so the pass needs no room of its own.
             self.harvest();
-            return owed + kept + self.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. The wake read is the one completion

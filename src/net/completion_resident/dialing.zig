@@ -81,7 +81,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
                     if (self.dial_failures.fetchRemove(request_id)) |kept| failure.chain = kept.value;
                     return .{ .failed = failure };
                 },
-                .connecting, .cancelling, .cancelled => {
+                .connecting, .cancelling => {
                     // An early claim consumes the caller's request, but
                     // retirement still owns any outstanding completions.
                     self.latch(error.ProviderContract);
@@ -101,11 +101,13 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
             defer self.pump();
             const dial = self.dials.getPtr(request_id) orelse return null;
             switch (dial.state) {
-                .cancelled => {
+                .cancelling => |failure| {
+                    if (dial.inflight != 0) return null;
                     std.debug.assert(self.dials.remove(request_id));
-                    return null;
+                    const cause = failure orelse return null;
+                    if (self.dial_failures.fetchRemove(request_id)) |kept| return kept.value;
+                    return .init(cause);
                 },
-                .cancelling => return null,
                 .connected, .failed => {
                     self.backend.closeFd(dial.fd);
                     std.debug.assert(self.dials.remove(request_id));

@@ -581,3 +581,61 @@ fn wssFanOut(refuse_report_storage: bool) !void {
     try resident.closeAndDrain(2_000);
     try std.testing.expectEqual(@as(usize, 0), resident.backend.conns.count());
 }
+
+test "close ownership: cancellation returns a close failure once after both dial completions" {
+    for ([_]bool{ false, true }) |close_first| {
+        for ([_]bool{ false, true }) |detail| {
+            var resident = try Resident.init(std.testing.allocator, .{ .internal_steps = 1, .close_result = -1 }, .{});
+            defer {
+                resident.closeAndDrain(2_000) catch unreachable;
+                resident.deinit();
+            }
+            const dialer = resident.resident().dialer().?;
+            const id = 7;
+            try resident.dials.put(std.testing.allocator, id, .{ .fd = 101, .state = .connecting });
+            try std.testing.expect(dialer.cancelDial(id) == null);
+            var failure = glowcap.foundation.FailureChain.init(error.CloseFailed);
+            failure.note(error.CleanupFailed);
+            if (detail) resident.backend.pending_close.?.borrowed = .failure(&failure, 13);
+            if (close_first) resident.pump();
+            resident.backend.pending_connect = .{ .user_data = net.completion_resident.userData(.connect, id), .result = -1 };
+            if (!close_first) resident.pump();
+            try std.testing.expectEqual(0, resident.records.len);
+            resident.pump();
+            try std.testing.expectEqual(1, resident.records.len);
+            try std.testing.expectEqual(@intFromBool(detail), resident.backend.recycle_calls);
+            const result = dialer.cancelDial(id) orelse return error.LostCloseFailure;
+            try std.testing.expectEqual(error.CloseFailed, result.cause);
+            try std.testing.expectEqual(@as(?anyerror, if (detail) error.CleanupFailed else null), result.secondary_cause);
+            try std.testing.expect(dialer.cancelDial(id) == null);
+            try std.testing.expectEqual(0, resident.dial_failures.count());
+        }
+    }
+}
+
+test "completion lifetime: withdrawing a listener returns every borrowed report" {
+    var resident = try Resident.init(std.testing.allocator, .{}, .{});
+    defer {
+        resident.closeAndDrain(2_000) catch unreachable;
+        resident.deinit();
+    }
+    resident.listen_waits = 1;
+    resident.closing_listeners = 1;
+    var returned: [3]u32 = undefined;
+    const report = glowcap.foundation.FailureChain.init(error.ListenerClosed);
+    for ([_]u64{
+        net.completion_resident.userData(.listen_ready, 1),
+        net.completion_resident.userData(.accept, 1),
+        net.completion_resident.userData(.listen_close, 1),
+    }, 1..) |ud, token| {
+        Resident.Completions.dispatch(&resident, .{
+            .user_data = ud,
+            .result = -1,
+            .borrowed = .failure(&report, @intCast(token)),
+        });
+        returned[token - 1] = resident.backend.last_recycled_token;
+    }
+    try std.testing.expectEqual(3, resident.backend.recycle_calls);
+    try std.testing.expectEqualSlices(u32, &.{ 1, 2, 3 }, &returned);
+    try std.testing.expectEqual(0, resident.records.len);
+}

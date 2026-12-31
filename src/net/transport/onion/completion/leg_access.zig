@@ -51,12 +51,8 @@ pub fn Access(comptime Self: type, comptime Inner: type, comptime Types: type) t
             return .{};
         }
 
-        pub fn prepareFinish(_: *Self, _: *Types.Conn, _: bool) bool {
-            return false;
-        }
-
-        pub fn closeCause(_: *const Types.Conn) ?anyerror {
-            return null;
+        pub fn prepareFinish(_: *Self, c: *Types.Conn, _: bool) ?anyerror {
+            return c.close_failure;
         }
 
         pub fn hasBorrowedFailure(_: *const Self, _: *const Types.Conn) bool {

@@ -165,7 +165,7 @@ test "keyed-relay completion retains address failures in resolver order" {
     try std.testing.expectEqual(@as(usize, 0), backend.pending_dials.count());
 }
 
-test "keyed-relay completion rolls back a winner when loser retirement fails" {
+test "close ownership: loser failure rolls back the winner without retrying a completed close" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));
@@ -179,9 +179,8 @@ test "keyed-relay completion rolls back a winner when loser retirement fails" {
     AdmissionBackend.white_box.replacePendingWithAddresses(&backend, 1, &addresses);
     backend.platform.close_result = -1;
     var batch: [1]net.completion.Completion = undefined;
-    // The first address wins and queues retirement for both losers. Make only
-    // those first close completions fail; their retries and winner rollback
-    // can then complete successfully.
+    // The first address wins. Only the two losers return failed closes.
+    const direct = backend.platform.close_calls;
     try std.testing.expectEqual(@as(usize, 0), try backend.poll(&batch, 0));
     backend.platform.close_result = 0;
 
@@ -193,6 +192,8 @@ test "keyed-relay completion rolls back a winner when loser retirement fails" {
         try std.testing.expect(turns < 24);
         if (try backend.poll(&batch, 0) == 1) result = batch[0];
     }
+    try std.testing.expectEqual(addresses.len, backend.platform.close_submits);
+    try std.testing.expectEqual(direct, backend.platform.close_calls);
     const failure = result.?.borrowed.carrierFailureValue() orelse
         return error.MissingLoserCleanupFailure;
     try std.testing.expectEqual(error.CloseFailed, failure.chain.cause);

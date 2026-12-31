@@ -179,7 +179,7 @@ pub fn Machine(comptime Self: type) type {
         /// cancellation and shutdown must retire the connect and its close,
         /// including a close the backend refused to submit.
         pub fn cancelPendingDial(self: *Self, id: usize, dial: *Self.Dial) ?foundation.FailureChain {
-            dial.state = .cancelling;
+            dial.state = .{ .cancelling = null };
             self.backend.shutdownFd(dial.fd);
             self.backend.submitClose(userData(.dial_close, id), dial.fd) catch |err| {
                 closeRefused(self, dial, err);
@@ -268,6 +268,7 @@ pub fn Machine(comptime Self: type) type {
             retireQuiet(self);
             // Every dial is settled with its descriptor closed.
             self.dials.clearRetainingCapacity();
+            self.dial_failures.clearRetainingCapacity();
             // `closeOpen` stopped every listener, so no accept holds a seat.
             std.debug.assert(self.accept_seats == 0 and self.rearm_owed_count == 0 and self.close_seats == 0);
             self.records.len = 0;
@@ -311,9 +312,9 @@ pub fn Machine(comptime Self: type) type {
                     .connecting => _ = cancelPendingDial(self, entry.key_ptr.*, dial),
                     .connected, .failed => {
                         self.backend.closeFd(dial.fd);
-                        dial.state = .cancelled;
+                        dial.state = .{ .cancelling = null };
                     },
-                    .cancelling, .cancelled => {},
+                    .cancelling => {},
                 }
             }
         }

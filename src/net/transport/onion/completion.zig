@@ -10,15 +10,15 @@
 //! control connection. The control connection stays open for the listener's
 //! lifetime, which is Tor's undetached-service lifetime rule.
 //!
-//! Only setup uses a synchronous wait: it is one bounded control conversation,
-//! not a connection worker. Every connection thereafter is driven by the same
-//! completion queue as the wrapped backend. Seat refusal, inner close
+//! Listener setup and connections share the wrapped backend's completion
+//! queue. Seat refusal, inner close
 //! progression, and final removal are the shared leg lifecycle. Owed inner
 //! submissions are the shared submission debt.
 
 const std = @import("std");
 
 const completion = @import("../../completion/loop.zig");
+const failure_projection = @import("../../completion/failure_projection.zig");
 const inner_leg = @import("../../completion/inner_leg.zig");
 const submission_debt = @import("../../completion/submission_debt.zig");
 const carrier_failure = @import("../../carrier_failure.zig");
@@ -80,12 +80,6 @@ pub fn CompletionBackend(comptime Inner: type) type {
         next_id: ConnId = 1,
         config: ?ConfigType,
         listener: Listener.State = .{},
-        control_fd: ?Inner.Fd = null,
-        /// Operations in flight on the control connection, counted when the
-        /// inner backend accepts one and released as its record returns.
-        /// A withdrawn setup leaves its row before the connection's last
-        /// records land, so this count is what says they are still coming.
-        control_ops: u8 = 0,
         retries: RetryState = .{},
 
         pub fn init(
@@ -109,9 +103,10 @@ pub fn CompletionBackend(comptime Inner: type) type {
 
         pub fn deinit(self: *Self) void {
             std.debug.assert(self.conns.count() == 0);
-            std.debug.assert(self.control_fd == null);
             self.retries.assertEmpty();
+            Listener.abandon(self);
             self.inner.deinit();
+            if (!self.listener.idle()) Listener.clearRow(self);
             self.conns.deinit(self.allocator);
             self.ready.deinit(self.allocator);
         }
@@ -140,14 +135,16 @@ pub fn CompletionBackend(comptime Inner: type) type {
             return self.ready.len() != 0 or self.inner.readyPending();
         }
 
-        /// An owed inner submission retries on `submission_retry_ms`.
         pub fn waitBoundMs(self: *const Self, requested_ms: i32) i32 {
-            // A pending listener setup asks for its own turn cadence: the
-            // deadline and owed retries are enforced on those turns.
-            var bound = self.inner.waitBoundMs(requested_ms);
-            // A running setup turns for its deadline and owed retries; a
-            // settled row that still owes a seat turns for the delivery.
-            if (self.listener.setup != null or self.listener.ready_ud != null) {
+            return self.localWaitBound(self.inner.waitBoundMs(requested_ms));
+        }
+
+        /// The runtime can ask before parking, or a caller can poll directly.
+        /// Both must return in time to advance setup and retry submissions.
+        fn localWaitBound(self: *const Self, requested_ms: i32) i32 {
+            if (self.ready.len() != 0) return 0;
+            var bound = requested_ms;
+            if (self.listener.setup != null or (self.listener.failed != null and self.listener.control_fd != null)) {
                 bound = if (bound < 0) setup_turn_ms else @min(bound, setup_turn_ms);
             }
             if (self.retries.submissionRetryCount() == 0) return bound;
@@ -359,41 +356,33 @@ pub fn CompletionBackend(comptime Inner: type) type {
             // capacity. Retry only after a wrapped buffer is recycled.
             if (self.retries.takeRecvRecycleProgress()) self.retryRecvStarvation();
             self.retrySubmissions();
-            const has_ready = self.ready.len() != 0;
+            const batch = self.ready.begin(out);
+            const room = batch.room(pass_records);
             // One consumed inner completion can fail a pending connect, recv,
             // and send together and publish the close beside them. Reserve
             // that fan-out for a full pass before asking the inner backend
             // for any record.
-            self.ready.ensureUnusedCapacity(self.allocator, pass_records * 4) catch {
-                if (has_ready) return self.ready.drain(out);
+            self.ready.ensureUnusedCapacity(self.allocator, room.len * 4) catch {
+                if (self.ready.len() != 0) return self.ready.drain(out);
                 return error.OutOfMemory;
             };
-            const owed = self.ready.drain(out);
-            const room = out[owed..];
-            const n = if (wait_ms) |timeout_ms| try self.inner.poll(room, if (has_ready)
-                0
-            else if (self.retries.submissionRetryCount() == 0)
-                timeout_ms
-            else if (timeout_ms < 0)
-                submission_retry_ms
+            const n = if (wait_ms) |timeout_ms|
+                try self.inner.poll(room, self.localWaitBound(timeout_ms))
             else
-                @min(timeout_ms, submission_retry_ms)) else try self.inner.peek(room);
+                try self.inner.peek(room);
             const kept = try completion.keepForeign(room, n, Self, self);
-            return owed + kept + self.ready.drain(room[kept..]);
+            return batch.finish(kept);
         }
 
         /// Nothing open, armed, or owed. Every completion this adapter owns
         /// belongs to a connection, the listener, or the control connection,
         /// and every chore serves one of those or a retry queue, so with all
-        /// of them empty the pass is the inner backend's alone. A control
-        /// connection's records can land after its listener row is gone,
-        /// so its in-flight count stands in for the row. A recycle edge
+        /// of them empty the pass is the inner backend's alone. A recycle edge
         /// noted while idle waits for the next pass with a connection, which
         /// is the first pass that could owe a receive.
         fn idle(self: *const Self) bool {
-            return self.conns.count() == 0 and self.listener.fd == null and self.listener.setup == null and
-                self.listener.ready_ud == null and self.listener.failed == null and self.control_fd == null and
-                self.control_ops == 0 and self.ready.len() == 0 and self.retries.submissionRetryCount() == 0 and
+            return self.conns.count() == 0 and self.listener.idle() and
+                self.ready.len() == 0 and self.retries.submissionRetryCount() == 0 and
                 self.retries.recvStarvationCount() == 0;
         }
 
@@ -423,6 +412,7 @@ pub fn CompletionBackend(comptime Inner: type) type {
                 return;
             };
             const op = Identity.op(comp.user_data);
+            defer if (op != .recv and comp.borrowed.active()) self.inner.recycleBorrowed(comp);
             if (op == .close) {
                 std.debug.assert(c.inner_close == .in_flight);
             } else c.pending.retire(op);
@@ -435,7 +425,10 @@ pub fn CompletionBackend(comptime Inner: type) type {
                 },
                 .send => self.onSend(c, comp.result),
                 .recv => self.onRecv(c, comp),
-                .close => c.inner_close = if (comp.result < 0) .failed else .closed,
+                .close => {
+                    c.inner_close = if (comp.result < 0) .failed else .closed;
+                    if (comp.result < 0) c.close_failure = failure_projection.primary(comp, error.CloseFailed);
+                },
             }
             if (self.conns.get(id)) |live| Leg.maybeFinish(self, &self.inner, live);
         }

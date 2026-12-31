@@ -40,6 +40,9 @@ pub const ScriptBackend = struct {
     max_send_bytes: usize = std.math.maxInt(usize),
     refuse_next_send: bool = false,
     close_first: bool = false,
+    refuse_next_poll: bool = false,
+    last_wait_ms: ?i32 = null,
+    refuse_close_once: ?Fd = null,
     stall_control_connect: bool = false,
     /// The scripted receive index that completes as a refused buffer growth:
     /// negative result, `OutOfMemory`, no borrow, no `recv_no_buffer`. This is
@@ -156,7 +159,11 @@ pub const ScriptBackend = struct {
 
     pub fn shutdownFd(_: *ScriptBackend, _: Fd) void {}
 
-    pub fn submitClose(self: *ScriptBackend, user_data: u64, _: Fd) !void {
+    pub fn submitClose(self: *ScriptBackend, user_data: u64, fd: Fd) !void {
+        if (self.refuse_close_once == fd) {
+            self.refuse_close_once = null;
+            return error.SubmitPressure;
+        }
         if (self.pending_connect_ud) |connect_ud| {
             self.pending_connect_ud = null;
             try self.ready.append(self.allocator, .{ .user_data = connect_ud, .result = -1 });
@@ -204,7 +211,12 @@ pub const ScriptBackend = struct {
         return self.poll(out, 0);
     }
 
-    pub fn poll(self: *ScriptBackend, out: []completion.Completion, _: i32) !usize {
+    pub fn poll(self: *ScriptBackend, out: []completion.Completion, timeout_ms: i32) !usize {
+        self.last_wait_ms = timeout_ms;
+        if (self.refuse_next_poll) {
+            self.refuse_next_poll = false;
+            return error.PollFailed;
+        }
         const n = @min(out.len, self.ready.items.len);
         @memcpy(out[0..n], self.ready.items[0..n]);
         if (self.expire_on_borrowed_poll) |deadline| for (out[0..n]) |comp| if (comp.borrowed.active()) {

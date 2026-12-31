@@ -586,7 +586,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             // Wrapped-platform completions have no iroh admission reservation,
             // so make room for the whole batch without spending the seats each
             // pending iroh operation already owns.
-            try self.ready.ensureUnreservedCapacity(self.allocator, platform_completions.len);
+            try self.ready.ensureUnusedCapacity(self.allocator, platform_completions.len);
             const count = if (wait_ms) |timeout_ms|
                 try self.platform.poll(&platform_completions, if (self.ready.len() > 0) 0 else timeout_ms)
             else
