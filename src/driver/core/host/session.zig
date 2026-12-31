@@ -117,21 +117,7 @@ pub const HostSession = struct {
     /// oversize frame and frees the burst, while straddling a chunk boundary is
     /// ordinary here, so this one keeps a steady size.
     feed_tail: foundation.Spill = .{},
-    /// The Host owes a flush for each direction it holds. A single flush
-    /// offers both, but a successful read or write clears only its own.
-    room: packed struct(u8) {
-        input: bool = false,
-        output: bool = false,
-        wait: Wait = .idle,
-
-        pub fn held(self: @This()) bool {
-            return self.input or self.output;
-        }
-
-        pub fn waiting(self: @This()) bool {
-            return self.held() or !self.wait.isIdle();
-        }
-    } = .{},
+    room: waits.Room = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
         feed_resume_pending: bool = false,

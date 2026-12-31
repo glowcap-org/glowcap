@@ -20,19 +20,8 @@ pub const Stream = struct {
     suffix: ?Reservation = null,
 };
 
-/// Apply one borrowed frame under the Host's memory limit. While the limit
-/// refuses new work the frame is sorted where it lies, before any copy:
-///
-/// - A frame that gives memory back is applied, and applying it may allocate
-///   above the hard limit.
-/// - The answer to one of this Host's own calls is applied as started work,
-///   up to the hard limit.
-/// - A call from a session that holds no more than its floor
-///   (`holdings.underFloor`) is read when its copy and a reply as large
-///   as a frame fit under the hard limit, so a quiet session is served
-///   while another fills the Host.
-/// - Any other frame is `.held` with nothing recorded, and its caller
-///   refuses `error.OutOfMemory`, the refusal a feed already retries.
+/// Packets and single borrowed frames have no stream tail. Only
+/// streams remember a held front to skip parsing it on the next offer.
 pub fn receive(session: *HostSession, frame: foundation.FrameView, stream: ?Stream) !void {
     if (stream != null) session.wire.front_held = false;
     const input = stream orelse Stream{};
@@ -55,20 +44,12 @@ pub fn receive(session: *HostSession, frame: foundation.FrameView, stream: ?Stre
     waits.frameRead(session);
 }
 
-/// `started` says the Host began keeping this frame's bytes while it refused
-/// nothing (`HostSession.room`). Such a frame is started work, read up to
-/// the hard limit. Without that a frame gathered from pieces could be what
-/// holds the Host at its soft limit and so hold itself. A caller that
-/// gives the frame's gathered bytes back before it drives passes how many
-/// as `frees`. The frame is then read only when its copy and a reply as
-/// large as a frame fit under the hard limit with those bytes gone
-/// (`budget.servingFits`). Otherwise it refuses `error.OutOfMemory`
-/// with nothing recorded, as a failed copy does, so the call waits and
-/// does not end its session by starting. A frame served from bytes the
-/// Host keeps behind a pause has no such check, because those bytes stay.
+/// A release can spend the reserve. Replies and frames started before
+/// pressure can finish under hard. Otherwise only a session under its
+/// floor may start a call, with room for both the copy and the reply.
 ///
-/// A session's frames keep their order, so a release behind a held frame
-/// waits with it.
+/// A held call can wait for relief without another placement attempt.
+/// Started work must retry placement even under continuing pressure.
 fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, input: Stream) error{OutOfMemory}!Sorted {
     const peer = session.served.port.peer;
     const memory = session.host.memory orelse return .serve;

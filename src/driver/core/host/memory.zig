@@ -9,7 +9,7 @@ const host_mod = @import("../host.zig");
 const host_action = @import("action.zig");
 const holdings = @import("memory/holdings.zig");
 const limits = @import("memory/limits.zig");
-const marks = @import("memory/waits.zig");
+const waits = @import("memory/waits.zig");
 const frames = @import("memory/frames.zig");
 const host_pump = @import("pump.zig");
 const vocab = @import("../vocab.zig");
@@ -64,6 +64,12 @@ pub const State = struct {
     pub fn disarm(self: *State) void {
         self.wait = .idle;
         self.offer = .untimed;
+    }
+
+    /// The last flush was handed to the embedder. Start the writer's
+    /// interval from a fresh clock reading after delivery.
+    pub fn needsWriterClock(self: *const State) bool {
+        return self.wait == .writer_sent;
     }
 
     pub fn ending(self: *const State) bool {
@@ -139,7 +145,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     // Clear every mark before a later refusal can inherit this deadline.
     if (limits.refusing(host) == null) return relief(host);
     if (state.ending()) return 0;
-    if (state.wait == .writer_sent) {
+    if (state.needsWriterClock()) {
         // Time spent delivering the batch is not a writer turn.
         state.wait = .{ .writing = now_ms };
     }
@@ -155,7 +161,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     // A drained tail holds only spare capacity between reads. A callback
     // may still be inside a read, with room reserved for its suffix.
     const reclaim = !host.withinCallback();
-    var waits = false;
+    var waiting = false;
     var due = false;
     var write_due = false;
     var sessions = host.sessions.valueIterator();
@@ -171,30 +177,30 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         // An unmarked session can contribute output to a new sample,
         // but cannot affect expiry. Never dirty its shell at expiry.
         if (s.room.wait.isIdle()) {
-            if (starting and sample) marks.sampleOutput(s);
+            if (starting and sample) waits.sampleOutput(s);
             continue;
         }
         if (!s.canServeInput()) {
-            marks.stopWait(s);
+            waits.stopWait(s);
             continue;
         }
         due = due or s.room.wait.isDue();
         // A previous retry may already have handed a flush to the
         // embedder. The wait, not the retry slot, owns the deadline.
         write_due = write_due or s.room.wait.mark(.write_buffer) == .through;
-        waits = true;
+        waiting = true;
         // No prior sample is needed on the first refusal. Take this one
         // here so the common case visits each session just once.
-        if (starting) marks.measureWait(s, sample);
+        if (starting) waits.measureWait(s, sample);
     }
-    if (!waits) {
+    if (!waiting) {
         clearObservations(host);
         return -1;
     }
     // Only newer refusals remain. Measure them from this boundary.
     if (!starting and !due) {
         sessions = host.sessions.valueIterator();
-        while (sessions.next()) |session| marks.measureWait(session.*, sample);
+        while (sessions.next()) |session| waits.measureWait(session.*, sample);
     }
     if (due) {
         if (write_due) {
@@ -219,7 +225,7 @@ fn relief(host: *Host) i64 {
 fn clearObservations(host: *Host) void {
     var all = host.sessions.valueIterator();
     var sessions = all.marked(host.memory_state.observed);
-    while (sessions.next()) |session| marks.stopWait(session.*);
+    while (sessions.next()) |session| waits.stopWait(session.*);
     host.memory_state.wait = .idle;
 }
 
@@ -317,19 +323,9 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     var marked = all.marked(state.observed);
     while (marked.next()) |session| {
         const s = session.*;
-        const wait = s.room.wait;
-        if (wait.isIdle() or !s.canServeInput()) {
-            marks.stopWait(s);
-            continue;
-        }
-        still_waits = still_waits or wait.isDue();
-        s.room.wait = wait.after(.restarted);
-        if (s.room.wait.isIdle()) {
-            marks.stopWait(s);
-        } else {
-            s.undrained_bytes = 0;
-            later_waits = true;
-        }
+        const expired = waits.restart(s);
+        still_waits = still_waits or expired;
+        later_waits = later_waits or !s.room.wait.isIdle();
     }
     state.wait = if (later_waits) .pending else .idle;
     if (!still_waits) return;
@@ -339,7 +335,7 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     state.counts.sessions_ended +%= 1;
     // Selection is final and this action drain owns the input. Give
     // its storage back before allocating the last outbound frame.
-    marks.cancelInputRetry(session);
+    waits.cancelInputRetry(session);
     session.feed_tail.deinit(host.allocator);
     if (session.sealed) |channel| channel.discardInbound(host.allocator);
     {
@@ -385,10 +381,10 @@ fn offerHeld(host: *Host) bool {
             // A frame that would be held again is refused again here, with
             // no flush to say so.
             if (!session.room.output and frames.frontStaysHeld(session) and !session.served.hasOutbound()) {
-                marks.markRefused(session, .input);
+                waits.markRefused(session, .input);
                 continue;
             }
-            marks.cancelRetry(session);
+            waits.cancelRetry(session);
             host_pump.scheduleFeedResume(host, session);
             if (!offered) host.memory_state.turn = @intCast(sessions.at);
             offered = true;
@@ -434,7 +430,7 @@ fn offerWaitMs(host: *Host, now_ms: i64) i64 {
 /// which reads `now_ms`. An offer or a session's end that is due waits only
 /// for an action drain, so its time is now.
 pub fn dueMs(host: *const Host, now_ms: i64) ?i64 {
-    if (host.memory_state.ending() or host.memory_state.wait == .writer_sent) return now_ms;
+    if (host.memory_state.ending() or host.memory_state.needsWriterClock()) return now_ms;
     const offer_ms: ?i64 = switch (host.memory_state.offer) {
         .untimed => null,
         .due => now_ms,

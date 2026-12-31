@@ -8,6 +8,22 @@ const HostSession = @import("../../host.zig").HostSession;
 const limits = @import("limits.zig");
 const holdings = @import("holdings.zig");
 
+/// The Host owes a flush for each direction it holds. A single flush
+/// offers both, but a successful read or write clears only its own.
+pub const Room = packed struct(u8) {
+    input: bool = false,
+    output: bool = false,
+    wait: Wait = .idle,
+
+    pub fn held(self: Room) bool {
+        return self.input or self.output;
+    }
+
+    pub fn waiting(self: Room) bool {
+        return self.held() or !self.wait.isIdle();
+    }
+};
+
 /// Each cause owns two bits. The two remaining bits of the session's
 /// room byte say which directions the Host must offer again.
 pub const Wait = packed struct(u6) {
@@ -192,9 +208,26 @@ pub fn holdForRoom(session: *HostSession) void {
 }
 
 pub fn stopWait(session: *HostSession) void {
-    session.room.wait = session.room.wait.after(.stopped);
+    finishSample(session, session.room.wait.after(.stopped));
+}
+
+/// Finish the expired causes and keep any that began during this
+/// interval. The caller needs both facts when they overlap.
+pub fn restart(session: *HostSession) bool {
+    const wait = session.room.wait;
+    if (wait.isIdle() or !session.canServeInput()) {
+        stopWait(session);
+        return false;
+    }
+    finishSample(session, wait.after(.restarted));
+    return wait.isDue();
+}
+
+fn finishSample(session: *HostSession, remaining: Wait) void {
+    session.room.wait = remaining;
     session.undrained_bytes = 0;
-    if (!session.room.held()) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+    if (!session.room.waiting())
+        session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
 }
 
 pub fn sampleOutput(session: *HostSession) void {

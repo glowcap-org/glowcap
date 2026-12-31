@@ -229,7 +229,7 @@ pub fn attemptWith(
     // follows has the time to come back for it.
     defer if (gated and self.terminal_failure == null and self.core.memory != null) {
         // The last FLUSH can spend a full retry interval in the resident.
-        if (self.turn_ms != null and self.core.memory_state.wait == .writer_sent) self.readTurnClock();
+        if (self.turn_ms != null and self.core.memory_state.needsWriterClock()) self.readTurnClock();
         progressMemory(self);
     };
     // Resident debt has its own deadline and runs before the core gate, so a
