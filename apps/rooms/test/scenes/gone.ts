@@ -404,13 +404,13 @@ export async function run(
 			const status = document.getElementById("composerAvailability");
 			const text = status?.querySelector(".clamp");
 			if (text == null || text.clientHeight === 0) return false;
-			const clipped = text.scrollHeight > text.clientHeight + 1 || text.scrollWidth > text.clientWidth + 1;
-			return (status?.querySelector(".clamp-more") != null) === clipped;
+			return text.hasAttribute("data-whole") && status?.querySelector(".clamp-more") == null &&
+				text.scrollHeight <= text.clientHeight + 1;
 		},
 		undefined,
 		{ timeout: 10_000 },
 	)
-		.catch(() => fail("the composer detail control did not match the failure text's actual clipping"));
+		.catch(() => fail("the phone composer did not grow to show its whole reason"));
 	const availabilityBounds = await tab.evaluate(() => {
 		const status = document.querySelector<HTMLElement>("#composer");
 		const availability = document.getElementById("composerAvailability");

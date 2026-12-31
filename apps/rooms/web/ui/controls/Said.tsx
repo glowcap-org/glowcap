@@ -15,7 +15,7 @@
 //
 // A short one is the whole of it. A long one is held to two lines, and the
 // rest opens where it stands, as every held text on the page does
-// (`Clamp.tsx`).
+// (`Clamp.tsx`). A place that grows to fit its reply shows it whole instead.
 //
 // Words that report an error are words a reader takes elsewhere, to a search
 // or to whoever runs the server, so a copy control stands at the end of their
@@ -23,7 +23,7 @@
 
 import type { ElementType, ReactNode } from "react";
 import { classNames } from "./classes.ts";
-import { Clamp } from "./Clamp.tsx";
+import { Clamp, ClampOpen } from "./Clamp.tsx";
 import { CopyError } from "./Copy.tsx";
 import { Icon } from "./icons.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
@@ -34,7 +34,7 @@ import { useTextArrival } from "../behavior/text_arrival.ts";
 type SaidKind = "failure" | "warning" | "success";
 
 export function Said(
-	{ kind, id, as: Tag = "p", className, announced = true, copies = kind === "failure", children }: {
+	{ kind, id, as: Tag = "p", className, announced = true, copies = kind === "failure", whole = false, children }: {
 		kind: SaidKind;
 		id?: string;
 		as?: ElementType;
@@ -44,6 +44,8 @@ export function Said(
 		/** Whether the words report an error, so they can be copied. A failure
 		 * always does. A warning says so when it carries one. */
 		copies?: boolean;
+		/** Whether the place grows to show all of the words from the start. */
+		whole?: boolean;
 		children?: ReactNode;
 	},
 ) {
@@ -51,6 +53,7 @@ export function Said(
 	const said = classNames("said", className);
 	const error = copies && !empty && typeof children === "string" ? children : null;
 	const role = !announced ? undefined : kind === "success" ? "status" : "alert";
+	const Words = whole ? ClampOpen : Clamp;
 	const row = useTextArrival<HTMLElement>(children, true);
 	return (
 		<Tag id={id} className={said} data-kind={kind} data-copies={error != null || undefined} role={role} ref={row}>
@@ -58,7 +61,7 @@ export function Said(
 			{empty
 				? ""
 				: typeof children === "string" && kind !== "success"
-				? <Clamp className="said-clamp">{children}</Clamp>
+				? <Words className="said-clamp">{children}</Words>
 				: children}
 			{error != null && <CopyError text={error} />}
 		</Tag>

@@ -12,7 +12,8 @@
 //   the text around it can be selected, and a tap on the text presses it too. It shows the rest where it stands,
 //   with `Less` to take it back (`Clamp`, `Said`). Shown whole past
 //   its place's bound, the text scrolls inside that bound, and the edge with
-//   more beyond it fades.
+//   more beyond it fades. A place that can grow shows the text whole from the
+//   start and needs no word (`ClampOpen`).
 // - Folded in a list: a row whose name is cut ends in the fold's chevron, so a
 //   long list is not a column of words, and opening the row shows its name
 //   whole (a step's row).
@@ -83,15 +84,24 @@ export function useClamped(
 	return { ref, clamped, element };
 }
 
-/** Text held to its lines, with the rest a press away where it stands. */
-export function Clamp({ className, children }: { className?: string; children: ReactNode }) {
-	const [whole, setWhole] = useState(false);
+/** Text shown whole from the start, in a place that grows to hold it. Past
+ * the place's bound it scrolls. */
+export function ClampOpen({ className, children }: { className?: string; children: string }) {
+	const { ref } = useClamped(children, true);
+	return <span ref={ref} className={classNames("clamp", className)} data-whole="">{children}</span>;
+}
+
+/** Text held to its lines, with the rest a press away where it stands. Other
+ * text in the same place starts held again. */
+export function Clamp({ className, children }: { className?: string; children: string }) {
+	const [shown, setShown] = useState<string | null>(null);
+	const whole = shown === children;
 	const { ref, clamped } = useClamped(children, whole);
 	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
 	const word = whole ? clampLess : clampMore;
 	// A tap never selects text, so by touch all of the held text is the target.
 	const tapped = (event: MouseEvent<HTMLElement>) => {
-		if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") setWhole(true);
+		if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") setShown(children);
 	};
 	return (
 		<span className="clamp-held" onClick={whole ? undefined : tapped}>
@@ -108,7 +118,7 @@ export function Clamp({ className, children }: { className?: string; children: R
 						className="clamp-more"
 						aria-expanded={whole}
 						aria-label={word}
-						onClick={() => setWhole(!whole)}
+						onClick={() => setShown(whole ? null : children)}
 					>
 						<span className="clamp-show" data-word={word} aria-hidden="true" />
 					</button>

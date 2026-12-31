@@ -35,8 +35,8 @@ Visual rules:
 - What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
   in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
   once.
-- A long refusal shows two lines where it appeared, and **More** opens the rest there. A long notice opens on its own
-  card. Every error has a control that copies its words, and its words can be selected.
+- A long refusal shows two lines where it appeared, and **More** opens the rest there. The message box
+  grows to show its reason whole instead. A long notice opens on its own card. Every error has a control that copies its words, and its words can be selected.
 - Monospace is for things a person could type: addresses, commands, code, keys, and the clock. It renders larger than
   the sans-serif text, so beside it monospace steps down one size.
 

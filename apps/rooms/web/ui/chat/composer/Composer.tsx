@@ -541,6 +541,7 @@ export function Composer(
 							id={id("composerAvailability")}
 							className="composer-availability guidance"
 							kind="warning"
+							whole
 							copies={join.why !== "" || join.writing.failed}
 						>
 							{unavailable}
