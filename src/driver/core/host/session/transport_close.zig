@@ -12,6 +12,7 @@ const engine = @import("engine");
 const host_mod = @import("../../host.zig");
 const host_pump = @import("../pump.zig");
 const ended = @import("ended.zig");
+const waits = @import("../memory/waits.zig");
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -186,7 +187,7 @@ pub fn recordDiscard(session: *HostSession, verdict: Verdict) void {
 /// frame the partner was owed counts as output that did not leave
 /// (`discardsOutput`).
 pub fn dropQueuedOutput(session: *HostSession) void {
-    session.undrained_bytes = 0;
+    waits.discardSample(session);
     var owed = false;
     var dropped = false;
     while (session.served.port.peer.takeEncoded()) |taken| : (dropped = true) {

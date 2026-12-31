@@ -40,11 +40,13 @@ pub fn run(_: void, smith: *std.testing.Smith) anyerror!void {
     while (try server.nextAction()) |_| {}
 
     try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
-    moving.bufferRefused(.read_buffer);
+    const waiter = if (data[0] / modes.len % 2 == 0) moving else stalled;
+    waiter.bufferRefused(.read_buffer);
     if (drain == .blocked_before) stalled.bufferRefused(.write_buffer);
     try std.testing.expect(server.progressMemory(0) > 0);
     if (drain == .blocked_during) stalled.bufferRefused(.write_buffer);
-    if (drain == .blocked_before or drain == .blocked_during) stalled.bufferMade(.write_buffer);
+    const blocked = drain == .blocked_before or drain == .blocked_during;
+    if (blocked) stalled.bufferMade(.write_buffer);
 
     // Queue a replacement before taking the first frame, so even the
     // queue that makes progress is never empty during the wait.
@@ -56,6 +58,12 @@ pub fn run(_: void, smith: *std.testing.Smith) anyerror!void {
         var part = (try stalled.takeOutbound()).?;
         part.deinit();
     }
+    // The replacement is new output. Only an independent wait can
+    // keep the moving session under observation after its prefix left.
+    const observed = server.memory_state.observed;
+    const index = glowcap.foundation.handle_table.index;
+    try std.testing.expectEqual(waiter == moving, observed.isSet(index(moving.peer_handle)));
+    try std.testing.expectEqual(waiter == stalled or !blocked, observed.isSet(index(stalled.peer_handle)));
     moving.transport_input_bytes = padding;
     const old = stalled.served.port.peer.encodedOutboundBytes();
     const smaller = Host.sessionHeldBytes(stalled);

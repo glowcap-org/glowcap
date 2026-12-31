@@ -304,8 +304,7 @@ pub const HostSession = struct {
     // frame through one more optional.
     inline fn takeEncoded(self: *HostSession) ?foundation.Frame {
         const taken = self.served.port.peer.takeEncoded() orelse return null;
-        if (self.undrained_bytes != 0)
-            self.undrained_bytes -|= taken.frame.bytes().len;
+        waits.outputTaken(self, taken.frame.bytes().len);
         self.unowed_taken = if (taken.owed) 0 else self.unowed_taken +| 1;
         return taken.frame;
     }

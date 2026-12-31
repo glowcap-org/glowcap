@@ -128,11 +128,14 @@ pub inline fn markRefused(session: *HostSession, cause: Wait.Cause) void {
     // Repeated input offers cannot restart a wait. A write must still
     // enroll another flush after each failed attempt to seal its frame.
     if (cause != .write_buffer and session.room.wait.mark(cause) != .none) return;
-    // Output the Host could not put on the wire tells us nothing about
-    // the transport's ability to drain it, even if the retry succeeds.
-    if (cause == .write_buffer) session.undrained_bytes = 0;
-    if (limits.refusing(session.host) == null) return;
+    if (limits.refusing(session.host) == null) {
+        if (cause == .write_buffer) discardSample(session);
+        return;
+    }
     if (cause == .write_buffer) {
+        // A failed seal tells us nothing about the transport's progress.
+        // The retry now owns the observation.
+        session.undrained_bytes = 0;
         hold(session);
         session.room.output = true;
     }
@@ -243,10 +246,24 @@ fn finishSample(session: *HostSession, remaining: Wait) void {
     retire(session, .{ .input = session.room.input, .output = session.room.output, .wait = remaining });
 }
 
+/// Only the prefix present at the start of the wait counts. The queue
+/// can stay full as that prefix drains and new frames take its place.
+pub inline fn outputTaken(session: *HostSession, bytes: usize) void {
+    if (session.undrained_bytes == 0) return;
+    session.undrained_bytes -|= bytes;
+    if (session.undrained_bytes == 0) retire(session, session.room);
+}
+
+pub fn discardSample(session: *HostSession) void {
+    outputTaken(session, session.undrained_bytes);
+}
+
 pub fn sampleOutput(session: *HostSession) void {
     const bytes = holdings.queuedOutput(session);
-    if (bytes != 0) observe(session);
-    if (bytes != session.undrained_bytes) session.undrained_bytes = bytes;
+    if (bytes == session.undrained_bytes) return;
+    if (bytes == 0) return discardSample(session);
+    if (session.undrained_bytes == 0) observe(session);
+    session.undrained_bytes = bytes;
 }
 
 pub fn measureWait(session: *HostSession, sample: bool) void {
