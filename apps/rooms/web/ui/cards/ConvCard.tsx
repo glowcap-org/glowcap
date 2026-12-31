@@ -8,8 +8,7 @@
 // name to check. The directory's name is the door to that card, the way the
 // rail caption is. Standing and leave live here too, because a name you can
 // ask about is also a name you can stand in and a name you can give back.
-// The title's close mark asks to leave here, the same question this card
-// already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
+// A × that would lose something asks here (`rooms/leaving.ts`). `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
 import { directoryName } from "../state/rooms/directory_name.ts";

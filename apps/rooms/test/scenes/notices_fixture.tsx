@@ -192,7 +192,9 @@ const acts = fakeHandle<Parameters<typeof SessionActsProvider>[0]["value"]>({
 	readOpsBundle: () => Promise.resolve(""),
 	watchOpsBundle: () => () => {},
 	replaceOpsBundle: () => ask().then(() => ({ bundle: "", failures: [] })),
-	endConv: () => {
+	leaveConversation: (key) => {
+		if (key === room.key) return answered((leave = Promise.withResolvers<void>()).promise);
+		if (key === direct.key) return answered(ask());
 		page.left++;
 		return Promise.resolve("");
 	},
@@ -251,7 +253,6 @@ function Rows() {
 				home={null}
 				phase="connected"
 				onPick={() => {}}
-				onLeave={() => (leave = Promise.withResolvers<void>()).promise}
 				onAbout={() => {}}
 			/>
 			<InviteRow invite={invite} where={where} onTake={answer} onDrop={answer} />

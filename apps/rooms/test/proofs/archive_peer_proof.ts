@@ -21,7 +21,7 @@ import { Buffer } from "node:buffer";
 import { type Browser, type BrowserContext, chromium, errors, type Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
-import { confirmTitleLeave, directOpened } from "../scenes/harness.ts";
+import { confirmLeave, directOpened } from "../scenes/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
 import { sessionNotices } from "../../lib/text/session_notices.ts";
 import { historyKeptByPeer } from "../../lib/text/session_settings.ts";
@@ -240,7 +240,7 @@ try {
 
 	// Reopening forces Alice to read the record back through the peer before her
 	// first profile disappears, so the proof never races a fire-and-forget put.
-	await confirmTitleLeave(alice.tab);
+	await confirmLeave(alice.tab);
 	await openDm(alice.tab, "archive-bob");
 	await alice.tab.waitForSelector(`.sys-line:has-text("from the archive peer")`, {
 		timeout: 30_000,

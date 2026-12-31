@@ -9,7 +9,7 @@
 import { directoryName } from "../state/rooms/directory_name.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { useShallow } from "zustand/react/shallow";
-import { closeDmRefused, dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
+import { dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
 	dmJoinARoomFirst,
 	dmJoinFirstAction,
@@ -31,7 +31,6 @@ import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
-import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { NO_MEMBERS } from "../state/store.ts";
 import { MAX_NICK } from "../../../lib/generated/application_data.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
@@ -43,7 +42,7 @@ import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Unread } fro
 import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
-import { useAsyncAction } from "../behavior/async_action.ts";
+import { useLeaveConversation } from "../rooms/leaving.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
 import { Empty, PendingRow, RowClose, RowStop } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";
@@ -52,7 +51,7 @@ import type { AddField } from "./NamePanel.tsx";
 type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
 function DmRow(
-	{ conv, unread, peer, where, home, phase, here, stopOpening, onOpen, onClose, onAbout }: {
+	{ conv, unread, peer, where, home, phase, here, stopOpening, onOpen, onAbout }: {
 		conv: DmConv;
 		unread: Unread;
 		/** Whether the person at the other end is still on its directory. */
@@ -77,7 +76,6 @@ function DmRow(
 		/** Stops the new conversation this row waits on, while one is under way. */
 		stopOpening: (() => void) | null;
 		onOpen: (key: string) => void;
-		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
@@ -128,10 +126,7 @@ function DmRow(
 			</span>
 		)
 		: null;
-	const closing = useAsyncAction(
-		async () => await onClose(conv),
-		useLateRefusal((why) => closeDmRefused(conv.id, why)),
-	);
+	const closing = useLeaveConversation(conv);
 	return (
 		<li
 			className={(here ? "here" : "") + (online ? "" : " off") +
@@ -218,7 +213,7 @@ function DmRow(
  * else to it: what is left is still by name, in the order it has always been
  * in. */
 function DmRows(
-	{ convs, unreads, activeKey, inARoom, dirs, home, roomPanel, shows, onOpen, onClose, onAbout }: {
+	{ convs, unreads, activeKey, inARoom, dirs, home, roomPanel, shows, onOpen, onAbout }: {
 		convs: ReadonlyMap<string, Conv>;
 		unreads: ReadonlyMap<string, Unread>;
 		activeKey: string | null;
@@ -236,7 +231,6 @@ function DmRows(
 		 * rooms list is asked, so one answer covers the whole rail. */
 		shows: (row: RailRow) => boolean;
 		onOpen: (key: string) => void;
-		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
@@ -309,7 +303,6 @@ function DmRows(
 			here={conv.key === activeKey}
 			stopOpening={conv === drawn && conv.line.state !== "live" ? app.cancelConversationOpening : null}
 			onOpen={onOpen}
-			onClose={onClose}
 			onAbout={onAbout}
 		/>
 	));
@@ -394,7 +387,6 @@ export function DirectMessages(
 		onOpen,
 		onSubmit,
 		onSelect,
-		onClose,
 		onAbout,
 	}: {
 		roomPanel: JoinPanel;
@@ -409,7 +401,6 @@ export function DirectMessages(
 		onOpen: (shown: boolean) => void;
 		onSubmit: (name: string) => void;
 		onSelect: (key: string) => void;
-		onClose: (conv: DmConv) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
@@ -444,7 +435,6 @@ export function DirectMessages(
 				home={home}
 				shows={shows}
 				onOpen={onSelect}
-				onClose={onClose}
 				onAbout={onAbout}
 			/>
 		</RailSection>

@@ -2,9 +2,10 @@
 // stands on it, and the way to leave.
 
 import { useEffect, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import type { DirView } from "../state/rooms/directory.ts";
 import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
-import { leavingDeletesOn, leavingDropsOn } from "../state/all.ts";
+import { leavingLosesOn } from "../state/all.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
@@ -21,6 +22,7 @@ import {
 	directoryLeaveKeep,
 	directoryLeaveLabel,
 	factCopyAddressFor,
+	leaveDropsAuthority,
 	leaveDropsUnsent,
 	memberStanding,
 } from "../../../lib/text/conversation.ts";
@@ -33,7 +35,9 @@ import {
 	directoryLeaveCommit,
 	directoryLeaveDeletesRooms,
 	directoryLeaveDoor,
+	directoryLeaveInvitations,
 	directoryLeaveNameGoesBack,
+	directoryLeavePrivateRooms,
 	directoryNothingOpen,
 	directoryRetry,
 	directoryRetrying,
@@ -71,9 +75,10 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 	// Asked before it is done, and asked in this card rather than in one over it:
 	// a dialog on top of a dialog is a shape neither the browser nor a screen
 	// reader handles well, and the question belongs to the thing being described
-	// anyway. The title's mark can open this card already asking; Stay and the
-	// card's own Leave control still own the local answer. Closing must not
-	// rewrite that answer, or the exit transition would drop the question.
+	// anyway. Leaving from the title opens this card already asking when
+	// something would be lost. Stay and the card's own Leave control still own
+	// the local answer. Closing must not rewrite that answer, or the exit
+	// transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
 	// Reaching a directory can wait on the network, so the reader can stop it.
 	const retry = useAsyncAction((signal) => acts.reachDirectory(dir.address, heldNickname(dir), { signal }));
@@ -81,8 +86,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 		if (askingLeave) setAsking(true);
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
-	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
-	const deletes = useRoomsState((state) => leavingDeletesOn(state, dir.id));
+	const lost = useRoomsState(useShallow((state) => leavingLosesOn(state, dir.id)));
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const onPage = useRoomsState(({ activeKey, convs }) =>
@@ -137,16 +141,23 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 				/* Leaving asks first, in the card, with what goes counted rather
 						    than described: "your conversations" is exactly the wording
 						    that makes somebody press it and then find out what it meant.
-						    The title's close mark lands on this same question. */
+						    A × that would lose something lands on this same question. */
 			}
 			{canInteract && (asking
 				? (
 					<Confirm
 						id="dircardLeaveSaid"
 						label={directoryLeaveLabel(name)}
-						say={`${directoryLeaveAsk(name)} ${whatGoes(rooms, lines)} ${directoryLeaveNameGoesBack}${
-							deletes ? ` ${directoryLeaveDeletesRooms}` : ""
-						}${drops ? ` ${leaveDropsUnsent}` : ""}`}
+						say={[
+							directoryLeaveAsk(name),
+							whatGoes(rooms, lines),
+							directoryLeaveNameGoesBack,
+							lost.room && directoryLeaveDeletesRooms,
+							lost.entry && directoryLeavePrivateRooms,
+							lost.authority && leaveDropsAuthority,
+							lost.invitation && directoryLeaveInvitations,
+							lost.unsent && leaveDropsUnsent,
+						].filter(Boolean).join(" ")}
 						keep={directoryLeaveKeep}
 						commit={directoryLeaveCommit}
 						keepId="dircardLeaveStay"

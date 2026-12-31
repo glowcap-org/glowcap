@@ -401,11 +401,6 @@ export function createSessionActs(
 				}),
 			),
 		declineInvite: (id) => answered(run("dismissInvitation", id)),
-		leaveRoom: (key) => {
-			const row = state.getConv(store, key);
-			if (row?.type !== "room") return Promise.resolve();
-			return run("leaveConversation", row.persistId).then(() => undefined);
-		},
 		leaveDirectory: (id) => run("leaveDirectory", id).then(() => undefined),
 		openConv: (key) => {
 			const row = state.getConv(store, key);
@@ -413,17 +408,6 @@ export function createSessionActs(
 			return row != null && row.type !== "directory" ? select(row.persistId) : Promise.resolve();
 		},
 		showConv: (key) => shows(key, act(acts.openConv(key))),
-		closeDm: (row) => {
-			session.openings.dismiss(row.key);
-			return run("leaveConversation", row.persistId).then(() => undefined);
-		},
-		endConv: () => {
-			const row = current();
-			if (row?.type === "directory") state.dismissDirectoryView(store, row.key);
-			if (row == null || row.type === "directory") return Promise.resolve("");
-			session.openings.dismiss(row.key);
-			return answered(run("leaveConversation", row.persistId));
-		},
 		releaseNick: (id) => outcome(() => run("chooseDirectoryNickname", id, "", "exact")),
 		takeName: (id, asked, signal) =>
 			outcome(async () => {

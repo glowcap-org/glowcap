@@ -125,7 +125,8 @@ export async function run(
 	// removed from a list while the session went on running is the failure worth
 	// checking for, and it does not look like a failure at the moment it happens:
 	// it looks like it worked, and then the directory comes back on its own.
-	// The title's mark asks first, in the same card the Leave control uses.
+	// This tab is alone in a room it manages there, so the title's mark asks
+	// first, in the same card the Leave control uses.
 	await showDirectoryFromCaption(tab, aboutOf("elsewhere"));
 	await tab.click("#leaveBtn");
 	await tab.waitForSelector("#dircardLeaveSaid", { timeout: 10_000 })

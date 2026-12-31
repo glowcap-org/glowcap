@@ -25,7 +25,7 @@ import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLeavePage, usePageHolds } from "../behavior/commitment.tsx";
+import { useLeavePage } from "../behavior/commitment.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { SurfaceScope } from "../controls/Menu.tsx";
 import { useSessionActs } from "../session/acts.ts";
@@ -61,7 +61,7 @@ import { useRoomsState, useRoomsStore, useSessionPermission } from "../state/use
 import { landsHere } from "../rooms/lands_here.ts";
 import { standsIn } from "../state/operations/address.ts";
 import { pagePath } from "../browser/base_path.ts";
-import { actingDir, emptyDirs, existingRoom, leavingAsks, leavingDeletesOn, leavingDropsOn } from "../state/all.ts";
+import { actingDir, emptyDirs, existingRoom } from "../state/all.ts";
 
 function SidebarPane(
 	{
@@ -100,13 +100,10 @@ function SidebarPane(
 	const rooms = useSessionActs();
 	const store = useRoomsStore();
 	const leavePage = useLeavePage();
-	const pageHolds = usePageHolds();
 	const navigate = useNavigate();
 	/** Move to a conversation, asking first what the page would drop. The one
 	 * already on the page drops nothing. */
 	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
-	/** The directory of the conversation on the page. */
-	const pageDir = activeKey !== null && standsIn(activeKey, activeKey) ? convs.get(activeKey)?.dir : undefined;
 	const show = (key: string, open: () => Promise<boolean | void>) =>
 		void goTo(key, () => void app.showActiveConversation(open()));
 	const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
@@ -164,16 +161,6 @@ function SidebarPane(
 			homeDirectoryName,
 		),
 		mark: joinMark(form?.resolved.act ?? "join", landing, dirs, destinations),
-	};
-	/** Leave a conversation from its row. One that would drop something typed,
-	 * or delete the room, opens its card, which asks first. */
-	const leave = async (key: string, go: () => void | Promise<void>) => {
-		const asks = leavingAsks(store.get(), key) || (standsIn(key, activeKey) && pageHolds());
-		if (!asks) return await go();
-		await goTo(key, async () => {
-			await app.showActiveConversation(rooms.showConv(key));
-			if (store.get().activeKey === key) app.aboutConversation("about", true);
-		});
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
 	const onCard = form != null && !(mobile && railShown)
@@ -416,14 +403,8 @@ function SidebarPane(
 								}
 								show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
 							}}
-							onLeave={(key) => leave(key, () => rooms.leaveRoom(key))}
 							onAbout={about}
 							onJoinOn={(dir) => reach(dir)}
-							onLeaveDir={(dir) =>
-								leavingDropsOn(store.get(), dir) || leavingDeletesOn(store.get(), dir) ||
-									(pageDir === dir && pageHolds())
-									? app.aboutDirectory(dir, true)
-									: rooms.leaveDirectory(dir)}
 						/>
 						<RefusedJoinRow onCard={onCard} />
 					</RailSection>
@@ -444,7 +425,6 @@ function SidebarPane(
 						onSelect={(key) => {
 							show(key, () => rooms.showConv(key));
 						}}
-						onClose={(conv) => leave(conv.key, () => rooms.closeDm(conv))}
 						onAbout={about}
 					/>
 				</div>

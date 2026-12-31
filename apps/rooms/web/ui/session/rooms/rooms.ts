@@ -9,6 +9,7 @@ import { joinJoinRoom, nameToJoin, nameToPost } from "../../../../lib/text/join.
 import { joinRefusal } from "../../state/chat/conversation.ts";
 import { roomCalled } from "../../content/text.ts";
 import { named } from "./naming.ts";
+import { gaveUp } from "./openings.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { outcome } from "../changes/outcome.ts";
 import { coordinate, fieldKey } from "../model.ts";
@@ -44,6 +45,17 @@ export function roomActs(tab: RoomsTab, session: RoomsSession): RoomActs {
 		await session.requests.replace(snapshot);
 	}
 	return {
+		leaveConversation: (key) =>
+			outcome(async () => {
+				const row = state.getConv(store, key);
+				if (row == null || row.type === "directory") return;
+				session.openings.dismiss(key);
+				try {
+					await session.requests.run("leaveConversation", [row.persistId]);
+				} catch (error) {
+					if (!gaveUp(error)) throw error;
+				}
+			}),
 		setRoomAudience: (key, names) =>
 			setRoomMentions(
 				store,

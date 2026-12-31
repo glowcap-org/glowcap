@@ -13,12 +13,13 @@ import { canWatchInstead } from "../state/rooms/room_policy.ts";
 import { memberIdentity } from "../state/rooms/member_identity.ts";
 import type { DirView } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
-import { leavingDeletes, leavingDrops, standingFor } from "../state/all.ts";
-import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
+import { leavingLoses, type LeavingLosses, standingFor } from "../state/all.ts";
+import { watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Button } from "../controls/Button.tsx";
+import { leaveConversationRefused } from "../rooms/leaving.ts";
 import { StandingMenu } from "../rooms/Standing.tsx";
 import { ConvFacts } from "./ConvFacts.tsx";
 import { RoomCapabilities } from "./RoomCapabilities.tsx";
@@ -47,7 +48,12 @@ import {
 	watchInstead,
 	watchInsteadBusy,
 } from "../../../lib/text/conversation_card.ts";
-import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
+import {
+	directoryLeaveKeep,
+	leaveDropsAuthority,
+	leaveDropsUnsent,
+	memberStanding,
+} from "../../../lib/text/conversation.ts";
 import {
 	roomAboutTab,
 	roomBridgeName,
@@ -64,11 +70,15 @@ function leaveCommit(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmCommit : leaveRoomCommit;
 }
 
-function leaveSaid(conv: SessionConv, deletes: boolean): string {
-	if (conv.type === "dm") return leaveDmSay(conv.id);
-	if (deletes) return leaveDeletesRoom;
-	if (conv.held) return leavePrivateRoomSay(conv.id);
-	return leaveRoomSay(roomCalled(conv.id, false));
+function leaveSaid(conv: SessionConv, lost: LeavingLosses): string {
+	const said = conv.type === "dm"
+		? leaveDmSay(conv.id)
+		: lost.room
+		? leaveDeletesRoom
+		: lost.entry
+		? leavePrivateRoomSay(conv.id)
+		: leaveRoomSay(roomCalled(conv.id, false));
+	return [said, lost.authority && leaveDropsAuthority, lost.unsent && leaveDropsUnsent].filter(Boolean).join(" ");
 }
 
 /** What a moderator can do here. Its panel is drawn with the card, so it is
@@ -313,17 +323,14 @@ function LeaveControls(
 	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
-	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
-	const said = leaveSaid(conv, useRoomsState((state) => leavingDeletes(state, conv.key)));
+	const lost = useRoomsState(useShallow((state) => leavingLoses(state, conv.key)));
 	const watching = useAsyncAction(
 		() => acts.watchRoom(conv.key),
 		useLateRefusal((why) => watchRefused(roomCalled(conv.id, false), why)),
 	);
 	const leaving = useAsyncAction(
-		() => acts.endConv(),
-		useLateRefusal((why) =>
-			conv.type === "dm" ? closeDmRefused(conv.id, why) : leaveRefused(roomCalled(conv.id, conv.held), why)
-		),
+		() => acts.leaveConversation(conv.key),
+		useLateRefusal((why) => leaveConversationRefused(conv, why)),
 	);
 	return asking
 		? (
@@ -331,7 +338,7 @@ function LeaveControls(
 				<Confirm
 					id="convcardLeaveSaid"
 					label={leaveAsk(conv)}
-					say={drops ? `${said} ${leaveDropsUnsent}` : said}
+					say={leaveSaid(conv, lost)}
 					keep={directoryLeaveKeep}
 					commit={leaveCommit(conv)}
 					keepId="convcardLeaveStay"

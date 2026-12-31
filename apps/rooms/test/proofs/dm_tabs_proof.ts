@@ -45,7 +45,7 @@ import { inkContrast } from "../support/ink_contrast.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
-import { awaitBubble, confirmTitleLeave, directOpened, openDmTo, openLineMenu, pathTaken } from "../scenes/harness.ts";
+import { awaitBubble, confirmLeave, directOpened, openDmTo, openLineMenu, pathTaken } from "../scenes/harness.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
@@ -368,7 +368,7 @@ try {
 
 	// Alice ends the conversation with the mark in its title. Closing retires
 	// the line's connection and removes the thread from her rail.
-	await confirmTitleLeave(alice.tab);
+	await confirmLeave(alice.tab);
 	await alice.tab.waitForFunction(
 		() => document.querySelectorAll("#dmList .dm-open").length === 0,
 		undefined,

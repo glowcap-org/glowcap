@@ -19,7 +19,7 @@ import type { Browser, Page } from "playwright";
 import { describePresence } from "../../lib/text/admission.ts";
 import { fail } from "../support/fail.ts";
 import { joinAs } from "../support/join.ts";
-import { awaitBubble, confirmTitleLeave, say } from "./harness.ts";
+import { awaitBubble, confirmLeave, say } from "./harness.ts";
 
 const ROOM = "travel";
 const THIRD_NAME = "travel-third";
@@ -154,7 +154,7 @@ async function presenceScroll(
 	// Keep both departures in one moment while real browser timers keep running.
 	const admittedAt = new Date();
 	await Promise.all([pinned, reading].map((tab) => tab.clock.setFixedTime(admittedAt)));
-	await confirmTitleLeave(first);
+	await confirmLeave(first);
 	const departure = describePresence([[THIRD_NAME, "left"]]).text;
 	const notice = (tab: Page) => tab.locator("#log .sys-line").filter({ hasText: departure });
 	for (const tab of [pinned, reading]) await notice(tab).waitFor();
@@ -173,7 +173,7 @@ async function presenceScroll(
 	});
 	const readingAt = await reading.evaluate(() => document.querySelector("#log > *")!.getBoundingClientRect().top);
 
-	await confirmTitleLeave(second);
+	await confirmLeave(second);
 	const updated = "#log .sys-line[data-presence-proof]";
 	await pinned.locator(updated).filter({ hasText: secondName }).waitFor({ timeout: 5_000 });
 	if (await pinned.locator(updated).getAttribute("aria-atomic") !== "true") {

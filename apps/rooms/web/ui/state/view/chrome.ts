@@ -118,9 +118,8 @@ export function noteSessionOpenFailure(store: RoomsStore, error: unknown, origin
 /** Open the card about the conversation on screen. Nothing happens with none.
  * A directory's own conversation opens the directory's card.
  *
- * `leaving` opens it already asking to leave: the title's mark uses that
- * so the question lives in this card rather than acting from the header. The
- * about pane is the one that holds Leave, so asking always opens there. */
+ * `leaving` opens it already asking to leave, for a leave that would lose
+ * something. The about pane is the one that holds Leave, so asking always opens there. */
 export function openConversationCard(
 	store: RoomsStore,
 	pane: ConversationPane = "about",
@@ -143,7 +142,7 @@ export function openConversationCard(
  *
  * `/leave` puts this view away: the session and the name stay, and a room or
  * direct line still open comes forward, or the join card if none is. The
- * title's mark asks to give the directory back, which is a different act. */
+ * title's mark gives the directory back, which is a different act. */
 export function dismissDirectoryView(store: RoomsStore, key: string): void {
 	if (getConv(store, key)?.type !== "directory") return;
 	const wasReading = store.get().activeKey === key;

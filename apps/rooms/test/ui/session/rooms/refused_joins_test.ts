@@ -30,6 +30,7 @@ const { RoomRow } = await import("../../../../web/ui/sidebar/rows.tsx");
 const { supervisionReport } = await import("../../../../web/ui/session/supervision_report.ts");
 const { AppActsProvider } = await import("../../../../web/ui/state/app_acts.ts");
 const { SessionActsProvider } = await import("../../../../web/ui/session/acts.ts");
+const { ModalProvider } = await import("../../../../web/ui/behavior/modal.ts");
 const { RefusedJoinRow } = await import("../../../../web/ui/sidebar/RefusedJoinRow.tsx");
 const LINK = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
 const ADA = { kind: "exact", name: "ada" } as const;
@@ -609,18 +610,25 @@ Deno.test("a room that joined says nothing of its directory's wait, which goes o
 			h(
 				AppActsProvider,
 				{ value: {} as never },
-				h(RoomRow, {
-					conv,
-					unread: 0,
-					here: true,
-					where: { name: null, mark: undefined },
-					home: null,
-					phase: "connected",
-					bridgedFrom: null,
-					onPick: () => {},
-					onLeave: () => Promise.resolve(),
-					onAbout: () => {},
-				}),
+				h(
+					SessionActsProvider,
+					{ value: f.acts },
+					h(
+						ModalProvider,
+						null,
+						h(RoomRow, {
+							conv,
+							unread: 0,
+							here: true,
+							where: { name: null, mark: undefined },
+							home: null,
+							phase: "connected",
+							bridgedFrom: null,
+							onPick: () => {},
+							onAbout: () => {},
+						}),
+					),
+				),
 			),
 		));
 	};

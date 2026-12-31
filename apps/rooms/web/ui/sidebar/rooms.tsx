@@ -45,10 +45,8 @@ export function YourRooms(
 		invites,
 		shows,
 		onPick,
-		onLeave,
 		onAbout,
 		onJoinOn,
-		onLeaveDir,
 		onTake,
 		onDrop,
 	}: {
@@ -68,10 +66,8 @@ export function YourRooms(
 		 * rail is asked the same way. */
 		shows: (row: RailRow) => boolean;
 		onPick: (conv: RoomConv) => void;
-		onLeave: (key: string) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 		onJoinOn: (dir: DirId) => void;
-		onLeaveDir: (dir: DirId) => void | Promise<void>;
 	},
 ) {
 	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
@@ -122,7 +118,6 @@ export function YourRooms(
 					phase={saidSession(dirs.get(conv.dir))}
 					bridgedFrom={bridgedOrigin(dirs.get(conv.dir), conv.publicationId)}
 					onPick={onPick}
-					onLeave={onLeave}
 					onAbout={onAbout}
 				/>
 			))}
@@ -142,7 +137,6 @@ export function YourRooms(
 					mark={dirMarkIn(dir.id, home, dirs)}
 					here={shown?.type === "directory" && shown.dir === dir.id}
 					onJoinOn={onJoinOn}
-					onLeave={onLeaveDir}
 					onAbout={onAbout}
 				/>
 			))}
