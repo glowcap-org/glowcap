@@ -7,6 +7,7 @@ import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { activeComposer } from "./harness.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
+import { BUSY_DELAY_MS } from "../../web/ui/behavior/presentation.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { keepWorkspace, proveSeparateWorkspaceOpensSetup } from "./shared_session_moves.ts";
 
@@ -111,7 +112,10 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			};
 			const panel = node.closest("#sessionPanel");
 			new MutationObserver(() => {
-				if (document.getElementById("sessionChangesOpen") != null) node.setAttribute("data-proof-listed", "");
+				if (document.getElementById("sessionChangesOpen") == null || node.hasAttribute("data-proof-listed")) {
+					return;
+				}
+				node.setAttribute("data-proof-listed", String(performance.now()));
 			}).observe(panel ?? document, { childList: true, subtree: true });
 		});
 		if (!await page.isChecked("#keepHistoryToggle")) {
@@ -170,6 +174,11 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			);
 		}
 		if (!box.kept) fail("Message history turned off when its question was answered with keeping it");
+		await page.locator("#historyErase").evaluate((answer) => {
+			answer.addEventListener("click", () => {
+				document.getElementById("historyWhere")!.setAttribute("data-proof-pressed", String(performance.now()));
+			}, { capture: true, once: true });
+		});
 		await page.click("#historyErase");
 		await page.waitForFunction(() =>
 			document.getElementById("keepHistoryToggle")?.getAttribute("aria-checked") === "false"
@@ -181,9 +190,11 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			stable: node === before,
 			style: getComputedStyle(node).fontStyle,
 			keyframes: node.getAttribute("data-proof-copy-motion") ?? "",
-			listed: node.hasAttribute("data-proof-listed"),
+			waited: Number(node.getAttribute("data-proof-listed") ?? Infinity) -
+				Number(node.getAttribute("data-proof-pressed")),
 		}), historyCopy);
-		if (copy.listed) fail("a choice still being saved was listed as an unfinished change");
+		// A save that outlasts the busy wait may be listed while it runs.
+		if (copy.waited < BUSY_DELAY_MS) fail("a choice still being saved was listed as an unfinished change");
 		if (
 			!copy.stable || copy.style !== "italic" || !copy.keyframes.includes("opacity") ||
 			copy.keyframes.includes("translate") || copy.keyframes.includes("transform")

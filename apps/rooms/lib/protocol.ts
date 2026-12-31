@@ -203,6 +203,7 @@ export {
 	ROOM_MEMBERS,
 	type RoomFeature,
 	SET_PROFILE,
+	STEP_OUT,
 	TYPING,
 } from "./protocol_presence.ts";
 

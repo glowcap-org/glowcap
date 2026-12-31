@@ -188,6 +188,13 @@ export async function awaitBubble(tab: Page, text: string, who: string): Promise
 	});
 }
 
+/** Leave a room its card asks about first, because nobody else is in it and
+ * leaving deletes it. */
+export async function confirmRoomDeletion(tab: Page, room: string): Promise<void> {
+	await tab.click("#convcardLeave", { timeout: 10_000 })
+		.catch(() => fail(`leaving ${JSON.stringify(room)} did not ask before deleting it`));
+}
+
 /** End the conversation on screen from its title. On a wide screen the title's
  * mark asks in that conversation's card. A phone or touch screen draws no mark,
  * so this opens the card from the name and asks there. This confirms, and
