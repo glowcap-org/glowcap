@@ -334,19 +334,7 @@ fn commitSentResolution(
 
 pub fn applyRecv(self: *Session, message: model.Message, introduced: *const validate.IntroducedImports) !void {
     switch (message) {
-        .gc_export => |gc_export| {
-            try session.applyGcExportDecrement(&self.exports, gc_export);
-            for (gc_export.positions) |position| {
-                const export_position = model.ExportPosition.from(position);
-                self.releaseRetiredResolverIfUnmentioned(export_position);
-                self.releaseShorteningResolverExport(model.ExportPosition.from(position));
-            }
-            self.collectLocalPromiseProjections();
-        },
-        // Inbound `op:gc-answers` releases an answer we created for the
-        // partner, decrement our inbound answers and prune the inbound
-        // resolver link we recorded for it.
-        .gc_answer => |gc_answer| try applyGcAnswerDecrementInbound(self, gc_answer.positions),
+        .gc_export, .gc_answer => unreachable, // protocol.recordGc
         // `op:get` / `op:index` / `op:untag` export a promise at the new answer
         // position (CapTP § op:get "Receiving"): install the inbound answer the
         // partner will pipeline against. The engine anchors the projection
@@ -388,19 +376,14 @@ pub fn applySessionImportRelease(self: *Session, gc_export: model.GcExport) void
     self.collectLocalPromiseProjections();
 }
 
-/// Apply `op:gc-answers` to the partner's pipelining ownership. A final
-/// decrement releases and immediately frees the wire name for reuse. An
-/// already-accepted resolver/listener obligation keeps the answer incarnation
-/// alive under its private row stamp until that notification publishes.
-fn applyGcAnswerDecrementInbound(self: *Session, positions: []const u64) !void {
-    try self.prepareAnswerGc(positions);
-    for (positions) |position| {
-        const answer = model.AnswerName.fromWire(.from(position));
-        const entry = self.inbound_answers.getPtr(answer) orelse return error.GcUnderflow;
-        if (entry.count == 0) return error.GcUnderflow;
-        if (entry.count == 1) self.commitFinalAnswerGc(answer) else entry.count -= 1;
+/// Apply the partner's validated release to the exports and their resolvers.
+pub fn releaseExports(self: *Session, release: model.GcExport) !void {
+    try session.applyGcExportDecrement(&self.exports, release);
+    for (release.positions) |position| {
+        const export_position = model.ExportPosition.from(position);
+        self.releaseRetiredResolverIfUnmentioned(export_position);
+        self.releaseShorteningResolverExport(export_position);
     }
-    self.collectLocalPromiseProjections();
 }
 
 /// Apply `op:gc-answers` to our outbound answers. A fully-released answer is no

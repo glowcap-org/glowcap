@@ -45,6 +45,7 @@ The first two times cover starting the wait and checking it at expiry.
 The benchmark advances the clock without sleeping. The last time covers
 the next action, including choosing a session and starting its close.
 It excludes transport and the caller's eventual release of the session.
+
 In `read_retried` the transport gets its buffer between expiry and the
 next action. Only that action is timed. With no expired wait left, the
 Host can skip weighing every session even if it still refuses new work.

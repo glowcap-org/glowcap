@@ -310,23 +310,7 @@ pub fn validateRecv(self: *Session, message: model.Message, introduced: *Introdu
         // engine-synthesized semantic `Resolve` from a resolver callback;
         // the wire refusal lives in `validateRecvView`.
         .resolve => |resolve| try validateInboundResolve(self, resolve, introduced),
-        .gc_export => |gc_export| {
-            if (!self.features.wire_delta) return error.FeatureNotNegotiated;
-            try session.validateGcExport(gc_export);
-            // Inbound `op:gc-exports` is the partner releasing refs to our
-            // exports, decrements the export table. The duplicate-position
-            // scratch map is turn-scratch, so it bumps the recv arena and dies
-            // with `recordRecvView`'s reset.
-            try session.checkGcExportDecrement(self.recv_scratch.allocator(), &self.exports, gc_export, self.wire_hash_multiplier);
-        },
-        .gc_answer => |gc_answer| {
-            if (!self.features.wire_delta) return error.FeatureNotNegotiated;
-            // Inbound `op:gc-answers` is the partner GCing a question it
-            // asked us to answer, so it releases the inbound answers we
-            // created for it (Goblins removes from its `answers` table on
-            // `op:gc-answers`). Scratch lives in the recv arena, as above.
-            try session.checkGcAnswerDecrement(self.recv_scratch.allocator(), &self.inbound_answers, gc_answer.positions, self.wire_hash_multiplier);
-        },
+        .gc_export, .gc_answer => unreachable, // protocol.recordGc
         .listen => |listen| try validateInboundListen(self, listen),
         .get => |get| try validateProjectionOp(self, get.receiver, get.answer),
         .index => |index| try validateProjectionOp(self, index.receiver, index.answer),

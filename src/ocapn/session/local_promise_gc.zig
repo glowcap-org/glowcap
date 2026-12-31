@@ -17,6 +17,8 @@ const std = @import("std");
 const model = @import("model");
 const session = @import("mod.zig");
 const answers = @import("answers/store.zig");
+const notifications = @import("answers/notifications.zig");
+const ExportRow = @import("export_table.zig").ExportRow;
 const local_promise = @import("local_promise.zig");
 const position_slab = @import("position_slab.zig");
 const LocalPromiseAnswer = @import("promises/records.zig").LocalPromiseAnswer;
@@ -49,8 +51,8 @@ const Trace = struct {
         const purpose = self.owner.exports.purposePtr(position) orelse return;
         if (purpose.* != .local_promise_answer) return;
         const projection = &purpose.local_promise_answer;
-        if (projection.gc_mark) return;
-        projection.gc_mark = true;
+        if (projection.gc_mark != .unseen) return;
+        projection.gc_mark = .reached;
         projection.gc_next = self.head;
         self.head = self.owner.exports.slabIndex(position);
     }
@@ -59,9 +61,8 @@ const Trace = struct {
         // A wire target's explicit release must stay released. Live wire and
         // detached rows are independently scanned roots, never resurrected.
         if (target.name != .virtual) return;
-        const current = self.owner.answerTargetNamed(target.name) orelse return;
-        if (current.row_id != target.row_id) return;
-        const position = local_promise.projectionExport(self.owner, target.name) orelse return;
+        const row = notifications.liveCell(self.owner, target) orelse return;
+        const position = row.resolverExport() orelse return;
         self.markExport(position);
     }
 
@@ -96,8 +97,7 @@ const Trace = struct {
     fn drain(self: *Trace) void {
         while (self.head != position_slab.none) {
             const position = self.owner.exports.positionAt(self.head);
-            const purpose = self.owner.exports.purposePtr(position) orelse unreachable;
-            const projection = &purpose.local_promise_answer;
+            const projection = projectionAt(self.owner, position);
             self.head = projection.gc_next;
             projection.gc_next = position_slab.none;
             const row = self.owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
@@ -114,8 +114,9 @@ fn projectionAt(owner: *session.Session, position: model.ExportPosition) *LocalP
 /// A projection the partner or a local owner still holds directly. Only a
 /// projection without such a root can be garbage. A settlement whose carrier
 /// is still owed is a local producer root, like an outside owner.
-fn selfRooted(owner: *session.Session, position: model.ExportPosition, projection: *const LocalPromiseAnswer) bool {
-    if (projection.outside_owners != 0 or projection.settlement_deferred or owner.exports.wireHeld(position) != 0) return true;
+fn selfRooted(owner: *session.Session, exported: *const ExportRow) bool {
+    const projection = &exported.purpose.local_promise_answer;
+    if (projection.outside_owners != 0 or projection.settlement_deferred or exported.wireMentions() != 0) return true;
     const row = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
     if (row.status() == .pending) return true;
     return if (row.payload) |value| value.hasConsequences() else false;
@@ -163,21 +164,24 @@ fn trace(owner: *session.Session, registry: *local_promise.Registry) void {
     registry.collects_since_trace = 0;
     var candidate = false;
     for (registry.projections.items) |position| {
-        const projection = projectionAt(owner, position);
-        projection.gc_mark = false;
-        projection.gc_next = position_slab.none;
-        if (!selfRooted(owner, position, projection)) candidate = true;
+        const exported = owner.exports.mintedRowPtr(position) orelse unreachable;
+        const projection = &exported.purpose.local_promise_answer;
+        const rooted = selfRooted(owner, exported);
+        projection.gc_mark = if (rooted) .root else .unseen;
+        if (!rooted) candidate = true;
     }
     if (!candidate) return;
 
+    // Visit roots where their payloads already live. Only indirect edges
+    // need the work list, regardless of answer table iteration order.
     var marks: Trace = .{ .owner = owner };
-    for (registry.projections.items) |position| {
-        if (selfRooted(owner, position, projectionAt(owner, position))) marks.markExport(position);
-    }
-    var rows = owner.inbound_answers.rows.iterator();
-    while (rows.next()) |entry| {
-        if (entry.key_ptr.* == .virtual and local_promise.isAnswer(owner, entry.key_ptr.*)) continue;
-        if (entry.value_ptr.payload) |value| marks.payload(value);
+    var rows = owner.inbound_answers.rows.valueIterator();
+    while (rows.next()) |row| {
+        const value = row.payload orelse continue;
+        if (row.resolverExport()) |position| {
+            if (projectionAt(owner, position).gc_mark != .root) continue;
+        }
+        marks.payload(value);
     }
     if (owner.detached_inbound_answers) |detached| {
         var detached_rows = detached.rows.valueIterator();
@@ -189,18 +193,19 @@ fn trace(owner: *session.Session, registry: *local_promise.Registry) void {
     // answer row cannot invalidate the walk.
     var kept: usize = 0;
     for (registry.projections.items) |position| {
-        const projection = projectionAt(owner, position).*;
-        if (projection.gc_mark) {
-            registry.projections.items[kept] = position;
-            projectionAt(owner, position).registry_index = @intCast(kept);
+        const projection = projectionAt(owner, position);
+        if (projection.gc_mark != .unseen) {
+            if (projection.registry_index != kept) {
+                registry.projections.items[kept] = position;
+                projection.registry_index = @intCast(kept);
+            }
             kept += 1;
             continue;
         }
-        std.debug.assert(owner.exports.clearPurpose(position) != null);
+        const retired = owner.exports.clearPurpose(position) orelse unreachable;
         owner.releaseUnsharedExport(position);
-        const row = owner.inbound_answers.getPtr(projection.name()) orelse unreachable;
-        owner.releaseInboundAnswerCell(row);
-        owner.inbound_answers.remove(projection.name());
+        var row = owner.inbound_answers.take(retired.local_promise_answer.name());
+        owner.releaseInboundAnswerCell(&row);
     }
     registry.projections.shrinkRetainingCapacity(kept);
     if (kept == 0) local_promise.destroyRegistry(owner);

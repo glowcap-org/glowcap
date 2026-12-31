@@ -17,6 +17,7 @@ const model = @import("model");
 const session = @import("mod.zig");
 const answer_notifications = @import("answers/notifications.zig");
 const apply = @import("apply.zig");
+const gc = @import("gc.zig");
 const sent_exports = @import("apply/sent_exports.zig");
 const validate = @import("validate.zig");
 
@@ -217,6 +218,7 @@ pub fn recordSentResolutionNamed(
 pub fn recordRecv(self: *Session, message: model.Message) !void {
     try admitInState(self, message);
     defer resetRecvScratch(self);
+    if (message == .gc_export or message == .gc_answer) return recordGc(self, &message);
     var introduced: validate.IntroducedImports = undefined;
     introduced.init(self.recv_scratch.allocator(), self);
     try validate.validateRecv(self, message, &introduced);
@@ -234,34 +236,38 @@ pub fn recordRecv(self: *Session, message: model.Message) !void {
 pub fn recordRecvView(self: *Session, body: model.view.Body) !void {
     try admitInState(self, body);
     defer resetRecvScratch(self);
+    if (body == .gc_export or body == .gc_answer) return recordGc(self, &body);
     var introduced: validate.IntroducedImports = undefined;
     introduced.init(self.recv_scratch.allocator(), self);
+    try validate.validateRecvView(self, &body, &introduced);
     switch (body) {
-        .deliver, .resolve, .listen, .start_session, .abort, .get, .index, .untag => {
-            try validate.validateRecvView(self, &body, &introduced);
-            switch (body) {
-                .deliver => |*deliver| try prepareValidatedInboundDeliver(self, deliver, &introduced),
-                .resolve => try prepareIntroducedImports(self, &introduced),
-                else => {},
-            }
-            try apply.applyRecvView(self, &body, &introduced);
-        },
-        .gc_export, .gc_answer => {
-            try refuseUnnegotiatedKind(self, body);
-            const owned = try body.toOwned(self.recv_scratch.allocator());
-            try validate.validateRecv(self, owned, &introduced);
-            try apply.applyRecv(self, owned, &introduced);
-        },
-    }
-}
-
-/// Refuse an unnegotiated kind before a partner-chosen owned copy.
-fn refuseUnnegotiatedKind(self: *const Session, body: model.view.Body) Error!void {
-    switch (body) {
-        .gc_export, .gc_answer => if (!self.features.wire_delta)
-            return error.FeatureNotNegotiated,
+        .deliver => |*deliver| try prepareValidatedInboundDeliver(self, deliver, &introduced),
+        .resolve => try prepareIntroducedImports(self, &introduced),
         else => {},
     }
+    try apply.applyRecvView(self, &body, &introduced);
+}
+
+/// GC introduces no imports. Both representations share the feature gate
+/// before any copy, then hand the validated release to its owner.
+fn recordGc(self: *Session, source: anytype) !void {
+    if (!self.features.wire_delta) return error.FeatureNotNegotiated;
+    const scratch = self.recv_scratch.allocator();
+    const message = if (@TypeOf(source.*) == model.Message) source else &(try source.toOwned(scratch));
+    switch (message.*) {
+        .gc_export => |release| {
+            try gc.validateGcExport(release);
+            try gc.checkGcExportDecrement(scratch, &self.exports, release, self.wire_hash_multiplier);
+            try apply.releaseExports(self, release);
+        },
+        .gc_answer => |release| {
+            var checked = try gc.checkedAnswers(scratch, &self.inbound_answers, release.positions, self.wire_hash_multiplier);
+            defer checked.totals.deinit(scratch);
+            try answer_notifications.releaseAnswers(self, &checked);
+        },
+        else => unreachable,
+    }
+    self.collectLocalPromiseProjections();
 }
 
 /// Validate a borrowed inbound deliver before engine-owned resolver or

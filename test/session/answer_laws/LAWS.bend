@@ -165,3 +165,44 @@ law an_exhausted_budget_prevents_any_further_redirect:
   for +start: Nat
   for +endpoint: Phase
   {follow(matching(before, next <> after), start, endpoint, Nat.add(depth(before), 0n)) == ChainLimit{} : Walk}
+
+# One projection in a collection that found a candidate. Incoming edges
+# from live payloads can arrive on either side of its answer-table visit.
+# A root is read in the table. Only a first discovery queues a later read.
+type Mark is Data:
+  Unseen{}
+  Root{}
+  Queued{}
+
+def discover(mark: Mark, edges: Nat) -> Mark:
+  match mark edges:
+    case Unseen{} 1n+_: Queued{}
+    case current _: current
+
+def table_read(mark: Mark) -> Nat:
+  match mark:
+    case Root{}: 1n
+    case _: 0n
+
+def queue_read(mark: Mark) -> Nat:
+  match mark:
+    case Queued{}: 1n
+    case _: 0n
+
+def visit(+mark: Mark, later: Nat) -> Nat:
+  Nat.add(table_read(mark), queue_read(discover(mark, later)))
+
+law outside_ownership_keeps_one_visit_regardless_of_incoming_edges:
+  for +before: Nat
+  for +after: Nat
+  {visit(discover(Root{}, before), after) == 1n : Nat}
+
+law an_indirect_projection_is_visited_once_exactly_when_reached:
+  for +before: Nat
+  for +after: Nat
+  {visit(discover(Unseen{}, before), after) == used(before, after) : Nat}
+
+def used(before: Nat, after: Nat) -> Nat:
+  match before after:
+    case 0n 0n: 0n
+    case _ _: 1n

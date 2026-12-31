@@ -81,7 +81,7 @@ pub fn allocate(self: *Session) !Projection {
     return .{
         .export_position = export_position,
         .answer_name = answer_name,
-        .answer_target = self.answerTargetNamed(answer_name).?,
+        .answer_target = .{ .name = answer_name, .row_id = row.row_id },
     };
 }
 
@@ -107,18 +107,6 @@ pub fn targetForResolution(self: *Session, resolution: model.Resolution) !?answe
     if (cell != .local_unresolved) return null;
     const name = answerForExport(self, near.export_position) orelse return null;
     return self.answerTargetNamed(name) orelse error.InvalidReference;
-}
-
-pub fn isAnswer(self: *Session, answer_name: model.AnswerName) bool {
-    return projectionExport(self, answer_name) != null;
-}
-
-/// The projection export paired with `answer_name`, read from its row.
-pub fn projectionExport(self: *Session, answer_name: model.AnswerName) ?model.ExportPosition {
-    const row = self.inbound_answers.getPtr(answer_name) orelse return null;
-    const export_position = row.resolverExport() orelse return null;
-    std.debug.assert(answerForExport(self, export_position) != null);
-    return export_position;
 }
 
 /// Roll back a projection that never became observable: the Host's projection
@@ -219,7 +207,8 @@ pub fn owedHostPromises(self: *Session) OwedIterator {
 /// carrier outbound pressure refused. The Peer retries it from
 /// `deferredSettlement`.
 pub fn deferSettlement(self: *Session, target: answers.AnswerTarget) void {
-    const export_position = projectionExport(self, target.name) orelse unreachable;
+    const row = notifications.liveCell(self, target) orelse unreachable;
+    const export_position = row.resolverExport() orelse unreachable;
     const purpose = self.exports.purposePtr(export_position) orelse unreachable;
     std.debug.assert(!purpose.local_promise_answer.settlement_deferred);
     purpose.local_promise_answer.settlement_deferred = true;

@@ -53,7 +53,7 @@ const State = struct {
                 };
                 defer row.release(state.binding.owner.store);
                 self.index = try records.ObservationIndexRecord.decode(row.view);
-                self.index_expected = if (try state.binding.owner.store.proposed(id)) |proposal| proposal.expected else row.view.revision;
+                self.index_expected = row.expected();
             }
             self.index_loaded = true;
         }
@@ -74,7 +74,8 @@ const State = struct {
                     if (prior.marker.eql(lifetime.marker)) {
                         if (prior.revision > lifetime.revision) return error.InvalidRecord;
                         if (prior.revision < lifetime.revision or self.disconnected(prior)) {
-                            self.expired = try Cancellation.init(store, row.lease orelse return error.WrongPhase);
+                            if (row.source != .committed) return error.WrongPhase;
+                            self.expired = try Cancellation.init(store, row.source.committed);
                         }
                     }
                 }

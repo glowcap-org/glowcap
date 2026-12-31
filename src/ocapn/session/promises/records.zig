@@ -64,7 +64,9 @@ pub const LocalPromiseAnswer = struct {
     /// Occurrences in trees held outside the Session's stores
     /// (`custody.zig`).
     outside_owners: u32 = 0,
-    gc_mark: bool = false,
+    /// Roots are visited in the answer table. A projection reached through
+    /// another answer belongs to the work list, even if its row comes later.
+    gc_mark: enum { unseen, root, reached } = .unseen,
     /// The settlement is stored and its carrier still owed: outbound pressure
     /// refused the carrier at a terminal commit, and the Peer retries it.
     settlement_deferred: bool = false,

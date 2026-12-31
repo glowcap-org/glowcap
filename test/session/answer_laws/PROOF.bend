@@ -71,3 +71,12 @@ def L.an_exhausted_budget_prevents_any_further_redirect(before, next, after, sta
       L.live_redirects_transfer_the_remaining_walk(before, L.Gone{} <> after, start, endpoint, 0n)
     case L.Found{wanted, seen}:
       L.live_redirects_transfer_the_remaining_walk(before, L.Found{wanted, seen} <> after, start, endpoint, 0n)
+
+def L.outside_ownership_keeps_one_visit_regardless_of_incoming_edges(before, after):
+  {==}
+
+def L.an_indirect_projection_is_visited_once_exactly_when_reached(before, after):
+  match before after:
+    case 0n 0n: {==}
+    case 0n 1n+_: {==}
+    case 1n+_ _: {==}

@@ -7,9 +7,9 @@ const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
 const answers = @import("store.zig");
+const CheckedAnswers = @import("../gc.zig").CheckedAnswers;
 const lifecycle = @import("lifecycle.zig");
 const session = @import("../mod.zig");
-const local_promise = @import("../local_promise.zig");
 
 const Session = session.Session;
 
@@ -77,26 +77,14 @@ fn prepareDetachedCapacity(self: *Session, additional: u32) !void {
 /// Preflight every allocation a GC batch can need before decrementing one
 /// answer. Attaching an empty payload is ownership-neutral. The authoritative
 /// counts, links, and rows remain unchanged if a later allocation refuses.
-pub fn prepareGc(self: *Session, positions: []const u64) !void {
-    // A release names one or a few answers, so both records below hold
-    // their rows in place and touch the arena only for a long vector. The
-    // positions are the peer's words.
+pub fn releaseAnswers(self: *Session, batch: *CheckedAnswers) !void {
     const scratch = self.recv_scratch.allocator();
-    var decrements: foundation.inline_rows.Table(u64, u64, 8, .wire) = .keyed(self.wire_hash_multiplier);
-    defer decrements.deinit(scratch);
-    try decrements.ensureUnusedCapacity(scratch, positions.len);
-    for (positions) |position| {
-        const entry = decrements.getOrPutAssumeCapacity(position);
-        if (!entry.found_existing) entry.value_ptr.* = 0;
-        entry.value_ptr.* = std.math.add(u64, entry.value_ptr.*, 1) catch
-            return error.GcUnderflow;
-    }
-
-    var attached: foundation.inline_rows.List(model.AnswerName, 8) = .empty;
+    // Only a resolver can need a fresh payload. The answer table stays
+    // fixed until commit, so rollback can use the cells directly.
+    var attached: foundation.inline_rows.List(*answers.AnswerCell, 8) = .empty;
     defer attached.deinit(scratch);
-    try attached.ensureUnusedCapacity(scratch, positions.len);
-    errdefer for (attached.items()) |name| {
-        const row = self.inbound_answers.getPtr(name) orelse unreachable;
+    try attached.ensureUnusedCapacity(scratch, @min(batch.totals.count(), self.v1_0_inbound_resolver_link.count()));
+    errdefer for (attached.items()) |row| {
         const answer_payload = row.payload orelse unreachable;
         row.payload = null;
         const released = answers.releaseAnswerPayload(self, answer_payload);
@@ -104,17 +92,17 @@ pub fn prepareGc(self: *Session, positions: []const u64) !void {
     };
 
     var detached_count: u32 = 0;
-    var counts = decrements.iterator();
+    var counts = batch.totals.iterator();
     while (counts.next()) |count| {
         const position = count.key_ptr.*;
         const name = model.AnswerName.fromWire(.from(position));
-        const row = self.inbound_answers.getPtr(name) orelse return error.GcUnderflow;
-        if (row.count == 0 or count.value_ptr.* > row.count) return error.GcUnderflow;
+        const row = self.inbound_answers.getPtr(name) orelse unreachable;
+        std.debug.assert(count.value_ptr.* <= row.count);
         if (row.count != count.value_ptr.*) continue;
         const has_resolver = self.resolverForInboundAnswer(name) != null;
         if (has_resolver and row.payload == null) {
             _ = try answers.ensureAnswerPayload(self.allocator, row);
-            attached.appendAssumeCapacity(name);
+            attached.appendAssumeCapacity(row);
         }
         if (row.payload) |answer_payload| {
             if (has_resolver or answer_payload.hasConsequences())
@@ -123,26 +111,24 @@ pub fn prepareGc(self: *Session, positions: []const u64) !void {
         }
     }
     try prepareDetachedCapacity(self, detached_count);
-    counts = decrements.iterator();
-    while (counts.next()) |count| {
-        const name = model.AnswerName.fromWire(.from(count.key_ptr.*));
+    // Validation checked every cumulative decrement. Commit in wire order.
+    for (batch.positions) |position| {
+        const name = model.AnswerName.fromWire(.from(position));
         const row = self.inbound_answers.getPtr(name) orelse unreachable;
-        if (row.count != count.value_ptr.*) continue;
-        if (self.resolverForInboundAnswer(name)) |resolver_import|
-            row.payload.?.resolver_import = resolver_import;
+        if (row.count == 1) commitFinalGc(self, name) else row.count -= 1;
     }
 }
 
-/// Commit the final decrement of one inbound answer after `prepareGc`.
+/// Commit the final decrement of one inbound answer after preflight.
 /// Future pipelining dies now. Calls, projections, and notifications already
 /// accepted for this incarnation move to the detached row-id store without
 /// allocation. The wire name becomes immediately reusable without cancelling
 /// work that crossed the receive transaction before the release.
-pub fn commitFinalGc(self: *Session, name: model.AnswerName) void {
-    const row = self.inbound_answers.getPtr(name) orelse unreachable;
+fn commitFinalGc(self: *Session, name: model.AnswerName) void {
+    var row = self.inbound_answers.take(name);
     std.debug.assert(row.count == 1);
-    row.count = 0;
-    _ = self.v1_0_inbound_resolver_link.remove(name); // idempotent: an answer need not carry a resolver.
+    if (self.v1_0_inbound_resolver_link.fetchRemove(name)) |link|
+        row.payload.?.resolver_import = link.value;
     if (row.payload) |answer_payload| {
         if (answer_payload.hasConsequences()) {
             const target: answers.AnswerTarget = .{ .name = name, .row_id = row.row_id };
@@ -150,13 +136,10 @@ pub fn commitFinalGc(self: *Session, name: model.AnswerName) void {
                 target.row_id,
                 .{ .target = target, .payload = answer_payload },
             );
-            row.payload = null;
-            self.inbound_answers.remove(name);
             return;
         }
     }
-    lifecycle.releaseInboundCell(self, row);
-    self.inbound_answers.remove(name);
+    lifecycle.releaseInboundCell(self, &row);
 }
 
 pub fn beginNamed(self: *Session, name: model.AnswerName) !Settlement {
@@ -370,9 +353,8 @@ pub fn retireDetached(self: *Session, target: answers.AnswerTarget, answer_paylo
 /// row. Queued listener carriers retain the stable payload independently.
 pub fn retireVirtual(self: *Session, target: answers.AnswerTarget) void {
     if (target.name != .virtual) return;
-    if (local_promise.isAnswer(self, target.name)) return;
-    const row = self.inbound_answers.getPtr(target.name) orelse return;
-    if (row.row_id != target.row_id) return;
+    const row = liveCell(self, target) orelse return;
+    if (row.resolverExport() != null) return;
     const answer_payload = row.payload orelse return;
     if (!noticeComplete(answer_payload)) return;
     if (self.local_promises != null and answer_payload.refs > 2) return;

@@ -215,3 +215,41 @@ test "an answer that never needed a wire mention returns its projected actor" {
     try std.testing.expectEqual(position, state.exports.takeReleasedActor().?);
     state.releaseUnsharedExport(position);
 }
+
+// A projection may settle to any of the three promises (including itself)
+// or a terminal value. Follow each outside owner's chain independently of
+// the collector's marking order. The same session reuses the freed slots.
+test "local promise collection keeps exactly the reachable projections" {
+    var state = answers.Session.init(std.testing.allocator);
+    defer state.deinit();
+    for (0..64) |graph| {
+        const edges = [3]usize{ graph & 3, (graph >> 2) & 3, graph >> 4 };
+        for (0..8) |roots| {
+            var nodes: [3]answers.Session.LocalPromiseProjection = undefined;
+            for (&nodes) |*node| node.* = try state.allocateLocalPromiseProjection();
+            const stamp = state.store_stamp_counter;
+            var reachable: [nodes.len]bool = @splat(false);
+            for (nodes, edges, 0..) |node, edge, i| {
+                const result: model.Argument = if (edge == nodes.len)
+                    .{ .boolean = true }
+                else
+                    .{ .reference = .{ .near = .promise(nodes[edge].export_position.int()) } };
+                try state.storeResolutionNamed(node.answer_name, .{ .fulfill = result });
+                if ((roots >> @intCast(i)) & 1 == 0) continue;
+                try std.testing.expect(answers.Session.LocalCustody.update(&state, node.export_position, stamp, .retain));
+                var at = i;
+                while (at < nodes.len and !reachable[at]) : (at = edges[at]) reachable[at] = true;
+            }
+            state.collectLocalPromiseProjectionsNow();
+            for (nodes, reachable, 0..) |node, live, i| {
+                try std.testing.expectEqual(live, state.hasExport(node.export_position));
+                try std.testing.expectEqual(live, state.inboundAnswerNamed(node.answer_name) != null);
+                if ((roots >> @intCast(i)) & 1 != 0)
+                    try std.testing.expect(answers.Session.LocalCustody.update(&state, node.export_position, stamp, .release));
+            }
+            state.collectLocalPromiseProjectionsNow();
+            try std.testing.expect(state.local_promises == null);
+            try std.testing.expectEqual(0, state.retained_sent_answer_bytes);
+        }
+    }
+}

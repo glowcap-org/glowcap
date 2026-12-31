@@ -113,11 +113,10 @@ declaration under `src/`.
   few references allocates nothing, and a longer one spills to the record's
   allocator once. Depth-bounded by `model.max_value_depth`, so a
   nested argument tree fails instead of overflowing the stack.
-- **GC fold scratch**: `session/gc.zig` and `answers.prepareGc`. Each
-  `op:gc-*` folds its repeated positions in a record that holds eight rows in
-  place and spills to the recv arena past that, so an ordinary release
-  allocates nothing and an adversarial vector of many distinct ids still
-  validates in one pass.
+- **GC fold scratch**: `session/gc.zig` holds eight distinct positions inline
+  before spilling to the caller's allocator. Inbound answers lend the same
+  checked totals to `answers/notifications.zig` to reserve space for pending
+  notifications before releasing any wire name.
 - **Introduced-import event patch**: `Event.introduced_far_imports`
   (`engine/inbound/deliver.zig`). One gpa dupe per reference-introducing deliver, because
   the event outlives the turn record. The dupe is acquired before authority

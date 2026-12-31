@@ -174,7 +174,6 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         const action = self.last_action orelse unreachable;
         if (beginEffect(self, action)) return action;
         self.last_action = null;
-        return nextAction(self);
     }
     // The last payload goes first, so the work resumed below has its room.
     if (self.last_action) |last| {
@@ -291,7 +290,6 @@ fn actionLive(self: *const Host, action: HostAction) bool {
 /// takes the next row.
 fn beginEffect(self: *Host, action: HostAction) bool {
     return switch (action) {
-        .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.beginDialEffect(dial.ticket, dial.route_index),
         else => actionLive(self, action),
     };
@@ -309,15 +307,22 @@ pub fn takeAction(self: *Host) HostError!?HostAction {
         const action = self.last_action orelse unreachable;
         self.last_action = null;
         if (beginEffect(self, action)) return action;
-        return takeAction(self);
     }
     return readyAction(self, .take);
 }
 
 fn readyAction(self: *Host, comptime mode: enum { peek, take }) HostError!?HostAction {
     if (host_memory.yieldBeforeClose(self, mode == .take)) return .resume_work;
+    // A live effect already wakes the embedder. Consume or peek it directly
+    // before admitting any more core work. Both verbs drop a dead prefix.
+    const next = if (mode == .take) popAction else liveHead;
+    host_memory.wakeHeld(self);
+    if (next(self)) |action| return action;
+    // A refused pump can post a flush that cannot drain a closing connection.
+    // Retry only on a new drain pass or when the embedder takes outbound bytes.
+    if (self.resume_pump_refused) return null;
     try resumeWorkForActionDrain(self);
-    return if (mode == .take) popAction(self) else liveHead(self);
+    return next(self);
 }
 
 /// Free an action `takeAction` transferred, once its payload is consumed
@@ -343,36 +348,22 @@ pub fn retryEffect(self: *Host, action: HostAction) void {
 
 /// The one FIFO pop under both action verbs: compact the dead prefix past
 /// the threshold and hand out the front row, owning nothing.
-pub fn popAction(self: *Host) ?HostAction {
-    const action = while (self.actions.pop(self.allocator)) |candidate| {
-        if (beginEffect(self, candidate)) break candidate;
-    } else return null;
-    switch (action) {
-        // `beginEffect` handed these out, so their session is registered.
-        .flush => |peer_handle| self.sessions.get(peer_handle).?.control.flush_action_pending = false,
-        .close => |peer_handle| self.sessions.get(peer_handle).?.control.close_action_pending = false,
-        .resume_work => self.resume_action_pending = false,
-        else => {},
+fn popAction(self: *Host) ?HostAction {
+    while (self.actions.pop(self.allocator)) |action| {
+        switch (action) {
+            .flush => |handle| (self.sessions.get(handle) orelse continue).control.flush_action_pending = false,
+            .close => |handle| (self.sessions.get(handle) orelse continue).control.close_action_pending = false,
+            .resume_work => self.resume_action_pending = false,
+            else => if (!beginEffect(self, action)) continue,
+        }
+        return action;
     }
-    return action;
+    return null;
 }
 
 fn resumeWorkForActionDrain(self: *Host) HostError!void {
-    // Held input wakes when the caller's own frees made its room, and again
-    // when the pump below did, so the drain that follows finds its flush.
-    host_memory.wakeHeld(self);
+    // The pump can free space for held input even on a refused turn.
     defer host_memory.wakeHeld(self);
-    // External actions already wake the embedder and must leave before more
-    // core work is admitted. Pumping while one is parked lets a drain grow an
-    // unbounded action suffix before the reactor can honor its first effect.
-    if (liveHead(self) != null) return;
-    // A refused pump stands down until the pressure could have moved (a new
-    // drain pass, or the embedder taking outbound bytes). Without this, a
-    // session whose refusal cannot clear inside this pass (its connection is
-    // closing, so no flush the pass executes can drain it) re-feeds the pass
-    // one flush wake per pump, and the drain never returns to the reactor whose
-    // completions would retire that very connection.
-    if (self.resume_pump_refused) return;
     host_pump.finishVerb(self) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
         // `drainWork` requeued the dirty session and published its deduplicated

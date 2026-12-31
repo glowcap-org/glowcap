@@ -24,7 +24,7 @@ behavior exercised on each wire profile.
 | [Notation](codec/syrup/notation_laws/LAWS.bend) | Framing composes across continuations. The [canonical ordering model](codec/syrup/notation_laws/order.bend) compares adjacent and all-pairs checks on encoded spans. | [Syrup decoding](codec/syrup/decode_test.zig) |
 | [Handoff](engine/handoff_laws/LAWS.bend) | Both authorizations, session binding and freshness govern a gift. Deposit and claim can arrive in either order. | [Handoff](session/handoff_test.zig) and [gift order](driver/core_host/gift_order_test.zig) |
 | [Pipelining](session/forward_laws/LAWS.bend) | Queue transfers conserve every occurrence across arbitrary chains. A terminal outcome owns later work. | [Remote forwarding](engine/peer/pipeline_remote_forward_test.zig) and [failure](engine/peer/pipeline_undeliverable_test.zig) |
-| [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Prepared GC](session/gc_prepared_test.zig) |
+| [Answer batches](session/answer_batch_laws/LAWS.bend) | For any observed slot, duplicates reject the batch and invalid entries preserve its incarnation. | [Answer release](session/answer_notification_test.zig) |
 
 ### Rooms bot management
 
@@ -233,7 +233,12 @@ A route must reach the right
 incarnation within the hop budget. A stale intermediate link cannot deliver
 to a reused slot. Zig exercises both profiles and
 a detached settlement after position reuse.
-[Answer laws](session/answer_laws/LAWS.bend)
+
+The [answer laws](session/answer_laws/LAWS.bend) also cover how the collector
+divides work between the answer table and its queue. The
+[projection test](session/answers_slot_test.zig) checks which promises survive
+for all 512 ways to link three promises to one another or a terminal value
+and give any subset of them outside owners.
 
 ### Loam collection schedule
 
