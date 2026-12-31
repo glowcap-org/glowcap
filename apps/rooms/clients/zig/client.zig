@@ -141,7 +141,7 @@ fn applyNotify(state: *State, args: []const driver.Value) !void {
     const sender = senderOf(args);
     const text = textOf(args);
     if (!std.mem.eql(u8, sender, proto.room_sender) or text.len != 0)
-        std.debug.print("[{s}] {s}: {s}\n", .{ state.nick, sender, text })
+        std.debug.print("[{s}] {f}: {f}\n", .{ state.nick, wire.flattened(sender), wire.flattened(text) })
     else if (wire.presenceTail(sender, text, args)) |tail| {
         if (std.mem.eql(u8, tail.tag, "offline")) {
             for (args[3..]) |name| {
@@ -177,7 +177,7 @@ fn readNotify(state: *State, args: []const driver.Value) !void {
 }
 
 fn printRoomEvent(nick: []const u8, event_kind: []const u8, room: wire.RoomInfo) void {
-    std.debug.print("[{s}] directory: {s} {s} (", .{ nick, event_kind, room.name });
+    std.debug.print("[{s}] directory: {s} {f} (", .{ nick, event_kind, wire.flattened(room.name) });
     if (room.count) |count| std.debug.print("{d}", .{count}) else std.debug.print("unknown", .{});
     std.debug.print(")\n", .{});
 }
@@ -215,7 +215,7 @@ fn printRooms(nick: []const u8, arg: driver.Value) !void {
     std.debug.print("[{s}] rooms:", .{nick});
     for (listed.rows) |item| {
         const room = wire.roomInfo(item.list).?;
-        std.debug.print(" {s} (", .{room.name});
+        std.debug.print(" {f} (", .{wire.flattened(room.name)});
         if (room.count) |count| std.debug.print("{d}", .{count}) else std.debug.print("unknown", .{});
         std.debug.print(")", .{});
     }
@@ -374,14 +374,14 @@ fn enterOrOpen(session: *driver.Session, allocator: std.mem.Allocator, directory
     switch (try session.call(directory, proto.enter, &.{name_arg}, scratch)) {
         .fulfilled => |arg| return roomRefFromArg(arg),
         .broken => |reason| if (!demo_rooms.hasErrorCode(reason, demo_rooms.no_such_room)) {
-            std.debug.print("rooms-client: enter \"{s}\" broke: {f}\n", .{ room_name, reason });
+            std.debug.print("rooms-client: enter \"{s}\" broke: {f}\n", .{ room_name, wire.flattenedReason(reason) });
             return error.EnterFailed;
         },
     }
     switch (try session.call(directory, proto.open, &.{name_arg}, scratch)) {
         .fulfilled => |arg| return roomRefFromArg(arg),
         .broken => |reason| if (!demo_rooms.hasErrorCode(reason, demo_rooms.room_exists)) {
-            std.debug.print("rooms-client: open \"{s}\" broke: {f}\n", .{ room_name, reason });
+            std.debug.print("rooms-client: open \"{s}\" broke: {f}\n", .{ room_name, wire.flattenedReason(reason) });
             return error.OpenFailed;
         },
     }
@@ -402,7 +402,7 @@ fn postLine(session: *driver.Session, allocator: std.mem.Allocator, seat: driver
     switch (try session.call(seat, proto.post, &.{.{ .string = line }}, arena.allocator())) {
         .fulfilled => {},
         .broken => |reason| {
-            std.debug.print("rooms-client: post broke: {f}\n", .{reason});
+            std.debug.print("rooms-client: post broke: {f}\n", .{wire.flattenedReason(reason)});
             return error.PostFailed;
         },
     }
@@ -422,12 +422,12 @@ fn runRoom(io: std.Io, session: *driver.Session, allocator: std.mem.Allocator, s
         const scratch = arena.allocator();
         switch (try session.call(directory, proto.list_publications, &.{}, scratch)) {
             .fulfilled => |arg| try printRooms(nick, arg),
-            .broken => |reason| std.debug.print("[{s}] list broke: {f}\n", .{ nick, reason }),
+            .broken => |reason| std.debug.print("[{s}] list broke: {f}\n", .{ nick, wire.flattenedReason(reason) }),
         }
         const watcher = try session.spawn(Watcher, .{ .nick = nick });
         switch (try session.call(directory, proto.watch_publications, &.{.{ .capability = watcher }}, scratch)) {
             .fulfilled => |arg| if (!wire.validWatchSnapshot(arg)) return error.InvalidWatchSnapshot,
-            .broken => |reason| std.debug.print("[{s}] watch broke: {f}\n", .{ nick, reason }),
+            .broken => |reason| std.debug.print("[{s}] watch broke: {f}\n", .{ nick, wire.flattenedReason(reason) }),
         }
     }
 
@@ -444,7 +444,7 @@ fn runRoom(io: std.Io, session: *driver.Session, allocator: std.mem.Allocator, s
         switch (try session.call(room, proto.subscribe, &subscribe_args, arena.allocator())) {
             .fulfilled => |arg| break :blk try membershipSeatFromArg(arg),
             .broken => |reason| {
-                std.debug.print("rooms-client: subscribe broke: {f}\n", .{reason});
+                std.debug.print("rooms-client: subscribe broke: {f}\n", .{wire.flattenedReason(reason)});
                 return error.SubscribeFailed;
             },
         }

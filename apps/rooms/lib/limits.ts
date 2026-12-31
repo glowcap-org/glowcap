@@ -27,7 +27,7 @@ const CONTROL_OR_DIRECTION = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u202
 const EACH_CONTROL_OR_DIRECTION = new RegExp(CONTROL_OR_DIRECTION.source, "g");
 
 /** `text` with each control or direction character turned to a space, the
- * way a title shows a line as plain text. Each such character is one UTF-16
+ * way a title or a terminal shows a line as plain text. Each such character is one UTF-16
  * unit, so an index into the result is an index into `text`. */
 export function flattened(text: string): string {
 	return text.replace(EACH_CONTROL_OR_DIRECTION, " ");
@@ -92,11 +92,9 @@ export function nickRefusal(nick: string): string | null {
 	// invitation toward them names a word instead of a person. Same folding as
 	// "room".
 	if (ROOM_MENTIONS.includes(folded)) return `the name "${nick}" addresses everyone in a room`;
-	// A granted name flows unescaped into every client's display and, in the
-	// terminal clients, straight to stdout. A control character in a name is
-	// an ANSI escape injected into every reader's terminal (`rooms-chat`
-	// prints `${from}: ${text}`), and a text-direction override makes one name
-	// look like another. Refuse those categories.
+	// A granted name reaches every client's display, and other programs' logs. A
+	// control character in it can move a terminal's cursor, and a text-direction
+	// override makes one name look like another. Refuse those categories.
 	if (CONTROL_OR_DIRECTION.test(nick)) {
 		return "a name may not contain control or text-direction characters";
 	}

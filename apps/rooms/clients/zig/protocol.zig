@@ -11,6 +11,7 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const driver = glowcap.driver;
+const Broken = @import("demo_rooms_cli").Broken;
 
 /// The generated grammar, reached through this file so the client has one path
 /// to the table rather than two.
@@ -61,12 +62,65 @@ fn memberName(name: []const u8) bool {
     while (it.nextCodepoint()) |scalar| {
         units += @as(usize, if (scalar > 0xffff) 2 else 1);
         if (units > gen.max_member_name_utf16) return false;
-        switch (scalar) {
-            0...0x1f, 0x7f...0x9f, 0x61c, 0x200e...0x200f, 0x2028...0x202e, 0x2066...0x2069 => return false,
-            else => {},
-        }
+        if (controlOrDirection(scalar)) return false;
     }
     return true;
+}
+
+fn controlOrDirection(scalar: u21) bool {
+    return switch (scalar) {
+        0...0x1f, 0x7f...0x9f, 0x61c, 0x200e...0x200f, 0x2028...0x202e, 0x2066...0x2069 => true,
+        else => false,
+    };
+}
+
+/// Text on one line that a terminal shows and never obeys: `{f}` prints each
+/// control or direction character another member sent as a space, and each byte
+/// that is not UTF-8 as a question mark.
+pub const Flattened = struct {
+    text: []const u8,
+
+    pub fn format(self: Flattened, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        var rest = self.text;
+        while (rest.len > 0) {
+            // tolerant: a byte that starts no character reads as one bad byte.
+            const len = std.unicode.utf8ByteSequenceLength(rest[0]) catch 1;
+            const char = rest[0..@min(len, rest.len)];
+            if (!std.unicode.utf8ValidateSlice(char)) {
+                try writer.writeByte('?');
+                rest = rest[1..];
+                continue;
+            }
+            var decoded = std.unicode.Utf8View.initUnchecked(char).iterator();
+            try writer.writeAll(if (controlOrDirection(decoded.nextCodepoint().?)) " " else char);
+            rest = rest[char.len..];
+        }
+    }
+};
+
+pub fn flattened(text: []const u8) Flattened {
+    return .{ .text = text };
+}
+
+/// Why a call broke, which the peer that answered may have written.
+pub const FlattenedReason = struct {
+    reason: Broken,
+
+    pub fn format(self: FlattenedReason, writer: *std.Io.Writer) std.Io.Writer.Error!void {
+        var buffer: [Broken.diagnostic_capacity]u8 = undefined;
+        try flattened(self.reason.render(&buffer)).format(writer);
+    }
+};
+
+pub fn flattenedReason(reason: Broken) FlattenedReason {
+    return .{ .reason = reason };
+}
+
+test "a printed line carries no terminal controls" {
+    try std.testing.expectFmt("Eve:  [2J Ada: hi ", "{f}", .{flattened("Eve: \x1b[2J\nAda: hi\u{202e}")});
+    try std.testing.expectFmt("Ève 🦉\u{200d}李 ??", "{f}", .{flattened("Ève 🦉\u{200d}李 \xff\xe2")});
+    const refused: Broken = .{ .detail = "no\x1b[2J", .cause = .local(.refused) };
+    try std.testing.expectFmt("no [2J", "{f}", .{flattenedReason(refused)});
 }
 
 /// Whether one wire argument fits its declared field: a wire null where the

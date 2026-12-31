@@ -546,6 +546,10 @@
     (for ([invalid (in-list (list "HERE" (make-string 17 #\🦉) "Ada\u202e"))])
       (check-false (marked (list "Ada" invalid)))))
 
+  (test-case "a printed line carries no terminal controls"
+    (check-equal? (flattened "Eve: \e[2J\nAda: hi\u202e") "Eve:  [2J Ada: hi ")
+    (check-equal? (flattened "Ève 🦉\u200d李") "Ève 🦉\u200d李"))
+
   (test-case "every presence tail the table declares reads back as presence"
     (for ([t (in-list ROOM-TAILS)] #:when (room-tail-effect t))
       (define trailing (room-tail-trailing t))

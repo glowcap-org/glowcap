@@ -10,7 +10,7 @@ reads like an app.
     room = await Room.subscribe(directory.session, await directory.enter("general"), "alice")
     await room.say("hello")
     async for msg in room:
-        print(msg.sender, msg.text)
+        print(flattened(f"{msg.sender}: {msg.text}"))
     await room.leave()
 
 :meth:`Directory.open` and :meth:`Directory.enter` mirror the wire one-to-one and
@@ -96,6 +96,22 @@ def _admits_type(kind: str, value) -> bool:
     return kind == "any"
 
 
+def _control_or_direction(scalar: int) -> bool:
+    return (
+        scalar <= 0x1F
+        or 0x7F <= scalar <= 0x9F
+        or scalar in (0x61C, 0x200E, 0x200F)
+        or 0x2028 <= scalar <= 0x202E
+        or 0x2066 <= scalar <= 0x2069
+    )
+
+
+def flattened(text: str) -> str:
+    """``text`` on one line that a terminal shows and never obeys: each control
+    or direction character another member sent becomes a space."""
+    return "".join(" " if _control_or_direction(ord(char)) else char for char in text)
+
+
 def _member_name(value: str) -> bool:
     if not value or (value.isascii() and value.lower() in RESERVED_MEMBER_NAMES):
         return False
@@ -103,13 +119,7 @@ def _member_name(value: str) -> bool:
     for char in value:
         scalar = ord(char)
         units += 1 if scalar <= 0xFFFF else 2
-        if units > MAX_MEMBER_NAME_UTF16 or (
-            scalar <= 0x1F
-            or 0x7F <= scalar <= 0x9F
-            or scalar in (0x61C, 0x200E, 0x200F)
-            or 0x2028 <= scalar <= 0x202E
-            or 0x2066 <= scalar <= 0x2069
-        ):
+        if units > MAX_MEMBER_NAME_UTF16 or _control_or_direction(scalar):
             return False
     return True
 
@@ -549,6 +559,6 @@ class Room:
                 print("rooms: the room closed the connection", file=sys.stderr)
         except Exception as err:
             if not self._leaving:
-                print(f"rooms: lost the connection, {err}", file=sys.stderr)
+                print(flattened(f"rooms: lost the connection, {err}"), file=sys.stderr)
         finally:
             self._finish()
