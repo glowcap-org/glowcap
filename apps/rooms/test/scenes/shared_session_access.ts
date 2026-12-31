@@ -7,7 +7,7 @@ import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import { openSessionSettings, sessionAccessNext } from "../../lib/text/page.ts";
 import { sessionNotices } from "../../lib/text/session_notices.ts";
 import { fail } from "../support/fail.ts";
-import { openLineMenu, say, waitForPostedLine } from "./harness.ts";
+import { confirmRoomDeletion, openLineMenu, say, waitForPostedLine } from "./harness.ts";
 import { png } from "./png.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 
@@ -320,14 +320,13 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 
 async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 	const room = "shared-access-room";
-	async function open(join?: () => Promise<void>) {
+	async function open() {
 		await visitor.click("#newRoomBtn");
 		await visitor.fill("#newRoomInput", room);
 		await visitor.press("#newRoomInput", "Enter");
 		await namedRoomRow(visitor, room, true, "membership-joined").waitFor({ timeout: 15_000 }).catch(async () =>
 			fail(`named join through shared access failed: ${await visitor.locator("body").innerText()}`)
 		);
-		await join?.();
 		await visitor.waitForFunction((room) => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
 			return document.querySelector("#roomName")?.textContent === room && line != null &&
@@ -336,17 +335,19 @@ async function proveNamedJoining(owner: Page, visitor: Page): Promise<void> {
 	}
 	async function leave() {
 		await say(visitor, "/leave");
+		await confirmRoomDeletion(visitor, room);
 		await namedRoomRow(visitor, room, false, "membership-joined").waitFor({ state: "detached" });
 	}
 	// The directory belongs to the original session link. This viewer holds a
-	// separately issued grant. Both absent-name creation and public readmission
-	// must work without substituting the directory's initiating source.
+	// separately issued grant. Making a room by an absent name, twice, must
+	// work without substituting the directory's initiating source. Both
+	// pages show one session, which holds the room's only seat, so leaving
+	// deletes the room and its name makes it again.
 	await open();
 	await say(visitor, "Created through shared access");
 	await waitForPostedLine(visitor, "Created through shared access");
 	await leave();
-	// The owner is still in the room, so its name opens it to watch.
-	await open(async () => await visitor.click("#roomReconnect"));
+	await open();
 	await say(visitor, "Rejoined through shared access");
 	await waitForPostedLine(visitor, "Rejoined through shared access");
 	await namedRoomRow(owner, room, false, "membership-joined").waitFor();

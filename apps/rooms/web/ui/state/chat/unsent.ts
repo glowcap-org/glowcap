@@ -26,17 +26,16 @@ export function leavingDrops(state: Unsent & Pick<State, "waitingSends">, key: s
 }
 
 /** Whether leaving the conversation `key` ends it for good. A room is deleted
- * once nobody is in it, `soon` when somebody who lost their connection may
- * still come back to it, and `now` when nobody can. A public room the reader
- * does not manage is one anybody makes again by its name, so it is not said. */
-export function leavingDeletes(state: Pick<State, "convs" | "members">, key: string): "now" | "soon" | null {
+ * once nobody is in it and no seat there is held for somebody who lost their
+ * connection. A public room the reader does not manage is one anybody makes
+ * again by its name, so it is not said. */
+export function leavingDeletes(state: Pick<State, "convs" | "members">, key: string): boolean {
 	const conv = state.convs.get(key);
-	if (conv?.type !== "room" || conv.membership.state !== "joined") return null;
-	if (!conv.held && conv.managerToken == null) return null;
+	if (conv?.type !== "room" || conv.membership.state !== "joined") return false;
+	if (!conv.held && conv.managerToken == null) return false;
 	const members = state.members.get(key);
 	// Until its roster arrives, nothing says the room is empty.
-	if (members == null || peopleHere(conv, members) > 1) return null;
-	return [...members.values()].some((member) => !member.online) ? "soon" : "now";
+	return members != null && peopleHere(conv, members) <= 1;
 }
 
 /** Whether the reader is asked before they leave the conversation `key`. */
@@ -44,7 +43,7 @@ export function leavingAsks(
 	state: Unsent & Pick<State, "waitingSends" | "convs" | "members">,
 	key: string,
 ): boolean {
-	return leavingDrops(state, key) || leavingDeletes(state, key) !== null;
+	return leavingDrops(state, key) || leavingDeletes(state, key);
 }
 
 /** `leavingDrops` for every conversation on `dir`. */
@@ -57,5 +56,5 @@ export function leavingDropsOn(
 
 /** Whether leaving `dir` deletes a room nobody else is in. */
 export function leavingDeletesOn(state: Pick<State, "convs" | "members">, dir: DirId): boolean {
-	return [...state.convs.values()].some((conv) => conv.dir === dir && leavingDeletes(state, conv.key) !== null);
+	return [...state.convs.values()].some((conv) => conv.dir === dir && leavingDeletes(state, conv.key));
 }

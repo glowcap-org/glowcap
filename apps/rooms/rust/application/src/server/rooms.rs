@@ -14,6 +14,7 @@
 //! origin as `advance`. Timer delivery reclaims quiet uploads. Event time also
 //! checks expiry and dates each new or renewed reservation when no timer fired.
 pub mod author_presence;
+mod dropped;
 mod entrance;
 mod files;
 mod lines;
@@ -288,8 +289,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return effects;
 		};
 		effects.tell(connection, inbox, Notice::Ended(why.into()));
-		self.hold_seat(key, membership, now);
-		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended));
+		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended(now)));
 		effects
 	}
 	/// An operator removes one exact room generation: every member hears
@@ -346,9 +346,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.and_then(|room| room.member_of(connection))
 			.and_then(|member| member.nick.as_deref())
 	}
-	/// The live listed room under a public name.
-	pub fn public_key_of(&self, name: &str) -> Option<RoomKey> {
-		self.public.get(&state::folded(name)).cloned()
+	/// Who `connection` is shown as in the rooms it holds a seat in.
+	pub fn shown_as(&self, connection: C) -> Option<&str> {
+		(self.rooms.values()).find_map(|room| room.member_of(connection)?.nick.as_deref())
 	}
 	/// The live listed room a public name belongs to, entered or not. `open`
 	/// refuses the name from the moment the room opens, so a lookup by name
@@ -363,14 +363,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// Whether listing a room as `name` meets another room this server answers
 	/// for: a live listed room, an empty one whose members may still return,
 	/// a managed room's recorded name, or a durable room link. `own` is the
-	/// room asking, which meets neither its own record nor its own wait. A
-	/// managed room may also meet itself live.
+	/// room asking, which never meets itself.
 	pub fn listed_name_taken(&self, name: &str, own: Option<&RoomKey>, authority: &super::links::Authority) -> bool {
 		let public = RoomKey::public(name);
 		let live = self
 			.public
 			.get(&state::folded(name))
-			.is_some_and(|key| key.is_public() || Some(key) != own);
+			.is_some_and(|key| Some(key) != own);
 		let waiting = Some(&public) != own && self.vacant.until(&public).is_some();
 		live || waiting || authority.public_name_taken(name, own.map(RoomKey::durable_name))
 	}

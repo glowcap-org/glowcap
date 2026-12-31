@@ -470,13 +470,7 @@ fn set_policy(seat: Seat, id: String, name: String, policy: RoomPolicy, generati
 			if state.authority.managed_room(&held_id).is_none() {
 				return Err("this manager has no room access policy".into());
 			}
-			if policy.is_listed()
-				&& (state
-					.rooms
-					.listed_name_taken(&held_name, Some(&RoomKey::managed(&held_id)), &state.authority)
-					|| state.irc.holds_name(&held_name)
-					|| state.foreign.holds_name(&held_name))
-			{
+			if policy.is_listed() && state.public_name_taken(&held_name, Some(&RoomKey::managed(&held_id))) {
 				return Err(FailureCode::RoomExists.line(format_args!("room \"{held_name}\" already exists")));
 			}
 			Ok(state.authority.with_managed_room_policy(&held_id, &held_name, policy)?)

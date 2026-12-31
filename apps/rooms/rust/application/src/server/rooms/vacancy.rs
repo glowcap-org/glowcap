@@ -3,23 +3,17 @@
 //! once. Once nobody is in a room and no seat is held the room is deleted, with
 //! its links and its messages.
 //!
-//! A held seat grants no entry, so whoever returns passes the same entrance as
-//! before. It remembers whose it was only so that their return gives it back.
-//!
 //! An empty room waits only while it has something to delete: a row in the
 //! server document, kept lines, or an opener yet to enter. Each of those is
 //! bounded, so the rooms that wait are too.
 use super::{
-	MAX_ROOM_MEMBERS, MembershipKey, Rooms,
-	state::{Member, Room, RoomKey},
+	Rooms,
+	dropped::DroppedSeats,
+	state::{Room, RoomKey},
 };
-use crate::{
-	room::{inbox::same_nick, policy::RoomPolicy},
-	server::links::Authority,
-};
+use crate::{room::policy::RoomPolicy, server::links::Authority};
 use alloc::{
-	collections::{BTreeMap, BTreeSet, VecDeque},
-	string::String,
+	collections::{BTreeMap, BTreeSet},
 	vec::Vec,
 };
 
@@ -35,74 +29,12 @@ pub const fn seat_held_ms(policy: RoomPolicy) -> u64 {
 	}
 }
 
-/// One seat that ended without its member giving it up.
-struct HeldSeat<C> {
-	/// The connection it was taken over. One that is still open can take the
-	/// seat back under another name, or under none.
-	connection: C,
-	nick: Option<String>,
-	dropped: u64,
-}
-
-/// The seats a room holds, the one that dropped last at the back.
-pub(super) struct HeldSeats<C> {
-	seats: VecDeque<HeldSeat<C>>,
-	/// When the seats of a server that restarted run out. Nothing says whose
-	/// they were, so nobody's return gives them back.
-	unknown: u64,
-}
-
-impl<C> Default for HeldSeats<C> {
-	fn default() -> Self {
-		Self {
-			seats: VecDeque::new(),
-			unknown: 0,
-		}
-	}
-}
-
-impl<C: Copy + PartialEq> HeldSeats<C> {
-	fn hold<R>(&mut self, member: &Member<C, R>, now: u64, held_ms: u64) {
-		self.seats.retain(|seat| seat.dropped + held_ms > now);
-		// The seat dropped last runs out last, so the oldest makes room
-		// without shortening the wait.
-		if self.seats.len() == MAX_ROOM_MEMBERS {
-			self.seats.pop_front();
-		}
-		self.seats.push_back(HeldSeat {
-			connection: member.connection,
-			nick: member.nick.clone(),
-			dropped: now,
-		});
-	}
-	/// When the last held seat runs out.
-	fn until(&self, held_ms: u64) -> u64 {
-		self.seats
-			.back()
-			.map_or(0, |seat| seat.dropped + held_ms)
-			.max(self.unknown)
-	}
-	/// `connection` sits down as `nick`, so the seats it left and the ones held
-	/// under that name are taken. Answers the other name it left under.
-	pub fn take_back(&mut self, connection: C, nick: Option<&str>) -> Option<String> {
-		let mut other = None;
-		self.seats.retain_mut(|seat| {
-			let named = matches!((&seat.nick, nick), (Some(held), Some(nick)) if same_nick(held, nick));
-			if !named && seat.connection == connection {
-				other = seat.nick.take().or(other.take());
-			}
-			!named && seat.connection != connection
-		});
-		other
-	}
-}
-
 /// What an empty room is waiting for.
 struct Vacancy<C> {
 	/// When the room is due to be deleted. A room somebody has only opened
 	/// waits for them and holds no seat, so leaving it still deletes it.
 	until: u64,
-	seats: HeldSeats<C>,
+	seats: DroppedSeats<C>,
 	/// The server document names the room, so it has something to delete even
 	/// with no kept lines.
 	owned: bool,
@@ -148,25 +80,17 @@ impl<C> Vacancies<C> {
 }
 
 impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
-	/// Hold one seat of `room`, which is about to end without its member giving
-	/// it up.
-	pub(super) fn hold_seat(&mut self, room: &RoomKey, membership: MembershipKey, now: u64) {
-		if let Some(Room {
-			members, held, policy, ..
-		}) = self.rooms.get_mut(room)
-			&& let Some(member) = members.iter().find(|member| member.key == membership)
-		{
-			held.hold(member, now, seat_held_ms(*policy));
-		}
-	}
 	/// Hold every seat of `room`, which is about to end under its members.
 	pub(super) fn hold_seats(&mut self, room: &RoomKey, now: u64) {
 		if let Some(Room {
-			members, held, policy, ..
+			members,
+			dropped,
+			policy,
+			..
 		}) = self.rooms.get_mut(room)
 		{
 			for member in members {
-				held.hold(member, now, seat_held_ms(*policy));
+				dropped.hold(member, false, now, seat_held_ms(*policy));
 			}
 		}
 	}
@@ -176,7 +100,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if !room.owned && !self.holds_history(&room.key) {
 			self.vacant.remove(&room.key);
 		} else if self.vacant.until(&room.key).is_none() {
-			let seats = core::mem::take(&mut room.held);
+			let seats = core::mem::take(&mut room.dropped);
 			self.vacant.insert(
 				room.key.clone(),
 				Vacancy {
@@ -200,7 +124,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				room.clone(),
 				Vacancy {
 					until,
-					seats: HeldSeats::default(),
+					seats: DroppedSeats::default(),
 					owned,
 				},
 			);
@@ -212,7 +136,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some(vacancy) = self.vacant.remove(room)
 			&& let Some(room) = self.rooms.get_mut(room)
 		{
-			room.held = vacancy.seats;
+			room.dropped = vacancy.seats;
 		}
 	}
 	/// Start the whole wait over for a room that could not be deleted.
@@ -255,10 +179,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 					key.clone(),
 					Vacancy {
 						until,
-						seats: HeldSeats {
-							seats: VecDeque::new(),
-							unknown: until,
-						},
+						seats: DroppedSeats::unknown(until),
 						owned: is_owned,
 					},
 				);

@@ -63,10 +63,10 @@ export function leaveDmSay(nick: string): string {
 export function leavePrivateRoomSay(room: string): string {
 	return `Leave ${room}? You’ll need its link or a new invitation to return.`;
 }
-/** Leaving a room that ends with the last person in it. */
-export const leaveDeletesRoom = "Nobody else is here, so the room and its messages will be deleted.";
-export const leaveDeletesRoomSoon =
-	"Nobody else is here now. The room and its messages will be deleted, unless somebody who lost their connection in the last few minutes comes back.";
+/** Leaving a room that ends with the last person in it. Only the server knows
+ * whether it still holds a seat there, so this says what happens either way. */
+export const leaveDeletesRoom =
+	"Nobody else is here, so the room and its messages will be deleted. If somebody just lost their connection, the room waits a few minutes for them first.";
 export function leaveRoomSay(named: string): string {
 	return `Leave ${named}? You can come back by its name.`;
 }

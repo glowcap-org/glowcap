@@ -297,12 +297,18 @@ impl Authority {
 			)
 	}
 	/// Whether a listed `name` meets a managed room's recorded name or a
-	/// durable room link. `own` is a managed room's recovery key, whose own
-	/// recorded name never collides with it.
+	/// durable room link. `own` is the durable name of the room asking, which
+	/// never meets itself.
 	pub fn public_name_taken(&self, name: &str, own: Option<&str>) -> bool {
 		self.managed_room_id_for_name(name)
 			.is_some_and(|id| own.is_none_or(|own| fold(id) != fold(own)))
-			|| (self.room_link_active(name) && self.managed_room(name).is_none())
+			|| (self.room_link_active(name)
+				&& self.managed_room(name).is_none()
+				&& own.is_none_or(|own| fold(own) != fold(name)))
+	}
+	/// Whether the room filed under `id` has the public `name`.
+	pub fn holds_public_name(&self, name: &str, id: &str) -> bool {
+		self.public_name_taken(name, None) && !self.public_name_taken(name, Some(id))
 	}
 	pub fn room_link_active(&self, name: &str) -> bool {
 		self.linked.contains_key(&fold(name))

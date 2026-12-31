@@ -14,7 +14,8 @@ export function directoryLeaveAsk(name: string): string {
 	return `Leave ${name}?`;
 }
 export const directoryLeaveNameGoesBack = "You give up your nickname on this directory. Someone else can claim it.";
-export const directoryLeaveDeletesRooms = "Rooms you’re alone in here will be deleted with their messages.";
+export const directoryLeaveDeletesRooms =
+	"Rooms you’re alone in here will be deleted with their messages. If somebody just lost their connection, a room waits a few minutes for them first.";
 export const directoryLeaveCommit = "Leave";
 export const directoryRetrying = "Retrying…";
 export const directoryRetry = "Retry connection";

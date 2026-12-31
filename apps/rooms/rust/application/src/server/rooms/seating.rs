@@ -231,12 +231,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
-		// A connection that stepped out to come back under another name is not
-		// also away under the old one.
-		let renamed = room
-			.held
-			.take_back(connection, nick)
-			.and_then(|old| room.forget_offline(&old));
+		// Whoever returns is not also offline, whether under another spelling or
+		// under the name their connection stepped out of.
+		let returned = room.dropped.take_back(connection, nick, already.is_none());
 		room.members.push(Member {
 			key,
 			author,
@@ -263,11 +260,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		} else {
 			self.broadcast(&entrance.room, &mut effects, Notice::Watching(watching), None);
 		}
-		if let Some(old) = renamed {
+		for old in returned {
 			self.broadcast(&entrance.room, &mut effects, Notice::Forgotten(old), None);
-		}
-		if let Some(nick) = nick {
-			self.returning_name(&entrance.room, nick, &mut effects);
 		}
 		let left = already
 			.and_then(|(_, old)| old)
@@ -376,10 +370,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 pub(super) enum Departure {
 	/// A real leave: announced, and the room closes if it emptied.
 	Left,
-	/// The connection ended. Authority is released. A display name stays offline.
-	Disconnected,
-	/// A departure with the room's word said first to the member.
-	Ended,
+	/// The connection ended at this time. Authority is released, the seat is
+	/// held, and the name stays, shown as offline.
+	Disconnected(u64),
+	/// A departure at this time with the room's word said first to the member.
+	/// The seat is held too, because the member did not give it up.
+	Ended(u64),
 	/// The same connection continuing one membership under a new seat.
 	Continued,
 	/// Another connection of the same peer took the name. The replaced seat goes

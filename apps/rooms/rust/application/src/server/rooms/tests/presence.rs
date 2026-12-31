@@ -56,7 +56,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	let bob = world.join(2, &entrance, "Bob").membership;
 	let left = world.rooms.leave(&entrance.room, bob).unwrap();
 	assert!(matches!(notices(&left, 1)[0], Notice::Leave { nick, .. } if nick == "Bob"));
-	assert!(world.rooms.rooms[&entrance.room].offline.is_empty());
+	assert!(world.rooms.rooms[&entrance.room].dropped.offline().next().is_none());
 	world.join(2, &entrance, "Bob");
 	world.rooms.connection_closed(2, 0);
 	world.directory.connection_closed(2);
@@ -64,7 +64,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	let heard = notices(&returned.effects, 1);
 	assert!(matches!(heard[0], Notice::Forgotten(nick) if nick == "Bob"));
 	assert!(matches!(heard[1], Notice::Join { nick, count: 2 } if nick == "bob"));
-	assert!(world.rooms.rooms[&entrance.room].offline.is_empty());
+	assert!(world.rooms.rooms[&entrance.room].dropped.offline().next().is_none());
 	assert!(
 		world.rooms.connection_closed(2, 0).tells.is_empty(),
 		"a stale disconnect cannot mark the successor offline"
@@ -96,7 +96,10 @@ fn offline_churn_is_bounded_and_a_subscription_receives_one_batch() {
 			);
 		}
 	}
-	assert_eq!(world.rooms.rooms[&entrance.room].offline.len(), MAX_ROOM_OFFLINE);
+	assert_eq!(
+		world.rooms.rooms[&entrance.room].dropped.offline().count(),
+		MAX_ROOM_OFFLINE
+	);
 	let arrival = world.join(1000, &entrance, "Carol");
 	let heard = notices(&arrival.effects, 1000);
 	let batches: Vec<_> = heard
@@ -165,7 +168,7 @@ fn replaced_connection_cannot_mark_its_successor_offline() {
 			.membership_kind(&entrance.room, successor.membership)
 			.is_ok()
 	);
-	assert!(world.rooms.rooms[&entrance.room].offline.is_empty());
+	assert!(world.rooms.rooms[&entrance.room].dropped.offline().next().is_none());
 }
 
 #[test]
@@ -175,12 +178,12 @@ fn offline_names_end_with_their_room_generation() {
 	world.join(1, &entrance, "Alice");
 	world.join(2, &entrance, "Bob");
 	world.rooms.connection_closed(2, 0);
-	assert_eq!(world.rooms.rooms[&entrance.room].offline.len(), 1);
+	assert_eq!(world.rooms.rooms[&entrance.room].dropped.offline().count(), 1);
 	world.rooms.connection_closed(1, 0);
 	assert!(!world.rooms.rooms.contains_key(&entrance.room));
 	let next = world.open(3, "Garden", RoomPolicy::Open);
 	let arrival = world.join(3, &next, "Carol");
-	assert!(world.rooms.rooms[&next.room].offline.is_empty());
+	assert!(world.rooms.rooms[&next.room].dropped.offline().next().is_none());
 	assert!(
 		!notices(&arrival.effects, 3)
 			.iter()

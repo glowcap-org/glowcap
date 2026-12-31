@@ -72,6 +72,82 @@ fn the_last_seat_given_up_ends_the_room_at_once_unless_another_is_held() {
 	assert_eq!(world.left(&room, late), Some(0));
 }
 
+/// Joining again on one connection is no arrival, so it takes nobody's seat.
+#[test]
+fn a_watcher_who_joins_again_leaves_other_watchers_their_seats() {
+	let mut world = World::new(false);
+	let entrance = world.den(1);
+	let room = entrance.room.clone();
+	world.enter(1, &entrance, "");
+	world.enter(2, &entrance, "");
+	world.rooms.connection_closed(1, 1000);
+	let again = world.enter(2, &entrance, "");
+	world.rooms.leave(&room, again).unwrap();
+	assert_eq!(world.left(&room, 1000), Some(HELD));
+}
+
+/// A page that reloads can open the room again before its old connection ends.
+#[test]
+fn a_room_opened_again_outlives_the_connection_that_opened_it_first() {
+	let mut world = World::new(false);
+	let room = world.den(1).room;
+	let entrance = world.reopen(2, &room);
+	world.rooms.connection_closed(1, 1000);
+	world.enter(2, &entrance, "Alice");
+	assert_eq!(world.rooms.member_count(&room), 1);
+}
+
+/// Opening rooms again is no way past the bound on how many one connection
+/// may hold empty.
+#[test]
+fn a_connection_adopts_no_more_rooms_than_it_may_open() {
+	let mut world = World::new(false);
+	let room = world.den(1).room;
+	for n in 0..crate::server::rooms::MAX_ROOMS_PER_CREATOR {
+		world
+			.rooms
+			.open(
+				2,
+				open(&format!("room-{n}"), RoomPolicy::Open),
+				fresh(5000 + n as u32),
+				&world.authority,
+				0,
+			)
+			.unwrap();
+	}
+	let again = Open {
+		recovery: Some(room.as_str()),
+		..open("den", PRIVATE)
+	};
+	let refused = world
+		.rooms
+		.open(2, again, fresh(9000), &world.authority, 0)
+		.err()
+		.unwrap();
+	assert!(refused.reason().contains("rooms open"), "{}", refused.reason());
+}
+
+/// The empty room keeps its offline names with the seats, so the member who
+/// comes back sees who it still waits for.
+#[test]
+fn whoever_returns_first_hears_who_is_still_offline() {
+	let mut world = World::new(false);
+	let entrance = world.den(1);
+	let room = entrance.room.clone();
+	world.enter(1, &entrance, "Alice");
+	world.enter(2, &entrance, "Bob");
+	world.rooms.connection_closed(1, 1000);
+	world.rooms.connection_closed(2, 1000);
+	let entrance = world.reopen(3, &room);
+	let alice = world.join(3, &entrance, "Alice");
+	assert!(
+		(notices(&alice.effects, 3).iter())
+			.any(|notice| matches!(notice, Notice::OfflineRoster(names) if names.as_ref() == ["Bob"]))
+	);
+	world.rooms.leave(&room, alice.membership).unwrap();
+	assert_eq!(world.left(&room, 1000), Some(HELD), "Bob can still come back");
+}
+
 #[test]
 fn stepping_out_holds_the_seat_as_a_lost_connection_does() {
 	let mut world = World::new(false);
@@ -98,6 +174,32 @@ fn a_member_who_returns_and_then_leaves_holds_nothing() {
 	assert_eq!(world.left(&room, 2000), Some(0));
 }
 
+/// Each reload of a watching page ends one connection and opens another.
+#[test]
+fn a_watcher_who_returns_and_then_leaves_holds_nothing() {
+	let mut world = World::new(false);
+	let entrance = world.den(1);
+	let room = entrance.room.clone();
+	world.enter(1, &entrance, "");
+	world.enter(2, &entrance, "");
+	world.enter(3, &entrance, "Alice");
+	world.rooms.connection_closed(1, 1000);
+	world.rooms.connection_closed(2, 2000);
+	let watching = world.enter(4, &entrance, "");
+	let alice = world.rooms.rooms[&room].members[0].key;
+	world.rooms.leave(&room, alice).unwrap();
+	world.rooms.leave(&room, watching).unwrap();
+	assert_eq!(
+		world.left(&room, 2000),
+		Some(HELD),
+		"the other watcher can still come back"
+	);
+	let entrance = world.reopen(5, &room);
+	let watching = world.enter(5, &entrance, "");
+	world.rooms.leave(&room, watching).unwrap();
+	assert_eq!(world.left(&room, 2000), Some(0));
+}
+
 #[test]
 fn a_member_who_steps_out_to_change_name_is_not_also_offline() {
 	let mut world = World::new(false);
@@ -110,7 +212,7 @@ fn a_member_who_steps_out_to_change_name_is_not_also_offline() {
 	assert!(
 		(notices(&renamed.effects, 2).iter()).any(|notice| matches!(notice, Notice::Forgotten(old) if old == "Alice"))
 	);
-	assert!(world.rooms.rooms[&room].offline.is_empty());
+	assert!(world.rooms.rooms[&room].dropped.offline().next().is_none());
 	world.rooms.leave(&room, bob).unwrap();
 	world.rooms.leave(&room, renamed.membership).unwrap();
 	assert_eq!(world.left(&room, 8), Some(0), "the name left behind holds no seat");
@@ -187,5 +289,7 @@ fn an_empty_public_room_keeps_its_name_for_whoever_returns() {
 	assert!(!taken(&world, Some(&entrance.room)));
 	let again = world.open(2, "Garden", RoomPolicy::Open);
 	assert_eq!(again.room, entrance.room);
-	assert!(taken(&world, Some(&entrance.room)), "a live room is already open");
+	assert!(!taken(&world, Some(&entrance.room)));
+	let twice = (world.rooms).open(3, open("Garden", RoomPolicy::Open), fresh(77), &world.authority, 0);
+	assert!(twice.is_err(), "a live room is already open");
 }

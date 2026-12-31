@@ -296,7 +296,11 @@ impl Store {
 		}
 		let row = disk::revision(revision, &record, self.options.max_file_bytes)?;
 		if row.len() <= self.options.max_file_bytes - self.bytes {
-			return Ok(Placement::Append { revision, record, row });
+			return Ok(Placement::Append {
+				revision,
+				record: Box::new(record),
+				row,
+			});
 		}
 		let mut index = Index::new(self.options.capacity)?;
 		let entries = self.index.snapshot().map(|entry| Entry {
@@ -319,7 +323,7 @@ impl Store {
 				let written = storage::atomic::append(&self.directory, disk::FILE, &row);
 				self.written(written)?;
 				self.index
-					.apply(revision, record)
+					.apply(revision, *record)
 					.map_err(|_| DiskFailure::Invalid("archive index refused a validated revision".into()))?;
 				self.bytes += row.len();
 				self.rows += 1;
@@ -340,7 +344,7 @@ impl Store {
 enum Placement {
 	Append {
 		revision: u64,
-		record: Record,
+		record: Box<Record>,
 		row: Vec<u8>,
 	},
 	/// The whole journal with the record in it, without the `retired` records

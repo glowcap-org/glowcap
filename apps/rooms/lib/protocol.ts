@@ -356,11 +356,11 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 // requests.
 //
 // A leave removes the name. Native room connection loss emits Offline and keeps
-// a bounded display entry while this room generation remains occupied. A
+// a bounded display entry while the room is occupied or waits for its members. A
 // returning join replaces that entry. Arrivals hear the current roster followed
 // by one bounded batch of retained offline names. Offline entries confer no
-// authority and do not reserve nicknames or seats. The oldest are removed when
-// the bound is reached, and all disappear when the room generation closes.
+// authority and do not reserve nicknames. The oldest are removed when
+// the bound is reached, and all disappear when the room is deleted.
 // Display-only retirement uses a leave tail with empty display text.
 // IRC channel membership follows its own PART/QUIT and authoritative NAMES.
 

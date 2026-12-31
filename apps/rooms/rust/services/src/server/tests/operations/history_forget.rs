@@ -344,7 +344,9 @@ async fn forgetting_a_name_leaves_a_room_that_only_wears_it() {
 
 		let peer = Peer::start(&root, true).await;
 		let key = RecoveryKey::from_entropy([61; 16]);
-		let (live, _messages) = peer.make("Meadow", &key).await;
+		// A private room may share the name of a public one that waits.
+		let opened = (peer.directory.open_managed("Meadow", RoomPolicy::Private, &key).await).unwrap();
+		let (live, _messages) = peer.seat(opened.room).await;
 		assert!(live.say("a live line").await.unwrap().is_some());
 		peer.forget("Meadow").await;
 		assert_eq!(live.history().await.unwrap().len(), 1, "the keyed room keeps its lines");

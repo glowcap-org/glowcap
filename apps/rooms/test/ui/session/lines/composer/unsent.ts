@@ -358,25 +358,25 @@ Deno.test("leaving asks before it deletes a room nobody else is in", () => {
 	here(["me", true]);
 	assertEquals(
 		[deletes(), state.leavingDeletesOn(store.get(), dir)],
-		[null, false],
+		[false, false],
 		"anybody can make a public room again by its name",
 	);
 	const { convs } = store.get();
 	const room = convs.get(key);
 	if (room?.type !== "room") throw new Error("the room is missing");
 	store.set({ convs: new Map(convs).set(key, { ...room, managerToken: "manager" }) });
-	assertEquals(deletes(), "now", "its manager loses the room");
+	assertEquals(deletes(), true, "its manager loses the room");
 	store.set({ convs });
 	state.setRoomPolicy(store, key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
-	assertEquals([deletes(), state.leavingDeletesOn(store.get(), dir)], ["now", true]);
+	assertEquals([deletes(), state.leavingDeletesOn(store.get(), dir)], [true, true]);
 	assertEquals(state.leavingAsks(store.get(), key), true, "with nothing typed");
 	here(["me", true], ["ada", false]);
-	assertEquals(deletes(), "soon", "somebody who lost their connection may come back");
+	assertEquals(deletes(), true, "somebody offline is not in the room");
 	here(["me", true], ["ada", true]);
-	assertEquals(deletes(), null);
+	assertEquals(deletes(), false);
 	here(["me", true]);
 	state.setRoomMembership(store, key, { state: "joining" });
-	assertEquals(deletes(), null, "nobody is asked about a room they are not in");
+	assertEquals(deletes(), false, "nobody is asked about a room they are not in");
 });
 
 Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {

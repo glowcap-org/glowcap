@@ -13,7 +13,7 @@ import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { openDirectoryCard } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
-import { factDirectoryAddress, factPublicRoom } from "../../lib/text/conversation_card.ts";
+import { factDirectoryAddress, factPublicRoom, leaveDeletesRoom } from "../../lib/text/conversation_card.ts";
 import { reachPublicRoom } from "../../lib/text/conversation.ts";
 import { copyError } from "../../lib/text/controls.ts";
 import { phaseConnected } from "../../lib/text/directory.ts";
@@ -321,8 +321,8 @@ export async function run(tab: Page): Promise<void> {
 	await tab.click("#convcardLeaveAsk");
 	await tab.waitForSelector("#convcardLeaveSaid").catch(() => fail("Leave this room did not ask before leaving"));
 	const leaving = (await tab.textContent("#convcardLeaveSaid")) ?? "";
-	if (!leaving.includes("come back")) {
-		fail(`leaving a public room did not say you can come back: ${JSON.stringify(leaving)}`);
+	if (!leaving.includes(leaveDeletesRoom)) {
+		fail(`leaving a room this tab is alone in did not say it deletes the room: ${JSON.stringify(leaving)}`);
 	}
 	await tab.click("#convcardLeaveStay");
 	await tab.waitForSelector("#convcardLeaveAsk").catch(() => fail("Stay did not put Leave this room back"));

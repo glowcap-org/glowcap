@@ -1,4 +1,4 @@
-//! An empty private room is deleted, and a dropped seat holds it.
+//! An empty room is deleted, and a restarted server holds each one.
 use super::{
 	history_forget::{Peer, read_document, room_history},
 	*,
@@ -71,7 +71,7 @@ async fn the_last_member_leaving_deletes_a_public_room_and_its_messages() {
 }
 
 #[tokio::test]
-async fn a_dropped_seat_and_a_restart_each_hold_a_private_room() {
+async fn a_restarted_server_holds_a_private_room_for_its_members() {
 	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
 		let root = Scratch::create("held-room");
 		let key = RecoveryKey::from_entropy([58; 16]);

@@ -149,11 +149,6 @@ pub(super) struct State {
 }
 
 impl State {
-	/// Live, durable and in-flight host names share the same exclusion
-	/// boundary for foreign and IRC publication.
-	pub fn rooms_name_taken(&self, name: &str) -> bool {
-		self.rooms.listed_name_taken(name, None, &self.authority) || self.authority_writer.holds_name(name)
-	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn new(
 		host: Host,
@@ -547,20 +542,14 @@ impl State {
 		let Some(held) = self.connections.get(&connection) else {
 			return;
 		};
-		let nick = self
-			.rooms
-			.live()
-			.flat_map(|room| room.members)
-			.filter(|member| member.connection == connection)
-			.find_map(|member| member.nick.map(String::from))
-			.or_else(|| {
-				self.irc
-					.core
-					.borrow()
-					.bridges()
-					.filter(|(_, bridge)| !bridge.stopped)
-					.find_map(|(_, bridge)| bridge.room.member_nick(connection).map(String::from))
-			});
+		let nick = self.rooms.shown_as(connection).map(String::from).or_else(|| {
+			self.irc
+				.core
+				.borrow()
+				.bridges()
+				.filter(|(_, bridge)| !bridge.stopped)
+				.find_map(|(_, bridge)| bridge.room.member_nick(connection).map(String::from))
+		});
 		if *held.presence.borrow() == nick {
 			return;
 		}

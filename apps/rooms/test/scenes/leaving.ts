@@ -15,7 +15,12 @@
 import type { Locator, Page } from "playwright";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
-import { openDirectoryCardFromCaption, reachDirectoryOnCard, showDirectoryFromCaption } from "./harness.ts";
+import {
+	confirmRoomDeletion,
+	openDirectoryCardFromCaption,
+	reachDirectoryOnCard,
+	showDirectoryFromCaption,
+} from "./harness.ts";
 import { run as goneRun } from "./gone.ts";
 import { rowJoinRoomOn } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
@@ -39,6 +44,7 @@ export async function run(
 	const before = namedRoomRow(tab, "elsewhere");
 	await before.hover();
 	await before.locator(".room-leave").click();
+	await confirmRoomDeletion(tab, "elsewhere");
 	await tab.waitForFunction(
 		() => {
 			const named = [...document.querySelectorAll("#roomList .rname")].map((el) => el.textContent?.trim());

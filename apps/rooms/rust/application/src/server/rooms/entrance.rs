@@ -131,13 +131,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 
 	pub(super) fn register_room(&mut self, room: Room<C, R>) -> Result<(), Refusal> {
-		let held = self.per_owner.get(&room.lifetime_owner).copied().unwrap_or(0);
-		if held >= MAX_ROOMS_PER_CREATOR {
-			return Err(Refusal::coded(
-				FailureCode::TooManyRooms,
-				format!("this connection already has {MAX_ROOMS_PER_CREATOR} rooms open"),
-			));
-		}
+		self.may_own_another(room.lifetime_owner)?;
 		let listed = room.policy.is_listed();
 		let public = folded(&room.name);
 		if listed && self.public_name_taken(&room.name) {
@@ -150,10 +144,47 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			self.public.insert(public, room.key.clone());
 			self.by_entry.insert(room.entry_id.as_str().into(), room.key.clone());
 		}
-		self.per_owner.insert(room.lifetime_owner, held + 1);
+		*self.per_owner.entry(room.lifetime_owner).or_default() += 1;
 		self.numbering.room_live(&room.key);
 		self.rooms.insert(room.key.clone(), room);
 		Ok(())
+	}
+
+	/// Whoever opens an empty room again is who it waits for, so the earlier
+	/// opener's connection no longer ends it.
+	fn adopt_room(&mut self, key: &RoomKey, opener: C) -> Result<(), Refusal> {
+		if self.rooms.get(key).is_none_or(|room| room.lifetime_owner == opener) {
+			return Ok(());
+		}
+		self.may_own_another(opener)?;
+		if let Some(room) = self.rooms.get_mut(key) {
+			let earlier = core::mem::replace(&mut room.lifetime_owner, opener);
+			*self.per_owner.entry(opener).or_default() += 1;
+			self.disown_room(earlier);
+		}
+		Ok(())
+	}
+	fn may_own_another(&self, opener: C) -> Result<(), Refusal> {
+		if self
+			.per_owner
+			.get(&opener)
+			.is_some_and(|held| *held >= MAX_ROOMS_PER_CREATOR)
+		{
+			return Err(Refusal::coded(
+				FailureCode::TooManyRooms,
+				format!("this connection already has {MAX_ROOMS_PER_CREATOR} rooms open"),
+			));
+		}
+		Ok(())
+	}
+	/// One room fewer counts against the connection that opened it.
+	pub(super) fn disown_room(&mut self, opener: C) {
+		if let Some(held) = self.per_owner.get_mut(&opener) {
+			*held -= 1;
+			if *held == 0 {
+				self.per_owner.remove(&opener);
+			}
+		}
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -188,11 +219,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			policy,
 			members: Vec::new(),
 			authors: Default::default(),
-			offline: Default::default(),
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),
 			lifetime_owner: owner,
-			held: Default::default(),
+			dropped: Default::default(),
 			line_numbers,
 			retain_numbering,
 			owned,
@@ -242,7 +272,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			None if policy.is_listed() => RoomKey::public(name),
 			None => RoomKey::managed(fresh.private_key.as_str()),
 		};
-		if policy.is_listed() && self.listed_name_taken(name, Some(&key), authority) {
+		// A public room is opened once, and entered from then on.
+		let opened = key.is_public() && (self.rooms.contains_key(&key) || authority.room_link_active(name));
+		if policy.is_listed() && (opened || self.listed_name_taken(name, Some(&key), authority)) {
 			return Err(Refusal::coded(
 				FailureCode::RoomExists,
 				format!("room \"{name}\" already exists"),
@@ -261,6 +293,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				return Err(differs());
 			}
 			if recovered.members.is_empty() {
+				self.adopt_room(&key, connection)?;
 				self.await_opener(&key, now);
 			}
 			return Ok(Opening {

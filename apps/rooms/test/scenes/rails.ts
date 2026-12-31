@@ -7,7 +7,7 @@
 import type { Browser, Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
-import { awaitBubble, recordNotices, say } from "./harness.ts";
+import { awaitBubble, confirmRoomDeletion, recordNotices, say } from "./harness.ts";
 import { proveRoomDepartures } from "./departure.ts";
 
 export async function run(tab: Page, browser: Browser, httpPort: number): Promise<Page> {
@@ -129,9 +129,11 @@ export async function run(tab: Page, browser: Browser, httpPort: number): Promis
 			const log = ((await tab.textContent("#log")) ?? "").slice(-200);
 			fail(`entering a room under an ignored name of your own says nothing: ${JSON.stringify(log)}`);
 		});
-		// Back where the rest of the scenario expects the reader to be.
+		// Back where the rest of the scenario expects the reader to be. This tab
+		// opened the room and is alone in it, so leaving asks first.
 		await tab.fill("#line", "/leave");
 		await tab.press("#line", "Enter");
+		await confirmRoomDeletion(tab, "aside");
 		await tab.waitForFunction(
 			() => document.getElementById("roomName")?.textContent === "lobby",
 			undefined,

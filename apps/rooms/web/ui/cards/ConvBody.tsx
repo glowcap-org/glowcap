@@ -37,7 +37,6 @@ import { onOperations } from "../state/operations/address.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	leaveDeletesRoom,
-	leaveDeletesRoomSoon,
 	leaveDmAsk,
 	leaveDmCommit,
 	leaveDmSay,
@@ -65,9 +64,9 @@ function leaveCommit(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmCommit : leaveRoomCommit;
 }
 
-function leaveSaid(conv: SessionConv, deletes: ReturnType<typeof leavingDeletes>): string {
+function leaveSaid(conv: SessionConv, deletes: boolean): string {
 	if (conv.type === "dm") return leaveDmSay(conv.id);
-	if (deletes !== null) return deletes === "now" ? leaveDeletesRoom : leaveDeletesRoomSoon;
+	if (deletes) return leaveDeletesRoom;
 	if (conv.held) return leavePrivateRoomSay(conv.id);
 	return leaveRoomSay(roomCalled(conv.id, false));
 }

@@ -22,6 +22,7 @@ mod notice;
 mod operations;
 mod peer;
 mod posting;
+mod public_names;
 pub mod readiness;
 mod registration;
 mod rooms;

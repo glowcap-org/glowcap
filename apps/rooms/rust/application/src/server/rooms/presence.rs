@@ -2,7 +2,9 @@
 //! room's own word: a membership is granted by subscribing and ends with the
 //! connection or a leave, and everything below states that word to the
 //! members and to the watchers following the live list.
-use super::{Effects, MembershipKey, RoomKey, Rooms, notice::Notice, seating::Departure, state::folded};
+use super::{
+	Effects, MembershipKey, RoomKey, Rooms, notice::Notice, seating::Departure, state::folded, vacancy::seat_held_ms,
+};
 use crate::{
 	directory::{Event, RoomChange},
 	room::authority::Kind,
@@ -37,26 +39,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}))
 	}
 
-	/// A return clears the display-only name, including a changed spelling.
-	pub(super) fn returning_name(&mut self, key: &RoomKey, nick: &str, effects: &mut Effects<C, R>) {
-		let Some(room) = self.rooms.get_mut(key) else {
-			return;
-		};
-		if let Some(old) = room.forget_offline(nick)
-			&& old != nick
-		{
-			self.broadcast(key, effects, Notice::Forgotten(old), None);
-		}
-	}
 	/// Arrivals hear the current online roster first, then bounded offline names.
 	pub(super) fn offline_roster(&self, key: &RoomKey, connection: C, inbox: R, effects: &mut Effects<C, R>) {
-		let room = &self.rooms[key];
-		if !room.offline.is_empty() {
-			effects.tell(
-				connection,
-				inbox,
-				Notice::OfflineRoster(room.offline.iter().map(|name| name.nick.clone()).collect()),
-			);
+		let names: Arc<[String]> = self.rooms[key].dropped.offline().map(String::from).collect();
+		if !names.is_empty() {
+			effects.tell(connection, inbox, Notice::OfflineRoster(names));
 		}
 	}
 	/// Say `notice` to every member of `key`, skipping `except`.
@@ -94,12 +81,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		effects.presence.push(member.connection);
 		let (count, watching) = (room.members.len(), room.watching());
 		let listed = room.policy.is_listed();
-		// The bounded display copy survives the independently owned notice. An
-		// empty room closes immediately and needs no retained offline name.
-		let evicted = if how == Departure::Disconnected && count != 0 {
-			member.nick.clone().and_then(|nick| room.remember_offline(nick))
-		} else {
-			None
+		let evicted = match how {
+			Departure::Disconnected(now) => room.dropped.hold(&member, true, now, seat_held_ms(room.policy)),
+			Departure::Ended(now) => room.dropped.hold(&member, false, now, seat_held_ms(room.policy)),
+			Departure::Left | Departure::Continued | Departure::Replaced => None,
 		};
 		// A same-connection resubscribe keeps the uploads and invitations its
 		// continuing connection owns; every other ending cuts what the
@@ -129,7 +114,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		let notice = match member.nick {
 			None => Notice::Watching(watching),
-			Some(nick) if how == Departure::Disconnected => Notice::Offline {
+			Some(nick) if matches!(how, Departure::Disconnected(_)) => Notice::Offline {
 				names: Arc::from([nick]),
 				count,
 			},
@@ -208,12 +193,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			}
 			self.by_entry.remove(room.entry_id.as_str());
 		}
-		let held = self.per_owner.get(&room.lifetime_owner).copied().unwrap_or(1);
-		if held > 1 {
-			self.per_owner.insert(room.lifetime_owner, held - 1);
-		} else {
-			self.per_owner.remove(&room.lifetime_owner);
-		}
+		self.disown_room(room.lifetime_owner);
 		for member in room.members {
 			effects.presence.push(member.connection);
 			effects.release(member.connection, member.inbox);
@@ -249,20 +229,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// it, and every upload and invitation it owned ends.
 	pub fn connection_closed(&mut self, connection: C, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
-		let keys: Vec<RoomKey> = self.rooms.keys().cloned().collect();
-		for key in keys {
-			let membership = self.rooms[&key].member_of(connection).map(|member| member.key);
-			match membership {
-				Some(membership) => {
-					effects.extend(self.drop_seat(&key, membership, now));
-				}
-				None => {
-					let room = &self.rooms[&key];
-					if room.members.is_empty() && room.lifetime_owner == connection {
-						effects.extend(self.forget_room(&key));
-					}
-				}
-			}
+		let ends = |room: &super::state::Room<C, R>| {
+			let membership = room.member_of(connection).map(|member| member.key);
+			let unentered = room.members.is_empty() && room.lifetime_owner == connection;
+			(membership.is_some() || unentered).then(|| (room.key.clone(), membership))
+		};
+		let ending: Vec<_> = self.rooms.values().filter_map(ends).collect();
+		for (key, membership) in ending {
+			effects.extend(match membership {
+				Some(membership) => self.drop_seat(&key, membership, now),
+				None => self.forget_room(&key),
+			});
 		}
 		self.uploads.retain(|_, upload| upload.uploader != connection);
 		effects
@@ -271,8 +248,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// One seat ends as its connection would end it: the room says its member
 	/// is offline, and holds the seat for them.
 	pub(super) fn drop_seat(&mut self, key: &RoomKey, membership: MembershipKey, now: u64) -> Effects<C, R> {
-		self.hold_seat(key, membership, now);
-		self.leave_member(key, membership, None, Departure::Disconnected)
+		self.leave_member(key, membership, None, Departure::Disconnected(now))
 	}
 
 	/// A member is asked to leave by a steward: everyone hears why first, the
@@ -303,8 +279,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			inbox,
 			Notice::Ended(alloc::format!("You were asked to leave #{name}.")),
 		);
-		self.hold_seat(key, membership, now);
-		effects.extend(self.leave_member(key, membership, None, Departure::Ended));
+		effects.extend(self.leave_member(key, membership, None, Departure::Ended(now)));
 		Ok(effects)
 	}
 
