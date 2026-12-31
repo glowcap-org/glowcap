@@ -334,7 +334,7 @@ try {
 	await tab.fill("#nick", TAB_NICK);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: WAIT_MS }).catch(async () => {
+	await tab.waitForSelector("[data-sendable] #line", { timeout: WAIT_MS }).catch(async () => {
 		const status = await tab.textContent("#status").catch(() => "?");
 		fail(`the tab never joined the room; status="${status}"`);
 	});

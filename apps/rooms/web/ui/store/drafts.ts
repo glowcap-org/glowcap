@@ -83,6 +83,12 @@ export function standsOver(draft: Draft): boolean {
 	return draft.changing != null || asideOf(draft) != null;
 }
 
+/** Whether `draft` has anything to show in its field, which stands while it
+ * does wherever the reader can write. */
+export function fillsField(draft: Draft): boolean {
+	return standsOver(draft) || draft.text !== "" || draft.files.length > 0;
+}
+
 /** Whether `draft` stands over the reader's own and holds nothing they wrote. */
 export function untouchedOver(draft: Draft): boolean {
 	return standsOver(draft) && untouched.has(draft);

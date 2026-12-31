@@ -550,8 +550,9 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 
 	const regrow = () => {
 		if (!activity?.setAway(false)) return;
-		// Behind a dialog the ground brightens and the threads do not grow in.
-		const growing = lively();
+		// Threads still fading brighten from where they are. Behind a dialog the
+		// ground brightens too, and the threads do not grow in.
+		const growing = lively() && !opacity.fading;
 		if (growing) replay();
 		fadeTo(1, ARRIVING);
 		activity.scheduleAmbient(growing ? GROW_MS + COOL_MS + 400 : 1200);

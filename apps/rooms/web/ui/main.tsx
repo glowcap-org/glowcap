@@ -92,8 +92,8 @@ function report(source: string, error: unknown): void {
 	const reason = view.code === "unexpected" ? view.detail : renderFailure(view);
 	store.noteTrouble(page.projection, source, reason);
 }
-// The threads under the page dim while every connection is lost and grow
-// back in when one returns. The binding lives as long as the page.
+// The threads under the page fade away while every connection is lost and
+// grow back in when one returns. The binding lives as long as the page.
 bindGroundToConnections(page.projection);
 watchDrops(page.projection);
 // A page whose server has moved to a new build reloads into it.

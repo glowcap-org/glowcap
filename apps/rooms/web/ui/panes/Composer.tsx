@@ -28,7 +28,7 @@ import {
 	useRoomsState,
 	useSessionPermission,
 } from "../hooks.ts";
-import { draftKey, NO_DRAFT, standsOver } from "../store.ts";
+import { draftKey, fillsField, NO_DRAFT, standsOver } from "../store.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
 import { commandIn, movesPage } from "../commands/commands.ts";
@@ -130,7 +130,7 @@ export function Composer(
 	const folded = useFolded({
 		slot: draftSlot,
 		tall,
-		holds: interrupts || draft !== "" || draftFiles.length > 0,
+		holds: fillsField(held),
 		focused,
 	});
 	const writable = drafts && !folded;

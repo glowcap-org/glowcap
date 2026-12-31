@@ -20,6 +20,7 @@ import { Stream } from "../../web/ui/panes/Stream.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { blocksOf } from "../../web/ui/content/log_blocks.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";
+import { useLinePlace } from "../../web/ui/live/place.ts";
 import { following } from "../../web/ui/live/sample.ts";
 import { assert, assertEquals } from "../assert.ts";
 import {
@@ -29,6 +30,7 @@ import {
 	kindOf,
 	line,
 	onPage,
+	PUBLIC,
 	room,
 	settles,
 	threadLines,
@@ -176,6 +178,15 @@ Deno.test("Send runs a command through a wait that holds messages", () => {
 		return send.includes("disabled");
 	};
 	assertEquals([held("hello", false), held("hello", true), held("/topic hello", true)], [false, true, false]);
+});
+
+Deno.test("a short drop leaves the reader named in the sessions they opened", () => {
+	const Reader = () => useLinePlace("builder", room.key, PUBLIC).reader;
+	const read = (dropped: boolean) =>
+		onPage(h(Reader), null, HISTORY, {}, true, (projection) => {
+			if (dropped) patchDir(projection, room.dir, { session: "reconnecting", nick: "" });
+		});
+	assertEquals([read(false), read(true)], ["ann", "ann"]);
 });
 
 Deno.test("a drop stops the send and leaves the words to go on with", () => {

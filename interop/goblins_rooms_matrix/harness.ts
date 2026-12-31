@@ -128,7 +128,7 @@ async function joinRoom(peer: WebPeer, room: string): Promise<void> {
 	await peer.page.fill("#nick", peer.nick);
 	await peer.page.fill("#room", room);
 	await peer.page.click("#joinBtn");
-	await peer.page.waitForSelector("#line:not([disabled])", { timeout: WAIT_MS }).catch(async (cause) => {
+	await peer.page.waitForSelector("[data-sendable] #line", { timeout: WAIT_MS }).catch(async (cause) => {
 		const shown = (await peer.page.locator("body").innerText()).slice(0, 2_000);
 		throw new Error(`${peer.nick} did not enter ${room}: ${JSON.stringify(shown)}`, { cause });
 	});

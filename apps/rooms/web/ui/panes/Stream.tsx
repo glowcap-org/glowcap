@@ -20,6 +20,8 @@ import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
 import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import { fillsField } from "../store/drafts.ts";
+import { NO_DRAFT } from "../store/projection.ts";
 import { writingPhase } from "../store/writing.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
@@ -46,7 +48,8 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
 	const takesFiles = useRoomsState((state) =>
-		conv != null && conv.type !== "directory" && writingPhase(state, conv) !== "closed"
+		conv != null && conv.type !== "directory" &&
+		(writingPhase(state, conv) !== "closed" || (canInteract && fillsField(state.drafts.get(conv.key) ?? NO_DRAFT)))
 	);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
@@ -153,10 +156,10 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	// boolean would flicker off under the cursor.
 	const [dragDepth, setDragDepth] = useState(0);
 	// Every drop is caught, so the browser never opens the file and throws the
-	// page away. Where nothing can be written the pointer says so and the file
-	// stays where it was. The invitation to drop is drawn only where the file can
-	// go. Elsewhere the drop lands on the same admission the picker uses, which
-	// says why in the log.
+	// page away. A message field that stands takes the file, as it takes a paste.
+	// Where none does, the pointer says so and the file stays where it was. The
+	// invitation to drop is drawn only where the file can go. Elsewhere the drop
+	// lands on the same admission the picker uses, which says why in the log.
 	const dropInvited = takesFiles && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;

@@ -267,6 +267,16 @@ try {
 			assert(recovered.adapters > beforeLoss.adapters && recovered.buffers > beforeLoss.buffers);
 			assertEquals(recovered.timers, 2, "device recovery starts one ambient and one breath timer");
 			assertEquals(await page.evaluate(() => myceliumFixture.gpuErrors()), []);
+			const caught = await page.evaluate(async () => {
+				const { planes, frames } = myceliumFixture.read();
+				myceliumFixture.fade();
+				myceliumFixture.regrow();
+				const after = myceliumFixture.read();
+				const canvases = [...document.querySelectorAll("canvas")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return { planes: after.planes - planes, frames: after.frames - frames };
+			});
+			assertEquals(caught, { planes: 0, frames: 0 }, "threads still fading brighten and are not grown again");
 			const faded = await page.evaluate(async () => {
 				myceliumFixture.fade();
 				const canvases = [...document.querySelectorAll("canvas")];
