@@ -10,9 +10,7 @@ from unittest.mock import DEFAULT, patch
 
 from glowcap import Host, Locator, PendingWork, _pump, tcp
 from glowcap import _constants as _abi
-from glowcap._action import _Handlers
 from glowcap._errors import GlowcapError
-from glowcap._host_action_gen import Close, Flush
 from glowcap._session import Session
 from glowcap._session.writer import Outbound
 from held_channel import accept, dial, held_pair, retire, turns
@@ -43,26 +41,6 @@ class _Owner:
 
     def _own_writer(self, task: asyncio.Task[None]) -> None:
         self.tasks.append(task)
-
-
-class _Session:
-    def __init__(self) -> None:
-        self.calls: list[str] = []
-
-    def request_flush(self) -> int:
-        self.calls.append("request_flush")
-        return 1
-
-    def close_after_flush(self, result: int) -> None:
-        self.calls.append(f"close_after_flush {result}")
-
-
-class _Host:
-    def __init__(self, session: _Session) -> None:
-        self._session = session
-
-    def get_session(self, _ptr: int) -> _Session:
-        return self._session
 
 
 class _SilentTransport:
@@ -567,13 +545,6 @@ class SessionWriterTest(unittest.TestCase):
                 for fail_diagnostic in (False, True):
                     with self.subTest(error_name=error_name, fail_write=fail_write, fail_diagnostic=fail_diagnostic):
                         asyncio.run(run(chunk, error_name, fail_write, fail_diagnostic))
-
-    def test_the_drain_only_wakes_the_writer(self) -> None:
-        session = _Session()
-        handlers = _Handlers(_Host(session))
-        asyncio.run(handlers.flush(Flush(session_ptr=7)))
-        asyncio.run(handlers.close(Close(session_ptr=7, result=3)))
-        self.assertEqual(session.calls, ["request_flush", "close_after_flush 3"])
 
     def test_a_write_failure_stays_with_the_session(self) -> None:
         async def run() -> None:

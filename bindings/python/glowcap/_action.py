@@ -13,7 +13,8 @@ from __future__ import annotations
 
 import ctypes
 import secrets
-from typing import NamedTuple
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, NamedTuple
 
 from . import _constants as _abi
 from ._errors import GlowcapError, _check_host, _host_error, _retain_cleanup_failure, _vow_failure
@@ -34,6 +35,9 @@ from ._host_action_gen import (
     decode,
     dispatch,
 )
+
+if TYPE_CHECKING:
+    from ._session import Session
 
 _OK = _abi.OK
 
@@ -66,6 +70,16 @@ class _Unread(NamedTuple):
     error: GlowcapError
 
 
+@dataclass(frozen=True, slots=True)
+class _ParkedFlush(Flush):
+    target: Session | None
+
+
+@dataclass(frozen=True, slots=True)
+class _ParkedClose(Close):
+    target: Session | None
+
+
 def _unread(action, cause: BaseException) -> _Unread:
     error = GlowcapError(_abi.ERR_INTERNAL, f"glowcap ABI returned an invalid host action: {cause}")
     error.__cause__ = cause
@@ -79,13 +93,19 @@ def _park_actions(host) -> tuple[list[HostAction | _Unread], bool, GlowcapError 
     popped, so the caller runs them whatever the failure. Views are copied inside
     ``decode`` before the next pop frees them. An action that cannot be read is
     accepted too, because the Host offers a refused one again ahead of all the
-    others."""
+    others. Bind FLUSH and CLOSE to the original wrapper before another action
+    can run a task that retires it and reuses its address."""
     parked: list[HostAction | _Unread] = []
 
     @_HostPumpArmFn
     def park(_ctx, _host_ptr, action, out_progressed) -> int:
         try:
-            parked.append(decode(action.contents))
+            decoded = decode(action.contents)
+            if isinstance(decoded, Flush):
+                decoded = _ParkedFlush(decoded.session_ptr, host.get_session(decoded.session_ptr))
+            elif isinstance(decoded, Close):
+                decoded = _ParkedClose(decoded.session_ptr, decoded.result, host.get_session(decoded.session_ptr))
+            parked.append(decoded)
         except BaseException as error:
             parked.append(_unread(action.contents, error))
         if out_progressed:
@@ -126,19 +146,19 @@ class _Handlers:
     async def cancel_dial(self, a: CancelDial) -> None:
         self._host.start_dial_cancellation(a.ticket, a.route_index)
 
-    async def flush(self, a: Flush) -> None:
+    async def flush(self, a: _ParkedFlush) -> None:
         # The session's writer owns the write, so this drain, and the serve
         # loop running it, keeps reading while the partner is slow to. A write
         # failure retires only that session, never this Host drain.
-        session = self._host.get_session(a.session_ptr)
-        if session is not None:
+        session = a.target
+        if session is not None and not session.released:
             session.request_flush()
 
-    async def close(self, a: Close) -> None:
+    async def close(self, a: _ParkedClose) -> None:
         # The writer drains what the core queued ahead of this CLOSE, then
         # retires the session and settles an explicit close.
-        session = self._host.get_session(a.session_ptr)
-        if session is not None:
+        session = a.target
+        if session is not None and not session.released:
             session.close_after_flush(a.result)
 
     async def need_gift_id(self, a: NeedGiftId) -> None:

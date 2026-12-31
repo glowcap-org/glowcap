@@ -130,6 +130,7 @@ pub fn register(
         "bindings/python/test/lib_resolve_test.py",
         "bindings/python/test/session_rollback_test.py",
         "bindings/python/test/session_close_deadline_test.py",
+        "bindings/python/test/session_action_test.py",
         "bindings/python/test/session_writer_test.py",
         "bindings/python/test/bounded_channel_test.py",
         "bindings/python/test/iroh_connector_test.py",
