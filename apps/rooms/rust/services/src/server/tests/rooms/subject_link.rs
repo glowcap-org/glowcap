@@ -45,7 +45,6 @@ async fn linked_subject() {
 	room.set_subject(&subject).await.unwrap();
 	let heard = next(&mut lines).await;
 	assert_eq!(heard.facts().and_then(|facts| facts.subject.as_deref()), Some(&subject));
-	room.leave().await.unwrap();
 	drop((room, lines, directory));
 	closing_tolerated(alice_client.session().close(PendingWork::Cancel).await);
 	running.stop.send(()).unwrap();

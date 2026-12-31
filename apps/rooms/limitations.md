@@ -175,16 +175,16 @@ keep the room. Creating a managed room returns a manager link you can pass on.
 It controls the room's registered public name, its entry links, and its
 moderators.
 
-- A public room closes when its last member goes. Its registration holds the
-  name, and entering by that name brings the room back.
-- A private room is deleted with its messages and links once nobody holds a
-  seat in it. Leaving gives your seat up at once. Losing your connection, or
-  closing the page, holds it for
-  <!-- value rust/application/src/server/rooms/vacancy.rs SEAT_HELD_MS milliseconds -->300 seconds<!-- /value -->.
-  A shared session that stays connected keeps your seat while your browser is
-  closed. After the server restarts, everyone has that long to come back. A
-  public room made private, or whose name is released, follows this rule from
-  then on.
+- A room is deleted once nobody holds a seat in it. Its messages, links,
+  subject, settings and registered name go with it, so anyone can then make a
+  new room under a public name. A room run by an IRC bridge stays with its
+  bridge.
+- Leaving gives your seat up at once. Losing your connection, or closing the
+  page, holds it for
+  <!-- value rust/application/src/server/rooms/vacancy.rs PUBLIC_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a public room
+  and <!-- value rust/application/src/server/rooms/vacancy.rs PRIVATE_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a private one.
+- A shared session that stays connected keeps your seat while your browser is
+  closed. After the server restarts, everyone has that long to come back.
 - An entry link grants no management.
 - If every copy of the manager is lost, the directory operator has to recover
   one. Passing the manager on gives the other holder management too, and you

@@ -178,15 +178,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	/// Take a room out of the index: its invitations end, its lines stop
 	/// answering, its files go, and its public name frees. Announcing the
-	/// closure is the caller's. A private one waits for the seats it holds.
+	/// closure is the caller's. The room waits for the seats it holds.
 	pub(super) fn forget_room(&mut self, key: &RoomKey) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some(mut room) = self.rooms.remove(key) else {
 			return effects;
 		};
-		if !room.policy.is_listed() {
-			self.vacate(key, core::mem::take(&mut room.held));
-		}
+		self.vacate(&mut room);
 		if room.retain_numbering {
 			self.numbering.room_dormant(key.clone(), room.line_numbers.start);
 		}

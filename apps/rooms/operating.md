@@ -172,6 +172,8 @@ The web launcher forwards `--capabilities` to the server it starts, so
 History is off by default. `--history` (or `GLOWCAP_ROOMS_HISTORY=1`) keeps
 each room's recent lines for its members to request through the room.
 The Rooms page loads earlier lines from the workspace's archive.
+The lines last as long as the room, which is
+[deleted once nobody is in it](limitations.md#keeping-a-room).
 
 - For a file message, history keeps the caption text and not the file.
 - Room history excludes direct messages. A member's chosen archive keeps
@@ -470,7 +472,7 @@ before accepting connections again.
 The [Operations page](operations.md#forgetting-several-rooms) can forget several rooms
 at once.
 
-The server [deletes a private room by itself](limitations.md#keeping-a-room) once
+The server [deletes a room by itself](limitations.md#keeping-a-room) once
 nobody has a seat in it. Until then the room's row counts down the time it has left.
 If the messages can't be erased, the server reports the failure and tries again.
 

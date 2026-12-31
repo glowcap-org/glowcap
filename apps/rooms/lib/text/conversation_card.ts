@@ -63,7 +63,7 @@ export function leaveDmSay(nick: string): string {
 export function leavePrivateRoomSay(room: string): string {
 	return `Leave ${room}? You’ll need its link or a new invitation to return.`;
 }
-/** Leaving a private room nobody else is in. */
+/** Leaving a room that ends with the last person in it. */
 export const leaveDeletesRoom = "Nobody else is here, so the room and its messages will be deleted.";
 export const leaveDeletesRoomSoon =
 	"Nobody else is here now. The room and its messages will be deleted, unless somebody who lost their connection in the last few minutes comes back.";
@@ -71,8 +71,7 @@ export function leaveRoomSay(named: string): string {
 	return `Leave ${named}? You can come back by its name.`;
 }
 export const accessModeratedSaid = "Anyone with the name can come and watch. Only an invitation lets somebody post.";
-export const accessPrivateSaid =
-	"The name gets nobody in. A room link or an invitation still does. The room is deleted once nobody is in it.";
+export const accessPrivateSaid = "The name gets nobody in. A room link or an invitation still does.";
 export const accessOpenSaid = "Anyone with the name can come in and post.";
 export const accessTitle = "Room access";
 /** Stops taking part in a room without leaving it. **Join** undoes it. */

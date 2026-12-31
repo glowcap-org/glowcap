@@ -46,13 +46,12 @@ export const operatorResetSessions: OperatorReset = {
 	effect: "Every peer session except this operator connection is disconnected.",
 	done: "Every other peer session was disconnected.",
 };
-const privateRoomsGo =
-	"A private room is deleted with its messages unless somebody comes back to it within a few minutes.";
+const roomsGo = "A room is deleted with its messages unless somebody comes back to it within a few minutes.";
 export const operatorResetRooms: OperatorReset = {
 	subject: "Rooms",
 	act: "Close all",
 	label: "Close all rooms",
-	effect: `Every current room closes, releasing its memberships and the live references it holds. ${privateRoomsGo}`,
+	effect: `Every current room closes, releasing its memberships and the live references it holds. ${roomsGo}`,
 	done: "Every room was closed.",
 };
 export const operatorResetRuntime: OperatorReset = {
@@ -60,7 +59,7 @@ export const operatorResetRuntime: OperatorReset = {
 	act: "Reset",
 	label: "Reset directory runtime",
 	effect:
-		`All rooms, other peer sessions, their nickname claims, and current trouble are retired. Durable room entry links, server identity, and the operator’s own connection and nickname remain. ${privateRoomsGo}`,
+		`All rooms, other peer sessions, their nickname claims, and current trouble are retired. Durable room entry links, server identity, and the operator’s own connection and nickname remain. ${roomsGo}`,
 	done: "The directory runtime was reset.",
 };
 export const operatorResetAll: OperatorReset = {
@@ -68,7 +67,7 @@ export const operatorResetAll: OperatorReset = {
 	act: "Factory reset",
 	label: "Factory reset Rooms authority",
 	effect:
-		`The secret behind every room link is rotated. Active links, records of revoked links, and moderator and manager links are cleared. Then all rooms, other peer sessions, their nickname claims, and current trouble are retired. Server identity, the messages of public rooms nobody manages, and the operator’s own connection and nickname remain. A private room, or one that had a manager, is deleted with its messages unless whoever made it comes back within a few minutes. Revoked links stay revoked, and room names can mint unrelated new links.`,
+		`The secret behind every room link is rotated. Active links, records of revoked links, and moderator and manager links are cleared. Then all rooms, other peer sessions, their nickname claims, and current trouble are retired. Server identity and the operator’s own connection and nickname remain. ${roomsGo} Revoked links stay revoked, and room names can mint unrelated new links.`,
 	done: "Rooms authority was reset.",
 };
 
@@ -285,7 +284,7 @@ export const operatorForgetRetiring: RetiringWords = {
 export function operatorRoomMembers(count: number): string {
 	return count === 0 ? "Empty" : count === 1 ? "1 member" : `${count} members`;
 }
-/** What an empty private room says while it waits for its people, with the
+/** What an empty room says while it waits for its people, with the
  * seconds it has left. */
 export function operatorRoomExpires(seconds: number): string {
 	return `Empty, deleted in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;

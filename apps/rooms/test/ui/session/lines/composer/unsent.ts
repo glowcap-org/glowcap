@@ -346,7 +346,7 @@ for (const refusal of ["refused", "told to wait"] as const) {
 	});
 }
 
-Deno.test("leaving asks before it deletes a private room nobody else is in", () => {
+Deno.test("leaving asks before it deletes a room nobody else is in", () => {
 	using f = fixture();
 	const { store } = f.tab;
 	const { dir, key } = f.first;
@@ -359,8 +359,14 @@ Deno.test("leaving asks before it deletes a private room nobody else is in", () 
 	assertEquals(
 		[deletes(), state.leavingDeletesOn(store.get(), dir)],
 		[null, false],
-		"a public name reopens its room",
+		"anybody can make a public room again by its name",
 	);
+	const { convs } = store.get();
+	const room = convs.get(key);
+	if (room?.type !== "room") throw new Error("the room is missing");
+	store.set({ convs: new Map(convs).set(key, { ...room, managerToken: "manager" }) });
+	assertEquals(deletes(), "now", "its manager loses the room");
+	store.set({ convs });
 	state.setRoomPolicy(store, key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
 	assertEquals([deletes(), state.leavingDeletesOn(store.get(), dir)], ["now", true]);
 	assertEquals(state.leavingAsks(store.get(), key), true, "with nothing typed");

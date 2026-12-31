@@ -496,7 +496,7 @@ async fn assemble(
 		state.restore_links().map_err(Error::refused)?;
 		let now = state.now();
 		let state = &mut *state;
-		state.rooms.hold_private(&state.authority, now);
+		state.rooms.follow_authority(&state.authority, now);
 	}
 	if futures_util::FutureExt::now_or_never(halt.as_mut()).is_some() {
 		return Ok(None);

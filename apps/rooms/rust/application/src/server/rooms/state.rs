@@ -63,6 +63,13 @@ impl RoomKey {
 			Self::Managed(text.into())
 		}
 	}
+	/// The name durable authority files the room under, a public one folded.
+	pub fn durable_name(&self) -> &str {
+		match self {
+			Self::Public(key) => key.strip_prefix('#').unwrap_or(key),
+			Self::Managed(key) => key,
+		}
+	}
 	pub fn is_public(&self) -> bool {
 		matches!(self, Self::Public(_))
 	}
@@ -156,6 +163,8 @@ pub(super) struct Room<C, R> {
 	/// Room-local numbers in the range reserved for this server run.
 	pub line_numbers: core::ops::Range<u64>,
 	pub retain_numbering: bool,
+	/// The server document names this room.
+	pub owned: bool,
 	/// The threads this room has open. The room admits a line against it, and
 	/// the history the room keeps advances a copy on the same lines.
 	pub threads: crate::room::threads::Threads,

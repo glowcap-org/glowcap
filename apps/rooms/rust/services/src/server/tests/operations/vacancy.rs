@@ -3,7 +3,7 @@ use super::{
 	history_forget::{Peer, read_document, room_history},
 	*,
 };
-use rooms_application::{directory::creation::RecoveryKey, room::policy::RoomPolicy, server::rooms::SEAT_HELD_MS};
+use rooms_application::{directory::creation::RecoveryKey, room::policy::RoomPolicy, server::rooms::seat_held_ms};
 use rooms_glowcap::client::room::{Messages, Room};
 use rooms_platform::HostPlatform;
 
@@ -46,6 +46,30 @@ async fn the_last_member_leaving_deletes_a_private_room_and_its_messages() {
 	.await;
 }
 
+/// A public room anybody opened by name. Its subject and its kept lines go
+/// with the last member.
+#[tokio::test]
+async fn the_last_member_leaving_deletes_a_public_room_and_its_messages() {
+	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
+		let root = Scratch::create("vacated-public-room");
+		let peer = Peer::start(&root, true).await;
+		let (garden, _messages) = peer.seat(peer.directory.open("Garden").await.unwrap()).await;
+		garden.say("a public line").await.unwrap();
+		let subject = rooms_application::room::subject::Subject::new("roses".into(), None).unwrap();
+		garden.set_subject(&subject).await.unwrap();
+		let kept = root.join("history").join("%23garden.jsonl");
+		while !kept.exists() || read_document(&root).subjects.as_slice().is_empty() {
+			tokio::time::sleep(Duration::from_millis(5)).await;
+		}
+		garden.leave().await.unwrap();
+		while kept.exists() || !read_document(&root).subjects.as_slice().is_empty() {
+			tokio::time::sleep(Duration::from_millis(5)).await;
+		}
+		peer.stop().await;
+	})
+	.await;
+}
+
 #[tokio::test]
 async fn a_dropped_seat_and_a_restart_each_hold_a_private_room() {
 	rooms_testing::local_set::run_within(Duration::from_secs(30), async {
@@ -58,7 +82,10 @@ async fn a_dropped_seat_and_a_restart_each_hold_a_private_room() {
 		peer.stop().await;
 		let peer = Peer::start(&root, true).await;
 		let waits = left(&peer, &key).await.expect("the restarted server holds the room");
-		assert!(waits > 0 && waits <= SEAT_HELD_MS as i64, "{waits}");
+		assert!(
+			waits > 0 && waits <= seat_held_ms(RoomPolicy::Private) as i64,
+			"{waits}"
+		);
 		let opened = peer
 			.directory
 			.open_managed("Den", RoomPolicy::Private, &key)

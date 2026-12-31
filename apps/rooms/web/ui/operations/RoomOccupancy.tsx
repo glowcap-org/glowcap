@@ -1,4 +1,4 @@
-// How many are in a room, or how long an empty private room has left.
+// How many are in a room, or how long an empty room has left.
 import { useEffect, useState } from "react";
 import type { StewardshipView } from "../state/operations/capabilities.ts";
 import { operatorRoomExpires, operatorRoomExpiring, operatorRoomMembers } from "../../../lib/text/operator.ts";

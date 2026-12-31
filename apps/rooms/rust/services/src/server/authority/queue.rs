@@ -345,9 +345,8 @@ impl Writer {
 
 fn install_live_authority(state: &mut State, next: Option<Authority>) {
 	if let Some(next) = next {
-		state.rooms.numbering_authority(&next);
 		let now = state.now();
-		state.rooms.hold_private(&next, now);
+		state.rooms.follow_authority(&next, now);
 		state.authority = next;
 	}
 }

@@ -253,9 +253,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				}
 				if let history::Persist::Append { evicted, .. } = &recorded.persist {
 					for evicted in evicted {
+						let evicted = RoomKey::from_text(evicted);
+						self.history_evicted(&evicted);
 						let lines: Vec<LineKey> = self
 							.rooms
-							.get(&RoomKey::from_text(evicted))
+							.get(&evicted)
 							.map(|room| room.lines.iter().copied().collect())
 							.unwrap_or_default();
 						for line in lines {

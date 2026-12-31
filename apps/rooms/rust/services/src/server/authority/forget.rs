@@ -1,5 +1,5 @@
 //! Deleting a room this server keeps: its links, its record and its messages
-//! go together. An operator asks for it by name, and an empty private room
+//! go together. An operator asks for it by name, and an empty room
 //! nobody came back to in time is deleted without being asked.
 use super::super::{
 	history,
@@ -10,9 +10,9 @@ use rooms_application::{room::authority::Kind, server::rooms::RoomKey};
 use std::{cell::Cell, rc::Rc};
 
 pub(in crate::server) const ROOM_REMOVED: &str = "room-retired: An operator removed this room.";
-const ROOM_EXPIRED: &str = "room-retired: This private room was deleted because nobody was in it.";
+const ROOM_EXPIRED: &str = "room-retired: This room was deleted because nobody was in it.";
 /// What the operator reads beside a deletion that failed.
-const EXPIRING: &str = "deleting an empty private room";
+const EXPIRING: &str = "deleting an empty room";
 
 /// Take down everything live and published of the room `name`, once its
 /// record is gone. Anyone in it hears `why`.
@@ -29,7 +29,7 @@ pub(in crate::server) fn retire_forgotten(name: String, why: &'static str) -> im
 	}
 }
 
-/// Delete every empty private room whose wait has run out, one after another.
+/// Delete every empty room whose wait has run out, one after another.
 /// One that could not be deleted waits again, and the operator reads why.
 pub(in crate::server) async fn expire(shared: Shared) {
 	let due = {
@@ -40,7 +40,8 @@ pub(in crate::server) async fn expire(shared: Shared) {
 		if let Err(reason) = expire_room(&shared, &key).await {
 			let mut state = shared.borrow_mut();
 			let now = state.now();
-			state.rooms.wait_again(&key, now);
+			let state = &mut *state;
+			state.rooms.wait_again(&key, &state.authority, now);
 			state.report(Notice::Trouble {
 				source: EXPIRING.into(),
 				reason,
@@ -50,7 +51,7 @@ pub(in crate::server) async fn expire(shared: Shared) {
 }
 
 async fn expire_room(shared: &Shared, key: &RoomKey) -> Result<(), String> {
-	let name = key.as_str().to_owned();
+	let name = key.durable_name().to_owned();
 	let retire = retire_forgotten(name.clone(), ROOM_EXPIRED);
 	let returned = Rc::new(Cell::new(false));
 	let saved = {
@@ -58,7 +59,7 @@ async fn expire_room(shared: &Shared, key: &RoomKey) -> Result<(), String> {
 		if !due(&state, key) {
 			return Ok(());
 		}
-		// A private room nobody made a link or said anything in left nothing
+		// A room nobody made a link or said anything in left nothing
 		// on disk, so nothing is written to delete it.
 		let kept = state
 			.authority

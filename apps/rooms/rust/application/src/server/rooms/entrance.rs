@@ -175,6 +175,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.map_or(1, |history| history.next_line(key.as_str()));
 		let line_numbers = self.numbering.range(&key, kept_next);
 		let retain_numbering = numbering::publication(&key, authority);
+		let owned = authority.owned_name(key.durable_name()).is_some();
 		let threads = self
 			.history
 			.as_ref()
@@ -194,6 +195,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			held: Default::default(),
 			line_numbers,
 			retain_numbering,
+			owned,
 			threads,
 			subject,
 			files,
@@ -254,7 +256,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				return Err(differs());
 			}
 			let key = recovered.key.clone();
-			if !policy.is_listed() && recovered.members.is_empty() {
+			if recovered.members.is_empty() {
 				self.await_opener(&key, now);
 			}
 			return Ok(Opening {
@@ -285,9 +287,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			authority,
 		)?;
 		self.register_room(room)?;
-		if !policy.is_listed() {
-			self.await_opener(&key, now);
-		}
+		self.await_opener(&key, now);
 		Ok(Opening {
 			entrance: Entrance {
 				room: key.clone(),

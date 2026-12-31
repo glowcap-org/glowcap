@@ -84,7 +84,7 @@ pub struct StewardshipRow {
 	pub bridged: bool,
 	/// How many people and bots are in the room now.
 	pub members: u64,
-	/// How long an empty private room has left before it is deleted, in
+	/// How long an empty room has left before it is deleted, in
 	/// milliseconds, while it waits for its people to come back.
 	pub expires_in: Option<u64>,
 }
