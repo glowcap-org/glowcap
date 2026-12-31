@@ -13,7 +13,7 @@ mod supervise;
 mod team;
 mod workspace;
 use options::Options;
-use rooms_services::session::control::Failure;
+use rooms_services::session::control::{Failure, MAX_REQUEST_BYTES};
 use serde_json::{Value, json};
 use std::{io::Write, path::Path, time::Duration};
 use tokio::{
@@ -56,7 +56,7 @@ async fn request_encoded(state: &Path, verb: &str, encoded: &[u8]) -> Result<Val
 			})?;
 		let mut bytes = encoded.to_vec();
 		bytes.push(b'\n');
-		if bytes.len() > 1024 * 1024 {
+		if bytes.len() > MAX_REQUEST_BYTES {
 			return Err(Failure::exhausted("control request exceeds 1 MiB"));
 		}
 		stream.write_all(&bytes).await?;

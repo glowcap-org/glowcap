@@ -11,7 +11,7 @@ import { useSessionActs } from "../session/acts.ts";
 import { leavingAsks, leavingLoses, leavingLosesOn } from "../state/all.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import type { SessionConv } from "../state/chat/conversation.ts";
-import { standsIn } from "../state/operations/address.ts";
+import { pageOnDirectory, standsIn } from "../state/operations/address.ts";
 import { useRoomsStore } from "../state/use_state.ts";
 import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
 
@@ -61,8 +61,7 @@ export function useLeaveDirectory(dir: DirId, name: string, shown = true): Leavi
 	const pageHolds = usePageHolds();
 	return useAsyncAction(
 		async (_signal, opener) => {
-			const { activeKey, convs } = store.get();
-			const here = activeKey != null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir;
+			const here = pageOnDirectory(store.get(), dir);
 			if (leavingAsks(leavingLosesOn(store.get(), dir)) || (here && pageHolds())) {
 				return openFrom(opener, () => app.aboutDirectory(dir, true));
 			}

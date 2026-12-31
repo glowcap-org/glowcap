@@ -89,7 +89,7 @@ pub fn is_action_id(id: &str) -> bool {
 
 fn signed_parts(id: &str) -> Option<(ActionNonce<'_>, Hex<32>)> {
 	let (nonce, tag) = id.split_once('-')?;
-	if nonce.len() != 32 || !nonce.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+	if !rooms_application::fields::is_lower_hex(nonce, 32) {
 		return None;
 	}
 	use serde::Deserialize;

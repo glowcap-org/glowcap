@@ -23,6 +23,12 @@ impl PublicationKind {
 			Self::Bridge => "bridge",
 		}
 	}
+	/// The kind whose `wire` word is `word`.
+	pub fn parse(word: &str) -> Option<Self> {
+		[Self::Local, Self::Foreign, Self::Bridge]
+			.into_iter()
+			.find(|kind| kind.wire() == word)
+	}
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -40,6 +46,12 @@ impl OriginProof {
 			Self::Session => "session",
 			Self::Bridge => "bridge",
 		}
+	}
+	/// The proof whose `wire` word is `word`.
+	pub fn parse(word: &str) -> Option<Self> {
+		[Self::Local, Self::Authenticated, Self::Session, Self::Bridge]
+			.into_iter()
+			.find(|proof| proof.wire() == word)
 	}
 }
 /// Longest publication id, in bytes.

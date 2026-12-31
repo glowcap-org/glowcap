@@ -29,6 +29,10 @@ use worker::Read;
 const MAX_TICK_WAIT_SECS: u64 = 30;
 
 pub type Report = Rc<dyn Fn(Failure)>;
+
+/// The longest request line a session reads, its newline included.
+pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
 pub struct Control {
 	listener: UnixListener,
 	path: PathBuf,
@@ -403,7 +407,7 @@ impl Control {
 			}
 			let end = available.iter().position(|b| *b == b'\n');
 			let count = end.map_or(available.len(), |i| i + 1);
-			if bytes.len() + count > 1024 * 1024 {
+			if bytes.len() + count > MAX_REQUEST_BYTES {
 				return Err(Failure::exhausted("control request exceeds 1 MiB"));
 			}
 			bytes.extend_from_slice(&available[..count]);

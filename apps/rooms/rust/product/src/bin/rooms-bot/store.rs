@@ -474,7 +474,7 @@ pub fn file_stem(conversation: &ConversationId) -> String {
 /// Whether `stem` has the form of a long id's digest stem.
 fn digest_form(stem: &str) -> bool {
 	stem.strip_prefix("h-")
-		.is_some_and(|hex| hex.len() == 32 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+		.is_some_and(|hex| rooms_application::fields::is_lower_hex(hex, 32))
 }
 
 /// A bot directory moved aside, with a plain file at its path until

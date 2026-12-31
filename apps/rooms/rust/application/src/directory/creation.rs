@@ -47,11 +47,9 @@ impl RecoveryKey {
 	/// The `~` and 32 hexadecimal digits.
 	pub const LEN: usize = 33;
 	pub fn accepts(value: &str) -> bool {
-		value.len() == Self::LEN
-			&& value.starts_with('~')
-			&& value.as_bytes()[1..]
-				.iter()
-				.all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+		value
+			.strip_prefix('~')
+			.is_some_and(|digits| crate::fields::is_lower_hex(digits, Self::LEN - 1))
 	}
 	pub fn parse(value: String) -> Result<Self, Error> {
 		if Self::accepts(&value) {

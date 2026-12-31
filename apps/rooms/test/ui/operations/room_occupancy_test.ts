@@ -2,6 +2,7 @@
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assertEquals } from "../../support/assert.ts";
+import { textOf } from "../../support/markup.ts";
 import type { StewardshipView } from "../../../web/ui/state/operations/capabilities.ts";
 import { RoomOccupancy } from "../../../web/ui/operations/RoomOccupancy.tsx";
 
@@ -17,7 +18,7 @@ const row: StewardshipView = {
 	expiresAt: null,
 };
 const said = (over: Partial<StewardshipView>) =>
-	renderToStaticMarkup(h(RoomOccupancy, { row: { ...row, ...over } })).replace(/<[^>]*>/g, "");
+	textOf(renderToStaticMarkup(h(RoomOccupancy, { row: { ...row, ...over } })));
 
 Deno.test("an empty private room says how long it has left", () => {
 	assertEquals(said({}), "Empty");

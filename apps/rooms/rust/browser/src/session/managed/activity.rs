@@ -6,7 +6,7 @@ mod incoming;
 use super::*;
 use rooms_application::content::session::workspace::DirectRoute;
 use rooms_glowcap::client::workspace::ActivityReader;
-use rooms_runtime::session::managed::{MembershipKinds, MembershipTarget};
+use rooms_runtime::session::managed::{MAX_TOKEN_BYTES, MembershipKinds, MembershipTarget};
 use serde_json::json as data;
 
 #[wasm_bindgen]
@@ -192,24 +192,24 @@ impl RoomsManagedActivityReader {
 	/// every message leaf solely to inspect its scalar notice kind. Wrappers keep
 	/// the exact workspace/token, bounded by Driver admission, never event payloads.
 	pub fn read(&self, cursor: js_sys::JsString, wait: bool) -> js_sys::Promise {
-		let cursor = match scalar(cursor, 103) {
+		let cursor = match scalar(cursor, MAX_TOKEN_BYTES) {
 			Ok(cursor) => cursor,
 			Err(error) => return rejected(error),
 		};
 		let reader = self.reader.clone();
 		let workspace = self.workspace.clone();
 		let driver = self.driver.clone();
-		self.driver.submit(103, move |_| async move {
+		self.driver.submit(MAX_TOKEN_BYTES, move |_| async move {
 			let raw = reader.read(&cursor, wait).await.map_err(RuntimeError::from)?;
 			let envelope: serde_json::Value =
 				serde_json::from_str(&raw).map_err(|_| RuntimeError::invalid("Invalid activity delivery"))?;
 			let token = envelope["cursor"]
 				.as_str()
-				.filter(|token| token.len() <= 103)
+				.filter(|token| token.len() <= MAX_TOKEN_BYTES)
 				.ok_or_else(|| RuntimeError::invalid("Invalid activity cursor"))?;
 			let head = envelope["head"]
 				.as_str()
-				.filter(|head| head.len() <= 103)
+				.filter(|head| head.len() <= MAX_TOKEN_BYTES)
 				.ok_or_else(|| RuntimeError::invalid("Invalid activity head"))?;
 			let Some(event) = envelope["data"].as_str() else {
 				return json(&raw);

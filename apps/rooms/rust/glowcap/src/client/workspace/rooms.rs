@@ -141,7 +141,6 @@ impl<D: Deadline + Clone> Workspace<D> {
 }
 
 impl<D: Deadline + Clone> Workspace<D> {
-	/// Read the comparison identity from the exact live seat the workspace holds.
 	/// Pin presence to the current seat instead of following later room selections.
 	pub async fn room_author_presence(
 		&self,
@@ -158,6 +157,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 		}))
 	}
 
+	/// Read the comparison identity from the exact live seat the workspace holds.
 	pub async fn room_author(&self, seat: custody::Coordinate) -> Result<Option<String>, Error> {
 		use rooms_application::room::author::{Author, READ};
 		let selected = coordinate_text(seat)?;

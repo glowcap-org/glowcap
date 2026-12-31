@@ -68,6 +68,14 @@ async fn main() {
 	}
 }
 
+/// Close the peer, trying again until it has let go of its state directory.
+async fn close(peer: &mut session::Peer) {
+	while let Err(error) = peer.close().await {
+		eprintln!("Rooms session close: {error}");
+		tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+	}
+}
+
 async fn start() -> Result<(), Stop> {
 	let mut args = std::env::args_os()
 		.skip(1)
@@ -150,10 +158,7 @@ async fn start() -> Result<(), Stop> {
 			{
 				Ok(control) => control,
 				Err(error) => {
-					while let Err(cleanup) = peer.close().await {
-						eprintln!("Rooms session startup close: {cleanup}");
-						tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-					}
+					close(&mut peer).await;
 					return Err(error.to_string().into());
 				}
 			};
@@ -165,15 +170,7 @@ async fn start() -> Result<(), Stop> {
 			eprintln!("Rooms local control drain: {error}");
 			tokio::time::sleep(std::time::Duration::from_secs(1)).await;
 		}
-		loop {
-			match peer.close().await {
-				Ok(()) => break,
-				Err(error) => {
-					eprintln!("Rooms session close: {error}");
-					tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-				}
-			}
-		}
+		close(&mut peer).await;
 		// Socket absence is the command front's completed-stop witness. Keep it
 		// until the managed store has released its state-directory lease.
 		while let Err(error) = control.close().await {

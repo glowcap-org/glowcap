@@ -353,7 +353,6 @@ async fn run(
 		}
 		return cleanup::combine(failure, close);
 	}
-	cleanup::retain(&mut failure, close);
 	cleanup::retain(&mut failure, drain(&mut serving).await);
 	failure
 }

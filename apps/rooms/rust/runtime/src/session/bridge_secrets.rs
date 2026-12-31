@@ -121,12 +121,10 @@ impl BridgeSecrets {
 		owner.known()?;
 		let valid = |key: &Key| {
 			key.directory == *domain
-				&& key.scope.as_str().is_some_and(|scope| {
-					scope.len() == 16
-						&& scope
-							.bytes()
-							.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-				})
+				&& key
+					.scope
+					.as_str()
+					.is_some_and(|scope| rooms_application::fields::is_lower_hex(scope, 16))
 		};
 		if owner.rows.iter().any(|row| !valid(&Key::of(row))) || owner.staged.iter().any(|row| !valid(&row.key)) {
 			return Err(Error::invalid(

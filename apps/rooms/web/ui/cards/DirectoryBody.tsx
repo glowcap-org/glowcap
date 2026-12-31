@@ -46,7 +46,7 @@ import {
 } from "../../../lib/text/directory_card.ts";
 import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { DIRECTORY_STANDING } from "../behavior/change_groups.ts";
-import { standsIn } from "../state/operations/address.ts";
+import { pageOnDirectory } from "../state/operations/address.ts";
 import { heldNickname } from "../state/joining/join_nick.ts";
 
 /** What leaving costs, in the things a reader would miss. Counted rather than
@@ -89,9 +89,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 	const lost = useRoomsState(useShallow((state) => leavingLosesOn(state, dir.id)));
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
-	const onPage = useRoomsState(({ activeKey, convs }) =>
-		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
-	);
+	const onPage = useRoomsState((state) => pageOnDirectory(state, dir.id));
 	const leaving = useAsyncAction(
 		() => acts.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),

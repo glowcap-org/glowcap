@@ -106,7 +106,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"observe-archive-connection" => archive_connection::requirement(input, &owner.writer.root()?),
 			verb if direct_thread::handles(verb) => direct_thread::requirement(input, &owner.writer.root()?),
 			"record-inbox" => {
-				recording::authorize(input, &owner.writer.root()?)?;
+				super::retained::authorize(input, &owner.writer.root()?)?;
 				inbox::selection(recording::callback(input)?)?;
 				Requirement::new(&[ObserveWorkspace.key()], &[])
 			}

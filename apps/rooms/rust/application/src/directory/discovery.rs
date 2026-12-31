@@ -40,19 +40,8 @@ fn room<A: Argument>(length: usize, at: impl Fn(usize) -> Option<A>) -> Option<R
 			offers: Nullable::Value(MembershipKind::Participant),
 		}
 	} else {
-		let kind = match at(3)?.text()? {
-			"local" => PublicationKind::Local,
-			"foreign" => PublicationKind::Foreign,
-			"bridge" => PublicationKind::Bridge,
-			_ => return None,
-		};
-		let proof = match at(5)?.text()? {
-			"local" => OriginProof::Local,
-			"authenticated" => OriginProof::Authenticated,
-			"session" => OriginProof::Session,
-			"bridge" => OriginProof::Bridge,
-			_ => return None,
-		};
+		let kind = PublicationKind::parse(at(3)?.text()?)?;
+		let proof = OriginProof::parse(at(5)?.text()?)?;
 		let raw_offers = at(6)?;
 		let offers = if raw_offers.is_null() {
 			Nullable::Null
@@ -106,12 +95,7 @@ impl Cursor {
 			return None;
 		}
 		let (kind, key) = text.split_once(':')?;
-		let kind = match kind {
-			"local" => PublicationKind::Local,
-			"foreign" => PublicationKind::Foreign,
-			"bridge" => PublicationKind::Bridge,
-			_ => return None,
-		};
+		let kind = PublicationKind::parse(kind)?;
 		(!key.is_empty()).then(|| Self { kind, key: key.into() })
 	}
 	/// The text a page carries the cursor as.

@@ -268,9 +268,7 @@ impl Thread for Client {
 			"info": handshake::info(),
 			"capabilities": {"elicitation": {"form": {}}},
 		});
-		if self.setup.answer_receipts {
-			answer_delivery::offer(&mut params);
-		}
+		answer_delivery::offer(&mut params);
 		let (id, line) = self.requests.line("initialize", params);
 		self.stage = Stage::Starting(id);
 		vec![line]
@@ -348,7 +346,7 @@ impl Thread for Client {
 	}
 
 	fn provider_answer_receipts(&self) -> bool {
-		self.setup.answer_receipts
+		true
 	}
 
 	fn close(&mut self) -> Vec<String> {

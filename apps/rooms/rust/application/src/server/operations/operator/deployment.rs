@@ -126,12 +126,7 @@ impl Request {
 			return None;
 		}
 		let request: Self = serde_json::from_str(input).ok()?;
-		if request.revision.len() != 32
-			|| !request
-				.revision
-				.bytes()
-				.all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
-		{
+		if !crate::fields::is_lower_hex(&request.revision, 32) {
 			return None;
 		}
 		if let Action::Approve { node } = &request.work

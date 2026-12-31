@@ -122,8 +122,7 @@ impl Ledger {
 		links: LineLinks,
 		place: Spot,
 	) -> Result<(), Error> {
-		let before = self.clone();
-		self.commit(store, |next| {
+		self.commit_first(store, |next| {
 			if !next.rows.get(&id).ok_or_else(missing)?.is_running() {
 				return Err(Error::state(FILE, "an agent line began for a turn that is not running"));
 			}
@@ -140,13 +139,7 @@ impl Ledger {
 				},
 			);
 			Ok(())
-		})?;
-		if let Err(error) = self.durable(store) {
-			*self = before;
-			self.unsettled = true;
-			return Err(error);
-		}
-		Ok(())
+		})
 	}
 
 	/// The line turn `id` has in flight now. While its agent line is posting

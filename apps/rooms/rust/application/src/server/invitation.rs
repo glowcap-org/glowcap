@@ -11,7 +11,7 @@ pub struct Admission {
 }
 impl Admission {
 	pub fn claim(&mut self, receipt: &str) -> Result<(), Refusal> {
-		if receipt.len() != 32 || !receipt.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f')) {
+		if !crate::fields::is_lower_hex(receipt, 32) {
 			return Err(Refusal::plain(
 				"claimInvitation takes one 128-bit lowercase hexadecimal receipt",
 			));

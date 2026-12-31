@@ -188,9 +188,8 @@ impl<D: Deadline> File<D> {
 						transfer::STALL_MS,
 					)
 					.await?;
-				transfer::accept_chunk(expected, reply.as_bytes().map(<[u8]>::len))?;
 				let Argument::Bytes(bytes) = reply else {
-					unreachable!("validated byte reply")
+					return Err(transfer::Error::ReadReply.into());
 				};
 				bytes
 			}

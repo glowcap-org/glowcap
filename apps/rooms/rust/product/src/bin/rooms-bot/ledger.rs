@@ -310,6 +310,25 @@ impl Ledger {
 		}
 	}
 
+	/// Make a change an effect must wait for: keep it only once it is durable.
+	/// A write that may not have landed is answered with its failure and
+	/// leaves memory as it was, so the effect never happens. The file may hold
+	/// either document, so the next change writes memory's first.
+	fn commit_first<T>(
+		&mut self,
+		store: &Store,
+		change: impl FnOnce(&mut Self) -> Result<T, Error>,
+	) -> Result<T, Error> {
+		let before = self.clone();
+		let value = self.commit(store, change)?;
+		if let Err(error) = self.durable(store) {
+			*self = before;
+			self.unsettled = true;
+			return Err(error);
+		}
+		Ok(value)
+	}
+
 	fn change(
 		&mut self,
 		store: &Store,
@@ -424,13 +443,10 @@ impl Ledger {
 	}
 
 	/// Record that a harness run starts, after `spent` runs have ended, and
-	/// make the record durable, since the harness starts next. A record that
-	/// cannot be made durable is answered with the failure and leaves memory as
-	/// it was before, so a run that never started spends nothing. The file may
-	/// hold either document, so the next change writes memory's first.
+	/// make the record durable, since the harness starts next. A run that never
+	/// started spends nothing.
 	pub fn start_run(&mut self, store: &Store, id: TurnId, spent_now: u32) -> Result<(), Error> {
-		let before = self.clone();
-		self.change(store, id, |phase| match phase {
+		self.commit_first(store, |next| match next.rows.get_mut(&id).ok_or_else(missing)? {
 			Phase::Running { runs, .. } => {
 				*runs = Runs {
 					spent: spent_now,
@@ -439,13 +455,7 @@ impl Ledger {
 				Ok(())
 			}
 			_ => Err(Error::state(FILE, "a run started for a turn that is not running")),
-		})?;
-		if let Err(error) = self.durable(store) {
-			*self = before;
-			self.unsettled = true;
-			return Err(error);
-		}
-		Ok(())
+		})
 	}
 
 	/// Record that a reader stopped turn `id`, so a restart answers it with no
@@ -457,20 +467,13 @@ impl Ledger {
 			Some(Phase::Running { .. }) => {}
 			_ => return Ok(false),
 		}
-		let before = self.clone();
-		self.change(store, id, |phase| match phase {
+		self.commit_first(store, |next| match next.rows.get_mut(&id).ok_or_else(missing)? {
 			Phase::Running { called_off, .. } => {
 				*called_off = true;
-				Ok(())
+				Ok(true)
 			}
 			_ => Err(Error::state(FILE, "a turn that is not running was called off")),
-		})?;
-		if let Err(error) = self.durable(store) {
-			*self = before;
-			self.unsettled = true;
-			return Err(error);
-		}
-		Ok(true)
+		})
 	}
 
 	/// Whether a reader stopped turn `id`.

@@ -330,7 +330,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"line-bytes"`, n       the longest line this room will carry
 //   `"watching"`, n         how many members watch, on arrival and when it changes
 //
-// After its files, a line carries up to five tagged values, in this order. A reader takes the ones it knows and draws the line
+// After its files, a line carries tagged values, in this order. A reader takes the ones it knows and draws the line
 // either way.
 //
 //   `"link-previews-v1"`, selection  the previews its poster chose, as a JSON list of URLs
@@ -338,6 +338,8 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"operation"`, id                the operation this line answers, on its poster's connection
 //   `"line-place-v1"`, place         `opens:<word>` or `in:<word>`, a thread's word being 32 lowercase hex characters
 //   `"line-act-v1"`, act             an act in a thread, as the JSON list [link, verb, body in hex], the verb one of stop, answer, set
+//   `"line-number-v1"`, number       on a direct line, the number its author keeps it under
+//   `"line-author-v1"`, author       in a room, the seat that posted it, as 32 lowercase hex characters
 //
 // A poster sends a line's links, place, and act as those same tags and values after the arguments of any post verb that
 // takes a preview selection. The room keeps them exactly or refuses the post, repeats links on an edit, and ends each history
@@ -551,7 +553,7 @@ export { DISCARD, WRITE } from "./generated/protocol_data.ts";
 export { READ } from "./generated/protocol_data.ts";
 
 /** The verb a member's exported inbox answers:
- * `dm(text, reply?, ...fileRecords)`.
+ * `dm(text, reply?, ...fileRecords, ...taggedValues)`.
  *
  * There is no sender argument, since the inbox is the sender (see
  * `offerInbox`). The call travels on the caller's direct connection to the
@@ -561,8 +563,8 @@ export { READ } from "./generated/protocol_data.ts";
  * connection: a `dm(text)` inbox the member answers over the arriving connection
  * (`currentSession()`), so the two talk both ways without the member ever dialing
  * the sender. That matters when the sender is a browser that cannot be dialed. A
- * sender that wants no replies omits it. When `reply` is absent, file records
- * start directly after `text`. Each record is the same
+ * sender that wants no replies omits it. A line with tagged
+ * values and no reply writes `false` in its place. Otherwise file records start directly after `text`. Each record is the same
  * `"file", name, mime, size, blob, width, height` suffix a room notification
  * carries. The blob is hosted by the sender on this direct session, so files
  * follow the DM over any transport without involving the room. The sender

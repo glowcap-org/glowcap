@@ -72,7 +72,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				direct_thread::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
 			}
 			"record-inbox" => {
-				recording::authorize(input, &self.owner(input.verb)?.writer.root()?)?;
+				super::super::retained::authorize(input, &self.owner(input.verb)?.writer.root()?)?;
 				let record = &metadata;
 				inbox::references(recording::callback(input)?, record)?
 			}

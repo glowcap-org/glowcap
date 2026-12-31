@@ -182,13 +182,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		let file_keys = (0..files.len())
 			.map(|_| allocated.allocate(custody::Role::SourceBlob))
 			.collect::<Result<Vec<_>>>()?;
-		let mut grants = [[0; 33]; 65];
-		if call.accounting_path(&mut grants)? == 0 {
-			return Err(loam::refusal("original posting grant is absent"));
-		}
 		let posting = Some(rooms_application::content::session::outgoing::Posting::new(
 			direct.inbox,
-			grants[0],
+			super::recovery_access::posting_grant(call)?,
 		));
 		let origin = Origin {
 			posting,

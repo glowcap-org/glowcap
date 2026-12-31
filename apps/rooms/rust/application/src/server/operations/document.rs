@@ -231,8 +231,8 @@ impl Document {
 		self.prune_authorities();
 		before != self.irc_networks.len()
 	}
-	/// Keep one bridge under its publication id, with fresh authority
-	/// entropy drawn by `draw`. A bridge already kept under the same id is
+	/// Keep one bridge under its publication id, with `entropy` as
+	/// its fresh authority. A bridge already kept under the same id is
 	/// left as it is. One kept under another id is replaced whole, its old
 	/// authority going with it.
 	pub fn remember_irc_bridge(&mut self, intent: BridgeIntent, entropy: BridgeEntropy) -> Result<bool, Error> {
@@ -294,8 +294,8 @@ impl Document {
 		row.generation += 1;
 		Ok(row.clone())
 	}
-	/// Revoke the issued moderator: its entropy retires for fresh entropy
-	/// from `draw`, so the old name answers nothing again.
+	/// Revoke the issued moderator: its entropy retires for
+	/// `steward_entropy`, so the old name answers nothing again.
 	pub fn revoke_irc_bridge_steward(
 		&mut self,
 		publication_id: &str,

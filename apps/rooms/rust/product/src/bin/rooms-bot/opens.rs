@@ -322,7 +322,7 @@ pub async fn look<R: Rooms>(
 			(Ok(Some(open)), Pass::Last { .. }) => last_give_back(rooms, store, &operation, &open).await?,
 			(Ok(None), _) => {}
 			(Err(error), Pass::Serving) => {
-				look::unreadable(store, &mut looked, OPENS, &operation, State::Giving, &error)?;
+				look::unreadable(store, &mut looked, &operation, State::Giving, &error)?;
 			}
 			// tolerant: a last look decides nothing it cannot read, and the
 			// serving look logs why and leaves the note unsettled.
@@ -339,7 +339,7 @@ pub async fn look<R: Rooms>(
 			(Ok(Some(open)), _) => open,
 			(Ok(None), _) => continue,
 			(Err(error), Pass::Serving) => {
-				look::unreadable(store, &mut looked, OPENS, &operation, State::Live, &error)?;
+				look::unreadable(store, &mut looked, &operation, State::Live, &error)?;
 				continue;
 			}
 			// tolerant: a last look decides nothing it cannot read, and the
@@ -364,7 +364,6 @@ pub async fn look<R: Rooms>(
 /// The note of the open under `operation`, as a look names it.
 fn subject<'a>(operation: &'a str, open: &Open) -> Subject<'a> {
 	Subject {
-		notes: OPENS,
 		operation,
 		said: words::looked(operation, &open.introduction.peer),
 	}

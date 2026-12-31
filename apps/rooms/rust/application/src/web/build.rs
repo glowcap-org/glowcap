@@ -18,7 +18,7 @@ pub fn is_name(value: &str) -> bool {
 		Some(digest) => digest,
 		None => value.strip_suffix(DIRTY_SUFFIX).unwrap_or(value),
 	};
-	digest.len() == DIGEST_LEN && digest.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+	crate::fields::is_lower_hex(digest, DIGEST_LEN)
 }
 
 #[cfg(test)]

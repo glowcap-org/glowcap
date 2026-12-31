@@ -111,17 +111,6 @@ impl RoomsManagedDirectoryReader {
 			json(&serde_json::to_string(&page).map_err(|_| RuntimeError::invalid("Invalid directory projection"))?)
 		})
 	}
-	#[wasm_bindgen(js_name = advertisedLocation)]
-	pub fn advertised_location(&self) -> js_sys::Promise {
-		let reader = self.reader.clone();
-		self.driver.submit(0, move |_| async move {
-			reader
-				.advertised_location()
-				.await
-				.map(Into::into)
-				.map_err(RuntimeError::from)
-		})
-	}
 	#[wasm_bindgen(js_name = memberRegistration)]
 	pub fn member_registration(&self, peer: js_sys::JsString) -> js_sys::Promise {
 		let peer = match scalar(peer, 32) {

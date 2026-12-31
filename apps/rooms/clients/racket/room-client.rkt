@@ -8,7 +8,7 @@
 ;; Everything above it reads like an app:
 ;;
 ;;   (define d (room-connect "127.0.0.1:9099"))
-;;   (define room (room-subscribe (directory-session d) (dir-enter d "general") "alice"))
+;;   (define room (room-subscribe d (dir-enter d "general") "alice"))
 ;;   (room-say room "hello")
 ;;   (for ([msg (in-room room)])
 ;;     (displayln (flattened (format "~a: ~a" (message-sender msg) (message-text msg)))))

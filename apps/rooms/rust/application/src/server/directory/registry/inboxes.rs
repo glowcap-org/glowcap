@@ -112,19 +112,16 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 			return Err(Refusal::plain("the inbox offer belongs to another directory"));
 		}
 		let peers = self.check_offer(offer.connection, &offer.peer, &offer.target, &offer.opening)?;
-		if peers.owner.id != offer.owner {
-			return Err(Refusal::coded(
-				FailureCode::NotRegistered,
-				"the inbox owner's registration changed before its capability settled",
-			));
-		}
-		let caller = peers.recipient.connection;
 		let gone = || {
 			Refusal::coded(
 				FailureCode::NotRegistered,
 				"the inbox owner's registration changed before its capability settled",
 			)
 		};
+		if peers.owner.id != offer.owner {
+			return Err(gone());
+		}
+		let caller = peers.recipient.connection;
 		let own_key = self.by_connection.get(&offer.connection).ok_or_else(gone)?;
 		let own = self.rows.get_mut(own_key).ok_or_else(gone)?;
 		let mut effects = Effects::default();

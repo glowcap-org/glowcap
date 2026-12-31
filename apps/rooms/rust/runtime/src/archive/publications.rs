@@ -6,6 +6,9 @@ use rooms_application::archive::{
 	Access,
 	shares::{Share, protocol},
 };
+fn no_issuer() -> Error {
+	Error::refused("archive has no durable share issuer")
+}
 struct Published {
 	spec: Share,
 	name: String,
@@ -216,18 +219,12 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 		self.reconcile_publications().await?;
 		self.publications()?.root_link()
 	}
-	/// The durable share issuer `publish` configured, or the refusal every
-	/// share request gives before it exists.
+	/// The durable share issuer `publish` configured.
 	fn publications(&self) -> Result<&Publications, Error> {
-		self.publications
-			.as_ref()
-			.ok_or_else(|| Error::refused("archive has no durable share issuer"))
+		self.publications.as_ref().ok_or_else(no_issuer)
 	}
 	async fn reconcile_publications(&mut self) -> Result<Vec<Share>, Error> {
-		let publications = self
-			.publications
-			.as_mut()
-			.ok_or_else(|| Error::refused("archive has no durable share issuer"))?;
+		let publications = self.publications.as_mut().ok_or_else(no_issuer)?;
 		let specs = match self.backend.active_shares().await {
 			Ok(specs) => specs,
 			Err(error) => {
@@ -239,9 +236,7 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 	}
 	pub(super) async fn share_request(&mut self, request: protocol::Request) -> Result<Argument, Error> {
 		use rooms_application::archive::shares::{Change, Command};
-		if self.publications.is_none() {
-			return Err(Error::refused("archive has no durable share issuer"));
-		}
+		self.publications()?;
 		let (id, changed) = match request {
 			protocol::Request::Issue(spec) => {
 				let id = spec.id().to_owned();

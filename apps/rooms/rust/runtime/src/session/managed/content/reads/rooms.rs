@@ -97,10 +97,7 @@ pub(super) fn selected(input: Invocation<'_>, intent: &workspace::Intent) -> Res
 /// not select, so an unselected seat is an expected answer and not a refusal.
 pub(super) fn selection(args: &[Argument], intent: &workspace::Intent) -> Result<Option<custody::Coordinate>> {
 	let selected = coordinate(args)?;
-	let held = intent.conversations.as_slice().iter().any(|row| matches!(row,
-		workspace::Conversation::Room(room) if room.seat.is_some_and(|key| key.slot() == selected.key.slot() && key.generation() == selected.key.generation())
-	));
-	Ok(held.then_some(selected))
+	Ok(held(intent, selected).then_some(selected))
 }
 /// Select the live seat by conversation inside the session. Learning who is
 /// present requires neither a workspace snapshot nor a disclosed seat.

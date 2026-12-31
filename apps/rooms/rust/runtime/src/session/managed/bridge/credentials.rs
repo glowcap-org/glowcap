@@ -55,12 +55,10 @@ impl Credentials {
 		}
 	}
 	pub(super) async fn open(domain: DocumentText, document: impl Document + 'static) -> Result<Self> {
-		if !domain.as_str().is_some_and(|owner| {
-			owner.len() == 32
-				&& owner
-					.bytes()
-					.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-		}) {
+		if !domain
+			.as_str()
+			.is_some_and(|owner| rooms_application::fields::is_lower_hex(owner, 32))
+		{
 			return Err(loam::refusal("invalid private credential owner"));
 		}
 		let journal = BridgeSecrets::open(document).await.map_err(error)?;

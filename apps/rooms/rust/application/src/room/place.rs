@@ -53,8 +53,7 @@ pub struct ThreadWord(u128);
 impl ThreadWord {
 	/// The word `text` spells, when it is exactly 32 lowercase hex characters.
 	pub fn new(text: &str) -> Result<Self, Invalid> {
-		let hex = |byte: &u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(byte);
-		if text.len() != WORD_CHARS || !text.as_bytes().iter().all(hex) {
+		if !crate::fields::is_lower_hex(text, WORD_CHARS) {
 			return Err(Invalid::Word);
 		}
 		u128::from_str_radix(text, 16).map(Self).map_err(|_| Invalid::Word)

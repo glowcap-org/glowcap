@@ -51,6 +51,12 @@ export function tagAttributes(tag: string): Map<string, string> {
 	}
 }
 
+/** The text of `html` with its tags left out. React writes `<` and `>` in text
+ * and attributes as entities, so each one here opens or closes a tag. */
+export function textOf(html: string): string {
+	return html.split(/[<>]/).filter((_, part) => part % 2 === 0).join("");
+}
+
 /** The attributes on the opening tag of the element `id` names in `html`. */
 export function attributes(html: string, id: string): Map<string, string> {
 	return tagAttributes(openingTag(html, `id="${id}"`));

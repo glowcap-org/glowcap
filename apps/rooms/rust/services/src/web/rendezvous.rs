@@ -202,7 +202,7 @@ fn keep(early: &mut Vec<u8>, read: &[u8]) -> Result<(), &'static str> {
 	Ok(())
 }
 pub(super) fn designator(value: &str) -> bool {
-	value.len() == 64 && value.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+	rooms_application::fields::is_lower_hex(value, 64)
 }
 
 #[cfg(test)]

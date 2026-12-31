@@ -8,9 +8,6 @@ use glowcap::{
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::rc::Rc;
 
-pub(super) fn authorize(input: Invocation<'_>, root: &Ref) -> Result<()> {
-	super::super::retained::authorize(input, root)
-}
 pub(super) fn callback(input: Invocation<'_>) -> Result<Invocation<'_>> {
 	if input.args.len() != 3 {
 		return Err(refuse("private recording takes owner, selection and callback"));
@@ -39,7 +36,7 @@ pub(in crate::session::managed) fn destination<P: Tasks + Deadline + Clone + 'st
 	}
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>, root: &Ref) -> Result<Argument> {
-	authorize(input, root)?;
+	super::super::retained::authorize(input, root)?;
 	super::inbox::invoke(call, callback(input)?)?;
 	let record = records::metadata(input)?;
 	if !record.intent.keep_history || record.intent.history_erasure.is_some() {

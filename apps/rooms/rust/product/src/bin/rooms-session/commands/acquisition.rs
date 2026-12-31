@@ -3,19 +3,14 @@
 //! A conflict retires it, because its revision has passed and nothing it
 //! names was installed. This private file stores request material, never a
 //! replacement grant ledger.
-use super::{Failure, Options, request, request_encoded};
+use super::{Failure, MAX_REQUEST_BYTES, Options, request, request_encoded};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-const MAX_BYTES: usize = 1024 * 1024;
 pub(super) fn validate_id(id: &str) -> Result<(), Failure> {
-	if id.len() != 32
-		|| !id
-			.bytes()
-			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-	{
+	if !rooms_application::fields::is_lower_hex(id, 32) {
 		return Err(Failure::invalid(
 			"acquisition identity must be 32 lowercase hexadecimal digits",
 		));
@@ -63,7 +58,7 @@ async fn submit(options: &Options, body: Value) -> Result<(), Failure> {
 	let id = super::operation()?;
 	let envelope = json!({"verb":"acquire","id":id,"request":body});
 	let encoded = serde_json::to_vec(&envelope)?;
-	if encoded.len() + 1 > MAX_BYTES {
+	if encoded.len() + 1 > MAX_REQUEST_BYTES {
 		return Err(Failure::exhausted("acquisition exceeds the 1 MiB socket profile"));
 	}
 	let target = path(&options.state, &id)?;
@@ -138,10 +133,10 @@ pub async fn recover(options: &Options) -> Result<Value, Failure> {
 	let mut bytes = Vec::new();
 	tokio::fs::File::open(path(&options.state, id)?)
 		.await?
-		.take(MAX_BYTES as u64 + 1)
+		.take(MAX_REQUEST_BYTES as u64 + 1)
 		.read_to_end(&mut bytes)
 		.await?;
-	if bytes.len() > MAX_BYTES {
+	if bytes.len() > MAX_REQUEST_BYTES {
 		return Err(Failure::invalid("saved acquisition exceeds its profile"));
 	}
 	#[derive(Deserialize)]

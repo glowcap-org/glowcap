@@ -158,7 +158,8 @@ mod tests {
 
 	#[test]
 	fn no_row_carries_the_key_that_reopens_a_private_room() {
-		let managed = "~00000000000000000000000000000001";
+		let managed_key = RecoveryKey::from_entropy([1; 16]);
+		let managed = managed_key.as_str();
 		let authority = Authority::read(&Document::fresh([1; 32], [2; 32]))
 			.unwrap()
 			.remembered(managed, true, true, None)
