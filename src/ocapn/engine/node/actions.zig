@@ -321,9 +321,12 @@ pub fn nextAction(self: *Node) ?Action {
         self.actions.last = null;
     }
     while (pop(self)) |action| {
-        if (action == .dial and
-            !self.beginDialEffect(action.dial.pending, action.dial.route_index))
-        {
+        const live = switch (action) {
+            .dial => |dial| self.beginDialEffect(dial.pending, dial.route_index),
+            .cancel_dial => |cancel| self.dialCancellationOwed(cancel.pending, cancel.route_index),
+            else => true,
+        };
+        if (!live) {
             free(self, action);
             continue;
         }

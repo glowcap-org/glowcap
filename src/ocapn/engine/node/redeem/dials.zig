@@ -230,10 +230,10 @@ pub fn effectBeginnable(self: *const Node, pending: PendingId, route_index: usiz
 /// A dial cancelled meanwhile has no effect left to stop, so the rollback is
 /// that route's cancellation report.
 pub fn rollbackEffect(self: *Node, pending: PendingId, route_index: usize) void {
-    const entry = dialingRow(self, pending) orelse return;
-    if (entry.cancel_requested) return cancellation.cancelled(self, pending, route_index);
-    if (route_index >= entry.plan.paths.len or !entry.attempts.inFlight(route_index)) return;
+    const entry = activeRoute(self, pending, route_index) orelse return cancellation.cancelled(self, pending, route_index);
+    if (!entry.attempts.inFlight(route_index)) return;
     _ = entry.attempts.clearFlight(route_index);
+    withdrawIfAbandoned(self, pending, entry);
 }
 
 pub fn count(self: *const Node) usize {
@@ -281,16 +281,20 @@ pub fn cancelInlineGivesForPeer(self: *Node, recipient_peer: PeerHandle) void {
         if (kept == waiters.items.len) continue;
         releaseWaiterReservations(self, waiters.items.len - kept);
         waiters.shrinkRetainingCapacity(kept);
-        if (!dialing.abandoned()) continue;
-        if (dialing.attempts.in_flight != 0) {
-            dialing.attempts.withdrawUnbegun();
-            continue;
-        }
-        var owned = dialing.*;
-        std.debug.assert(state.by_identity.remove(owned.plan.identity));
-        state.pending.removeByPtr(entry.key_ptr);
-        freeDialing(self, &owned);
+        withdrawIfAbandoned(self, entry.key_ptr.*, dialing);
     }
+}
+
+// The last waiter can leave before or after an executor refuses a
+// route. In either order only work already in flight survives.
+fn withdrawIfAbandoned(self: *Node, pending: PendingId, dialing: *Dialing) void {
+    if (!dialing.abandoned()) return;
+    if (dialing.attempts.in_flight != 0) return dialing.attempts.withdrawUnbegun();
+    var owned = dialing.*;
+    const state = &self.redeems.dials;
+    std.debug.assert(state.by_identity.remove(owned.plan.identity));
+    std.debug.assert(state.pending.remove(pending));
+    freeDialing(self, &owned);
 }
 
 /// Publish a fresh dial row under a claimed ticket and queue its first wave
