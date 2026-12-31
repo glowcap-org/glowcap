@@ -47,7 +47,8 @@ import {
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { refusalText, sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
+import { refusalText } from "../../../lib/text/failure.ts";
+import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
 import { Input } from "../controls/Input.tsx";
 
 export interface SavedWorkspaceControls {

@@ -20,7 +20,7 @@ import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
 import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
-import { mayWrite } from "../store/writing.ts";
+import { writingPhase } from "../store/writing.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
 import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
@@ -45,7 +45,9 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	const nick = dir?.saidNick ?? "";
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
-	const writable = useRoomsState((state) => conv != null && mayWrite(state, conv));
+	const takesFiles = useRoomsState((state) =>
+		conv != null && conv.type !== "directory" && writingPhase(state, conv) !== "closed"
+	);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
@@ -150,12 +152,12 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	// a child element: `dragleave` fires as the pointer crosses into one, so a
 	// boolean would flicker off under the cursor.
 	const [dragDepth, setDragDepth] = useState(0);
-	// A drop is caught wherever the composer is live, so the browser never
-	// opens the file and throws the page away. The invitation to drop is
-	// drawn only where the file can actually go; elsewhere the drop lands on
-	// the same admission the picker uses, which says why in the log.
-	const dropEnabled = writable && conv?.type !== "directory";
-	const dropInvited = dropEnabled && conversationTakesFiles(conv);
+	// Every drop is caught, so the browser never opens the file and throws the
+	// page away. Where nothing can be written the pointer says so and the file
+	// stays where it was. The invitation to drop is drawn only where the file can
+	// go. Elsewhere the drop lands on the same admission the picker uses, which
+	// says why in the log.
+	const dropInvited = takesFiles && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
@@ -163,21 +165,21 @@ export function Stream({ conv }: { conv: Conv | null }) {
 			<div
 				className={dragDepth > 0 ? "stream dropping" : "stream"}
 				onDragEnter={(e) => {
-					if (!dropEnabled || !carriesFiles(e)) return;
+					if (!carriesFiles(e)) return;
 					e.preventDefault();
 					if (dropInvited) setDragDepth((depth) => depth + 1);
 				}}
 				onDragOver={(e) => {
-					// Without this the browser keeps its own default, which is to open the
-					// file and throw the page away.
-					if (dropEnabled && carriesFiles(e)) e.preventDefault();
+					if (!carriesFiles(e)) return;
+					e.preventDefault();
+					if (!takesFiles) e.dataTransfer.dropEffect = "none";
 				}}
 				onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
 				onDrop={(e) => {
-					if (!dropEnabled || !carriesFiles(e)) return;
+					if (!carriesFiles(e)) return;
 					e.preventDefault();
 					setDragDepth(0);
-					browser.addFiles([...e.dataTransfer.files]);
+					if (takesFiles) browser.addFiles([...e.dataTransfer.files]);
 				}}
 			>
 				<div id="dropHint" className="drop-hint" aria-hidden="true">

@@ -288,19 +288,3 @@ export function transportBreak(error: unknown): string | null {
 export function connectionLost(error: unknown): boolean {
 	return roomsErrorIn(error)?.code === SESSION_UNREACHABLE && structuredFailure(error)?.status == null;
 }
-
-/** What a session capability has to look like before it is worth trying.
- *
- * The establishment screen and the Settings attach card both ask this first.
- * It catches the two mistakes readers make, and neither is worth a round trip
- * to the peer. The parser's own answer is `UriParseError`, which does not say
- * which of a reader's several ocapn:// strings to use. */
-export function sessionCapabilityRefusal(capability: string): string {
-	if (capability === "") return "";
-	if (!capability.startsWith("ocapn://")) return "That doesn’t look like a session link. They start with ocapn://.";
-	if (!capability.includes("/s/")) {
-		return "That’s a server address, not a session link. " +
-			"A session link has /s/ in it, after the address.";
-	}
-	return "";
-}

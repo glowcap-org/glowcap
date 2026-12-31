@@ -40,7 +40,7 @@ import {
 import { SESSION_ATTACH_GROUP } from "./change_groups.ts";
 import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { sessionCapabilityRefusal } from "../../../lib/text/failure.ts";
+import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";

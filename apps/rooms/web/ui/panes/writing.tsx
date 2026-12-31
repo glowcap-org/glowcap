@@ -75,6 +75,20 @@ export function useWriting(): Writing {
 	return writing;
 }
 
+/** Whether a message field folds away: when there is nothing to write in this
+ * conversation (`tall`) and the field holds nothing unsent. A field that stood
+ * for what it held stays once that is cleared, until the reader leaves it, so
+ * it never folds from under their typing. `slot` names the draft it shows. */
+export function useFolded(
+	{ slot, tall, holds, focused }: { slot: string | null; tall: boolean; holds: boolean; focused: boolean },
+): boolean {
+	const [stood, setStood] = useState<string | null>(null);
+	const stands = holds || (focused && slot != null && stood === slot);
+	const standing = !tall && stands ? slot : null;
+	if (standing !== stood) setStood(standing);
+	return !tall && !stands;
+}
+
 /** A join or an opening says nothing until it has run long enough to be a
  * wait. */
 function useFollowedWriting(conv: Conv | null): Writing {

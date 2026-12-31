@@ -206,8 +206,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		relit: () => {
 			renderer!.load(planes, FOCUS);
 			links = null;
-			waves.length = 0;
-			runs.length = 0;
+			putOut();
 			growth = null;
 			activity?.refresh();
 		},
@@ -233,6 +232,12 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 	// The waves and runs alight, each in the slot its layout is written to.
 	const waves: { slot: number; at: number; reach: number; peak: number }[] = [];
 	const runs: { slot: number; at: number; speed: number; length: number }[] = [];
+	// Put out every wave and run, and the sparks still to start.
+	const putOut = () => {
+		waves.length = 0;
+		runs.length = 0;
+		sparks = 0;
+	};
 	// Where the mouse last moved over open ground, when, since when it has
 	// been there without leaving for content, and whether it has left.
 	const mouse = { x: 0, y: 0, at: -Infinity, since: -Infinity, away: true };
@@ -348,8 +353,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		planes = PLANES.map((p) => grow(size.w * p.grown, size.h * p.grown, p.fuzz));
 		focus = planes[FOCUS];
 		links = null;
-		waves.length = 0;
-		runs.length = 0;
+		putOut();
 		renderer?.load(planes, FOCUS);
 		// A new size can cross a width where the tokens change.
 		colors = readColors(document.body, COLORS) ?? colors;
@@ -367,8 +371,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		activity?.cancelFrame();
 		paintedUpTo = -1;
 		drawPlanes(planes.map(() => -1));
-		waves.length = 0;
-		runs.length = 0;
+		putOut();
 		growth = performance.now();
 		sparks = SPARKS.count;
 		sparkAt = 0;
@@ -512,9 +515,7 @@ export async function startMycelium(options: MyceliumOptions = {}): Promise<Myce
 		breath: (now) => opacity.breath(now),
 		suspend: () => {
 			growth = null;
-			sparks = 0;
-			waves.length = 0;
-			runs.length = 0;
+			putOut();
 			mouse.at = -Infinity;
 			opacity.hold(activity?.away ? 0 : 1);
 			if (!document.hidden && renderer !== null) {

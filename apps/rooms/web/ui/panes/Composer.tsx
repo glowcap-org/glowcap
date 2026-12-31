@@ -56,6 +56,7 @@ import { DraftSpeechButton } from "../composer/DraftSpeechButton.tsx";
 import { useComposerFit } from "../composer/fit.tsx";
 import { DraftLinkPreviews } from "./LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
+import { useFolded } from "./writing.tsx";
 
 export function Composer(
 	{
@@ -120,15 +121,19 @@ export function Composer(
 	const filePick = useRef<HTMLInputElement>(null);
 	const join = useComposerReconnect(conv, field);
 	const { open, tall, drafts } = join.writing;
-	// An empty field gives its row up, and its send, while there is nothing to
-	// write here (`writingLook`). While the field stands it takes words, so a
-	// connection that drops under a sentence stops the send and nothing else.
-	const folded = !tall && !interrupts && draft === "";
-	const writable = drafts && !folded;
 	const [sessions, setSessions] = useState<HTMLElement | null>(null);
 	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
 	const { emojiOpen, focused, caret, picked, recalled } = state;
+	// While the field stands it takes words, so a connection that drops under a
+	// sentence stops the send and nothing else.
+	const folded = useFolded({
+		slot: draftSlot,
+		tall,
+		holds: interrupts || draft !== "" || draftFiles.length > 0,
+		focused,
+	});
+	const writable = drafts && !folded;
 	const { trigger, candidates } = useComposerCompletion({
 		conv,
 		draft,
