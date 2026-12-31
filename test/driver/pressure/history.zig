@@ -171,7 +171,7 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
                 // After delivery only unfinished causes need observation.
                 if (live & bit(i) != 0) {
                     const index = glowcap.foundation.handle_table.index(s.peer_handle);
-                    try equal((due | late) & bit(i) != 0, host.memory_state.observed.isSet(index));
+                    try equal((due | late) & bit(i) != 0, host.memory_state.observed().isSet(index));
                 }
             };
             try drain(&host);

@@ -60,7 +60,7 @@ pub fn run(_: void, smith: *std.testing.Smith) anyerror!void {
     }
     // The replacement is new output. Only an independent wait can
     // keep the moving session under observation after its prefix left.
-    const observed = server.memory_state.observed;
+    const observed = server.memory_state.observed();
     const index = glowcap.foundation.handle_table.index;
     try std.testing.expectEqual(waiter == moving, observed.isSet(index(moving.peer_handle)));
     try std.testing.expectEqual(waiter == stalled or !blocked, observed.isSet(index(stalled.peer_handle)));

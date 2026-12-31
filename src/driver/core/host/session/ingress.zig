@@ -178,6 +178,10 @@ fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !vo
 /// the receive nonce has moved, so the host owns the unread suffix the same way.
 fn feedSealedBytes(self: *Host, session: *HostSession, channel: *sealed.SealedChannel, bytes: []const u8) !void {
     if (bytes.len == 0 and !session.feed_tail.isActive() and !channel.hasStagedInbound()) return;
+    // Even a partial record can leave a plaintext buffer to trim.
+    defer if (self.memory_state.wait == .measuring) {
+        waits.checkBuffers(session);
+    };
     const was_open = session.served.port.peer.sessionIsOpen();
     host_pump.dispatchUnderLatch(self, session, struct {
         host: *Host,

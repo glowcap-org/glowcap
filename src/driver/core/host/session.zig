@@ -95,6 +95,8 @@ pub const HostSession = struct {
         /// Its next frame was held as new work. Offer it again when the
         /// limit stops refusing or the session is under its floor.
         front_held: bool = false,
+        /// This wait must revisit receive storage before choosing a session.
+        check_buffers: bool = false,
     },
     /// Partner session key this shell is indexed under in `Host.partner_by_side`,
     /// set in `indexPartnerKey` (before apply writes `partnerSessionKey`).

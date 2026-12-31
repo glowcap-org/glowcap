@@ -213,7 +213,7 @@ pub fn standing(host: *const Host) Standing {
     var held: u32 = 0;
     if (host.memory != null) {
         var all = host.sessions.valueIterator();
-        var sessions = all.marked(host.memory_state.observed);
+        var sessions = all.marked(host.memory_state.observed());
         while (sessions.next()) |session| {
             if (session.*.room.waiting() and session.*.canServeInput()) held += 1;
         }

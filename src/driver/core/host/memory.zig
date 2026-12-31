@@ -23,12 +23,7 @@ pub const State = struct {
     /// Upper bound only. Older sessions can keep a larger cap after
     /// reconfiguration. A stale bound can cost a scan, never reserve less.
     frame_cap_bound: usize = 0,
-    /// One bit per session slot, reserved at mint. A read and a write
-    /// blocked together share one retry and leave the set together.
-    retries: std.bit_set.Dynamic = .{},
-    /// Superset of waits, retries and sampled output. A successful
-    /// last offer can retire these without ranking unrelated sessions.
-    observed: std.bit_set.Dynamic = .{},
+    marks: foundation.handle_table.MarkPair = .{},
     /// When held input is next offered while the limit refuses.
     offer: union(enum) {
         /// No offer is timed.
@@ -58,9 +53,18 @@ pub const State = struct {
     /// What the limit has cost since the Host began (`standing`).
     counts: holdings.Counts = .{},
 
+    /// A read and write blocked together share one retry.
+    pub fn retries(self: *const State) std.bit_set.Dynamic {
+        return self.marks.view(.first);
+    }
+
+    /// Waits, retries, sampled output and buffers to revisit at expiry.
+    pub fn observed(self: *const State) std.bit_set.Dynamic {
+        return self.marks.view(.second);
+    }
+
     pub fn deinit(self: *State, allocator: std.mem.Allocator) void {
-        self.retries.deinit(allocator);
-        self.observed.deinit(allocator);
+        self.marks.deinit(allocator);
     }
 
     /// A terminal driver no longer advances either operational clock.
@@ -87,10 +91,7 @@ pub const State = struct {
 /// never need another allocation to record its own retry.
 pub fn reserveSession(host: *Host, handle: @import("engine").PeerHandle) !void {
     const state = &host.memory_state;
-    try host.sessions.reserveWithMarks(host.allocator, handle, if (host.memory != null)
-        &.{ &state.retries, &state.observed }
-    else
-        &.{});
+    try host.sessions.reserveWithMarks(host.allocator, handle, if (host.memory != null) &state.marks else null);
 }
 
 /// Give the Host the time, on the embedder's monotonic clock, and return
@@ -168,23 +169,25 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     var due = false;
     var write_due = false;
     var sessions = host.sessions.valueIterator();
-    while (sessions.next()) |session| {
+    var observed = sessions.marked(state.observed());
+    while (if (starting) sessions.next() else observed.next()) |session| {
         const s = session.*;
+        if (!s.room.wait.isIdle() and !s.canServeInput()) waits.stopWait(s);
         const tail = &s.feed_tail;
         if (reclaim) {
             const spare = tail.buf.len != 0 and !tail.isActive();
             if (spare) tail.deinit(host.allocator);
-            const trimmed = if (s.sealed) |channel| channel.trimInbound(host.allocator) else false;
+            const trimmed = if (s.sealed) |channel| blk: {
+                // A write failure can end a plaintext borrow without a read.
+                if (channel.pendingPlaintext() != null) waits.checkBuffers(s);
+                break :blk channel.trimInbound(host.allocator);
+            } else false;
             if ((spare or trimmed) and limits.refusing(host) == null) return relief(host);
-        }
+        } else if (tail.buf.len != 0 or s.sealed != null) waits.checkBuffers(s);
         // An unmarked session can contribute output to a new sample,
         // but cannot affect expiry. Never dirty its shell at expiry.
         if (s.room.wait.isIdle()) {
             if (starting and sample) waits.sampleOutput(s);
-            continue;
-        }
-        if (!s.canServeInput()) {
-            waits.stopWait(s);
             continue;
         }
         due = due or s.room.wait.isDue();
@@ -227,7 +230,7 @@ fn relief(host: *Host) i64 {
 
 fn clearObservations(host: *Host) void {
     var all = host.sessions.valueIterator();
-    var sessions = all.marked(host.memory_state.observed);
+    var sessions = all.marked(host.memory_state.observed());
     while (sessions.next()) |session| waits.stopWait(session.*);
     host.memory_state.wait = .idle;
 }
@@ -285,7 +288,7 @@ pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
 fn stillDue(host: *const Host) bool {
     var ranges = host.sessions.valueRanges(host.memory_state.turn -| 1);
     for (&ranges) |*sessions| {
-        var marked = sessions.marked(host.memory_state.observed);
+        var marked = sessions.marked(host.memory_state.observed());
         while (marked.next()) |entry| {
             const session = entry.*;
             if (session.room.wait.isDue() and session.canServeInput()) return true;
@@ -323,7 +326,7 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
         while (sessions.next()) |session| selection.consider(session.*);
     }
     var all = host.sessions.valueIterator();
-    var marked = all.marked(state.observed);
+    var marked = all.marked(state.observed());
     while (marked.next()) |session| {
         const s = session.*;
         const expired = waits.restart(s);
@@ -376,7 +379,7 @@ fn offerHeld(host: *Host) bool {
     var ranges = host.sessions.valueRanges(host.memory_state.turn);
     for (&ranges) |*sessions| {
         if (remaining == 0) break;
-        var marked = sessions.marked(host.memory_state.retries);
+        var marked = sessions.marked(host.memory_state.retries());
         while (remaining != 0) : (remaining -= 1) {
             const session = (marked.next() orelse break).*;
             std.debug.assert(session.room.held());

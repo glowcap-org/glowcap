@@ -118,6 +118,12 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         try rig.server.feedBytes(session, rig.stream.items[cut..]);
         try rig.settle();
         try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+        // This session no longer waits, but the next clock reading
+        // still owes its newly idle tail a visit.
+        const slot = glowcap.foundation.handle_table.index(session.peer_handle);
+        try std.testing.expect(session.room.wait.isIdle());
+        try std.testing.expect(rig.server.memory_state.observed().isSet(slot));
+        try std.testing.expectEqual(0, rig.server.memoryStanding().sessions_held);
         const idle = session.feed_tail.buf.len;
         try std.testing.expect(idle > 0 and !session.feed_tail.isActive());
 
@@ -133,6 +139,7 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         try std.testing.expectEqual(now, rig.server.memory_state.recovery.clear_since);
         try std.testing.expectEqual(before - idle, limit.allocated());
         try std.testing.expect(!limit.refusesNew() and session.room.wait.isIdle());
+        try std.testing.expect(!rig.server.memory_state.observed().isSet(slot));
         try std.testing.expect(session.sessionOpen());
     }
     try std.testing.expectEqual(0, limit.allocated());

@@ -41,7 +41,7 @@ fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.Pee
         session.bufferMade(.write_buffer);
     }
     try std.testing.expectEqual(0, server.memoryStanding().sessions_held);
-    try std.testing.expectEqual(0, server.memory_state.observed.count());
+    try std.testing.expectEqual(0, server.memory_state.observed().count());
     return order[0..offered];
 }
 
@@ -61,7 +61,7 @@ test "releasing the waiter retires a refused allocation before the next clock re
         try std.testing.expect(limit.refusesNew());
         try host.releaseSession(waiter);
         try std.testing.expect(!limit.refusesNew());
-        try std.testing.expectEqual(0, host.memory_state.observed.count());
+        try std.testing.expectEqual(0, host.memory_state.observed().count());
         _ = try harness.publishAndOpenAccepted(&host, "tcp", addresses[0], &.{});
     }
 }
@@ -106,8 +106,8 @@ test "sessions that wait for memory are offered room in turn" {
     const removed = in_order[0].peer_handle;
     try server.releaseSession(in_order[0]);
     try std.testing.expectEqual(0, server.memory_state.held);
-    try std.testing.expectEqual(0, server.memory_state.retries.count());
-    try std.testing.expect(!server.memory_state.observed.isSet(glowcap.foundation.handle_table.index(removed)));
+    try std.testing.expectEqual(0, server.memory_state.retries().count());
+    try std.testing.expect(!server.memory_state.observed().isSet(glowcap.foundation.handle_table.index(removed)));
     try server.setMemoryLimits(fixture.roomy);
     const replacement = try harness.publishAndOpenAccepted(&server, "tcp", addresses[0], &.{});
     const index = glowcap.foundation.handle_table.index;

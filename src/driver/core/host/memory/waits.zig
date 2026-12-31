@@ -147,7 +147,16 @@ pub inline fn markRefused(session: *HostSession, cause: Wait.Cause) void {
 }
 
 fn observe(session: *HostSession) void {
-    session.host.memory_state.observed.set(foundation.handle_table.index(session.peer_handle));
+    var observed = session.host.memory_state.observed();
+    observed.set(foundation.handle_table.index(session.peer_handle));
+}
+
+/// A read during a wait can leave spare storage after its own retry
+/// clears. Keep the same slot under observation until the wait ends.
+pub fn checkBuffers(session: *HostSession) void {
+    if (session.wire.check_buffers) return;
+    session.wire.check_buffers = true;
+    observe(session);
 }
 
 pub fn forgetSession(session: *HostSession) void {
@@ -156,32 +165,35 @@ pub fn forgetSession(session: *HostSession) void {
     // retiring its marks and before the release pump can record a new one.
     if (!session.room.wait.isIdle()) memory.forgetUnmet();
     if (session.room.held()) dropRetry(session);
-    session.undrained_bytes = 0;
-    retire(session, .{});
+    finishSample(session, .{});
 }
 
 fn hold(session: *HostSession) void {
     if (session.room.held()) return;
     observe(session);
     const state = &session.host.memory_state;
-    state.retries.set(foundation.handle_table.index(session.peer_handle));
+    var retries = state.retries();
+    retries.set(foundation.handle_table.index(session.peer_handle));
     state.held += 1;
 }
 
 /// Remove an enrolled retry from the Host's clock.
 fn dropRetry(session: *HostSession) void {
     const state = &session.host.memory_state;
-    state.retries.unset(foundation.handle_table.index(session.peer_handle));
+    var retries = state.retries();
+    retries.unset(foundation.handle_table.index(session.peer_handle));
     state.held -= 1;
     if (state.held == 0) state.offer = .untimed;
 }
 
-/// A timer mark or sampled output can still need the observation
+/// A timer, sampled output or a spare buffer can need the observation
 /// after a flush. Forget it when the last reason goes away.
 fn retire(session: *HostSession, remaining: Room) void {
     session.room = remaining;
-    if (!remaining.waiting() and session.undrained_bytes == 0)
-        session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+    if (!remaining.waiting() and session.undrained_bytes == 0 and !session.wire.check_buffers) {
+        var observed = session.host.memory_state.observed();
+        observed.unset(foundation.handle_table.index(session.peer_handle));
+    }
 }
 
 /// One flush offers both directions. Only making the buffer or reading
@@ -226,7 +238,7 @@ pub fn holdForRoom(session: *HostSession) void {
 }
 
 pub fn stopWait(session: *HostSession) void {
-    finishSample(session, session.room.wait.after(.stopped));
+    finishSample(session, .{ .input = session.room.input, .output = session.room.output, .wait = session.room.wait.after(.stopped) });
 }
 
 /// Finish the expired causes and keep any that began during this
@@ -240,13 +252,14 @@ pub fn restart(session: *HostSession) bool {
     // Restart only clears expired marks. A change means at least one
     // expired, even if a later refusal is still waiting.
     const remaining = wait.after(.restarted);
-    finishSample(session, remaining);
+    finishSample(session, .{ .input = session.room.input, .output = session.room.output, .wait = remaining });
     return wait != remaining;
 }
 
-fn finishSample(session: *HostSession, remaining: Wait) void {
+fn finishSample(session: *HostSession, remaining: Room) void {
+    session.wire.check_buffers = false;
     session.undrained_bytes = 0;
-    retire(session, .{ .input = session.room.input, .output = session.room.output, .wait = remaining });
+    retire(session, remaining);
 }
 
 /// Only the prefix present at the start of the wait counts. The queue
@@ -261,7 +274,7 @@ pub fn discardSample(session: *HostSession) void {
     outputTaken(session, session.undrained_bytes);
 }
 
-pub fn sampleOutput(session: *HostSession) void {
+pub inline fn sampleOutput(session: *HostSession) void {
     const bytes = holdings.queuedOutput(session);
     if (bytes == session.undrained_bytes) return;
     if (bytes == 0) return discardSample(session);

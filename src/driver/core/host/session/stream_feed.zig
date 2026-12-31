@@ -17,6 +17,7 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const host_pump = @import("../pump.zig");
 const frames = @import("../memory/frames.zig");
+const waits = @import("../memory/waits.zig");
 const memory_limits = @import("../memory/limits.zig");
 
 const Host = host_mod.Host;
@@ -103,6 +104,9 @@ fn driveCommitted(session: *HostSession) !void {
 pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8, was_open: bool) !void {
     const tail = &session.feed_tail;
     if (frames.frontStaysHeld(session)) return error.OutOfMemory;
+    defer if (tail.buf.len != 0 and !tail.isActive() and session.host.memory_state.wait == .measuring) {
+        waits.checkBuffers(session);
+    };
     if (!tail.isActive()) return feedBorrowed(gpa, session, bytes, was_open, false, tail.buf.len);
     const peer = session.served.port.peer;
     const mark = tail.len;
