@@ -11,6 +11,7 @@ mod mcp;
 pub(crate) use mcp::{CALL_WAIT_LIMIT, TIMEOUT_SECONDS as MCP_TIMEOUT_SECONDS};
 mod own;
 mod prepare;
+pub mod sessions;
 mod skipped;
 mod step;
 

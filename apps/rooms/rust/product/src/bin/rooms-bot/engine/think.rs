@@ -20,7 +20,7 @@ mod start_tests;
 use super::{Backoff, Env, Step, failure_part, feed, report_failure, stopping, waited};
 use crate::words::SAVE_RETRIED_WITHOUT_RUNNING;
 use crate::{
-	act, actions, config, context,
+	act, config, context,
 	error::Error,
 	fault::{self, Fail},
 	harness::{FailureKind, Turn},
@@ -326,7 +326,7 @@ fn close_budget<R: Rooms>(env: &Env<'_, R>, id: TurnId) {
 		Some(Phase::Running { asked, .. }) => asked.conversation.clone(),
 		_ => return,
 	};
-	if let Err(error) = actions::close(env.store.root(), &conversation) {
+	if let Err(error) = act::action_limit::close(env.store.root(), &conversation) {
 		// tolerant: the reply must still go out. A verb that slips through an
 		// open budget leaves a claim the loop removes and settles from the
 		// operation alone, and the loop's keep or release and the verb's are
@@ -460,7 +460,7 @@ fn run_of<R: Rooms>(env: &Env<'_, R>, tag: &str, finish: Finish, cut_short: bool
 			))
 		}
 		Finish::SessionNotSaved(detail) => {
-			let file = crate::harness_sessions::SHARED_FILE;
+			let file = crate::harness::sessions::SHARED_FILE;
 			env.store.log(&format!("{tag}: could not keep {file}: {detail}"));
 			Run::GiveUp(Cause::decided(
 				None,

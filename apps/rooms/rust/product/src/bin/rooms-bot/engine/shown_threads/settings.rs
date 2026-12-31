@@ -3,7 +3,7 @@
 use super::{Env, HOSTING_DEADLINE, One, Rooms, Route, SET, Shown, Watch, turn_link, within};
 use crate::{
 	engine::reopen::{self, park},
-	harness_sessions::SHARED_STEM,
+	harness::sessions::SHARED_STEM,
 	rooms::Called,
 	runner::thread::{Threads, Unset, vacated},
 };

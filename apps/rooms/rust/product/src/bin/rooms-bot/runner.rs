@@ -17,8 +17,8 @@ pub mod thread;
 use super::{
 	error::Error,
 	group::{self, Group, child_signals},
+	harness::sessions::SHARED_STEM,
 	harness::{Asking, FailureKind, Invocation, Prepare, Thread},
-	harness_sessions::SHARED_STEM,
 	reply::MAX_PARTS,
 	rooms::ConversationId,
 	store::Log,

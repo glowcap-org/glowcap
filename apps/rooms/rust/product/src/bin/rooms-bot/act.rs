@@ -12,23 +12,22 @@
 //! `say`, `send`, and a new `command` each take one place in the turn's
 //! action budget first, whatever conversation they post to and whether a
 //! `--dm` opens one, so one turn acts at most
-//! [`MAX_ACTIONS_PER_TURN`](super::actions::MAX_ACTIONS_PER_TURN) times
+//! [`MAX_ACTIONS_PER_TURN`](action_limit::MAX_ACTIONS_PER_TURN) times
 //! however its agent is prompted.
+pub mod action_limit;
 mod background;
-mod budget;
 mod direct;
 mod failure;
 mod reminders;
+mod time_budget;
 mod tools;
-pub use budget::{Budget, CLAUDE_BASH_DEFAULT_MS, Curtail, Curtailed, Step, VERB_BUDGET_MS, curtailing};
+pub use time_budget::{Budget, CLAUDE_BASH_DEFAULT_MS, Curtail, Curtailed, Step, VERB_BUDGET_MS, curtailing};
 pub use tools::{call_tool, catalog};
 pub mod turn_file;
 mod verbs;
 
 use super::{
-	actions,
 	error::{Declined, Error},
-	fault,
 	ledger::{Ledger, TurnId},
 	link::Link,
 	request::Request,
@@ -262,7 +261,7 @@ impl Turn {
 	/// The turn the bot named in this process's environment and turn file. Both
 	/// are trusted: the agent runs with the bot's own rights, so a forged turn
 	/// id can only mis-own a claim or note the agent itself writes. An action
-	/// takes a place only in the budget its turn opened (`actions::spend`),
+	/// takes a place only in the budget its turn opened (`action_limit::spend`),
 	/// and [`Turn::require_running`] checks the turn against the ledger before an open's
 	/// note is written. A shared agent supplies the token of the turn that
 	/// launched its command, since its next turn may have a different audience.
@@ -402,7 +401,7 @@ impl Turn {
 		if !self.accepts_actions(&root)? {
 			return Err(Error::Declined(Declined::NoTurn));
 		}
-		actions::spend(&root, &ConversationId::new(self.conversation.as_str()), self.id)
+		action_limit::spend(&root, &ConversationId::new(self.conversation.as_str()), self.id)
 	}
 }
 

@@ -5,7 +5,7 @@
 //! the conversation heard from longest ago that has no open turn is let go:
 //! its files are removed first, then its sessions, then its place here, so a
 //! crash partway lets it go again on the next batch.
-use super::{error::Error, harness_sessions::HarnessSessions, rooms::ConversationId, store::Store};
+use super::{error::Error, harness::sessions::HarnessSessions, rooms::ConversationId, store::Store};
 use std::collections::{BTreeMap, BTreeSet};
 
 const FILE: &str = "conversations.json";

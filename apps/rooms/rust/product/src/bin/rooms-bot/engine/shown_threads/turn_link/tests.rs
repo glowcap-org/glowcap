@@ -193,7 +193,7 @@ async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
 		show(&env, ready(&env, 0, 0).pop().unwrap()).await;
 	}
 	// A shared worker can be busy without reserving every conversation.
-	let _opening = crate::runner::thread::Threads::opening(&env.threads, crate::harness_sessions::SHARED_STEM);
+	let _opening = crate::runner::thread::Threads::opening(&env.threads, crate::harness::sessions::SHARED_STEM);
 	let handle = shown.held.borrow()[0].handle;
 	let request = crate::rooms::Called {
 		handle,

@@ -9,7 +9,7 @@ use crate::{
 	config::Config,
 	conversations::Conversations,
 	harness::Own,
-	harness_sessions::{Dropped, HarnessSessions},
+	harness::sessions::{Dropped, HarnessSessions},
 	ledger::{Ledger, TurnId},
 	rooms::{Rooms, RoomsError, RoomsErrorKind},
 	status::{Access, Activity, Facts},

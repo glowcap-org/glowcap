@@ -12,7 +12,7 @@
 //! an earlier turn left running never spends a later turn's budget. Each
 //! place taken is a file named by its number, made with an exclusive create,
 //! so verbs running at once never take one place twice.
-use super::{
+use crate::{
 	error::{Declined, Error},
 	ledger::TurnId,
 	rooms::ConversationId,

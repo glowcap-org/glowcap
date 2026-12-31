@@ -44,7 +44,7 @@ impl Reopened {
 			Self::Gone => fallback,
 			Self::SharedSessionLost => SHARED_SESSION_LOST,
 			Self::SharedSessionNotSaved(error) => {
-				let file = crate::harness_sessions::SHARED_FILE;
+				let file = crate::harness::sessions::SHARED_FILE;
 				env.store.log(&format!("could not keep {file}: {error}"));
 				SHARED_SESSION_NOT_SAVED
 			}
@@ -238,7 +238,7 @@ async fn a_failed_shared_save_withholds_the_provider_receipt_and_names_the_failu
 	use crate::{
 		config::SessionScope,
 		engine::fixture,
-		harness_sessions::SHARED_FILE,
+		harness::sessions::SHARED_FILE,
 		rooms::{ConversationId, Kind},
 	};
 	let mut parts = fixture::parts("setup-shared-save-failure");

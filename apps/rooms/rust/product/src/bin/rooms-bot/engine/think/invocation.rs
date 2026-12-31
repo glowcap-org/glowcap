@@ -571,7 +571,7 @@ pub(super) async fn attempt<R: Rooms>(
 		deadline,
 	};
 	let stored = if !scheduled {
-		actions::open(env.store.root(), conversation, id)?;
+		act::action_limit::open(env.store.root(), conversation, id)?;
 		let sessions = env.harness_sessions.borrow();
 		let held = env.ledger.borrow();
 		let current = held.scope(id);

@@ -8,8 +8,8 @@ use crate::{
 	config::Config,
 	conversations::Conversations,
 	engine::{Publishing, env::Core},
+	harness::sessions::HarnessSessions,
 	harness::{Exchanged, Extensions, Invocation, Own, Permission, Signal, Skipped, Thread},
-	harness_sessions::HarnessSessions,
 	ledger::{Asked, Ledger},
 	rooms::{
 		ActionSettled, Attachment, Base, Batch, Called, ConversationId, Cursor, Echo, Handback, Handle, Holder, Hosted,

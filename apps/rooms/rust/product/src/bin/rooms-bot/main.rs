@@ -3,7 +3,6 @@
 //! that addresses the bot, and posts the harness's final message as the reply.
 //! Zig owns argv and help. This private binary receives the parsed request.
 mod act;
-mod actions;
 mod adapter;
 mod background;
 mod checkpoints;
@@ -18,7 +17,6 @@ mod fault;
 mod gate;
 mod group;
 mod harness;
-mod harness_sessions;
 mod home;
 mod identity;
 mod inbox;

@@ -259,7 +259,7 @@ fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
 	}
 	settle(Finish::TimedOut, Some("different"), None);
 	let reread = || {
-		crate::harness_sessions::HarnessSessions::load(env.store)
+		crate::harness::sessions::HarnessSessions::load(env.store)
 			.unwrap()
 			.load_shared(env.store, None)
 			.unwrap()
@@ -273,7 +273,7 @@ fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn the_shared_session_reset_waits_for_a_writable_state_path() {
-	use crate::harness_sessions::{HarnessSessions, SHARED_FILE};
+	use crate::harness::sessions::{HarnessSessions, SHARED_FILE};
 	use std::fs;
 
 	let mut parts = crate::engine::fixture::parts("bot-shared-reset-write-failure");

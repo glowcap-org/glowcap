@@ -4,8 +4,8 @@ use super::*;
 use crate::{
 	config::{Config, DEFAULT_CONVERSATION_LIMIT, DEFAULT_DEADLINE_SECS},
 	conversations::Conversations,
+	harness::sessions::HarnessSessions,
 	harness::{self, Own, Permission},
-	harness_sessions::HarnessSessions,
 	rooms::files::Files,
 	status::Facts,
 };

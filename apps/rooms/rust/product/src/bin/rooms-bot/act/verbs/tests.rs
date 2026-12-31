@@ -59,7 +59,7 @@ fn a_relative_path_resolves_in_the_directory_its_route_names() {
 fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 	use super::super::{
 		Budget, Turn,
-		budget::{SEND_RESERVE_MS, SETTLE_TAIL_MS},
+		time_budget::{SEND_RESERVE_MS, SETTLE_TAIL_MS},
 	};
 	use std::time::{Duration, SystemTime};
 	let turn_ending = |left_ms: u64| Turn {
@@ -104,7 +104,8 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 	use super::super::Budget;
 	use crate::{
-		actions, checkpoints,
+		act::action_limit,
+		checkpoints,
 		classify::{Seq, Trigger},
 		ledger::{Asked, Ledger},
 		rooms::{Cursor, Kind},
@@ -137,7 +138,7 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		)
 		.unwrap();
 	ledger.start_run(&store, id, 0).unwrap();
-	actions::open(store.root(), &conversation, id).unwrap();
+	action_limit::open(store.root(), &conversation, id).unwrap();
 	let turn = Turn {
 		bot: store.root().into(),
 		conversation: conversation.to_string(),
@@ -179,7 +180,7 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 	called_off(turn.require_running());
 	assert_eq!(std::fs::read(checkpoint).unwrap(), saved);
 	assert!(
-		actions::spend(store.root(), &conversation, id).is_ok(),
+		action_limit::spend(store.root(), &conversation, id).is_ok(),
 		"the old budget is still open"
 	);
 }
@@ -227,7 +228,7 @@ async fn a_curtailed_budget_stops_every_step_before_the_look() {
 
 #[tokio::test(start_paused = true)]
 async fn a_curtailed_look_still_answers_and_a_stuck_one_ends_within_the_settle_tail() {
-	use super::super::{Step, budget::SETTLE_TAIL_MS};
+	use super::super::{Step, time_budget::SETTLE_TAIL_MS};
 	use std::time::Duration;
 	use tokio::time::{Instant, sleep};
 	let (curtail, budget) = curtailable();
@@ -255,7 +256,7 @@ async fn a_curtailed_look_still_answers_and_a_stuck_one_ends_within_the_settle_t
 
 #[test]
 fn a_look_ends_at_the_budget_or_the_settle_tail_after_a_curtail_whichever_is_first() {
-	use super::super::budget::{SETTLE_TAIL_MS, look_end};
+	use super::super::time_budget::{SETTLE_TAIL_MS, look_end};
 	use std::time::Duration;
 	use tokio::time::Instant;
 	let now = Instant::now();

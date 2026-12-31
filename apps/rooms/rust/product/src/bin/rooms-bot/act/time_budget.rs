@@ -1,7 +1,7 @@
 //! The time a verb may spend: one [`Budget`] from its own start, the steps
 //! that draw from it, and the [`Curtail`] a client uses to stop a tool call's
 //! wait early.
-use super::fault;
+use crate::fault;
 use std::{future::Future, time::Duration};
 use tokio::{
 	sync::watch,
