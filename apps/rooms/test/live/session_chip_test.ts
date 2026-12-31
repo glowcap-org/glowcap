@@ -424,7 +424,7 @@ Deno.test("a card's row and a chip keep how it stands whole, and the name gives 
 });
 
 Deno.test("the sessions stand in the field's row beside its send, outside its form in React, and not in the header", () => {
-	const composer = source("panes/Composer.tsx");
+	const composer = source("chat/composer/Composer.tsx");
 	const form = composer.indexOf("<form");
 	const slot = composer.indexOf('<div className="composer-sessions" ref={setSessions} />');
 	const send = composer.indexOf('id={id("sendBtn")}');
@@ -433,7 +433,7 @@ Deno.test("the sessions stand in the field's row beside its send, outside its fo
 	assert(form < slot && slot < send && send < end, "the slot stands in the form's row, before the send");
 	assert(end < beside, "what stands beside the send renders after the form and portals into its row");
 	assert(
-		source("panes/Stream.tsx").includes("beside={<ConversationSessions conv={conv} mobile={mobile} />}") &&
+		source("chat/Conversation.tsx").includes("beside={<ConversationSessions conv={conv} mobile={mobile} />}") &&
 			!composer.includes("ConversationSessions"),
 		"the main chat stands its chips beside the send, and the composer knows nothing of them",
 	);

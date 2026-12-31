@@ -13,7 +13,7 @@ import {
 	lineCapSaid,
 } from "../web/ui/content/text.ts";
 import { tooLong } from "../lib/text/directory.ts";
-import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
+import { peeringSourcesOf } from "../web/ui/operations/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/session/lines/submission.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { lineCost, MAX_LINE } from "../lib/limits.ts";

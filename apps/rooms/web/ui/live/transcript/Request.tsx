@@ -38,7 +38,7 @@ import {
 } from "../../../../lib/live/transcript.ts";
 import { Button } from "../../controls/Button.tsx";
 import { Input } from "../../controls/Input.tsx";
-import { RichText } from "../../panes/RichText.tsx";
+import { RichText } from "../../message/RichText.tsx";
 import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";

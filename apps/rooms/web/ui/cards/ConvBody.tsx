@@ -31,7 +31,7 @@ import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
 import { bridgedOrigin, roomPublication } from "../state/rooms/dirs.ts";
 import type { ConversationPane } from "../state/view/layers.ts";
 import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
-import { onOperations } from "../ops/address.ts";
+import { onOperations } from "../state/operations/address.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	leaveDmAsk,

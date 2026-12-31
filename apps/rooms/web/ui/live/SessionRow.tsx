@@ -1,12 +1,12 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
-import { Suspense, useContext, useLayoutEffect, useState } from "react";
+import { Suspense, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { Conv } from "../state/chat/conversation.ts";
 import { useRoomsState } from "../state/use_state.ts";
-import { ConversationColumnContext } from "../panes/conversation_column.ts";
+import { type StandingSession, usePublishSessions } from "./published_sessions.tsx";
 import type { State } from "../state/store.ts";
 import { roomNameOf } from "./place.ts";
 
@@ -42,14 +42,6 @@ export function newestTurns(state: Readonly<State>, convKey: string): string {
 	return read;
 }
 
-export interface StandingSession {
-	word: string | null;
-	author: string;
-	nick: string;
-	kind: string;
-	link: string;
-}
-
 export function SessionRow(
 	{ conv, mobile, standing }: {
 		conv: Conv;
@@ -59,12 +51,7 @@ export function SessionRow(
 ) {
 	const rows = useRoomsState((state) => standing != null ? "" : newestTurns(state, conv.key));
 	const available = standing == null ? rows !== "" : standing.length > 0;
-	const publish = useContext(ConversationColumnContext)?.publishSessions;
-	useLayoutEffect(() => {
-		if (standing == null || publish == null) return;
-		publish({ conversation: conv.key, rows: standing });
-		return () => publish(null);
-	}, [conv.key, publish, standing]);
+	usePublishSessions(conv.key, standing);
 	const [loaded, setLoaded] = useState<string | null>(null);
 	useLayoutEffect(() => {
 		setLoaded((last) => available || last === conv.key ? conv.key : null);

@@ -1,12 +1,12 @@
 // The opened view's record answers a change the way the conversation's log
-// does (`panes/log_travel.tsx`): what a change moved travels to its new place,
+// does (`message/log_travel.tsx`): what a change moved travels to its new place,
 // and a new row is let out as the rows before it pass. A card short of its
 // full height grows instead. Then the part under the record, its status or
 // its field, travels down with the card's edge and lets out the record's new
 // end on the way, so the foot of the card is never seen to jump.
 import { Component, type RefObject } from "react";
 import { move, pace, still, type Timing } from "../behavior/motion.ts";
-import { type LogStanding, planned, stand } from "../panes/log_travel.tsx";
+import { type LogStanding, planned, stand } from "../message/log_travel.tsx";
 
 /** Where the record and its card stood before a change: the rows the record
  * draws, the parts of the card, how far below the record's top its foot

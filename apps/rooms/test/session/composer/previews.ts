@@ -5,7 +5,7 @@
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, state, tick } from "./fixture.ts";
 const { createAppActs } = await import("../../../web/ui/app/create_app_acts.ts");
-const { draftPreviewRequests } = await import("../../../web/ui/composer/previews.ts");
+const { draftPreviewRequests } = await import("../../../web/ui/chat/composer/previews.ts");
 const { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } = await import("../../../lib/application_data.ts");
 
 const SERVICE = "http://rooms.example/";

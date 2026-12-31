@@ -8,7 +8,7 @@ import { fakeHandle } from "./support/attached_link.ts";
 import type { RoomsSession } from "../web/ui/session/session.ts";
 import { type SessionActs, SessionActsProvider } from "../web/ui/session/acts.ts";
 import type { PeeringState } from "../web/ui/state/operations/capabilities.ts";
-import { PeeringPane } from "../web/ui/ops/Peering.tsx";
+import { PeeringPane } from "../web/ui/operations/Peering.tsx";
 import { peeringFailed, peeringRevokeAsk } from "../lib/text/peering.ts";
 
 Deno.test("a listing that failed says so and its Revoke asks nothing first", () => {

@@ -79,7 +79,7 @@ Deno.test("attached image lines and refiles start their bounded automatic fetch"
 Deno.test("a picture still drawing names its button by the wait, with no status inside it", async () => {
 	const { createElement } = await import("react");
 	const { renderToStaticMarkup } = await import("react-dom/server");
-	const { AttachedMedia } = await import("../../web/ui/message/attach.tsx");
+	const { AttachedMedia } = await import("../../web/ui/message/LineFiles.tsx");
 	const { fileLoading } = await import("../../lib/text/page.ts");
 	const file = { id: 1, name: "cat.png", mime: "image/png", size: 10, url: "blob:cat", preview: "pending" as const };
 	const viewer = { id: "view", open() {} };

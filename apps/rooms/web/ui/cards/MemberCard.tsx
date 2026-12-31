@@ -32,7 +32,7 @@ import { useLast, useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
-import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
+import { INTRODUCTION_GROUP } from "../behavior/change_groups.ts";
 
 /** The member card's body, which loads inside its open dialog. */
 const loadMemberBody = kept(() => import("./MemberBody.tsx"));

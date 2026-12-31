@@ -7,7 +7,7 @@ import { prefetch } from "../../behavior/lazy.ts";
 import { noteBootPhase } from "../../browser/opening_note.ts";
 import type { AppActs } from "../../state/app_acts.ts";
 import type { SessionActs } from "../../session/acts.ts";
-import { loadOpsPage } from "../../ops/loads.ts";
+import { loadOpsPage } from "../../operations/loads.ts";
 import type { RoomsTab } from "../../session/tab.ts";
 import { dmFrom } from "../../server/dm_transport.ts";
 import { openServedDirectory, showServedDirectory, startLocalRooms } from "../../session/served_directory.ts";

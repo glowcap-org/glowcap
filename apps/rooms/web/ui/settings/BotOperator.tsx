@@ -43,7 +43,7 @@ import { ReadRefused } from "../controls/ReadRefused.tsx";
 import { Said } from "../controls/Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/bots.ts";
 import { useSession } from "../session/context.tsx";
-import { BOT_LINK_GROUP } from "./change_groups.ts";
+import { BOT_LINK_GROUP } from "../behavior/change_groups.ts";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
 // most visits to Settings never load. Until its link and that chunk are here,

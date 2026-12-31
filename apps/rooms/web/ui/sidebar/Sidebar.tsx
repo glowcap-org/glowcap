@@ -51,14 +51,14 @@ import { askedNothing, type FilterAnswers, rowShows } from "../controls/list_fil
 import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from "./filter.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { Wordmark } from "../controls/icons.tsx";
-import { SettingsButton } from "../settings/SettingsButton.tsx";
+import { SettingsButton } from "../controls/SettingsButton.tsx";
 import { MAX_ROOM } from "../rust/limits.ts";
 import { Foot } from "./Foot.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
 import { useRoomsState, useRoomsStore, useSessionPermission } from "../state/use_state.ts";
 import { landsHere } from "../rooms/lands_here.ts";
-import { standsIn } from "../ops/address.ts";
+import { standsIn } from "../state/operations/address.ts";
 import { pagePath } from "../browser/base_path.ts";
 import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../state/all.ts";
 

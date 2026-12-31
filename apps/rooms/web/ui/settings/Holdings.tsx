@@ -16,7 +16,7 @@ import { useAsyncAction } from "../behavior/async_action.ts";
 import { useRoomsState } from "../state/use_state.ts";
 import { useLayerOpen } from "../behavior/use_layer.ts";
 import type { RoomConv } from "../state/chat/conversation.ts";
-import { onOperations } from "../ops/address.ts";
+import { onOperations } from "../state/operations/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
 import { BotOperator } from "./BotOperator.tsx";

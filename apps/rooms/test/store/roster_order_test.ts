@@ -8,7 +8,7 @@ import "../support/browser_application.ts";
 import { assert, assertEquals } from "../assert.ts";
 import type { RoomMemberState } from "../../lib/room/presence.ts";
 
-const { rosterOf } = await import("../../web/ui/panes/Members.tsx");
+const { rosterOf } = await import("../../web/ui/chat/Members.tsx");
 
 function roster(names: readonly string[], offline: readonly string[] = []): Map<string, RoomMemberState> {
 	const members = new Map<string, RoomMemberState>();

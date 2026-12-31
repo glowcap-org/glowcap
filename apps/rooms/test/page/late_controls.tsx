@@ -27,21 +27,21 @@ import {
 	operatorRevokeAsk,
 	referencesRetiring,
 } from "../../lib/text/operator.ts";
-import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
-import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
-import { Deployment } from "../../web/ui/ops/Deployment.tsx";
+import { useOperatorActs } from "../../web/ui/operations/operator_acts.tsx";
+import { OperatorActivityProvider } from "../../web/ui/operations/operator_activity.tsx";
+import { Deployment } from "../../web/ui/operations/Deployment.tsx";
 import type { RoomsOperatorState } from "../../web/ui/state/operations/capabilities.ts";
-import { OperatorSweep } from "../../web/ui/ops/OperatorSweep.tsx";
-import { OperatorSearch } from "../../web/ui/ops/OperatorSearch.tsx";
+import { OperatorSweep } from "../../web/ui/operations/OperatorSweep.tsx";
+import { OperatorSearch } from "../../web/ui/operations/OperatorSearch.tsx";
 import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
-import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
+import { PeeringPane } from "../../web/ui/operations/Peering.tsx";
 import type { AccessControls } from "../../web/ui/session/access/access.ts";
 import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/access/access_powers.ts";
 import { SessionProvider } from "../../web/ui/session/context.tsx";
 import type { DescribedControl } from "../../web/ui/session/access/held_control.ts";
 import type { RoomsSession } from "../../web/ui/session/session.ts";
 import type { EndingListener } from "../../web/ui/session/changes/effects.ts";
-import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
+import { SessionRecoveryModal } from "../../web/ui/settings/recovery/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionDataModal } from "../../web/ui/settings/SessionData.tsx";

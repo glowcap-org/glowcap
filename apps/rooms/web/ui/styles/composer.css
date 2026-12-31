@@ -54,7 +54,7 @@
 	height: var(--composer-status-h);
 	/* A row, read left to right: what is standing, then what is passing. Side by
 	   side there is nothing to referee, and the reader keeps both
-	   (composer/status.tsx).
+	   (chat/composer/status.tsx).
 	   The row's own height is what the composer reserves, so laying its contents
 	   out in flow still never moves the field. */
 	display: flex;
@@ -127,7 +127,7 @@
    field never moves when a line comes or goes.
    Whether these two have earned the row is a question about the caret, and so
    it is answered here. Which of the standing lines is in the row is `standing`
-   in composer/status.tsx. */
+   in chat/composer/status.tsx. */
 .composer:has(:focus-within):has(textarea:placeholder-shown) .hint,
 .composer .hint:has(.hint-link:focus-visible),
 .composer:has(form:focus-within) .hint.room-cap,

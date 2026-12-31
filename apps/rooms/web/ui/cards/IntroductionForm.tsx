@@ -18,7 +18,7 @@ import { useFormSave } from "../behavior/form_save.ts";
 import { Input } from "../controls/Input.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Select } from "../controls/Select.tsx";
-import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
+import { INTRODUCTION_GROUP } from "../behavior/change_groups.ts";
 
 export function IntroductionForm({ room, profile, onWriting, onSave, onDone }: {
 	room: string;

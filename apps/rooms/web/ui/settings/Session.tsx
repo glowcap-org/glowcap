@@ -22,7 +22,7 @@ import { HistorySettings } from "./History.tsx";
 import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
-import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
+import { SessionRecoveryModal } from "./recovery/SessionRecovery.tsx";
 import { useSession, useSessionManagement } from "../session/context.tsx";
 import { useProgress } from "../behavior/presentation.ts";
 import { useOpenChanges } from "../session/changes/open_changes.ts";

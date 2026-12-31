@@ -16,7 +16,7 @@ import { CrashCard, ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useRoomsStore } from "../state/use_state.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import type { Opened, Wanted } from "../session/following.ts";
-import { useRequestReload } from "../settings/request_reload.ts";
+import { useRequestReload } from "../behavior/request_reload.ts";
 import { useFollowedFrame } from "./followed_frame.ts";
 import type { Frame } from "./frame.ts";
 import { type LiveLineKind, type LiveUnder, UNDRAWN } from "./kind.ts";

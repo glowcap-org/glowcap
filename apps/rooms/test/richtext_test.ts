@@ -15,7 +15,7 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { RichText } from "../web/ui/panes/RichText.tsx";
+import { RichText } from "../web/ui/message/RichText.tsx";
 import { assertEquals } from "./assert.ts";
 import { lineMentions, readRichText } from "../web/ui/content/markdown.ts";
 import { MAX_SCROLLBACK } from "../web/ui/rust/limits.ts";

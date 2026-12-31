@@ -1,19 +1,18 @@
 // A fast turn can close before its conversation's session publishes. The
 // standing session can open from that turn only if it lists the original line.
-import { useContext, useMemo, useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY, roomSeat } from "../../state/chat/conversation.ts";
 import { noSubscription, useRoomsState } from "../../state/use_state.ts";
-import { ConversationColumnContext, type ConversationPublications } from "../../panes/conversation_column.ts";
 import { useFollowed, useSessionOrNull } from "../../session/context.tsx";
 import { conversationById } from "../../session/conversation_lookup.ts";
 import type { Wanted } from "../../session/following.ts";
 import type { RoomsSession } from "../../session/session.ts";
 import { LiveChip } from "../LiveChip.tsx";
 import { type LivePlace, LivePlaceProvider, turnLink, useLivePlace } from "../place.ts";
-import type { StandingSession } from "../SessionRow.tsx";
+import { type PublishedSessions, type StandingSession, usePublishedSessions } from "../published_sessions.tsx";
 import { ThreadChip } from "../thread/ThreadParts.tsx";
 
 type LocatedLine = LivePlace & { conv: string; line: string };
@@ -66,7 +65,7 @@ export function publishedSelectionAt(
 }
 
 export function publishedSession(
-	publications: ConversationPublications | null | undefined,
+	publications: PublishedSessions | null | undefined,
 	place: LivePlace | null,
 	turn: Wanted | null | undefined,
 ) {
@@ -95,7 +94,7 @@ type OpenPublication = (selected: PublishedSelection, opener: HTMLElement) => vo
 
 export default function PublishedWithin({ turn, onOpen }: { turn: Wanted; onOpen: OpenPublication }) {
 	const place = useLivePlace();
-	const publications = useContext(ConversationColumnContext)?.publications;
+	const publications = usePublishedSessions();
 	const publication = publishedSession(publications, place, turn);
 	if (place?.line == null || place.conv == null || publication == null) return null;
 	return (

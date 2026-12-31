@@ -92,7 +92,7 @@ import {
 import { Said } from "../controls/Said.tsx";
 import { suggestedNickname } from "../rust/application.ts";
 import { useUnsavedForm } from "../behavior/commitment.tsx";
-import { JOIN_FORM } from "../settings/change_groups.ts";
+import { JOIN_FORM } from "../behavior/change_groups.ts";
 import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
 import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../state/joining/reaching.ts";
 

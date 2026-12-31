@@ -2,8 +2,8 @@
 import { bindNetwork, bindTabVisibility } from "./tab_facts.ts";
 import { refusePageScaling } from "../../behavior/gestures.ts";
 import type { PageBuild } from "../../browser/served_build.ts";
-import { refuseStrayFiles } from "../../composer/files.ts";
-import { bindGroundToConnections } from "../../mycelium/link.ts";
+import { refuseStrayFiles } from "../../chat/composer/files.ts";
+import { bindGroundToConnections } from "../ground_link.ts";
 import type { RoomsTabParts } from "../../session/tab.ts";
 import { watchDrops } from "../../state/rooms/directory_drops.ts";
 import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "../../state/view/build_reload.ts";

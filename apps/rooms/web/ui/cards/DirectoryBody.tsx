@@ -40,8 +40,8 @@ import {
 	directoryThisCloses,
 } from "../../../lib/text/directory_card.ts";
 import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
-import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
-import { standsIn } from "../ops/address.ts";
+import { DIRECTORY_STANDING } from "../behavior/change_groups.ts";
+import { standsIn } from "../state/operations/address.ts";
 import { heldNickname } from "../state/joining/join_nick.ts";
 
 /** What leaving costs, in the things a reader would miss. Counted rather than

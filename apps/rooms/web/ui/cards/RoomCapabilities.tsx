@@ -7,7 +7,7 @@
 import { Link, useLocation, useNavigate } from "react-router";
 import { useRoomBearer } from "../rooms/session_fact.ts";
 import { useSession } from "../session/context.tsx";
-import { opsAddress, paneForCap } from "../ops/panes.ts";
+import { opsAddress, paneForCap } from "../state/operations/panes.ts";
 import { Input } from "../controls/Input.tsx";
 import {
 	bridgeHasNoManagerAfter,

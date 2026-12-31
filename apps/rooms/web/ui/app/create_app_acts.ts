@@ -5,8 +5,8 @@ import { notificationsBlocked, notificationsUnsupported } from "../../../lib/tex
 import { refusalText } from "../../../lib/text/failure.ts";
 import * as state from "../state/all.ts";
 import * as places from "./places.ts";
-import { addFiles } from "../composer/files.ts";
-import { draftPreviewRequests } from "../composer/previews.ts";
+import { addFiles } from "../chat/composer/files.ts";
+import { draftPreviewRequests } from "../chat/composer/previews.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../session/workspace/workspace_choice.ts";
 import { attachedSessionFailureText } from "../session/link/attached_failure.ts";
 import type { RoomsTabParts } from "../session/tab.ts";

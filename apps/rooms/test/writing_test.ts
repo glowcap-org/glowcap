@@ -13,14 +13,14 @@
 
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { RichText } from "../web/ui/panes/RichText.tsx";
+import { RichText } from "../web/ui/message/RichText.tsx";
 import { readRichText } from "../web/ui/content/markdown.ts";
 import { composerHint } from "../lib/text/writing.ts";
 import { writingExamples } from "../lib/text/writing_help.ts";
 import { liveMessageAgent } from "../lib/text/live_opened.ts";
 import { slashListsCommands } from "../web/ui/content/complete.ts";
 import { listedCommands } from "../web/ui/live/thread/commands.ts";
-import { keyLabel, markerFor, wrapSelection } from "../web/ui/composer/keys.ts";
+import { keyLabel, markerFor, wrapSelection } from "../web/ui/chat/composer/keys.ts";
 import { assertEquals } from "./assert.ts";
 import "./support/browser_application.ts";
 import { fail } from "./support/fail.ts";

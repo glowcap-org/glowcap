@@ -16,9 +16,9 @@ import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/save
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
 import { resumeWorkspace, savedWorkspacesHint, workspaceDeleteBlocked } from "../../../lib/text/workspaces.ts";
 import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../session/workspace/workspace_choice.ts";
-import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
+import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../setup/WorkspaceChoices.tsx";
 import { useWorkspaceInventory } from "../session/workspace/saved_workspaces.ts";
-import { useRequestReload } from "./request_reload.ts";
+import { useRequestReload } from "../behavior/request_reload.ts";
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {
 	const requestReload = useRequestReload();
