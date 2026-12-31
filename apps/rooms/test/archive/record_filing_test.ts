@@ -6,7 +6,7 @@
 import { archiveRecordDocument, parseArchiveRecordDocument } from "../../lib/archive/record_document.ts";
 import { parseArchiveRecord } from "../../lib/archive/record.ts";
 import { archiveRecordRow } from "../support/archive/row.ts";
-import { assertEquals } from "../assert.ts";
+import { assertEquals } from "../support/assert.ts";
 
 const fixture = JSON.parse(
 	await Deno.readTextFile(new URL("../../rust/proofs/fixtures/archive-record-documents.json", import.meta.url)),

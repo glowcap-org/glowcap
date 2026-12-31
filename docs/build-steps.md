@@ -271,7 +271,7 @@ zig build binding-omissions-test # Test the binding omission-policy refusals aga
 The Rooms application and terminal clients read their wire vocabulary from
 generated tables. `tools/gen/rooms_protocol.zig` declares it,
 `apps/rooms/lib/protocol.ts` documents it, and
-`apps/rooms/test/protocol_gen_test.ts` checks them against the app's readers.
+`apps/rooms/test/lib/protocol_gen_test.ts` checks them against the app's readers.
 
 ```sh
 zig build gen-rooms-protocol       # Regenerate the Rooms application and client protocol tables from tools/gen/rooms_protocol.zig; part of gen

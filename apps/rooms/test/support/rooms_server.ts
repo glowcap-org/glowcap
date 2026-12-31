@@ -13,7 +13,7 @@ import { roomsSturdyrefLocator } from "./sturdyref.ts";
 import { isUriLocator } from "../../lib/doors.ts";
 import { roomsIdentityDoors } from "./routes.ts";
 import { cleartextOf, openRoomsRuntime } from "../../lib/peer/runtime.ts";
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 import { drainStdout, readAnnounced, readAnnouncedPort } from "./announce.ts";
 import { spawnOwned, stopOwned } from "./children.ts";
 import { ROOT, SERVER } from "./paths.ts";

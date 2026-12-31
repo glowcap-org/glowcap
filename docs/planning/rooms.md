@@ -258,7 +258,7 @@ seam names the exact files its sweep touches before the sweep starts.
 
 - Permission groups and presets today: `content/session.rs` in
   `apps/rooms/rust/application/`, with `KIND` and `SUPPORTED` as the pattern
-  each kind module copies. `apps/rooms/test/commands_test.ts` reads the
+  each kind module copies. `apps/rooms/test/ui/state/commands/commands_test.ts` reads the
   session group keys by name.
 - Protocol grammar: `tools/gen/rooms_protocol.zig`,
   `apps/rooms/lib/protocol_handover.ts`, and the operator verbs in

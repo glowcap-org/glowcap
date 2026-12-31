@@ -13,17 +13,17 @@ import { reapOwned } from "../support/children.ts";
 import { ROOT } from "../support/paths.ts";
 import { phasesWithin } from "../support/phases.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
-import * as logTravel from "../page/log_travel.ts";
-import { proveFocusKeepsMobileViewport } from "../page/mobile_controls.ts";
-import { proveSessionOpenFailure, proveSlowRuntimeRecovers, proveUnavailablePage } from "../page/opening_failures.ts";
-import { proveOpeningWithoutMotion } from "../page/opening_motion.ts";
-import * as phoneCover from "../page/phone_cover.ts";
-import { proveProxySignIn, proveSignInFromAnotherPage } from "../page/proxy_sign_in.ts";
-import { proveServerConnection, proveServerOffers } from "../page/server_selection.ts";
-import { proveSessionOffer } from "../page/session_establishment.ts";
-import * as settingsForms from "../page/settings_forms.ts";
-import { proveStaticServerSetup } from "../page/static_server_setup.ts";
-import * as touchTargets from "../page/touch_targets.ts";
+import * as logTravel from "../scenes/log_travel.ts";
+import { proveFocusKeepsMobileViewport } from "../scenes/mobile_controls.ts";
+import { proveSessionOpenFailure, proveSlowRuntimeRecovers, proveUnavailablePage } from "../scenes/opening_failures.ts";
+import { proveOpeningWithoutMotion } from "../scenes/opening_motion.ts";
+import * as phoneCover from "../scenes/phone_cover.ts";
+import { proveProxySignIn, proveSignInFromAnotherPage } from "../scenes/proxy_sign_in.ts";
+import { proveServerConnection, proveServerOffers } from "../scenes/server_selection.ts";
+import { proveSessionOffer } from "../scenes/session_establishment.ts";
+import * as settingsForms from "../scenes/settings_forms.ts";
+import { proveStaticServerSetup } from "../scenes/static_server_setup.ts";
+import * as touchTargets from "../scenes/touch_targets.ts";
 
 const front = spawnWeb({
 	// The secure-origin scene opens this front at a network address, so it

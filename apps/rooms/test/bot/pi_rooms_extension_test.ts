@@ -3,7 +3,7 @@
 // the extension is the committed file the bot embeds.
 import rooms from "../../rust/product/src/bin/rooms-bot/adapter/pi/rooms-mcp.js";
 import { createMcpExtension, installed } from "../support/pi_sdk.ts";
-import { assert, assertEquals } from "../assert.ts";
+import { assert, assertEquals } from "../support/assert.ts";
 
 const REGISTRATION = {
 	name: "glowcap_rooms",

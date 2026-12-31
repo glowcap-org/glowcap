@@ -149,7 +149,7 @@ core in one module, so both behave the same way.
 | [`lib/`](lib/) | The wire and storage shapes, limits and words the page is built on, shared with the TypeScript clients and tests |
 | [`lib/peer/`](lib/peer/) | The code of a Deno program that joins a room itself: the terminal client, the demos, and the tests |
 | [`clients/`](clients/) | One terminal client per language, each beside its generated protocol table |
-| [`irc/`](irc/) | The IRC guide, and the line grammar the TypeScript tests read |
+| [`irc/`](irc/) | The IRC guide |
 | [`demos/`](demos/), [`test/`](test/) | The scripted scenarios and the checks |
 | [`tools/build/rooms/`](../../tools/build/rooms/) | The `zig build rooms-*` steps |
 | [`docs/rooms/`](../../docs/rooms/) | How sessions, joining and bots work |

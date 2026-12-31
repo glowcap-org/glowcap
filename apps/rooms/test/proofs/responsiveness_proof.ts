@@ -1,7 +1,7 @@
 // Independent transport and presentation proof: its slow traffic does not
 // consume the unrelated whole-page journey's deadline.
 import { type Browser, chromium } from "playwright";
-import { run } from "../page/responsiveness.ts";
+import { run } from "../scenes/responsiveness.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 import { waitForHttp } from "../support/rooms_server.ts";

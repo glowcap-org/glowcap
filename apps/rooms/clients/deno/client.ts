@@ -32,7 +32,7 @@ import { releaseUnclaimedCapabilityArguments } from "../../lib/peer/argument_cus
 import { enterOrOpen } from "../../lib/peer/enter_room.ts";
 // The wire grammar this client switches on, generated from
 // `tools/gen/rooms_protocol.zig` beside the same table every sibling client
-// reads; `test/protocol_gen_test.ts` holds it to the server's own readers.
+// reads; `test/lib/protocol_gen_test.ts` holds it to the server's own readers.
 import { MEMBERSHIP_ENDED, NOTIFY, POST, ROOM_SENDER, SESSION_DEADLINE_MS, SUBSCRIBE } from "./protocol_gen.ts";
 import { dialDirectory, type RoomsDirectoryDial } from "../../lib/peer/locator.ts";
 import { isUriLocator } from "../../lib/doors.ts";
@@ -116,7 +116,7 @@ export async function runClient(
 			// member in or out of `present`; the other kinds are facts about a
 			// member who is still here. The switch is over the library's typed
 			// union, and the generated `ROOM_TAILS` is held to that union by
-			// `test/protocol_gen_test.ts`, so a new kind fails to compile here.
+			// `test/lib/protocol_gen_test.ts`, so a new kind fails to compile here.
 			switch (presence.kind) {
 				case "roster":
 					for (const n of presence.names) present.add(n);

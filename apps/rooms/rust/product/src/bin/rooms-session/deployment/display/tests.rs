@@ -50,8 +50,10 @@ fn show_the_manager_session_by_nickname_and_selectable_key() {
 
 #[test]
 fn status_shows_age_and_failure_even_when_a_plan_is_pending() {
-	let mut report: Value =
-		serde_json::from_str(include_str!("../../../../../../../test/operator/deployment.json")).unwrap();
+	let mut report: Value = serde_json::from_str(include_str!(
+		"../../../../../../../test/ui/operations/deployment/sample.json"
+	))
+	.unwrap();
 	report["updated"] = json!(0);
 	let text = render(&report);
 	assert!(text.contains("Last controller report"));
@@ -70,8 +72,10 @@ fn status_shows_age_and_failure_even_when_a_plan_is_pending() {
 
 #[test]
 fn current_rooms_and_bots_still_show_their_access() {
-	let mut report: Value =
-		serde_json::from_str(include_str!("../../../../../../../test/operator/deployment.json")).unwrap();
+	let mut report: Value = serde_json::from_str(include_str!(
+		"../../../../../../../test/ui/operations/deployment/sample.json"
+	))
+	.unwrap();
 
 	for row in report["conditions"].as_object_mut().unwrap().values_mut() {
 		row["status"] = json!("current");

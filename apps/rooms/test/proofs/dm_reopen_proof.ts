@@ -52,7 +52,7 @@ import { fail } from "../support/fail.ts";
 import { fromPlaywright, ReopenCapture } from "../support/reopen_capture.ts";
 import { PAGE_CAPTURE_KEY, type PageSnapshot } from "../support/reopen_capture_page.ts";
 import { reportReopenJournals } from "../support/reopen_journal.ts";
-import { confirmTitleLeave, openDmTo } from "../page/harness.ts";
+import { confirmTitleLeave, openDmTo } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const ROOM = "lobby";

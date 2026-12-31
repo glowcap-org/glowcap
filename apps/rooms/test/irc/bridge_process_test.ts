@@ -2,8 +2,8 @@
 // Rooms client as a compatibility consumer and a local IRC server as the peer.
 import { Directory } from "../../lib/peer/directory.ts";
 import { Room } from "../../lib/peer/room/client.ts";
-import { type IrcMessage, readIrcLines } from "../../irc/protocol.ts";
-import { assert, assertEquals } from "../assert.ts";
+import { type IrcMessage, readIrcLines } from "./line_grammar.ts";
+import { assert, assertEquals } from "../support/assert.ts";
 import { IRC_BRIDGE as BRIDGE, ROOT } from "../support/paths.ts";
 import { within } from "../support/wait.ts";
 import { dial, roomsTest } from "../support/rooms_server.ts";

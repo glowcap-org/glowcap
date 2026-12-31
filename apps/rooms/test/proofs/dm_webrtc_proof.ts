@@ -33,7 +33,7 @@ import { waitForHttp } from "../support/rooms_server.ts";
 import { until } from "../support/wait.ts";
 import { fail } from "../support/fail.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
-import { awaitBubble, openDmTo, pathSaid } from "../page/harness.ts";
+import { awaitBubble, openDmTo, pathSaid } from "../scenes/harness.ts";
 import { factDmDirect } from "../../lib/text/conversation.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;

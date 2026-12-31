@@ -44,7 +44,7 @@ import { endpointPeer, type StageEvent, statesOnlyWhatHappened, str } from "../t
 import { fail } from "../support/fail.ts";
 import { takesPress } from "../support/takes_press.ts";
 import { joinAs } from "../support/join.ts";
-import { activeComposer, awaitBubble, openDmTo, say } from "../page/harness.ts";
+import { activeComposer, awaitBubble, openDmTo, say } from "../scenes/harness.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { until } from "../support/wait.ts";

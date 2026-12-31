@@ -1,7 +1,7 @@
 // Reading one element out of statically rendered markup: its opening tag, its
 // attributes, and whether it takes a press.
 
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 
 /** The opening tag of the element in `html` that carries `marker`, an
  * attribute written out whole, such as `id="save"`. */

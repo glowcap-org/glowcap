@@ -198,7 +198,7 @@ live handles and provider inventory out of the target.
 [Registration](product/src/bin/rooms-session/deployment/host/registration.rs) and offline
 validation compute the generation from the same decoded settings. Changing
 a default, a field name or the serialization order can change that generation.
-The [shared example](../test/operator/deployment.json) pins the result for
+The [shared example](../test/ui/operations/deployment/sample.json) pins the result for
 a target that includes a nickname, grants and a stopped bot. Check the effect
 on saved targets and pending approvals before changing the example.
 

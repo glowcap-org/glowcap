@@ -23,7 +23,7 @@ import { spawnWeb, webAnnouncements, webPort } from "../../apps/rooms/test/suppo
 import { waitForHttp } from "../../apps/rooms/test/support/rooms_server.ts";
 import { reapOwned } from "../../apps/rooms/test/support/children.ts";
 import { joinAs } from "../../apps/rooms/test/support/join.ts";
-import { openDmTo } from "../../apps/rooms/test/page/harness.ts";
+import { openDmTo } from "../../apps/rooms/test/scenes/harness.ts";
 import { namedRoomRow } from "../../apps/rooms/test/support/conversation_row.ts";
 import { plainRun } from "./capture.ts";
 import {

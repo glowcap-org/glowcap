@@ -29,7 +29,7 @@ import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { roomLocator, roomPortOf } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
-import { awaitBubble, openDmTo, reachDirectoryOnCard } from "../page/harness.ts";
+import { awaitBubble, openDmTo, reachDirectoryOnCard } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const ROOM = "lobby";

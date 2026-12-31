@@ -1,5 +1,5 @@
 // Count visits through the real projection. Setup and teardown are unmeasured.
-import { fixture, room } from "../session/state_writer/fixture.ts";
+import { fixture, room } from "../ui/session/state_writer/fixture.ts";
 import * as state from "../../web/ui/state/all.ts";
 import type { Conv } from "../../web/ui/state/chat/conversation.ts";
 

@@ -27,7 +27,7 @@ const appendViolation = violation_log.appendViolation;
 const proof_dir = "apps/rooms/test";
 const spawn_owner_rel = "support/children.ts";
 const fail_owner_rel = "support/fail.ts";
-const assert_owner_rel = "assert.ts";
+const assert_owner_rel = "support/assert.ts";
 
 /// Spawning a child without adopting its process group. An awaited `.output()`
 /// is absent: it cannot outlive the call that made it, so it needs

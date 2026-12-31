@@ -3,13 +3,13 @@
 // on screen is not, and a notice keeps its time while its tab is hidden.
 import { Buffer } from "node:buffer";
 import { type Browser, chromium } from "playwright";
-import type { NoticesPage } from "../page/notices_fixture.tsx";
-import type { LateControl } from "../page/late_controls.tsx";
-import { coveredRefusals, putAwayRefusals, severalChanges } from "../page/covered_refusals.ts";
-import { keptForms } from "../page/kept_forms.ts";
-import { leftSaves } from "../page/left_saves.ts";
-import { noticeTiming, timePasses } from "../page/notice_timing.ts";
-import { phoneJoins } from "../page/phone_joins.ts";
+import type { NoticesPage } from "../scenes/notices_fixture.tsx";
+import type { LateControl } from "../scenes/late_controls.tsx";
+import { coveredRefusals, putAwayRefusals, severalChanges } from "../scenes/covered_refusals.ts";
+import { keptForms } from "../scenes/kept_forms.ts";
+import { leftSaves } from "../scenes/left_saves.ts";
+import { noticeTiming, timePasses } from "../scenes/notice_timing.ts";
+import { phoneJoins } from "../scenes/phone_joins.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
@@ -53,12 +53,12 @@ import {
 import { memberProfileText, profileRefused } from "../../lib/text/member_card.ts";
 import { moderationKick, moderationKickAsk } from "../../lib/text/room_authority.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
-import { lateDeployment } from "../page/late_deployment.ts";
-import { cardGrowth } from "../page/card_growth.ts";
-import { drawnCards } from "../page/record_end.ts";
-import { openingDirect } from "../page/opening_direct.ts";
-import { operatorChoosing } from "../page/operator_choice.ts";
-import { refusedReads } from "../page/refused_reads.ts";
+import { lateDeployment } from "../scenes/late_deployment.ts";
+import { cardGrowth } from "../scenes/card_growth.ts";
+import { drawnCards } from "../scenes/record_end.ts";
+import { openingDirect } from "../scenes/opening_direct.ts";
+import { operatorChoosing } from "../scenes/operator_choice.ts";
+import { refusedReads } from "../scenes/refused_reads.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 
@@ -75,8 +75,8 @@ try {
 			`--config=${ROOT}apps/rooms/deno.json`,
 			"--platform=browser",
 			`--outdir=${out}`,
-			`${ROOT}apps/rooms/test/page/notices_fixture.tsx`,
-			`${ROOT}apps/rooms/test/page/phone_join_fixture.tsx`,
+			`${ROOT}apps/rooms/test/scenes/notices_fixture.tsx`,
+			`${ROOT}apps/rooms/test/scenes/phone_join_fixture.tsx`,
 		],
 		stdout: "piped",
 		stderr: "piped",
