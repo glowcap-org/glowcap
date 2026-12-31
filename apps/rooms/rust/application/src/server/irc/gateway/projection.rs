@@ -234,7 +234,7 @@ pub fn describe<C: Copy + Ord, R: Clone>(gateway: &Gateway<C, R>) -> Result<Desc
 		.map(|network| {
 			let leases = gateway
 				.bridges_of(&network.choice.network)
-				.filter(|(_, bridge)| !bridge.stopped)
+				.filter(|(_, bridge)| !bridge.pending)
 				.map(|(_, bridge)| bridge)
 				.collect();
 			connection_row(network, leases)

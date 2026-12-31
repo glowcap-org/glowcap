@@ -551,7 +551,7 @@ impl State {
 				.core
 				.borrow()
 				.bridges()
-				.filter(|(_, bridge)| !bridge.stopped)
+				.filter(|(_, bridge)| !bridge.pending)
 				.find_map(|(_, bridge)| bridge.room.member_nick(connection).map(String::from))
 		});
 		if *held.presence.borrow() == nick {

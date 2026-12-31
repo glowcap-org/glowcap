@@ -209,6 +209,13 @@ Releases before 0.1.10 are in the
 ### Fixed
 
 - Publishing a Rooms room to linked servers through a shared session now takes only that room’s ordinary link. Before, a modified client holding a session link with **Operations** access could publish the room’s moderator link in its place.
+- A Rooms message with line breaks no longer disconnects the IRC clients in its room. The Rooms IRC server says each line as its own IRC message, and a message of more than 64 lines becomes a notice. In a bridged room, where you post to an IRC network yourself, Rooms asks you to remove the line breaks.
+- A Rooms web server that listens on both IPv4 and IPv6 recognizes an IPv4 proxy listed in `--http-trusted-proxies`. Before, every visitor behind it shared one connection allowance.
+- A Rooms message that repeats one long link many times no longer grows to megabytes when the page draws it. Past a limit, it shows as the text that was sent.
+- One other program failing to close its connection no longer stops the Rooms IRC server or the IRC bridge.
+- Two IRC channels bridged at the same moment can no longer pass the limit on bridged channels.
+- In the Rooms sidebar, pressing Enter to accept a Japanese, Chinese or Korean word no longer submits the unfinished name.
+- A Rooms bot shows a subagent's step as finished when the subagent ends in work the agent began by itself. Before, the step stayed open.
 - `rooms web` hands a shared session the Tor address it manages. Before, the session could not open onion directories unless `GLOWCAP_ONION_SOCKS` was also set in its environment.
 - An iroh listener opened from the Rooms Listeners page now uses discovery by default, as the one a server starts with does. Set `GLOWCAP_ROOMS_REACHABILITY=direct` for a self-contained run on one host.
 - A Rooms IRC bridge now says when an IRC server uses a casemapping it cannot support. Before, the bridge could look connected while nobody could link to it.

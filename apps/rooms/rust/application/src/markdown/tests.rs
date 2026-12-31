@@ -186,3 +186,15 @@ fn pathological_depth_degrades_to_exact_source() {
 	assert_eq!(document.degraded, Some(Degradation::DocumentTooComplex));
 	assert_eq!(document.blocks, vec![Node::Text { text: source }]);
 }
+
+#[test]
+fn a_definition_repeated_past_its_bound_degrades_to_exact_source() {
+	let link =
+		|bytes: usize, times: usize| format!("[a]: https://x.test/{}\n\n{}", "p".repeat(bytes), "[a] ".repeat(times));
+	assert_eq!(Document::read(&link(40, 500)).degraded, None);
+	for source in [link(4_000, 1_000), link(4_000, 800).replace("[a] ", "![a] ")] {
+		let document = Document::read(&source);
+		assert_eq!(document.degraded, Some(Degradation::DocumentTooComplex));
+		assert_eq!(document.blocks, vec![Node::Text { text: source }]);
+	}
+}

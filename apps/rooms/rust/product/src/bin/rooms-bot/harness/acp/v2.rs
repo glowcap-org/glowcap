@@ -155,14 +155,19 @@ impl Client {
 		match state {
 			"idle" if open.busy => {
 				// A dropped turn has already ended.
-				let ours = open.joined_work() && !open.dropped;
+				let dropped = open.dropped;
+				let ours = open.joined_work() && !dropped;
 				open.ended();
 				// Taken either way, so work no prompt of this run joined
 				// leaves nothing in the next answer.
 				let answer = self.work.answer();
 				let closed = self.work.ended();
-				if ours {
+				// A subagent's step shows whoever began the work, so it ends here
+				// either way.
+				if !dropped {
 					out.signals.extend(closed);
+				}
+				if ours {
 					match stopped(update) {
 						None => out.signals.push(Signal::Final(answer)),
 						Some((kind, detail)) => return self.turn_failed(kind, detail, out),

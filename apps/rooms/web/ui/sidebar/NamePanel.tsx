@@ -384,6 +384,8 @@ export function NamePanel(
 					onOpen(false);
 				}}
 				onKeyDown={(e) => {
+					// Enter and Escape belong to the input method while it is composing.
+					if (e.nativeEvent.isComposing) return;
 					// The list first: while a row is picked, the arrows, Enter and
 					// Escape are all about the list rather than about the field.
 					if (suggest.keyDown(e)) return;

@@ -200,7 +200,7 @@ fn behavior(state: Weak<State>, peer: String, id: Id) -> Behavior {
 			} => {
 				let count = attachments.len();
 				drop(attachments);
-				let mut frames = vec![state.output.chat_bytes(&peer, text, &state.output.nick)?];
+				let mut frames = state.output.chat_frames(&peer, text, &state.output.nick)?;
 				if count > 0 {
 					frames.push(state.output.notice_bytes(&format!(
 						"{peer} sent {count} file(s); IRC cannot carry their capabilities"
