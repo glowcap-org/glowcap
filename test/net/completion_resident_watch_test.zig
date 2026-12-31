@@ -101,6 +101,28 @@ const Rig = struct {
     }
 };
 
+test "completion identity: no adapter owns a resident watch, even at the last row" {
+    const Plain = net.completion_resident.Resident(struct {
+        pub const Fd = i32;
+    }, void);
+    try std.testing.expectEqual(@min(std.math.maxInt(usize), std.math.maxInt(u56)), Plain.Completions.max_id);
+    inline for (0..30) |depth| {
+        const Namespace = completion.AdapterNamespace(struct {
+            pub const Fd = i32;
+            pub const adapter_depth = depth;
+        });
+        const Wrapped = net.completion_resident.Resident(struct {
+            pub const Fd = i32;
+            pub const adapter_depth = Namespace.depth;
+        }, void);
+        const last = Wrapped.Completions.max_id;
+        const data = net.completion_resident.userData;
+        try std.testing.expect(!Namespace.ownsUserData(data(.watch, 0)));
+        try std.testing.expect(!Namespace.ownsUserData(data(.watch, last)));
+        try std.testing.expect(data(.watch, last) != data(.connect, last));
+    }
+}
+
 test "watch arm: a real allocator refusal after a prefix declines the park, keeps the prefix, and the suffix arms later" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
     var rig: Rig = undefined;

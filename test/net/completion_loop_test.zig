@@ -143,6 +143,21 @@ test "completion adapter namespaces compose without handle or token collisions" 
     try std.testing.expectEqual(@as(u32, 3), Second.borrowTokenPayload(second_token));
 }
 
+test "each adapter depth spends its last descriptor once and never issues the listener" {
+    inline for (0..30) |depth| {
+        const Namespace = completion.AdapterNamespace(struct {
+            pub const Fd = i32;
+            pub const adapter_depth = depth;
+        });
+        var ids: Namespace.FdIssuer = .{ .next = Namespace.max_fd_id };
+        const fd = try ids.peek();
+        try std.testing.expectEqual(fd, try ids.peek());
+        try std.testing.expectEqual(Namespace.max_fd_id, Namespace.fdId(fd));
+        ids.commit(fd);
+        try std.testing.expectError(error.OutOfFds, ids.peek());
+    }
+}
+
 test "completion backend: a wake-channel nudge completes an armed recv" {
     if (!(builtin.target.os.tag == .linux or builtin.target.os.tag.isDarwin())) return error.SkipZigTest;
 

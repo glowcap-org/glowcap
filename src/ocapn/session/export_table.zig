@@ -199,11 +199,6 @@ pub const ExportTable = struct {
         return row.slot(position);
     }
 
-    /// Hold room for `additional` fresh positions minted by `allocate`.
-    pub fn ensureUnusedCapacity(self: *ExportTable, allocator: std.mem.Allocator, additional: usize) std.mem.Allocator.Error!void {
-        try self.rows.ensureUnusedCapacity(allocator, additional);
-    }
-
     pub fn markActorProjection(self: *ExportTable, position: Id, stamp: u64) void {
         self.setPurpose(position, .{ .projected_actor = .{ .stamp = stamp, .previous = self.indexOf(position).? } });
         self.projected_count += 1;

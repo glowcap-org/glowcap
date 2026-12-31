@@ -254,6 +254,9 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A wire that loses a write releases the unsent frame while it waits for the partner’s last message. Closing the wire releases buffered input even if you keep the session handle. The close still reports any output the partner was owed.
+- An in-process connection now returns both ring buffers to the exchange that allocated them, whichever end closes last. You can give the exchange and the two backends different allocators.
+- The in-process and external transports keep a descriptor available when they refuse a dial or accept. The completion resident rejects a duplicate or oversized dial request ID with `error.InvalidOptions` and leaves any active dial alone. If cancellation fails and the backend drops the pending connect, shutdown reports the cause instead of waiting for a completion that cannot arrive.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
 - Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.

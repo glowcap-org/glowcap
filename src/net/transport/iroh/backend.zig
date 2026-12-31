@@ -157,7 +157,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         wake_failure: net.wake_channel.FailureLatch = .{},
         wake_fd: Fd,
         wake_armed: bool = false,
-        next_id: u32 = 1,
+        fds: Namespace.FdIssuer = .{},
         buffer_pool: BufferPool,
 
         /// Bind a backend to `resident`'s endpoint. The resident must outlive the
@@ -274,9 +274,11 @@ pub fn CompletionBackend(comptime Platform: type) type {
                 .iroh => |iroh_target| blk: {
                     try self.ready.reserve(self.allocator, 1);
                     errdefer self.ready.release(1);
-                    const fd = try self.reserveFd();
+                    const fd = try self.fds.peek();
                     try self.pending_dials.put(fd, user_data);
                     errdefer std.debug.assert(self.pending_dials.remove(fd));
+                    // Once offered to the sidecar, an id never names another dial.
+                    self.fds.commit(fd);
                     try self.resident.loopStartConnectResolved(Namespace.fdId(fd), iroh_target.id, iroh_target.hints);
                     break :blk fd;
                 },
@@ -333,17 +335,6 @@ pub fn CompletionBackend(comptime Platform: type) type {
             }
         }
 
-        /// Synthetic ids here never wrap, unlike the wrapped relay and onion
-        /// legs: an id doubles as the sidecar request id a dial is
-        /// canceled and finished under, so a reused id could let a stale
-        /// sidecar record name a fresh dial.
-        fn reserveFd(self: *Self) !Fd {
-            if (self.next_id == 0 or self.next_id > Namespace.max_fd_id) return error.OutOfFds;
-            const id = self.next_id;
-            self.next_id += 1;
-            return Namespace.fdFromId(id);
-        }
-
         /// Cancellation publishes a terminal sidecar dial record. Consume it
         /// immediately: the adapter has already turned the cancellation into
         /// the Loop's user completion, so leaving the sidecar record around
@@ -361,8 +352,9 @@ pub fn CompletionBackend(comptime Platform: type) type {
         }
 
         fn allocFd(self: *Self, cconn: *CConn) !Fd {
-            const fd = try self.reserveFd();
+            const fd = try self.fds.peek();
             try self.bindFd(fd, cconn);
+            self.fds.commit(fd);
             return fd;
         }
 

@@ -221,6 +221,23 @@ pub fn AdapterNamespace(comptime Platform: type) type {
             return token & ~borrow_token_bit;
         }
 
+        /// Descriptors that must never alias a retired request. Zero belongs
+        /// to the listener. A local refusal leaves the next id available.
+        /// Commit before another owner can report this id asynchronously.
+        pub const FdIssuer = struct {
+            next: u32 = 1,
+
+            pub fn peek(self: FdIssuer) error{OutOfFds}!i32 {
+                if (self.next == 0) return error.OutOfFds;
+                return Namespace.fdFromId(self.next) catch return error.OutOfFds;
+            }
+
+            pub fn commit(self: *FdIssuer, fd: i32) void {
+                std.debug.assert(Namespace.fdId(fd) == self.next);
+                self.next += 1;
+            }
+        };
+
         /// How this adapter names one row on both channels it shares with the
         /// backend it wraps. A synthetic handle carries the row id inside the
         /// namespace's fd prefix, and an internal completion carries the row
@@ -231,7 +248,7 @@ pub fn AdapterNamespace(comptime Platform: type) type {
         /// long-lived backend never runs out, and skipping any id a live or
         /// still-opening row holds. A backend that must never reuse an id
         /// because the id doubles as a request token toward another owner
-        /// keeps its own monotonic counter instead.
+        /// uses `FdIssuer` instead.
         pub fn RowIdentity(comptime Op: type) type {
             comptime {
                 for (@typeInfo(Op).@"enum".field_values) |field_value| {

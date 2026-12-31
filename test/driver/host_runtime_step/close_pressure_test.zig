@@ -165,7 +165,7 @@ test "a window that reopened silently releases the hold when the closed edge arr
     rig.offerNext();
     _ = try rig.step();
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
-    try std.testing.expect(wire.link.pending != null and rig.session.outboundPressured());
+    try std.testing.expect(wire.link.output == .pending and rig.session.outboundPressured());
     try std.testing.expect(rig.resident.inbound.len != 0);
 
     // The window opens without a writable record, then the partner's clean
@@ -442,7 +442,7 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     rig.resident.write_open = true;
     _ = try rig.step();
     // The lost write leaves the wire open for what its partner sent first.
-    try std.testing.expect(wire.link.write_failed);
+    try std.testing.expect(wire.link.output.failed());
     var rounds: usize = 0;
     while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
     try std.testing.expect(wire.closed);
@@ -461,7 +461,11 @@ test "under memory pressure an abort read before the close deadline stays clean 
     rig.resident.write_fails = true;
     rig.resident.write_open = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expect(wire.link.output == .discarded and !wire.closed);
+
+    // No one can write the pending frame. Its bytes are available for
+    // reading the partner's abort while the verdict is still open.
+    try std.testing.expectEqual(0, rig.session.transport_held_bytes);
 
     // Keep the runtime's action drain parked past the carrier deadline.
     const deadline = wire.carrier_close_deadline_ms orelse return error.MissingCloseDeadline;
@@ -524,11 +528,11 @@ test "a physical send lost after the last output arms the close deadline" {
     const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = 0 });
     defer rig.destroy();
     const wire = rig.wire();
-    try std.testing.expect(wire.link.pending == null and wire.carrier_close_deadline_ms == null);
+    try std.testing.expect(wire.link.output == .idle and wire.carrier_close_deadline_ms == null);
     rig.resident.held_failure = .init(error.BrokenPipe);
     rig.resident.send_failed = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expect(wire.link.output.failed() and !wire.closed);
     rig.clock.advanceMs(driver.transport_close_ms);
     try stepUntilClosed(rig);
     try std.testing.expectEqual(@as(?anyerror, error.BrokenPipe), rig.observed.close_failure);
@@ -541,7 +545,7 @@ test "a wire whose write fails closes at its partner's stream end" {
     rig.resident.write_fails = true;
     rig.resident.write_open = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expect(wire.link.output.failed() and !wire.closed);
     rig.endStream();
     var rounds: usize = 0;
     while (!wire.closed and rounds < max_rounds) : (rounds += 1) _ = try rig.step();
@@ -557,7 +561,7 @@ test "a wire whose write fails and whose partner stays silent closes at the tran
     rig.resident.write_fails = true;
     rig.resident.write_open = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.write_failed);
+    try std.testing.expect(wire.link.output.failed());
     rig.clock.advanceMs(driver.transport_close_ms - 1);
     for (0..4) |_| _ = try rig.step();
     try std.testing.expect(!wire.closed);
@@ -575,7 +579,7 @@ test "a wire whose write fails closes the connection lost when its read fails un
     rig.resident.write_fails = true;
     rig.resident.write_open = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expect(wire.link.output.failed() and !wire.closed);
     // A read that fails under a finish costs a session nothing by itself.
     // This one already lost a write, and that is what its close reports.
     try rig.runtime.beginSessionClose(rig.session, .{ .finish = .unbounded });

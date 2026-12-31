@@ -315,8 +315,8 @@ pub fn prepareDepositGiftInBatch(
     peer.session_state.rewriteShortenedMessage(&message, inventory);
     try peer.session_state.admits(model.view.Body.fromOwned(&message));
     try session.validate.validateSend(&peer.session_state, message, inventory);
-    if (message.deliver.args[2].reference == .near)
-        try peer.session_state.exports.ensureUnusedCapacity(peer.allocator, 1);
+    // Deliver validation requires every near export to exist. Commit
+    // retains that row and never has to grow the Session's export table.
     var frame = try peer.encodeOutbound(message);
     errdefer frame.deinit();
     const exports = try peer.session_state.listSentExports(peer.allocator, message, inventory);

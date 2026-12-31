@@ -9,31 +9,38 @@ const completion = @import("../completion/loop.zig");
 const failure_projection = @import("../completion/failure_projection.zig");
 const resident_mod = @import("../multiplexed_resident.zig");
 
-/// Completion user_data: the operation kind in the top byte, the row id
-/// below. A row id is a connection id, a dial's request id, or a listener
-/// token, by kind.
-pub const Kind = enum(u8) { connect, dial_close, recv, send, close, accept, listen_close, listen_ready, watch };
+/// Adapters own the high bits of user_data. Keep the operation in the
+/// low bits, as the completion loop does, and the row id immediately above.
+pub const Kind = enum(u4) { connect, dial_close, recv, send, close, accept, listen_close, listen_ready, watch };
 
 /// One descriptor whose readiness wakes the park (`watch`). Rows are never
 /// removed: a completion names its row by index.
 pub const Watch = struct { fd: i32, armed: bool };
 
 pub fn userData(kind: Kind, id: usize) u64 {
-    return (@as(u64, @backingInt(kind)) << 56) | @as(u64, @intCast(id));
+    return (@as(u64, id) << 4) | @backingInt(kind);
 }
 
 fn kindOf(user_data: u64) Kind {
-    return @fromBackingInt(@intCast(@as(u8, @intCast(user_data >> 56))));
+    return @fromBackingInt(@as(u4, @truncate(user_data)));
 }
 
 fn idOf(user_data: u64) usize {
-    return @intCast(user_data & ((@as(u64, 1) << 56) - 1));
+    return @intCast(user_data >> 4);
 }
 
 pub const acceptRefusalPersists = failure_projection.acceptRefusalPersists;
 
 pub fn Machine(comptime Self: type) type {
     return struct {
+        // Keep the resident's 56-bit namespace unless a deeper stack needs
+        // more than four high bits. Local counters also need a stop value.
+        const Backend = @FieldType(Self, "backend");
+        // Only an adapter or a backend that can be wrapped declares a depth.
+        const depth = if (@hasDecl(Backend, "adapter_depth")) Backend.adapter_depth else 0;
+        pub const max_id = @min(std.math.maxInt(usize), std.math.maxInt(u60) >> @max(4, depth));
+        pub const last_issued = @min(max_id, std.math.maxInt(usize) - 1);
+
         const Conn = Self.Conn;
         const Listener = Self.Listener;
         const Failures = @import("failures.zig");
@@ -243,6 +250,7 @@ pub fn Machine(comptime Self: type) type {
         /// readable posts no more until the next park.
         pub fn watch(self: *Self, fd: i32) error{OutOfMemory}!void {
             for (self.watches.items) |row| if (row.fd == fd) return;
+            if (self.watches.items.len > max_id) return error.OutOfMemory;
             try self.watches.append(self.allocator, .{ .fd = fd, .armed = false });
         }
 
@@ -405,7 +413,6 @@ pub fn Machine(comptime Self: type) type {
                         self.close_seats -= 1;
                         // Only a backend that declares `close_claimable` (the
                         // external provider backend) reports a claimable close.
-                        const Backend = @TypeOf(self.backend);
                         const claimable = @hasDecl(Backend, "close_claimable") and comp.result == Backend.close_claimable;
                         conn.close_wait = if (claimable) .claimable else .none;
                         self.records.pushBackAssumeCapacity(.{ .subject = id, .events = resident_mod.ev_closed });

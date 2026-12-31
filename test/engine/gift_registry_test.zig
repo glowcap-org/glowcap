@@ -580,8 +580,14 @@ test "a gifted far is refused at deposit rather than at the recipient's expense"
     // Handed back verbatim on the recipient's session it would name an export
     // that session never made.
     const gift_id = @as([model.handoff_gift_id_bytes]u8, @splat(0x72));
-    try gifter.session_state.registerExport(.from(9));
-    try gifter.sendDepositGift(&gift_id, .{ .near = model.NearRef.object(9) });
+    // Fill the slab exactly. A deposit mentions an existing export and
+    // must not grow the session's table through the peer's allocator.
+    const exports = &gifter.session_state.exports;
+    const position = exports.positionAt(0);
+    try gifter.session_state.registerExport(position);
+    const capacity = exports.rows.slots.capacity;
+    try gifter.sendDepositGift(&gift_id, .{ .near = model.NearRef.object(position.int()) });
+    try std.testing.expectEqual(capacity, exports.rows.slots.capacity);
     try std.testing.expectError(error.InvalidGift, cross_peer.pumpAll(&gifter, &exporter));
 
     // Refusing at the deposit is what puts the refusal on the gifter's own

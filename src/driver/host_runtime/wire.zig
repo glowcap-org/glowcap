@@ -82,6 +82,17 @@ pub const Wire = struct {
         wire.chargeInput();
     }
 
+    /// A frame and its memory charge leave together. The close verdict
+    /// still needs to know whether the resident took the whole frame.
+    pub fn finishPending(wire: *Wire, result: enum { sent, discarded }) void {
+        wire.link.output.pending.frame.deinit();
+        wire.session.transport_held_bytes = 0;
+        wire.link.output = switch (result) {
+            .sent => .idle,
+            .discarded => .discarded,
+        };
+    }
+
     /// Include parked input in the memory session release would return.
     fn chargeInput(wire: *Wire) void {
         wire.session.transport_input_bytes = std.math.lossyCast(u32, wire.link.parked.capacity);
@@ -93,7 +104,7 @@ pub const Wire = struct {
     pub const Link = struct {
         index: usize,
         conn: usize,
-        pending: ?PendingOut = null,
+        output: Output = .idle,
         /// Inbound held while the session is unattended, and on an attended
         /// wire the one chunk its session refused for memory. A byte-stream wire
         /// holds the bytes as they arrived. A message-framed wire holds each
@@ -114,9 +125,23 @@ pub const Wire = struct {
         /// its queue is offered once more closes instead of holding input
         /// (`heldForPressure`).
         resident_closed: bool = false,
-        /// The transport lost a write. The wire stays open to read what its
-        /// partner sent before that (`carrier.closeWireForFailedWrite`).
-        write_failed: bool = false,
+
+        pub const Output = union(enum) {
+            idle,
+            pending: PendingOut,
+            /// The resident lost a write after it took the whole frame.
+            lost,
+            /// The wire had a frame left to send when it stopped writing.
+            discarded,
+
+            pub fn failed(output: *const Output) bool {
+                return output.* == .lost or output.* == .discarded;
+            }
+
+            pub fn unwritten(output: *const Output) bool {
+                return output.* == .pending or output.* == .discarded;
+            }
+        };
 
         pub const PendingOut = struct {
             frame: foundation.Frame,

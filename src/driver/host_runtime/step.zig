@@ -32,7 +32,7 @@ const FlagProbe = struct {
         if (!self.flag.*) return false;
         const wire = self.runtime.wires.get(self.handle) orelse return true;
         if (wire.closed) return true;
-        return wire.link.pending == null;
+        return !wire.link.output.unwritten();
     }
 
     pub fn resumeSkip(self: *FlagProbe) ?*driver_core.HostSession {
@@ -79,7 +79,7 @@ pub const VowProbe = struct {
     pub fn done(self: *VowProbe) bool {
         if (!self.fired) return false;
         const wire = self.runtime.wires.get(self.home orelse return true) orelse return true;
-        return wire.closed or wire.link.pending == null;
+        return wire.closed or !wire.link.output.unwritten();
     }
 
     pub fn resumeSkip(_: *VowProbe) ?*driver_core.HostSession {

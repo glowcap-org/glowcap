@@ -1,10 +1,9 @@
 //! The in-process switchboard behind the `inproc` completion adapter.
 //!
 //! An `Exchange` maps designators to listeners. A dial hands the listener one
-//! `Link`: a single allocation holding a bounded ring per direction, so a
-//! writer that outruns its reader sees would-block rather than growing a
-//! buffer. The rings are this transport's only buffers, the in-process
-//! counterpart of a socket's kernel buffers.
+//! `Link` with two bounded rings sharing one buffer. A writer that outruns
+//! its reader sees would-block. The rings serve the same purpose as a
+//! socket's kernel buffers.
 //!
 //! Each backend owns a `Sink`: an intrusive queue of its link ends with news
 //! and a wake channel its platform backend polls. Signaling an end links it
@@ -80,10 +79,26 @@ pub const Exchange = struct {
         sink.lock.unlock();
         while (link) |item| {
             link = item.accept_next;
-            item.ends[1].release(self.allocator);
+            self.release(&item.ends[1]);
         }
         self.allocator.free(listener.designator);
         self.allocator.destroy(listener);
+    }
+
+    /// Either backend can close last. Only the exchange owns the link
+    /// and ring storage, even when accept fails before binding a row.
+    pub fn release(self: *Exchange, end: *End) void {
+        const link = end.link;
+        link.lock.lock();
+        if (end.sink) |sink| sink.forget(end);
+        end.closed = true;
+        end.sink = null;
+        const wake = end.peer().queueNews();
+        link.refs -= 1;
+        const last = link.refs == 0;
+        link.lock.unlock();
+        if (wake) |sink| sink.nudgeQueued();
+        if (last) link.destroy(self.allocator);
     }
 
     /// Dial `designator` from `sink`, whose connection row is `row`. The
@@ -239,22 +254,6 @@ pub const End = struct {
     fn queueNews(self: *End) ?*Sink {
         const sink = self.sink orelse return null;
         return if (sink.enqueue(self)) sink else null;
-    }
-
-    /// Close this end, leave its owner's queue, and tell its peer. The link is
-    /// freed with its second end.
-    pub fn release(self: *End, allocator: std.mem.Allocator) void {
-        const link = self.link;
-        link.lock.lock();
-        if (self.sink) |sink| sink.forget(self);
-        self.closed = true;
-        self.sink = null;
-        const wake = self.peer().queueNews();
-        link.refs -= 1;
-        const last = link.refs == 0;
-        link.lock.unlock();
-        if (wake) |sink| sink.nudgeQueued();
-        if (last) link.destroy(allocator);
     }
 };
 

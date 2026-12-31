@@ -109,7 +109,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
         /// seats are separate, so the first close can settle every caller
         /// without growing this queue while the platform retires its polls.
         ready: completion.ReadyQueue = .{},
-        next_id: u32 = 1,
+        fds: Namespace.FdIssuer = .{},
         buffer_pool: completion.BufferPool,
 
         /// Adopt `platform`, which this backend deinitializes from here on.
@@ -234,7 +234,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
             const provider = try self.providerFor(locator.transport);
             try self.ready.reserve(self.allocator, 2); // Dial result and connection close.
             errdefer self.ready.release(2);
-            const fd = try self.reserveFd();
+            const fd = try self.fds.peek();
             try self.conns.ensureUnusedCapacity(1);
             switch (provider.vtable.start_connect(provider.ctx, locator)) {
                 .ready => |handle| {
@@ -258,6 +258,7 @@ pub fn CompletionBackend(comptime Platform: type) type {
                 },
                 .failed => |err| return err,
             }
+            self.fds.commit(fd);
             return fd;
         }
 
@@ -585,13 +586,6 @@ pub fn CompletionBackend(comptime Platform: type) type {
             for (self.providers) |*provider|
                 if (std.mem.eql(u8, provider.transport, transport)) return provider;
             return error.UnknownTransport;
-        }
-
-        pub fn reserveFd(self: *Self) !Fd {
-            if (self.next_id == 0 or self.next_id > Namespace.max_fd_id) return error.OutOfFds;
-            const id = self.next_id;
-            self.next_id += 1;
-            return Namespace.fdFromId(id);
         }
     };
 }

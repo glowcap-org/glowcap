@@ -155,11 +155,11 @@ fn deferredReadBehindStagedSends() !*Rig {
     rig.offerNext();
     _ = try rig.step();
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
-    try std.testing.expect(wire.link.read_deferred and wire.link.pending != null);
+    try std.testing.expect(wire.link.read_deferred and wire.link.output == .pending);
     rig.resident.write_open = true;
     _ = try rig.resident.wake.nudge();
     _ = try rig.runtime.stepSession(rig.session, 0);
-    try std.testing.expect(wire.link.read_deferred and wire.link.pending == null);
+    try std.testing.expect(wire.link.read_deferred and wire.link.output == .idle);
     try std.testing.expect(!rig.session.outboundPressured());
     while (!rig.session.outboundPressured()) _ = try rig.runtime.core.queueSend(rig.session, gem, .{ .verb = "poke", .args = &.{} });
     return rig;
@@ -192,7 +192,7 @@ test "a stepSession with a long timeout polls when its drain frees a deferred re
 /// sent, and the end of that stream closes it.
 fn readToStreamEnd(rig: *Rig) !void {
     const wire = rig.wire();
-    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    try std.testing.expect(wire.link.output.failed() and !wire.closed);
     try std.testing.expectEqual(@as(usize, 0), rig.observed.close_events);
     rig.endStream();
     var rounds: usize = 0;
@@ -217,12 +217,12 @@ test "a failed offer inside the sweep closes the attended wire once, at its part
     rig.offerNext();
     _ = try rig.step();
     const wire = rig.runtime.wires.get(rig.session.peer_handle).?;
-    try std.testing.expect(wire.link.read_deferred and wire.link.pending != null);
+    try std.testing.expect(wire.link.read_deferred and wire.link.output == .pending);
     // The writable event sends the refused write and leaves the deferred
     // read, so the wire holds input with nothing pending at the window.
     rig.resident.write_open = true;
     _ = try rig.step();
-    try std.testing.expect(wire.link.read_deferred and wire.link.pending == null);
+    try std.testing.expect(wire.link.read_deferred and wire.link.output == .idle);
     while (!rig.session.outboundPressured()) _ = try rig.runtime.core.fetch(rig.session, "treasure");
     const attempts = rig.resident.write_attempts + 1;
     rig.resident.write_fails = true;

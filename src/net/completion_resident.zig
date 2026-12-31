@@ -577,6 +577,7 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
         /// `ev_closed` seat here, before the caller's close can need it, so
         /// no later step allocates. A refusal reserves nothing.
         pub fn adopt(self: *Self, fd: Fd) !usize {
+            if (self.next_conn > Completions.last_issued) return error.IdentifierExhausted;
             try self.conns.ensureUnusedCapacity(self.allocator, 1);
             const seat = self.awaitsClose(fd);
             if (seat) try self.ensureRecord();

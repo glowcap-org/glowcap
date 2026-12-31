@@ -165,24 +165,40 @@ test "close refused: the drain retires a healthy connection beside a stranded on
     try rig.expectStranded(&stranded.inflight);
 }
 
-test "close refused: the drain returns the cause of a connect epoll dropped with the descriptor" {
+test "completion identity: cancellation, early claim and drain all retire a pending dial" {
     if (builtin.target.os.tag != .linux) return error.SkipZigTest;
-    const full = try FullListener.open();
-    defer full.close();
-    var rig: EpollRig = undefined;
-    try rig.init();
+    for (std.enums.values(enum { drain, cancel, early_finish })) |action| {
+        const full = try FullListener.open();
+        defer full.close();
+        var rig: EpollRig = undefined;
+        try rig.init();
 
-    var designator_buf: [32]u8 = undefined;
-    const designator = try std.mem.print(&designator_buf, "127.0.0.1:{d}", .{full.port});
-    const resident = rig.resident.resident();
-    const request_id = 7;
-    try std.testing.expect(resident.vtable.dial.?.start_connect(resident.ctx, request_id, .hintless("tcp", designator), .{}, .application) == .admitted);
-    const dial = rig.resident.dials.getPtr(request_id).?;
-    try std.testing.expect(dial.state == .connecting);
-    try std.testing.expectEqual(@as(u8, 1), dial.inflight);
+        var designator_buf: [32]u8 = undefined;
+        const designator = try std.mem.print(&designator_buf, "127.0.0.1:{d}", .{full.port});
+        const resident = rig.resident.resident();
+        const ops = resident.vtable.dial.?;
+        const request_id = 7;
+        try std.testing.expect(ops.start_connect(resident.ctx, request_id, .hintless("tcp", designator), .{}, .application) == .admitted);
+        const dial = rig.resident.dials.getPtr(request_id).?;
+        try std.testing.expect(dial.state == .connecting);
+        try std.testing.expectEqual(@as(u8, 1), dial.inflight);
 
-    rig.refuseNext();
-    try rig.expectStranded(&dial.inflight);
+        if (action == .early_finish) {
+            const result = ops.finish_connect(resident.ctx, request_id);
+            try std.testing.expect(result == .failed and result.failed.chain.cause == error.ProviderContract);
+            try rig.resident.closeAndDrain(2_000);
+            rig.resident.deinit();
+            continue;
+        }
+
+        rig.refuseNext();
+        if (action == .cancel) {
+            const failure = ops.cancel_connect(resident.ctx, request_id).?;
+            try std.testing.expectEqual(error.OutOfMemory, failure.cause);
+            try std.testing.expect(dial.stranded);
+        }
+        try rig.expectStranded(&dial.inflight);
+    }
 }
 
 test "close refused: the drain returns the cause of a receive the inproc adapter dropped with its row" {

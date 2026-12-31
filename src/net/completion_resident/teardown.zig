@@ -175,6 +175,20 @@ pub fn Machine(comptime Self: type) type {
             return withFresh(fresh, outcome);
         }
 
+        /// A queued connect holds the socket past descriptor close. Both
+        /// cancellation and shutdown must retire the connect and its close,
+        /// including a close the backend refused to submit.
+        pub fn cancelPendingDial(self: *Self, id: usize, dial: *Self.Dial) ?foundation.FailureChain {
+            dial.state = .cancelling;
+            self.backend.shutdownFd(dial.fd);
+            self.backend.submitClose(userData(.dial_close, id), dial.fd) catch |err| {
+                closeRefused(self, dial, err);
+                return .init(err);
+            };
+            dial.inflight += 1;
+            return null;
+        }
+
         /// The backend refused a close submission, so the descriptor closes
         /// here. Where its armed operations still complete
         /// (`closeCompletesArmed`: io_uring's ring operations), the drain
@@ -294,17 +308,7 @@ pub fn Machine(comptime Self: type) type {
             while (dials.next()) |entry| {
                 const dial = entry.value_ptr;
                 switch (dial.state) {
-                    .connecting => {
-                        dial.state = .cancelling;
-                        // Shut the connect down first: the queued connect
-                        // holds the socket past the descriptor's close.
-                        self.backend.shutdownFd(dial.fd);
-                        if (self.backend.submitClose(userData(.dial_close, entry.key_ptr.*), dial.fd)) {
-                            dial.inflight += 1;
-                        } else |err| {
-                            closeRefused(self, dial, err);
-                        }
-                    },
+                    .connecting => _ = cancelPendingDial(self, entry.key_ptr.*, dial),
                     .connected, .failed => {
                         self.backend.closeFd(dial.fd);
                         dial.state = .cancelled;

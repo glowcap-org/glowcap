@@ -13,6 +13,8 @@ const userData = completions.userData;
 
 pub fn Machine(comptime Self: type, comptime Policy: type) type {
     return struct {
+        const Teardown = @import("teardown.zig").Machine(Self);
+
         fn of(ctx: *anyopaque) *Self {
             return @ptrCast(@alignCast(ctx));
         }
@@ -28,10 +30,14 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
             defer self.pump();
             options.requireInherited() catch |err| return .{ .failed = .init(err) };
             const target = Policy.resolve(locator) catch |err| return .{ .failed = dialFailure(err) };
-            self.dials.ensureUnusedCapacity(self.allocator, 1) catch |err| return .{ .failed = .init(err) };
-            const fd = self.backend.startDial(userData(.connect, request_id), target) catch |err|
+            if (request_id > Self.Completions.max_id) return .{ .failed = .init(error.InvalidOptions) };
+            const slot = self.dials.getOrPut(self.allocator, request_id) catch |err| return .{ .failed = .init(err) };
+            if (slot.found_existing) return .{ .failed = .init(error.InvalidOptions) };
+            const fd = self.backend.startDial(userData(.connect, request_id), target) catch |err| {
+                self.dials.removeByPtr(slot.key_ptr);
                 return .{ .failed = dialFailure(err) };
-            self.dials.putAssumeCapacity(request_id, .{ .fd = fd, .state = .connecting });
+            };
+            slot.value_ptr.* = .{ .fd = fd, .state = .connecting };
             return .admitted;
         }
 
@@ -62,24 +68,30 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
         pub fn finishConnect(ctx: *anyopaque, request_id: usize) resident_mod.RawDialFinishOutcome {
             const self = of(ctx);
             defer self.pump();
-            const dial = self.dials.fetchRemove(request_id) orelse
+            const entry = self.dials.getEntry(request_id) orelse
                 return .{ .failed = .init(error.InvalidOptions) };
-            switch (dial.value.state) {
-                .connected => {},
+            const dial = entry.value_ptr;
+            const fd = dial.fd;
+            switch (dial.state) {
+                .connected => self.dials.removeByPtr(entry.key_ptr),
                 .failed => |err| {
-                    self.backend.closeFd(dial.value.fd);
+                    self.dials.removeByPtr(entry.key_ptr);
+                    self.backend.closeFd(fd);
                     var failure = dialFailure(err);
                     if (self.dial_failures.fetchRemove(request_id)) |kept| failure.chain = kept.value;
                     return .{ .failed = failure };
                 },
                 .connecting, .cancelling, .cancelled => {
+                    // An early claim consumes the caller's request, but
+                    // retirement still owns any outstanding completions.
                     self.latch(error.ProviderContract);
+                    if (dial.state == .connecting) _ = Teardown.cancelPendingDial(self, request_id, dial);
                     return .{ .failed = .fromChain(error.InvalidOptions, .init(error.ProviderContract)) };
                 },
             }
-            const id = self.adopt(dial.value.fd) catch |err| {
-                self.backend.closeFd(dial.value.fd);
-                return .{ .failed = .init(err) };
+            const id = self.adopt(fd) catch |err| {
+                self.backend.closeFd(fd);
+                return .{ .failed = dialFailure(err) };
             };
             return .{ .connected = id };
         }
@@ -101,19 +113,7 @@ pub fn Machine(comptime Self: type, comptime Policy: type) type {
                     _ = self.dial_failures.remove(request_id);
                     return null;
                 },
-                .connecting => {
-                    dial.state = .cancelling;
-                    // A queued connect holds the socket, so closing the
-                    // descriptor alone leaves it connecting until the kernel
-                    // gives up. Shutting it down retires the connect now.
-                    self.backend.shutdownFd(dial.fd);
-                    self.backend.submitClose(userData(.dial_close, request_id), dial.fd) catch |err| {
-                        self.backend.closeFd(dial.fd);
-                        return .init(err);
-                    };
-                    dial.inflight += 1;
-                    return null;
-                },
+                .connecting => return Teardown.cancelPendingDial(self, request_id, dial),
             }
         }
     };
