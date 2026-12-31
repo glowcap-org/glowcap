@@ -3,6 +3,7 @@
 use super::*;
 use crate::fault::{self, Kill};
 use crate::{
+	engine::Backoff,
 	link::Link,
 	rooms::{
 		RoomsErrorKind,
@@ -13,7 +14,10 @@ use crate::{
 use rooms_services::session::attached::{self, EffectStatus, Holder, Release};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::{
+	sync::{mpsc, oneshot},
+	time::Instant,
+};
 
 pub async fn run(
 	root: &Path,
@@ -48,11 +52,16 @@ async fn watch(
 	let mut last = None;
 	let mut snapshot = Book::default();
 	let mut next = 0;
+	// A paused access answers every row alike, so they wait together.
+	let mut paused = Backoff::standard();
+	let mut resume = Instant::now();
 	let mut tick = tokio::time::interval(Duration::from_secs(1));
 	tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 	loop {
-		tick.tick().await;
-		let at = now();
+		if tick.tick().await < resume {
+			continue;
+		}
+		let at = stamp::seconds();
 		let Some(mark) = Book::mark(root)? else {
 			continue;
 		};
@@ -142,8 +151,12 @@ async fn watch(
 				Err(_) => break,
 			};
 			match deliver(root, row, &live, checkins).await {
-				Ok(()) => {}
+				Ok(()) => paused.reset(),
 				Err(Failure::Local(error)) => return Err(error),
+				Err(Failure::Session(attached::Error::Paused)) => {
+					resume = Instant::now() + paused.next();
+					break;
+				}
 				Err(Failure::Session(error)) => {
 					rooms.lost(&live, &error).await;
 					if matches!(error, attached::Error::Revoked | attached::Error::Refused) {
@@ -225,7 +238,7 @@ fn finish(root: &Path, row: &Reminder, outcome: Outcome, release: Option<u64>) -
 		row,
 		State::Finished {
 			outcome,
-			at: now(),
+			at: stamp::seconds(),
 			release,
 		},
 	)?;
@@ -244,7 +257,7 @@ fn skip(root: &Path, row: &Reminder, slots: u64) -> Result<(), Error> {
 		next.due += u64::from(left - 1) * repeat.every_seconds;
 		next.state = State::Finished {
 			outcome: Outcome::Expired,
-			at: now(),
+			at: stamp::seconds(),
 			release: None,
 		};
 		Book::replace(root, row, next)?;
@@ -377,7 +390,7 @@ fn record(root: &Path, claim: &Reminder, base: u64, status: EffectStatus) -> Res
 			} else {
 				State::Finished {
 					outcome: Outcome::Delivered,
-					at: now(),
+					at: stamp::seconds(),
 					release: Some(base),
 				}
 			};
@@ -388,7 +401,7 @@ fn record(root: &Path, claim: &Reminder, base: u64, status: EffectStatus) -> Res
 			Book::set(root, claim, State::Scheduled)?;
 		}
 		EffectStatus::Unknown => finish(root, claim, Outcome::Unconfirmed, Some(base))?,
-		EffectStatus::Pending if now().saturating_sub(claim.due) > OVERDUE => {
+		EffectStatus::Pending if stamp::seconds().saturating_sub(claim.due) > OVERDUE => {
 			finish(root, claim, Outcome::Unconfirmed, Some(base))?
 		}
 		EffectStatus::Pending => {}
@@ -427,7 +440,7 @@ async fn check(root: &Path, row: &Reminder, inbox: &mpsc::Sender<CheckIn>) -> Re
 			} else {
 				next.state = State::Finished {
 					outcome: Outcome::Admitted,
-					at: now(),
+					at: stamp::seconds(),
 					release: None,
 				};
 				Book::replace(root, &claim, next)?;
@@ -438,7 +451,7 @@ async fn check(root: &Path, row: &Reminder, inbox: &mpsc::Sender<CheckIn>) -> Re
 				root,
 				&claim,
 				State::Deferred {
-					retry_at: now().saturating_add(10),
+					retry_at: stamp::seconds().saturating_add(10),
 					reason: Delay::WorkerBusy,
 				},
 			)?;
@@ -482,7 +495,7 @@ mod tests {
 				}),
 				text: "Review the open questions",
 			},
-			now(),
+			stamp::seconds(),
 			|| Ok(()),
 		)
 		.unwrap();

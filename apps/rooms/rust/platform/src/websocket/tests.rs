@@ -131,3 +131,36 @@ async fn channel_retirement_owns_the_websocket_close_handshake() {
 	peer.flush().await.unwrap();
 	closing.await.unwrap();
 }
+
+/// Read a bounded channel over a pipe of `pipe` bytes whose peer never
+/// answers, and give how long the read lasted. `queued` bytes are written
+/// first.
+async fn silence(pipe: usize, queued: usize) -> std::time::Duration {
+	let (a, _peer) = tokio::io::duplex(pipe);
+	let idle = std::time::Duration::from_secs(30);
+	let mut config = config(1024);
+	config = config.write_buffer_size(0).max_write_buffer_size(1024);
+	let mut channel =
+		WsBytes::new(WebSocketStream::from_raw_socket(a, Role::Server, Some(config)).await).bounded(usize::MAX, idle);
+	if queued > 0 {
+		std::future::poll_fn(|cx| {
+			let _ = Pin::new(&mut channel).poll_write(cx, &vec![7; queued]);
+			Poll::Ready(())
+		})
+		.await;
+	}
+	let started = tokio::time::Instant::now();
+	let read = tokio::time::timeout(idle * 10, channel.read(&mut [0; 8])).await;
+	let error = read.expect("the read outlived its idle bound").unwrap_err();
+	assert_eq!(error.kind(), io::ErrorKind::TimedOut);
+	started.elapsed()
+}
+
+// A lost peer sends nothing and closes nothing, so only the pulse can end the
+// read: once while pings still fit, and once with the way out already full.
+#[tokio::test(start_paused = true)]
+async fn a_read_from_a_silent_peer_ends_at_its_idle_bound() {
+	let bound = std::time::Duration::from_secs(30)..std::time::Duration::from_secs(46);
+	assert!(bound.contains(&silence(64 * 1024, 0).await));
+	assert!(bound.contains(&silence(16, 512).await));
+}

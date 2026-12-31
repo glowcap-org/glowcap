@@ -240,9 +240,7 @@ async fn run<T: Transport>(
 					failed = bounded(&transport, socket.send(door.swiss.clone())).await.is_err();
 				}
 				if !failed && !inner.stopped.get() {
-					failed = bounded(&transport, await_ready(&mut socket, &inner, &on_refused))
-						.await
-						.is_err();
+					failed = bounded(&transport, await_ready(&mut socket, &inner)).await.is_err();
 				}
 				let announced = if inner.stopped.get() || failed {
 					Vec::new()
@@ -276,9 +274,7 @@ async fn run<T: Transport>(
 								if code == REFUSED {
 									let reason = if reason.is_empty() { "the endpoint refused this capability".into() } else { reason };
 									inner.stopped.set(true);
-									inner.refusal.borrow_mut().replace(Error::refused(reason.clone()));
-									on_refused(reason);
-									break;
+									inner.refusal.borrow_mut().replace(Error::refused(reason));
 								}
 								break;
 							}
@@ -377,7 +373,7 @@ fn announce(inner: &Inner) -> Vec<String> {
 	lines
 }
 
-async fn await_ready(socket: &mut impl Socket, inner: &Inner, on_refused: &Rc<dyn Fn(String)>) -> Result<(), Error> {
+async fn await_ready(socket: &mut impl Socket, inner: &Inner) -> Result<(), Error> {
 	let mut changes = inner.dirty.subscribe();
 	loop {
 		if inner.stopped.get() {
@@ -404,8 +400,7 @@ async fn await_ready(socket: &mut impl Socket, inner: &Inner, on_refused: &Rc<dy
 						reason
 					};
 					inner.stopped.set(true);
-					inner.refusal.borrow_mut().replace(Error::refused(reason.clone()));
-					on_refused(reason);
+					inner.refusal.borrow_mut().replace(Error::refused(reason));
 				}
 				return Err(Error::closed("visualization endpoint closed before admission"));
 			}

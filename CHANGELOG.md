@@ -214,6 +214,9 @@ Releases before 0.1.10 are in the
 - When you lose one Rooms room, files you had not opened in your other rooms and direct messages stay readable. Before, they were marked as lost too.
 - A Rooms bot answering in a thread can post in another room or send a file by direct message. Before, those posts carried the thread and were refused.
 - A Rooms picture someone takes back while you have it open now closes.
+- When the Rooms page cannot set up incoming direct calls through a directory, it now tries again until it can. Before, it gave up until you changed that directory or reloaded.
+- A Rooms web server now drops a relayed connection whose peer stops reading. Before, one with data still waiting to go out could stay open for good.
+- A Rooms bot whose access is paused now waits longer between tries at a due reminder. Before, it tried every second.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.
 - A Rooms server gives a session key to the member who proves it. Before, a connection that proved nothing could claim another member's key first. That member was then refused as **That address isn't yours.** and direct connections meant for them went to the other connection. Restart the server to get this.
 - An invitation to a bridged IRC room ends when the member who made it leaves. In every room, an invitation that already let someone in no longer counts toward the 64 a room can hold.
