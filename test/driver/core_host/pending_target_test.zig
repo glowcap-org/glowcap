@@ -68,17 +68,35 @@ test "core host pending target: a forward waits on the promise and answers its c
     try f.pump();
     const remote = try f.partner.liftCapability(f.pair.b, try fetched.require());
     defer f.partner.releaseCapabilityTerminal(remote);
+    // The answer and the queued send share a session until the target
+    // settles. With one slot free neither may be published.
+    {
+        const source = f.pair.a;
+        const saved = source.pendingOperations();
+        defer source.control.pending_operations = saved;
+        source.control.pending_operations = std.math.maxInt(u24) - 1;
+        const short = try f.partner.callCapability(a, f.pair.b, remote, "go", &.{}, 512);
+        defer short.deinit();
+        try f.pump();
+        try std.testing.expectEqual(@as(?anyerror, error.SessionOperationLimitReached), refused);
+        try std.testing.expectEqual(std.math.maxInt(u24) - 1, source.pendingOperations());
+        try std.testing.expectEqual(0, source.pending_replies);
+        try std.testing.expect(short.result() == .failed);
+        refused = null;
+    }
     const wire = try f.partner.callCapability(a, f.pair.b, remote, "go", &.{}, 512);
     defer wire.deinit();
     try f.pump();
     try std.testing.expectEqual(@as(?anyerror, null), refused);
     try std.testing.expect(local.result() == .pending and wire.result() == .pending);
+    try std.testing.expectEqual(1, f.pair.a.pending_replies);
     try f.expectLog(&.{});
 
     try f.settle(resolver, f.target);
     try f.expectLog(&.{ "forwarded", "forwarded" });
     try expectTargetReply(local);
     try expectTargetReply(wire);
+    try std.testing.expectEqual(0, f.pair.a.pending_replies);
 }
 
 test "core host pending target: a promise settled to a pending promise hands its operations on in order" {

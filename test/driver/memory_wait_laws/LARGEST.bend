@@ -166,23 +166,53 @@ law a_smaller_close_preserves_a_net_drop:
   for +gap: Nat
   {returning(start, now, need, gap) == Bool.and(Nat.is_lt(gap, need), Nat.is_lt(Nat.add(now, gap), start)) : Bool}
 
-# The clock observes the allocator after release. A lower byte count
-# while refusal persists cannot make a second smaller close eligible.
-type Relief is Data:
-  Refusing{}
-  Room{}
+# A release and a reading with room are separate events. The clock
+# classifies elapsed time against the patience in effect at the reading.
+type Recovery is Data:
+  Fresh{}
+  ClosingSession{}
+  Unrelieved{}
+  ClearSince{}
+  Returning{}
 
-def can_reconsider(readings: List<&2, Relief>) -> Bool:
-  match readings:
-    case Nil{}: False{}
-    case Room{} <> _: True{}
-    case Refusing{} <> rest: can_reconsider(rest)
+type Sample is Data:
+  Released{}
+  Reading{refusing: Bool, elapsed: Bool}
 
-def still_short(count: Nat) -> List<&2, Relief>:
-  match count:
-    case 0n: Nil{}
-    case 1n+n: Refusing{} <> still_short(n)
+def observe(+state: Recovery, +sample: Sample) -> Recovery:
+  match state sample:
+    case ClosingSession{} Released{}: Unrelieved{}
+    case ClearSince{} Reading{_, True{}}: Fresh{}
+    case ClearSince{} Reading{True{}, False{}}: Returning{}
+    case Unrelieved{} Reading{False{}, _}: ClearSince{}
+    case Returning{} Reading{False{}, _}: ClearSince{}
+    case prior _: prior
+
+def observe_all(samples: List<&2, Sample>, state: Recovery) -> Recovery:
+  match samples:
+    case Nil{}: state
+    case sample <> rest: observe_all(rest, observe(state, sample))
+
+def short(times: List<&2, Bool>) -> List<&2, Sample>:
+  match times:
+    case Nil{}: Nil{}
+    case elapsed <> rest: Reading{True{}, elapsed} <> short(rest)
 
 law continued_refusal_keeps_the_largest:
-  for +count: Nat
-  {can_reconsider(still_short(count)) == False{} : Bool}
+  for +times: List<&2, Bool>
+  {observe_all(Released{} <> short(times), ClosingSession{}) == Unrelieved{} : Recovery}
+
+law no_reading_before_release_buys_relief:
+  for +refusing: Bool
+  for +elapsed: Bool
+  {observe(ClosingSession{}, Reading{refusing, elapsed}) == ClosingSession{} : Recovery}
+
+law a_quick_return_after_relief_requires_a_net_drop:
+  for +times: List<&2, Bool>
+  for +elapsed: Bool
+  {observe_all(short(times), observe_all([Released{}, Reading{False{}, elapsed}, Reading{True{}, False{}}], ClosingSession{})) == Returning{} : Recovery}
+
+law a_full_clear_interval_restores_both_preferences:
+  for +refusing: Bool
+  for +elapsed: Bool
+  {observe_all([Reading{False{}, elapsed}, Reading{refusing, True{}}], Returning{}) == Fresh{} : Recovery}

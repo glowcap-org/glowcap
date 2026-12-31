@@ -301,8 +301,11 @@ pub fn checkSessionAdmission(self: *const Host, session: *const HostSession, wor
     }) return error.SessionClosing;
     if (session.lifecyclePhase() == .cancel_pending or session.lifecyclePhase() == .terminating)
         return error.SessionCondemned;
-    if (session.pendingOperations() == std.math.maxInt(u24))
-        return error.SessionOperationLimitReached;
+    try requireSessionSlots(session, 1);
+}
+
+pub fn requireSessionSlots(session: *const HostSession, count: u24) error{SessionOperationLimitReached}!void {
+    if (std.math.maxInt(u24) - session.pendingOperations() < count) return error.SessionOperationLimitReached;
 }
 
 /// Account one committed session operation at the row authority that owns its
@@ -317,6 +320,18 @@ pub fn beginSessionOperation(self: *Host, session: *HostSession) void {
     std.debug.assert(session.control.pending_operations != std.math.maxInt(u24));
     session.control.pending_operations += 1;
     beginOperation(self);
+}
+
+/// A reply keeps the session alive through finish, but can't displace
+/// another session under memory pressure.
+pub fn beginWireReply(session: *HostSession) void {
+    beginSessionOperation(session.host, session);
+    session.pending_replies += 1;
+}
+
+pub fn finishWireReply(session: *HostSession) void {
+    session.pending_replies -= 1;
+    finishSessionOperation(session.host, session);
 }
 
 pub fn finishSessionOperation(self: *Host, session: *HostSession) void {

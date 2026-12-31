@@ -210,15 +210,8 @@ pub const HostSession = struct {
         return self.control.pending_operations;
     }
 
-    pub fn beginWireReply(self: *HostSession) void {
-        self.host.beginSessionOperation(self);
-        self.pending_replies += 1;
-    }
-
-    pub fn finishWireReply(self: *HostSession) void {
-        self.pending_replies -= 1;
-        self.host.finishSessionOperation(self);
-    }
+    pub const beginWireReply = @import("admission.zig").beginWireReply;
+    pub const finishWireReply = @import("admission.zig").finishWireReply;
 
     pub fn isTerminating(self: *const HostSession) bool {
         return self.lifecyclePhase() == .terminating;

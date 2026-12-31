@@ -494,3 +494,57 @@ pub const PublicationProbe = struct {
         return .{ .boolean = false };
     }
 };
+
+/// Defer the answer and hand the test the wire answer this turn must settle,
+/// so a Node action can address that pending answer directly.
+const DeferringCapture = struct {
+    host: *Host,
+    session: *HostSession,
+    out_resolver: *u64,
+    out_answer: *?engine.AnswerTarget,
+
+    pub fn handle(self: *DeferringCapture, turn: *actors.Turn, msg: actors.Delivery) !model.Argument {
+        if (!msg.is("work")) return error.NoSuchMethod;
+        self.out_answer.* = turn.origin.served;
+        self.out_resolver.* = try self.host.deferTurn(self.session, turn);
+        return .{ .void = {} };
+    }
+};
+
+/// One deferred call left pending on the server: the wire answer a Node
+/// action can address, and the flag its break sets on the client side.
+pub const PendingDeferral = struct {
+    resolver: u64 = 0,
+    answer: ?engine.AnswerTarget = null,
+    broken: bool = false,
+
+    /// Publish a deferring worker on the server side of `pair`, fetch and
+    /// call it from the client, and pump until the call is parked on its
+    /// resolver. `self` must outlive the call: its `broken` flag is the
+    /// listener's context.
+    pub fn open(
+        self: *PendingDeferral,
+        allocator: std.mem.Allocator,
+        client: *Host,
+        server: *Host,
+        pair: Pair,
+        dials: *std.ArrayList(ParkedDial),
+    ) !engine.AnswerTarget {
+        _ = try pair.b.served.publish(&server.vat, "worker", DeferringCapture, .{
+            .host = server,
+            .session = pair.b,
+            .out_resolver = &self.resolver,
+            .out_answer = &self.answer,
+        });
+        var worker = CapturedRef{};
+        try client.vowOn(try client.fetch(pair.a, "worker"), .{ .ctx = &worker, .func = CapturedRef.record });
+        try pumpToQuiescence(allocator, &.{ client, server }, &.{pair}, dials);
+        try client.vowOn(
+            try client.send(pair.a, try worker.require(), .{ .verb = "work", .args = &.{} }),
+            .{ .ctx = &self.broken, .func = promise_capture.captureBroken },
+        );
+        try pumpToQuiescence(allocator, &.{ client, server }, &.{pair}, dials);
+        if (self.resolver == 0) return error.MissingResolver;
+        return self.answer orelse error.MissingAnswer;
+    }
+};

@@ -436,10 +436,12 @@ fn expectRelief(mode: Relief) !void {
     const b = try openWidgetPair(allocator, &second, &server, &dials);
     const busy = a.pair.b;
     const quiet = b.pair.b;
+    var deferred = harness.PendingDeferral{};
+    if (mode == .reply) _ = try deferred.open(allocator, &first, &server, a.pair, &dials);
     try retainAnswers(&first, &server, a);
     try retainAnswers(&second, &server, b);
     var result = harness.CapturedRef{};
-    if (mode == .pipeline or mode == .reply) {
+    if (mode == .pipeline) {
         // The partner parked its call on an unanswered question. The
         // Host has made no request of its own on this session.
         const state = &busy.served.port.peer.session_state;
@@ -454,7 +456,9 @@ fn expectRelief(mode: Relief) !void {
             .args = &.{},
         } });
         try std.testing.expect(state.queued_call_bytes != 0 and busy.pendingOperations() == 0);
-        if (mode == .reply) busy.beginWireReply();
+    } else if (mode == .reply) {
+        try std.testing.expectEqual(1, busy.pendingOperations());
+        try std.testing.expectEqual(1, busy.pending_replies);
     } else {
         // The Host sent a fetch. Its request has left the output queue.
         _ = try a.pair.a.served.publish(&first.vat, "pending", harness.Widget, .{});
@@ -463,7 +467,6 @@ fn expectRelief(mode: Relief) !void {
         while (try server.nextAction()) |_| {}
         try std.testing.expect(busy.pendingOperations() != 0);
     }
-    defer if (mode == .reply) busy.finishWireReply();
     try std.testing.expectEqual(0, quiet.pendingOperations());
     const held = Host.sessionHeldBytes(quiet);
     const gap = Host.sessionHeldBytes(busy) - held;
@@ -487,6 +490,10 @@ fn expectRelief(mode: Relief) !void {
     };
     try std.testing.expectEqual(spare, quiet.sessionClosed());
     try std.testing.expectEqual(!spare, busy.sessionClosed());
+    if (mode == .reply) {
+        try server.releaseSession(busy);
+        try std.testing.expectError(error.AlreadySettled, server.resolverFulfill(deferred.resolver, .{ .void = {} }));
+    }
     if (!spare) return;
     try std.testing.expect(busy.pendingOperations() != 0);
     try server.releaseSession(quiet);

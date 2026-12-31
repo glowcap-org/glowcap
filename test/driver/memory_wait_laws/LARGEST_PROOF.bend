@@ -165,7 +165,19 @@ def L.a_smaller_close_preserves_a_net_drop(start, now, need, gap):
     case 0n 0n: below_both(gap, need, 0n)
     case 1n+s 0n: below_both(gap, need, 1n+s)
 
-def L.continued_refusal_keeps_the_largest(count):
-  match count:
-    case 0n: {==}
-    case 1n+n: L.continued_refusal_keeps_the_largest(n)
+def L.continued_refusal_keeps_the_largest(times):
+  match times:
+    case Nil{}: {==}
+    case _ <> rest: L.continued_refusal_keeps_the_largest(rest)
+
+def L.no_reading_before_release_buys_relief(refusing, elapsed): {==}
+
+def L.a_quick_return_after_relief_requires_a_net_drop(times, elapsed):
+  match times:
+    case Nil{}: {==}
+    case _ <> rest: L.a_quick_return_after_relief_requires_a_net_drop(rest, elapsed)
+
+def L.a_full_clear_interval_restores_both_preferences(refusing, elapsed):
+  match refusing:
+    case True{}: {==}
+    case False{}: {==}
