@@ -154,9 +154,10 @@ pub fn setSessionFloor(host: *Host, floor_bytes: u32) error{ ReenteredHost, Wron
 /// allocated, or has no place for them.
 pub fn mayRefuseWithin(host: *const Host, bytes: usize) bool {
     const memory = host.memory orelse return false;
-    if (memory.refusesNew()) return true;
+    const refusal = memory.refusal();
+    if (refusal.bytes != 0) return true;
     const limits = memory.limitsNow() orelse return false;
-    return memory.inUse() +| bytes >= limits.soft or !memory.places(bytes);
+    return refusal.used +| bytes >= limits.soft or !memory.places(bytes);
 }
 
 /// The Host's memory limit while it refuses new work.

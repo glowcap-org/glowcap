@@ -20,7 +20,7 @@ pub const Room = packed struct(u8) {
     }
 
     pub fn waiting(self: Room) bool {
-        return self.held() or !self.wait.isIdle();
+        return self != Room{};
     }
 };
 
@@ -60,7 +60,7 @@ pub const Wait = packed struct(u6) {
                 .ended => |ended| if (ended == cause) .none else self,
                 .frame_read => if (cause == .write_buffer) self else .none,
                 .measured => if (self == .since) .through else self,
-                .restarted => if (self == .through) .none else self,
+                .restarted => if (self == .since) .since else .none,
                 .stopped => .none,
             };
         }
@@ -168,8 +168,7 @@ pub fn cancelRetry(session: *HostSession) void {
     state.retries.unset(foundation.handle_table.index(session.peer_handle));
     state.held -= 1;
     if (state.held == 0) state.offer = .untimed;
-    session.room.input = false;
-    session.room.output = false;
+    session.room = .{ .wait = session.room.wait };
     if (session.room.wait.isIdle() and session.undrained_bytes == 0)
         state.observed.unset(foundation.handle_table.index(session.peer_handle));
 }
@@ -219,8 +218,11 @@ pub fn restart(session: *HostSession) bool {
         stopWait(session);
         return false;
     }
-    finishSample(session, wait.after(.restarted));
-    return wait.isDue();
+    // Restart only clears expired marks. A change means at least one
+    // expired, even if a later refusal is still waiting.
+    const remaining = wait.after(.restarted);
+    finishSample(session, remaining);
+    return wait != remaining;
 }
 
 fn finishSample(session: *HostSession, remaining: Wait) void {

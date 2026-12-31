@@ -2,11 +2,31 @@
 //! and every byte after it with the caller. The stream parser supplies
 //! the tail it may release or replace. This owner decides what fits.
 const std = @import("std");
+const engine = @import("engine");
 const foundation = @import("foundation");
 const HostSession = @import("../../host.zig").HostSession;
 const budget = @import("limits.zig");
 const holdings = @import("holdings.zig");
 const waits = @import("waits.zig");
+
+pub const Gathering = struct {
+    started: bool = false,
+    freeing: foundation.pressure.Allocator.Freeing = .none,
+};
+
+/// Read pressure once before keeping a fragment. Below soft, the frame
+/// counts as started even if keeping it takes the Host over soft. Under
+/// pressure only a release may use the reserve. Until the codec has enough
+/// bytes to tell, the prefix and at most `engine.head_bytes` qualify.
+pub fn gather(session: *HostSession, parts: []const []const u8) Gathering {
+    const memory = budget.refusing(session.host) orelse return .{ .started = true };
+    const peer = session.served.port.peer;
+    var buffer: [engine.head_bytes]u8 = undefined;
+    const head = foundation.stream_framing.firstBodyHead(parts, peer.limits().max_frame_bytes, &buffer);
+    if (engine.headGivesRoomBack(peer.inboundCodec(), head) orelse true)
+        return .{ .freeing = memory.beginFreeing() };
+    return .{};
+}
 
 const Sorted = enum { serve, gives_room_back, held };
 
@@ -53,8 +73,7 @@ pub fn receive(session: *HostSession, frame: foundation.FrameView, stream: ?Stre
 fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, input: Stream) error{OutOfMemory}!Sorted {
     const peer = session.served.port.peer;
     const memory = session.host.memory orelse return .serve;
-    const limits = if (memory.refusesNew()) memory.limitsNow() else null;
-    if (limits == null or roomForNew(session, memory, limits.?, input.kept)) {
+    if (!refusesFrame(session, memory, input.kept)) {
         // Reserving the suffix can itself cross soft. A release needs no
         // reply and can still run when the ordinary copy would not fit.
         if (input.suffix != null and peer.classifyInbound(frame) == .gives_room_back) return .gives_room_back;
@@ -90,18 +109,19 @@ fn receiveAdmitted(session: *HostSession, frame: foundation.FrameView, sorted: S
 /// soon as it fits under the hard limit.
 /// A closed session's frames are refused by the ordinary path.
 pub fn frontStaysHeld(session: *const HostSession) bool {
-    if (!session.wire.front_held or session.served.port.peer.sessionIsClosed() or holdings.underFloor(session)) return false;
-    const memory = budget.refusing(session.host) orelse return false;
-    const limits = memory.limitsNow() orelse return false;
-    return !roomForNew(session, memory, limits, 0);
+    if (!session.wire.front_held or session.served.port.peer.sessionIsClosed()) return false;
+    const memory = session.host.memory orelse return false;
+    return refusesFrame(session, memory, 0) and !holdings.underFloor(session);
 }
 
-/// Whether a Host that refuses new work still serves a frame of it: use is
-/// under the soft limit and a frame has a place, so only an allocation
-/// refused earlier keeps the Host refusing. `kept` bytes are room an
-/// earlier frame of the same call kept, which is no use of the Host's yet.
-fn roomForNew(session: *const HostSession, memory: *const foundation.pressure.Allocator, limits: foundation.pressure.Allocator.Limits, kept: usize) bool {
-    return memory.inUse() -| kept < limits.soft and memory.places(session.served.port.peer.limits().max_frame_bytes);
+/// A suffix reservation made earlier in this read is already counted.
+/// Below soft, an unrelated unmet allocation need not stop a frame
+/// that still has a place. Use the same reading for both decisions.
+fn refusesFrame(session: *const HostSession, memory: *const foundation.pressure.Allocator, kept: usize) bool {
+    const refusal = memory.refusal();
+    if (refusal.bytes == 0) return false;
+    const limits = memory.limitsNow() orelse return false;
+    return refusal.used -| kept >= limits.soft or !memory.places(session.served.port.peer.limits().max_frame_bytes);
 }
 
 /// Whether the tail must keep room for the `behind` bytes a caller lends

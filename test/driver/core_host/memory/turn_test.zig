@@ -13,17 +13,11 @@ const driver = glowcap.driver;
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const engine = glowcap.ocapn.engine;
-const model = glowcap.ocapn.model;
 
 const addresses = [_][]const u8{ "127.0.0.1:7401", "127.0.0.1:7402", "127.0.0.1:7403", "127.0.0.1:7404" };
 const count = addresses.len;
 
-fn options() Host.Options {
-    var set = Host.Options.init(.unchecked, harness.frame_cap);
-    set.captp_version = .next;
-    set.features = model.FeatureSet.full().forCaptpVersion(.next);
-    return set;
-}
+const options = harness.nextRouteOptions;
 
 /// Refuse a write buffer for each waiter, drain, and return the
 /// sessions in the order the Host offered them.

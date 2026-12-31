@@ -32,8 +32,10 @@ fn tableBytes(self: *const Peer) usize {
 fn rowBytes(self: *const Peer) usize {
     var total = self.session_state.heldRowBytes();
     for (self.events.items.items[self.events.head..]) |*event| total += event.bytes().len;
-    if (self.pending_withdraws.count() == 0) return total;
+    // A burst can leave a long run of empty slots after the last group.
+    const count = self.pending_withdraws.count();
+    if (count == 0) return total;
     var groups = self.pending_withdraws.valueIterator();
-    while (groups.next()) |group| total += listBytes(group.rows);
+    for (0..count) |_| total += listBytes(groups.next().?.rows);
     return total;
 }

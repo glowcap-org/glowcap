@@ -30,50 +30,7 @@ fn options() Host.Options {
     return set;
 }
 
-/// The most bytes allocated at once, counted apart from the limit under test.
-const Peak = struct {
-    child: std.mem.Allocator,
-    live: usize = 0,
-    most: usize = 0,
-
-    const vtable: std.mem.Allocator.VTable = .{ .alloc = alloc, .resize = resize, .remap = remap, .free = free };
-
-    fn allocator(self: *Peak) std.mem.Allocator {
-        return .{ .ptr = self, .vtable = &vtable };
-    }
-
-    fn moved(self: *Peak, old: usize, new: usize) void {
-        self.live = self.live - old + new;
-        self.most = @max(self.most, self.live);
-    }
-
-    fn alloc(context: *anyopaque, len: usize, alignment: std.mem.Alignment, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const memory = self.child.rawAlloc(len, alignment, ra) orelse return null;
-        self.moved(0, len);
-        return memory;
-    }
-
-    fn resize(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) bool {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        if (!self.child.rawResize(memory, alignment, len, ra)) return false;
-        self.moved(memory.len, len);
-        return true;
-    }
-
-    fn remap(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, len: usize, ra: usize) ?[*]u8 {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        const next = self.child.rawRemap(memory, alignment, len, ra) orelse return null;
-        self.moved(memory.len, len);
-        return next;
-    }
-
-    fn free(context: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ra: usize) void {
-        const self: *Peak = @ptrCast(@alignCast(context));
-        self.child.rawFree(memory, alignment, ra);
-        self.moved(memory.len, 0);
-    }
-};
+const Peak = fixture.Peak;
 
 /// One caller's record of the answers it was given. The counter it calls
 /// answers each call with how many it has run, so an answer out of place

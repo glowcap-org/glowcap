@@ -63,7 +63,7 @@ pub const default_loop_local_turn_budget: usize = 4096;
 /// address) and is borrowed here. It reads no
 /// socket: a caller applies inbound frames to the peer (`Peer.recvBorrowed`),
 /// drives their consequences with `driveFed`, and drains outbound with
-/// `takeOutbound`, owning its own loop (ADR-0022). `HostSession.feedBorrowedCommitted`
+/// `takeOutbound`, owning its own loop (ADR-0022). `stream_feed.feedBorrowedCommitted`
 /// is the Host's composition of the first two, and it keeps an applied frame
 /// from reading as unconsumed when the drive fails. The byte-fed `Host`
 /// holds one per session.

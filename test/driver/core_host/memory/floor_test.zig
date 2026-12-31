@@ -20,9 +20,7 @@ const sealed_pair = @import("../../../support/sealed_pair.zig");
 const floor_bytes = 16 * 1024;
 
 fn options() Host.Options {
-    var set = Host.Options.init(.unchecked, harness.frame_cap);
-    set.captp_version = .next;
-    set.features = model.FeatureSet.full().forCaptpVersion(.next);
+    var set = harness.nextRouteOptions();
     set.memory_session_floor_bytes = floor_bytes;
     return set;
 }
@@ -170,11 +168,7 @@ test "a floor set while the Host holds a call offers that call again" {
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(pair.a, "nothing");
-        while (try pair.a.takeOutbound()) |taken| {
-            var frame = taken;
-            defer frame.deinit();
-            try read.appendSlice(allocator, frame.bytes());
-        }
+        try fixture.takeStream(allocator, pair.a, &read);
 
         // With no floor the Host keeps the call, which it did not begin
         // with room, until it is under its soft limit.
@@ -194,16 +188,6 @@ test "a floor set while the Host holds a call offers that call again" {
         try b.setMemoryLimits(fixture.roomy);
     }
     try std.testing.expectEqual(0, limit.allocated());
-}
-
-/// The frames `host` has queued for `session`, as its transport would
-/// write them.
-fn takeStream(allocator: std.mem.Allocator, session: *driver.core.HostSession, into: *std.ArrayList(u8)) !void {
-    while (try session.takeOutbound()) |taken| {
-        var frame = taken;
-        defer frame.deinit();
-        try into.appendSlice(allocator, frame.bytes());
-    }
 }
 
 test "a call from a session under its floor waits whole when the bytes behind it would not fit" {
@@ -329,7 +313,7 @@ test "a call the Host holds for a session under its floor is read at the next of
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(pair.a, "nothing");
-        try takeStream(allocator, pair.a, &read);
+        try fixture.takeStream(allocator, pair.a, &read);
 
         // The floor is what the session keeps for its partner. The Host
         // refuses new work and has no room under its hard limit for a
@@ -388,7 +372,7 @@ test "a call the Host began with room, and could not copy at the hard limit, is 
         var read: std.ArrayList(u8) = .empty;
         defer read.deinit(allocator);
         _ = try a.fetch(pair.a, "nothing");
-        try takeStream(allocator, pair.a, &read);
+        try fixture.takeStream(allocator, pair.a, &read);
         const first = 2 + std.mem.readInt(u16, read.items[0..2], .big);
 
         // The Host begins the call with room. Its allocator then gives

@@ -14,6 +14,7 @@ const host_mod = @import("../../host.zig");
 const session_wire = @import("../session.zig");
 const stream_feed = @import("stream_feed.zig");
 const host_pump = @import("../pump.zig");
+const frames = @import("../memory/frames.zig");
 const waits = @import("../memory/waits.zig");
 const memory_limits = @import("../memory/limits.zig");
 const HostFailure = @import("../failure.zig").HostFailure;
@@ -156,7 +157,10 @@ fn feedMessagePacket(self: *Host, session: *HostSession, packet: []const u8) !vo
         c: *HostSession,
         packet: []const u8,
         pub fn call(s: @This()) !void {
-            try stream_feed.recvPacketUnderLimit(s.c, s.packet);
+            const peer = s.c.served.port.peer;
+            // The Peer owns the refusal when the codec has no frame shape.
+            const shape = engine.frameShape(peer.inboundCodec()) orelse return peer.recvPacket(s.packet);
+            try frames.receive(s.c, .{ .bytes = s.packet, .shape = shape }, null);
         }
     }{ .c = session, .packet = packet });
 }
