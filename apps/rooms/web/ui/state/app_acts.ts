@@ -6,7 +6,7 @@ import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { ServerInUse } from "../server/server_choice.ts";
 import type { OpenSessionKind } from "../../../lib/rooms_state.ts";
-import type { RoomPreset } from "./rooms/room_policy.ts";
+import type { RoomPreset } from "../../../lib/room/policy.ts";
 import type { Reach } from "./joining/intent.ts";
 import type { HelpTab } from "./store.ts";
 import type { AttachmentView } from "./chat/conversation.ts";
@@ -75,7 +75,7 @@ export interface AppActs {
 	 * opened with, so another server takes a reload. */
 	serverHeld(): boolean;
 	leaveRoomsSession(): Promise<string>;
-	readonly open: {
+	readonly openSession: {
 		getSnapshot(): OpenSessionKind;
 		subscribe(changed: () => void): () => void;
 	};
@@ -96,6 +96,6 @@ export function useAppActs(): AppActs {
 
 /** Every component rendering session kind or custody subscribes to its owner. */
 export function useOpenSession(): OpenSessionKind {
-	const selection = useAppActs().open;
+	const selection = useAppActs().openSession;
 	return useSyncExternalStore(selection.subscribe, selection.getSnapshot, selection.getSnapshot);
 }

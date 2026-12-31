@@ -57,7 +57,7 @@ const batches: []const []const []const u8 = &.{
         "apps/rooms/test/choices_test.ts",
         "apps/rooms/test/lazy_test.ts",
         "apps/rooms/test/error_boundary_test.ts",
-        "apps/rooms/test/admission_feedback_test.ts",
+        "apps/rooms/test/action_refusals_test.ts",
         "apps/rooms/test/room/presence_narration_test.ts",
         "apps/rooms/test/member_identity_test.ts",
         "apps/rooms/test/dm_transport_test.ts",

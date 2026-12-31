@@ -14,9 +14,9 @@ import {
 	membersHere,
 	type RoomConv,
 	type RosterShown,
-	type Standing,
 	watchingHere,
 } from "../state/chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { saidSession } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { arrive, fillIn } from "../behavior/motion.ts";
@@ -46,7 +46,7 @@ import {
 
 interface Roster {
 	/** Members: the reader first, then online, then alphabetical. */
-	rows: [string, Standing][];
+	rows: [string, RoomMemberState][];
 	online: number;
 }
 
@@ -58,7 +58,7 @@ const collator = new Intl.Collator();
  * of them: the kind the member declares in this room. Every Rooms bot declares
  * itself a bot as it joins. A person, or a member who declares nothing, has
  * none. */
-function memberKind(profile: Standing["profile"]): string {
+function memberKind(profile: RoomMemberState["profile"]): string {
 	return profile?.kind && profile.kind !== "person" ? memberProfileLabels[profile.kind] : "";
 }
 
@@ -70,7 +70,7 @@ function memberKind(profile: Standing["profile"]): string {
  * the room. First is the one position that never moves. Nothing else about the
  * row changes: the list already says which one is yours, and a second mark
  * saying it again would be answering a question the position has answered. */
-export function rosterOf(members: ReadonlyMap<string, Standing>, you: string): Roster {
+export function rosterOf(members: ReadonlyMap<string, RoomMemberState>, you: string): Roster {
 	const mine = (name: string) => Number(name === you);
 	const rows = [...members].sort((a, b) =>
 		mine(b[0]) - mine(a[0]) ||
@@ -89,7 +89,7 @@ function MemberRowView(
 		 * ordinary room. */
 		bridge: BridgeFacts | undefined;
 		name: string;
-		standing: Standing;
+		standing: RoomMemberState;
 		you: boolean;
 		reachable: boolean;
 	},

@@ -127,7 +127,7 @@ export function LeftSaves({ shown, room, ask }: {
 			toast: outer.toast,
 			attachRoomsSession: answered,
 			closeLayer: () => setClosed((was) => was + 1),
-			open: fakeHandle<typeof outer.open>({
+			openSession: fakeHandle<typeof outer.openSession>({
 				getSnapshot: () => ({ kind: "attached", sturdyref: LEFT_LINK }),
 			}),
 		})

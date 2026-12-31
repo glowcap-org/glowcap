@@ -5,7 +5,7 @@ import type { RoomMemberState } from "../../../../lib/room/presence.ts";
 import type { RoomCarries, RoomFacts } from "../../../../lib/room/message.ts";
 import type { RoomFeature } from "../../../../lib/protocol.ts";
 import type { RoomMembershipKind } from "../../../../lib/room/membership.ts";
-import type { RoomPolicy } from "../rooms/room_policy.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import type { ArchiveCoordinates, LineLink } from "../../../../lib/archive/record.ts";
 import type { LineAct, LinePlace } from "../../../../lib/room/thread_line.ts";
 import type { Subject } from "../../../../lib/room/subject.ts";
@@ -58,8 +58,6 @@ export type ViewerDirection = "previous" | "next";
 
 export type SysAudience = "here" | "shared";
 
-export type HistoryCoordinate = ArchiveCoordinates;
-
 /** What a chat line carries in its text besides words: a `/me` action or a
  * `/notice`, read once where the line enters the store. The log draws from
  * this field, so a line with nothing carried has no field. */
@@ -104,7 +102,7 @@ export type Item =
 		/** The id assigned by the current live room generation. Retired when that
 		 * membership ends. Retained text is not authority for a later generation. */
 		lineId?: number;
-		history?: HistoryCoordinate;
+		history?: ArchiveCoordinates;
 		/** Materialized from a saved history read, rather than delivered live. */
 		restored?: true;
 		/** Source conversation order for history reconciliation. Unlike archive
@@ -184,9 +182,7 @@ interface ConvBase {
 	dir: DirId;
 }
 
-export type Standing = RoomMemberState;
-
-export function membersHere(members: ReadonlyMap<string, Standing>): number {
+export function membersHere(members: ReadonlyMap<string, RoomMemberState>): number {
 	let here = 0;
 	for (const standing of members.values()) if (standing.online) here++;
 	return here;
@@ -199,7 +195,7 @@ export function watchingHere(room: RoomConv): number {
 }
 
 /** Everyone in `room`: the `members` its roster names, and those it only counts. */
-export function peopleHere(room: RoomConv, members: ReadonlyMap<string, Standing>): number {
+export function peopleHere(room: RoomConv, members: ReadonlyMap<string, RoomMemberState>): number {
 	return membersHere(members) + watchingHere(room);
 }
 
@@ -216,7 +212,7 @@ export function arrivals(was: RosterShown, key: string | null, names: readonly s
 
 export function awayByPeer(
 	convs: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
 ): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
 	const dirs = new Map<DirId, Map<string, string | null>>();
 	for (const conv of convs.values()) {
@@ -238,7 +234,7 @@ export function awayByPeer(
 
 let awayWordsFor: {
 	convs: ReadonlyMap<string, Conv>;
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>;
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
 	words: ReadonlyMap<DirId, ReadonlyMap<string, string | null>>;
 } | null = null;
 
@@ -248,7 +244,7 @@ let awayWordsFor: {
  * pays two comparisons when neither moved. */
 export function awayWords(
 	convs: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
 ): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
 	if (awayWordsFor == null || awayWordsFor.convs !== convs || awayWordsFor.members !== members) {
 		awayWordsFor = { convs, members, words: awayByPeer(convs, members) };

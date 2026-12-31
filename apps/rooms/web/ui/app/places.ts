@@ -3,7 +3,7 @@
 import type { DirId } from "../rust/directory_id.ts";
 import * as state from "../state/all.ts";
 import { actAddress } from "../state/rooms/directory_address.ts";
-import type { RoomsTabParts } from "../session/tab.ts";
+import type { RoomsTab } from "../session/tab.ts";
 import type { Reach } from "../state/joining/intent.ts";
 import type { SessionActs } from "../session/acts.ts";
 import { openedWhileTyping } from "../../../lib/text/page.ts";
@@ -14,7 +14,7 @@ import { openedWhileTyping } from "../../../lib/text/page.ts";
  * the card's own route reads that address and files the act. One route files
  * acts, so an address and the card under it cannot say two different things. */
 export function showRoom(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	acts: SessionActs,
 	dir: DirId,
 	name: string,
@@ -25,7 +25,7 @@ export function showRoom(
 	return true;
 }
 
-export function reachFor(tab: RoomsTabParts, act: Reach): void {
+export function reachFor(tab: RoomsTab, act: Reach): void {
 	tab.session?.openings.dismiss();
 	// The card is all that opens. On a phone a press steps back from the list
 	// screen to the conversation column the card fills; on a wide layout the
@@ -36,7 +36,7 @@ export function reachFor(tab: RoomsTabParts, act: Reach): void {
 
 /** Put a directory on the page, as an address does. Settings and the cards that
  * are not the open conversation's stay open over it. */
-export function selectDirectory(tab: RoomsTabParts, dir: DirId): void {
+export function selectDirectory(tab: RoomsTab, dir: DirId): void {
 	const store = tab.store;
 	if (!store.get().dirs.has(dir)) return;
 	tab.session?.openings.dismiss();
@@ -46,7 +46,7 @@ export function selectDirectory(tab: RoomsTabParts, dir: DirId): void {
 }
 
 /** Go to a directory from a control, which may sit on any of them. */
-export function showDirectory(tab: RoomsTabParts, dir: DirId): void {
+export function showDirectory(tab: RoomsTab, dir: DirId): void {
 	const store = tab.store;
 	if (!store.get().dirs.has(dir)) return;
 	selectDirectory(tab, dir);
@@ -58,7 +58,7 @@ export function showDirectory(tab: RoomsTabParts, dir: DirId): void {
  * since. The page then keeps their words, calls `kept`, and says in a notice
  * where to look. */
 export function keepsTyped(
-	tab: Pick<RoomsTabParts, "store" | "unsavedForms">,
+	tab: Pick<RoomsTab, "store" | "unsavedForms">,
 	kept: () => void = () => {},
 ): () => boolean {
 	const typed = tab.unsavedForms.since();

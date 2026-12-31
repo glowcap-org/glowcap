@@ -1,4 +1,5 @@
 // Page gestures acquire exact receipt occurrences. Rust executes all effects.
+import type { Report } from "../state/view/trouble.ts";
 import type { JoinNicknameIntent } from "../state/joining/join_nick.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
@@ -19,7 +20,7 @@ import {
 	type WorkspaceIntent,
 	type WorkspaceSnapshot,
 } from "./model.ts";
-import type { RoomPolicy } from "../state/rooms/room_policy.ts";
+import type { RoomPolicy } from "../../../lib/room/policy.ts";
 import {
 	AcquisitionConflict,
 	MAX_CONFLICT_REPREPARATIONS,
@@ -127,7 +128,7 @@ export class SessionRequests {
 	get cancelledConversations(): readonly string[] {
 		return this.#held.cancelledConversations;
 	}
-	relink(report: (source: string, error: unknown) => void): void {
+	relink(report: Report): void {
 		this.#held.relink(report);
 	}
 	/** Ask the session to retry the membership of row `id` after it failed:

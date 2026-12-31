@@ -10,7 +10,7 @@ import { type Conv, endedLine } from "../state/chat/conversation.ts";
 import { Avatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../state/rooms/room_policy.ts";
+import { roomPreset } from "../../../lib/room/policy.ts";
 import { useRoomsState } from "../state/use_state.ts";
 import type { RoomPlace } from "../state/rooms/rooms.ts";
 import { useWriting } from "./writing.tsx";

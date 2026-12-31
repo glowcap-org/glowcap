@@ -204,7 +204,7 @@ Deno.test("room nickname availability uses only live registration or exact roste
 		held: false,
 	} as import("../web/ui/state/chat/conversation.ts").RoomConv;
 	const conversations = new Map([[room.key, room]]);
-	const standing: import("../web/ui/state/chat/conversation.ts").Standing = { online: true, away: "" };
+	const standing: import("../lib/room/presence.ts").RoomMemberState = { online: true, away: "" };
 	const members = new Map([[
 		room.key,
 		new Map([
@@ -360,13 +360,13 @@ Deno.test("a room link pasted into the join card is a link, not a directory", ()
 		"a directory join was classified as a room link",
 	);
 
-	const byName = joining.askedJoin("lobby");
+	const byName = joining.parseRoomJoin("lobby");
 	assert(byName !== null && byName.kind === "name" && byName.name === "lobby", "/join a name was not a name");
-	const hashed = joining.askedJoin("#lobby");
+	const hashed = joining.parseRoomJoin("#lobby");
 	assert(hashed !== null && hashed.kind === "name" && hashed.name === "lobby", "/join #lobby kept the hash");
-	const byLink = joining.askedJoin(link);
+	const byLink = joining.parseRoomJoin(link);
 	assert(byLink !== null && byLink.kind === "link" && byLink.link === link, "/join a sturdyref was not a link");
-	assert(joining.askedJoin("") === null, "an empty /join was treated as a destination");
+	assert(joining.parseRoomJoin("") === null, "an empty /join was treated as a destination");
 
 	const answers = card({ source: "press" }, {}, { seq: 1, address: link, room: "plans" });
 	const lead = joining.joinLead(answers, "this page's directory");
@@ -590,7 +590,7 @@ Deno.test("a card connects first, in orange, unless its directory is connected o
 });
 
 Deno.test("a failure to connect goes once the card has nothing left to connect", async () => {
-	const { stillAsked } = await import("../web/ui/cards/join_refusal.ts");
+	const { stillAsked } = await import("../web/ui/cards/join_card_error.ts");
 	const asked = { address: "", room: "", nick: "ada" };
 	const failed = { field: "address", text: "The server did not answer.", connecting: true, asked } as const;
 	assert(stillAsked(failed, asked, true), "it stands while the card still asks to connect");

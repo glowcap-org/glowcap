@@ -67,19 +67,19 @@ import {
 	roomAddress,
 	withPageSearch,
 } from "../state/route_address.ts";
-import type { RoomsTabParts } from "../session/tab.ts";
+import type { RoomsTab } from "../session/tab.ts";
 import { pagePath, routerBasename } from "../browser/base_path.ts";
 import { onOperations } from "../state/operations/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../../lib/text/page.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../../lib/text/session.ts";
 
-let routingPage: RoomsTabParts | null = null;
+let routingPage: RoomsTab | null = null;
 let mirrored: string | null = null;
 let mirroredHeld: boolean | null = null;
 let stopAddressMirror: (() => void) | null = null;
 
-function routing(): RoomsTabParts {
+function routing(): RoomsTab {
 	invariant(routingPage != null, "rooms: routing started before the page existed");
 	return routingPage;
 }
@@ -106,7 +106,7 @@ function standing(): string {
  * A room's privacy is what its policy says, and a new room's policy arrives
  * after the room opens. When it settles the open room's address is replaced in
  * place, so a private room never keeps the address of a listed one. */
-export function bindRoomsRouting(tab: RoomsTabParts): void {
+export function bindRoomsRouting(tab: RoomsTab): void {
 	routingPage = tab;
 	installRouting({ navigateTo, addressOfActive, standOnActive });
 	const heldOf = (active: string | null): boolean | null => {

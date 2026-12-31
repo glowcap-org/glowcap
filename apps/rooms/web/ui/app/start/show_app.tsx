@@ -15,12 +15,12 @@ import { SessionProvider } from "../../session/context.tsx";
 import { createSessionActs } from "../../session/create_session_acts.ts";
 import { presentationFiles } from "../../session/lines/files.ts";
 import { SessionHistory } from "../../session/lines/history.ts";
-import { openOver, presentSession } from "../../session/open.ts";
+import { closingOnFailure, presentSession } from "../../session/open.ts";
 import { StateWriter } from "../../session/state_writer.ts";
 import type { RoomsSession } from "../../session/session.ts";
 import type { BuildReload } from "../../state/view/build_reload.ts";
 import type { Screen } from "./screen.tsx";
-import type { Report } from "./trouble.ts";
+import type { Report } from "../../state/view/trouble.ts";
 
 interface Showing {
 	readonly tab: RoomsTab;
@@ -38,7 +38,7 @@ export async function showApp(
 	{ tab, app, screen, report, buildReload, session, local }: Showing,
 ): Promise<void> {
 	let stopPresenting = () => {};
-	await openOver(session, () => stopPresenting(), async () => {
+	await closingOnFailure(session, () => stopPresenting(), async () => {
 		if (local && session.current != null) {
 			const { connection } = session.current.intent;
 			const asked = dmFrom(new URLSearchParams(location.search), connection);

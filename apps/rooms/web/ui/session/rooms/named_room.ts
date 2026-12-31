@@ -6,15 +6,7 @@ import { mayHaveCommitted, ResultExpired } from "../changes/operation.ts";
 import type { RoomsSession } from "../session.ts";
 import type { ConversationIntent } from "../model.ts";
 import { type DirView } from "../../state/rooms/directory.ts";
-import type { RoomPolicy } from "../../state/rooms/room_policy.ts";
-import {
-	dropRefusedJoin,
-	keepRefusedJoin,
-	refusedAgain,
-	type RefusedJoin,
-	rememberJoinRefusal,
-} from "../../state/joining/admission_feedback.ts";
-import { asksPrivate } from "../../state/joining/joining.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import { roomPublication } from "../../state/all.ts";
 import type { RoomsStore } from "../../state/store.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";
@@ -50,29 +42,6 @@ export async function openNewRoom(
 		opening.signal.throwIfAborted();
 		throw new LocalRefusal("room-made", { cause: error });
 	}
-}
-
-/** Whether asking again for the room `error` kept from opening is no way to
- * it: the name is taken, or a `secret` room exists, or may, and asking could
- * make a second one. */
-export function retryCannotHelp(secret: boolean, error: unknown): boolean {
-	return roomsErrorIn(error)?.code === ROOM_EXISTS ||
-		secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
-}
-
-/** File a refused join with `text`, the reason as the page explains it. A room
- * to make is kept to retry whatever refused it, unless asking again is no way
- * to it. A join by name or link is kept by the wait it met. */
-export function fileRefused(
-	store: RoomsStore,
-	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
-	error: unknown,
-): void {
-	const making = asked != null && "policy" in asked;
-	const secret = asked != null && (making ? asked.policy.visibility === "secret" : asksPrivate(asked.destination));
-	if (retryCannotHelp(secret, error)) return dropRefusedJoin(store, directory, room);
-	if (rememberJoinRefusal(store, directory, room, error, asked)) return;
-	(making ? keepRefusedJoin : refusedAgain)(store, { directory, room, asked, text });
 }
 
 /** The conversation this session holds its own entrance to under `name`, or

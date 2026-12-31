@@ -2,7 +2,7 @@
 
 import type { Given } from "./joining/intent.ts";
 import { type JoinAnswers, typedRoomLink } from "./joining/joining.ts";
-import type { RoomPreset } from "./rooms/room_policy.ts";
+import type { RoomPreset } from "../../../lib/room/policy.ts";
 
 /** Keep only the page-startup choices that every navigable Rooms address
  * carries. Modal and pane state never belongs in a shared URL. */

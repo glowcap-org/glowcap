@@ -2,7 +2,8 @@
 // room evidence, including the authoritative refusal from an earlier attempt.
 
 import type { DirId } from "../../rust/directory_id.ts";
-import type { Conv, Standing } from "../chat/conversation.ts";
+import type { Conv } from "../chat/conversation.ts";
+import type { RoomMemberState } from "../../../../lib/room/presence.ts";
 import type { DirView } from "../rooms/directory.ts";
 import { type NicknameAvailability, nicknameAvailability, type OwnNick } from "../../rust/application.ts";
 
@@ -36,7 +37,7 @@ export function joinNickAvailability(
 	ownNick: OwnNick | null,
 	registeredNames: Iterable<string> | null,
 	conversations: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
 ): NicknameAvailability {
 	if (nick === "" || target === null) return { kind: "unknown" };
 	const directoryNames = registeredNames === null ? null : [...registeredNames];

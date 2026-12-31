@@ -10,7 +10,6 @@ import {
 	CAUGHT_UP,
 	type ChatItem,
 	discardable,
-	type HistoryCoordinate,
 	type Item,
 	NO_HISTORY,
 	type SendState,
@@ -22,7 +21,7 @@ import type { Draft, RoomsStore, State } from "../store.ts";
 import { draftConv, getConv } from "./convs.ts";
 import { detachedDraft } from "./drafts.ts";
 import { lineCarried } from "../commands/commands.ts";
-import type { LineLink } from "../../../../lib/archive/record.ts";
+import type { ArchiveCoordinates, LineLink } from "../../../../lib/archive/record.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../../lib/room/thread_line.ts";
 
 /** Where each line stands in one history, by the three names a line is looked
@@ -78,7 +77,7 @@ export function lineByLineId(history: readonly Item[], lineId: number): ChatItem
 }
 
 /** The line an archive names by coordinate, or undefined. */
-export function lineByCoordinate(history: readonly Item[], coordinate: HistoryCoordinate): ChatItem | undefined {
+export function lineByCoordinate(history: readonly Item[], coordinate: ArchiveCoordinates): ChatItem | undefined {
 	const at = lineIndexOf(history).byCoordinate.get(historyCoordinateKey(coordinate));
 	return at === undefined ? undefined : chatAt(history, at);
 }
@@ -293,7 +292,7 @@ interface HistoryLine {
 	mine: boolean;
 	at: number;
 	lineId?: number;
-	history?: HistoryCoordinate;
+	history?: ArchiveCoordinates;
 	order?: number;
 	edited?: boolean;
 	attachments?: readonly (Omit<AttachmentView, "id"> | AttachmentView)[];
@@ -331,7 +330,7 @@ function historyItems(store: RoomsStore, lines: readonly HistoryLine[]): Item[] 
 	});
 }
 
-function historyCoordinateKey(coordinate: HistoryCoordinate): string {
+function historyCoordinateKey(coordinate: ArchiveCoordinates): string {
 	return `${coordinate.source}\u0000${coordinate.generation}\u0000${coordinate.id}`;
 }
 
@@ -381,12 +380,12 @@ export function insertArchiveLines(
 	key: string,
 	lines: readonly HistoryLine[],
 	divider: string,
-	section: Pick<HistoryCoordinate, "source" | "generation">,
+	section: Pick<ArchiveCoordinates, "source" | "generation">,
 ): void {
 	if (getConv(store, key) == null) return;
 	const current = historyOf(store, key);
 	const stood: Item[] = historyItems(store, lines);
-	const matches = (coordinate: Pick<HistoryCoordinate, "source" | "generation"> | undefined) =>
+	const matches = (coordinate: Pick<ArchiveCoordinates, "source" | "generation"> | undefined) =>
 		coordinate?.source === section.source && coordinate.generation === section.generation;
 	const dividerAt = current.findIndex((item) => item.kind === "sys" && matches(item.archiveSection));
 	const prior = current[dividerAt];

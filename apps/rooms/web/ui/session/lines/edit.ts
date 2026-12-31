@@ -1,18 +1,18 @@
 // Pending text is a presentation layer over the accepted line. A refusal drops
 // only that layer. An incoming update wins over an older local completion.
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { ResultExpired } from "../changes/operation.ts";
-import { admissionRefusal } from "../../state/joining/admission_feedback.ts";
+import { admissionRefusal } from "../../state/action_refusals.ts";
 import { saidOnLine } from "./send_refusals.ts";
 
 /** Edit line `id` of `key` to `text`. Returns once the edit went through, which
  * it did when only its result expired. The line shows a refusal, unless that
  * is a wait to count down. */
 export async function editLine(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	session: RoomsSession,
 	key: string,
 	id: number,

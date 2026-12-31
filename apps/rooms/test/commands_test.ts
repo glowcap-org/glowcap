@@ -11,19 +11,13 @@
 // stops running on Enter, which looks like a dead key rather than like
 // a wrong flag. So each is asked of every command here.
 
-import {
-	type Command,
-	type CommandHere,
-	type CommandPowers,
-	held,
-	hereOf,
-	known,
-} from "../web/ui/state/commands/commands.ts";
+import type { Command, CommandHere, CommandPowers } from "../web/ui/state/commands/types.ts";
+import { held, hereOf, known } from "../web/ui/state/commands/catalog.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
 import { noDirectoryToGiveBack, notOnADirectory } from "../lib/text/commands.ts";
 import { applyCommandPlan } from "../web/ui/state/commands/execute.ts";
-import { applyComposerPlan, planComposerSend } from "../web/ui/session/lines/submission.ts";
-import type { ComposerDraft } from "../web/ui/session/lines/submission.ts";
+import { applyComposerPlan, planComposerSend } from "../web/ui/session/lines/send_plan.ts";
+import type { ComposerDraft } from "../web/ui/session/lines/send_plan.ts";
 import type { Conv } from "../web/ui/state/chat/conversation.ts";
 import { initializeApplication } from "./support/application.ts";
 import { fail } from "./support/fail.ts";

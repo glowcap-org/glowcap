@@ -7,7 +7,7 @@ import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import type { OperationsActs } from "../acts.ts";
 import { formatOpsBundle, parseOpsBundleDraft } from "../../state/operations/bundle.ts";
 import { OPS_CATALOG } from "../../state/operations/catalog.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import * as state from "../../state/all.ts";
 import { OperationsAcquisitionRefused } from "../changes/acquisition.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent } from "../model.ts";
@@ -15,7 +15,7 @@ import type { OperationsSession } from "./operations.ts";
 import { operationHolding, operationKind } from "./operations_selection.ts";
 
 export function operationsBundle(
-	store: RoomsTabParts["store"],
+	store: RoomsTab["store"],
 	session: OperationsSession,
 ): Pick<OperationsActs, "watchOpsBundle" | "readOpsBundle" | "replaceOpsBundle"> {
 	async function readBundle(intent = session.current?.intent): Promise<string> {

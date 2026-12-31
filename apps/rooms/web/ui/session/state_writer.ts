@@ -10,7 +10,7 @@ import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { ROOM_SENDER } from "../../../lib/protocol_data.ts";
 import { placed } from "../../../lib/room/thread_line.ts";
 import * as state from "../state/all.ts";
-import type { RoomsTabParts } from "./tab.ts";
+import type { RoomsTab } from "./tab.ts";
 import { directoryId } from "../rust/application.ts";
 import {
 	isSessionConv,
@@ -42,7 +42,7 @@ import type { AttachedSessionFiles } from "./lines/attached_files.ts";
 import { ActivityRosters } from "./rooms/rosters.ts";
 import { ignoredButYou, sharedHistoryOffered } from "../../../lib/text/attached.ts";
 import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./lines/unsent_gone.ts";
-import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../state/joining/admission_feedback.ts";
+import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../state/joining/refused_joins.ts";
 import { occupancyPolicy } from "../state/rooms/room_policy.ts";
 import { operationSelection, operationsHeld } from "./operations/operations_selection.ts";
 import { changedRoomPresentation } from "./rooms/room_presentation.ts";
@@ -51,7 +51,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 type LineNotice = Extract<ActivityNotice, { kind: "line" }>;
 
 export class StateWriter {
-	readonly #tab: RoomsTabParts;
+	readonly #tab: RoomsTab;
 	readonly #session: RoomsSession;
 	readonly #files: AttachedSessionFiles<PresentedFile>;
 	readonly #lines: IncomingLines<PresentedFile>;
@@ -72,7 +72,7 @@ export class StateWriter {
 	readonly #presentedCommits = new WeakSet<SessionOperation>();
 	readonly #rosters: ActivityRosters;
 	constructor(
-		tab: RoomsTabParts,
+		tab: RoomsTab,
 		session: RoomsSession,
 		files: AttachedSessionFiles<PresentedFile>,
 		resynchronizeHistory: () => void,

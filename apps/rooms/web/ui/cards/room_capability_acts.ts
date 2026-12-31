@@ -15,7 +15,8 @@ import { useRoomsState } from "../state/use_state.ts";
 import { actionRefusal } from "../behavior/async_action.ts";
 import type { RoomConv } from "../state/chat/conversation.ts";
 import { useChangeGroup, useCommitSettling } from "../behavior/commitment.tsx";
-import { policyForRoomPreset, type RoomPreset } from "../state/rooms/room_policy.ts";
+import { policyForRoomPreset } from "../state/rooms/room_policy.ts";
+import type { RoomPreset } from "../../../lib/room/policy.ts";
 import { roomAccessRefused } from "../../../lib/text/controls.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
 

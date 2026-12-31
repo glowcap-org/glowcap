@@ -14,6 +14,9 @@ import type { RoomsStore } from "../store.ts";
 /** The ring keeps this many distinct troubles. The oldest fall off. */
 const TROUBLE_KEPT = 50;
 
+/** Takes a failure nobody asked about, with what it arose from. */
+export type Report = (source: string, error: unknown) => void;
+
 /** File one trouble. A repeat of the newest entry folds into its count, so a
  * failure loop reads as one line with a number instead of a full ring, and as
  * one console warning. */

@@ -14,7 +14,7 @@ import {
 } from "../web/ui/content/text.ts";
 import { tooLong } from "../lib/text/directory.ts";
 import { peeringSourcesOf } from "../web/ui/operations/peering_sources.ts";
-import { composerLineRefusal } from "../web/ui/session/lines/submission.ts";
+import { composerLineRefusal } from "../web/ui/session/lines/send_plan.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { MAX_LINE } from "../lib/application_data.ts";
 import { lineCost } from "../lib/limits.ts";

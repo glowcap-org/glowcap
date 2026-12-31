@@ -9,25 +9,26 @@ import { roomRefused } from "../../../../lib/text/admission.ts";
 import { alreadyInRoom } from "../../../../lib/text/attached.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { nicknameChoice } from "../../state/joining/join_nick.ts";
-import { askedRoom, roomLinkDestination } from "../../state/joining/joining.ts";
+import { refusalRoomName, roomLinkDestination } from "../../state/joining/joining.ts";
 import {
 	type AskedJoin,
-	clearRefusal,
 	dropRefusedJoin,
-	failureNow,
 	joinHeld,
 	joinLanded,
 	joinRefusalKeys,
 	refusedAgain,
 	type RefusedJoin,
 	rememberJoinRefusal,
-} from "../../state/joining/admission_feedback.ts";
-import { policyForRoomPreset, type RoomPolicy } from "../../state/rooms/room_policy.ts";
+	retryCannotHelp,
+} from "../../state/joining/refused_joins.ts";
+import { clearRefusal, failureNow } from "../../state/action_refusals.ts";
+import { policyForRoomPreset } from "../../state/rooms/room_policy.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import { convByPersistId, deliver, sysItem } from "../../state/all.ts";
 import { toast } from "../../state/view/chrome.ts";
 import type { RoomsStore } from "../../state/store.ts";
 import { heldRoom, isSeated, openJoined } from "./going_in.ts";
-import { enterNamedRoom, openNewRoom, retryCannotHelp, savedRoom } from "./named_room.ts";
+import { enterNamedRoom, openNewRoom, savedRoom } from "./named_room.ts";
 import type { ConversationOpening } from "./openings.ts";
 import type { RoomsSession } from "../session.ts";
 
@@ -149,7 +150,7 @@ export function roomEntries(store: RoomsStore, session: RoomsSession) {
 		const { address, room: name } = asked.destination;
 		const plan = roomLinkDestination(address, name);
 		if (plan === null) throw new LocalRefusal("not-room-entry");
-		await admitted(plan.directory, askedRoom(asked.destination), opening, asked, async () => {
+		await admitted(plan.directory, refusalRoomName(asked.destination), opening, asked, async () => {
 			const room = await session.requests.roomLink(plan.directory, plan.link, plan.label, {
 				route: plan.address,
 				nick: nicknameChoice(store.get().dirs.get(plan.directory), asked.nick),

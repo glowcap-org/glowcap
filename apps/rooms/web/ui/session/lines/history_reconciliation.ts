@@ -14,7 +14,7 @@ import {
 	archivedWordsMatch,
 } from "../../content/archive_content.ts";
 import type { Item } from "../../state/chat/conversation.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import { type ArchivedFiles, archivedFiles, openArchivedPictures } from "./attached_files.ts";
 import {
 	keeperDevice,
@@ -26,7 +26,7 @@ import {
 
 /** Apply the archive's current rows and report whether any remain visible. */
 export function reconcileAttachedHistory(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	key: string,
 	records: readonly ArchiveRecord[],
 	held: ArchivedFiles | null,
@@ -80,7 +80,7 @@ export function reconcileAttachedHistory(
 		if (line !== null) openArchivedPictures(tab, key, line, held);
 	}
 	state.reviseItems(tab.store, key, revisions);
-	const device = tab.open.getSnapshot().kind !== "attached";
+	const device = tab.openSession.getSnapshot().kind !== "attached";
 	const local = custody?.local ?? true;
 	const peer = custody?.peer ?? false;
 	const keeper = peer && local
@@ -102,7 +102,7 @@ type HistoryRead =
 
 /** Render Rust-owned history read progress. Scheduling and freshness stay there. */
 export function projectAttachedHistoryRead(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	key: string,
 	result: HistoryRead,
 ): void {

@@ -4,6 +4,7 @@
 // not prepared on, and one that may have reached the session is never
 // submitted again. Once the session has settled one, a lost link no longer ends
 // it: the page shows the settled outcome over the next link.
+import type { Report } from "../../state/view/trouble.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import { connectionLost, LocalRefusal } from "../../../../lib/text/failure.ts";
 import type {
@@ -222,7 +223,7 @@ export class HeldAcquisitions {
 	 * own name. One still running ends with its own gesture when its call
 	 * fails. One prepared over the current link stays, since a move can run
 	 * after the person has started work over the link it moves to. */
-	relink(report: (source: string, error: unknown) => void): void {
+	relink(report: Report): void {
 		for (const [id, record] of [...this.#acquisitions]) {
 			if (record.request == null || record.task != null) continue;
 			if (record.prepared != null && this.#port.isCurrent(record.prepared)) continue;

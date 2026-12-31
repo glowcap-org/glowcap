@@ -8,9 +8,9 @@ import { blobOf } from "../../content/blob.ts";
 import { fetchesOnArrival, isSvg } from "../../state/chat/media.ts";
 import { type HeldSvgPicture, SvgPictures } from "../../content/svg_picture.ts";
 import { type AttachmentView, type Item, silencedFrom, type ViewerDirection } from "../../state/chat/conversation.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 
-import { settleViewCleanup } from "../cleanup.ts";
+import { noteTrouble } from "../../state/view/trouble.ts";
 import type { RoomsStore } from "../../state/store.ts";
 
 import type { ArchiveLine } from "../../../../lib/archive/record.ts";
@@ -26,6 +26,15 @@ export interface HeldFile {
 
 import { svgPreviewName } from "../../../../lib/text/page.ts";
 import { archivedBytesUnavailable, earlierConnectionBytesUnavailable } from "../../../../lib/text/attached.ts";
+
+/** Release a file the page showed. A release that fails is kept as trouble. */
+function settleViewCleanup(store: RoomsStore, label: string, cleanup: () => void): void {
+	try {
+		cleanup();
+	} catch (error) {
+		noteTrouble(store, label, refusalText(error));
+	}
+}
 
 export interface FileDescription {
 	name: string;
@@ -47,7 +56,7 @@ export interface ArchivedFiles {
 /** The files of one archived line, ready to draw. Without a source for their
  * bytes each says it can't be opened. */
 export function archivedFiles(
-	tab: Pick<RoomsTabParts, "store">,
+	tab: Pick<RoomsTab, "store">,
 	record: ArchiveLine,
 	held: ArchivedFiles | null,
 ): AttachmentView[] {
@@ -58,7 +67,7 @@ export function archivedFiles(
 /** Fetch the pictures of a line history just showed, the ones a live line
  * would fetch on arrival. The line has to be in the log already. */
 export function openArchivedPictures(
-	tab: Pick<RoomsTabParts, "store">,
+	tab: Pick<RoomsTab, "store">,
 	key: string,
 	line: { readonly from: string; readonly mine: boolean; readonly attachments: readonly AttachmentView[] },
 	held: ArchivedFiles | null,

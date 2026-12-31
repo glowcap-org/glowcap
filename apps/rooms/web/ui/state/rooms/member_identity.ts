@@ -6,7 +6,8 @@
 // projected onto that membership. Which prefix, and what to call either of
 // them, is the room's to say and this module's to read.
 
-import type { BridgeFacts, Standing } from "../chat/conversation.ts";
+import type { BridgeFacts } from "../chat/conversation.ts";
+import type { RoomMemberState } from "../../../../lib/room/presence.ts";
 
 // A stable per-name avatar tint, so every speaker keeps one colour. The ten
 // values live in the rooms stylesheets as `--avatar-1` … `--avatar-10`, beside
@@ -70,12 +71,12 @@ const SEAT_NETWORKS = {
 	connecting: "rooms-connecting",
 	linked: "rooms-linked",
 	failed: "rooms-failed",
-} as const satisfies Record<NonNullable<Standing["seat"]>["state"], MemberNetwork>;
+} as const satisfies Record<NonNullable<RoomMemberState["seat"]>["state"], MemberNetwork>;
 
 /** One network-identity reading for every roster surface. */
 export function memberIdentity(
 	name: string,
-	standing: Standing,
+	standing: RoomMemberState,
 	/** The room's bridge facts, or undefined in a room with no bridge. Required
 	 * rather than optional: a caller that forgot it would draw a foreign member
 	 * under their row's key with no badge, and that compiles. */
@@ -112,7 +113,7 @@ export function memberIdentity(
  * state, so it is announced either way. And the row keeps its height, so a
  * roster does not reflow when somebody steps away. A name with nothing under
  * it stands in the middle of the space instead. */
-export function memberDetail(identity: MemberIdentity, standing: Standing): string {
+export function memberDetail(identity: MemberIdentity, standing: RoomMemberState): string {
 	const away = standing.online && standing.away !== "";
 	if (identity.said === "") {
 		if (away) return standing.away;

@@ -4,14 +4,8 @@
 // The rest is raised as a notice.
 import { roomRefused } from "../../../lib/text/admission.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import {
-	activeRefusal,
-	failureNow,
-	joinRefusalKeys,
-	type JoinTarget,
-	remaining,
-	standingRefusedJoin,
-} from "../state/joining/admission_feedback.ts";
+import { activeRefusal, failureNow, type JoinTarget, remaining } from "../state/action_refusals.ts";
+import { joinRefusalKeys, standingRefusedJoin } from "../state/joining/refused_joins.ts";
 import { useRoomsStore } from "../state/use_state.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
 import { toast } from "../state/view/chrome.ts";

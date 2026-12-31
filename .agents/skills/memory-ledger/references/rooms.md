@@ -63,7 +63,7 @@ execution costs.
   and bytes from empty-withdrawal custody. `Charge` shares one Rc and returns
   custody on every terminal path. Two cleanup slots per inbox and independent
   session-wide limits prevent data pressure from taking the retirement path.
-- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/state/joining/admission_feedback.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
+- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/state/action_refusals.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
   action errors per page and one monotonic deadline per action. It copies the
   small map on change, not per frame or successful message. Countdown timers
   affect presentation only and retire at expiry or component disposal.

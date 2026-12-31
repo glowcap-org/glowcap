@@ -9,7 +9,7 @@ import { AttachedLink } from "../../web/ui/session/link/link.ts";
 
 const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 const { bindLinkToPage } = await import("../../web/ui/session/link/link_binding.ts");
-const { bindNetwork, bindTabVisibility } = await import("../../web/ui/app/start/tab_facts.ts");
+const { bindNetwork, bindTabVisibility } = await import("../../web/ui/app/start/watch_tab.ts");
 
 function bound() {
 	const tab = new RoomsTab();

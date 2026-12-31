@@ -2,7 +2,7 @@
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { conversationById, directoryById } from "./conversation_lookup.ts";
 import * as state from "../state/all.ts";
-import type { RoomsTabParts } from "./tab.ts";
+import type { RoomsTab } from "./tab.ts";
 import { heldNickname, type JoinName, type JoinNicknameIntent, nicknameChoice } from "../state/joining/join_nick.ts";
 import type { JoinOutcome, SessionActs } from "./acts.ts";
 import type { RoomsSession } from "./session.ts";
@@ -13,9 +13,9 @@ import { outcome } from "./changes/outcome.ts";
 import { dirAddress } from "../state/rooms/directory_address.ts";
 import { relayAway } from "../state/store.ts";
 import {
-	askedRoom,
 	asksPrivate,
 	planJoinDestination,
+	refusalRoomName,
 	refusedJoinName,
 	type RoomDestination,
 	roomLinkDestination,
@@ -41,16 +41,16 @@ import { SESSION_RESTORATION_FAILED } from "../../../lib/failure_data.ts";
 import { dmAddress, joinAddress, roomAddress } from "../state/route_address.ts";
 import {
 	type AskedRoom,
+	fileRefused,
 	joinHeld,
 	nickHeld,
 	type RefusedJoin,
 	rememberJoinRefusal,
 	standingRefusedJoin,
 	waitOver,
-} from "../state/joining/admission_feedback.ts";
-import { fileRefused } from "./rooms/named_room.ts";
+} from "../state/joining/refused_joins.ts";
 import { roomRefused } from "../../../lib/text/admission.ts";
-import { composerActs } from "./lines/send.ts";
+import { composerActs } from "./lines/composer_acts.ts";
 import { roomEntries } from "./rooms/entering.ts";
 import { gaveUp } from "./rooms/openings.ts";
 import { roomActs } from "./rooms/rooms.ts";
@@ -73,7 +73,7 @@ import {
 	serverNeedDm,
 	serverNeedHome,
 } from "../../../lib/text/session.ts";
-import type { RoomPolicy } from "../state/rooms/room_policy.ts";
+import type { RoomPolicy } from "../../../lib/room/policy.ts";
 import { TYPING_SOURCE } from "./lines/typing.ts";
 
 /** Where an act picks up after the reload a newly chosen Rooms server takes:
@@ -91,7 +91,7 @@ const exactNick = (nick: JoinName): string | undefined =>
 const serverNeedOf = (view: FailureView): string => view.detail === serverNeedHome ? serverNeedHome : serverNeedAddress;
 
 export function createSessionActs(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	browser: CommandBrowser,
 	session: RoomsSession,
 	files: AttachedSessionFiles<PresentedFile>,
@@ -492,7 +492,7 @@ export function createSessionActs(
 				const said = linked === null
 					? await unreached(error, resume, destination.address)
 					: explained(error, resume);
-				const room = askedRoom(destination);
+				const room = refusalRoomName(destination);
 				if (said != null) fileRefused(store, { directory: id, room, asked, text: said }, error);
 				return {
 					ok: false,

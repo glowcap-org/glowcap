@@ -28,7 +28,7 @@ import type { LayerOf } from "../state/view/layers.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../state/rooms/room_policy.ts";
+import { roomPreset } from "../../../lib/room/policy.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { convCalled } from "../content/text.ts";
 import { GoesWithPage, useCommitments } from "../behavior/commitment.tsx";
