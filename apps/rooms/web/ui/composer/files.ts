@@ -5,9 +5,7 @@ import * as store from "../store.ts";
 import { MAX_MESSAGE_FILES } from "../limits.ts";
 import type { RoomsPageContext } from "../page.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { type Conv, conversationTakesFiles } from "../rooms/conversation.ts";
-import { writingPhase } from "../store/writing.ts";
+import { conversationTakesFiles } from "../rooms/conversation.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/attached.ts";
 
 const carriesFiles = (carried: DataTransfer) => carried.types.includes("Files");
@@ -32,16 +30,10 @@ export function refuseStrayFiles(): void {
 	for (const type of ["dragover", "drop"] as const) document.addEventListener(type, refuse);
 }
 
-/** What takes files dropped on the message field of `conv` at `thread`. A
- * field that stands takes the file, as it takes a paste. */
-export function useFileDrop(conv: Conv | null, thread?: string) {
+/** Answer files dropped on an element, for the draft at `thread`, while it
+ * `takes` them. */
+export function useFileDrop(takes: boolean, thread?: string) {
 	const browser = useRoomsBrowser();
-	const canInteract = useSessionPermission("interactWorkspace");
-	const takes = useRoomsState((state) =>
-		conv != null && conv.type !== "directory" &&
-		(writingPhase(state, conv) !== "closed" ||
-			(canInteract && store.fillsField(state.drafts.get(store.draftKey(conv.key, thread)) ?? store.NO_DRAFT)))
-	);
 	/** Answer the drag, unless a field inside this one already has. */
 	const taken = (event: DragEvent) => {
 		if (!takes || event.defaultPrevented || !filesOver(event)) return false;
@@ -49,7 +41,6 @@ export function useFileDrop(conv: Conv | null, thread?: string) {
 		return true;
 	};
 	return {
-		takes,
 		over: taken,
 		drop(event: DragEvent) {
 			if (taken(event)) browser.addFiles([...event.dataTransfer.files], thread);

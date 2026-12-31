@@ -88,7 +88,6 @@ export function Composer(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const fileDrop = useFileDrop(conv, thread);
 	const mobile = useRoomsState((state) => state.mobile);
 	const dir = useConversationDirectory(conv);
 	const browser = useRoomsBrowser();
@@ -136,6 +135,10 @@ export function Composer(
 		focused,
 	});
 	const writable = drafts && !folded;
+	// A field that takes words takes files, dropped or pasted. A directory has
+	// no message to carry one.
+	const takesFiles = writable && conv?.type !== "directory";
+	const fileDrop = useFileDrop(takesFiles, thread);
 	const { trigger, candidates } = useComposerCompletion({
 		conv,
 		draft,
@@ -405,10 +408,8 @@ export function Composer(
 							onPaste={(e) => {
 								// A screenshot on the clipboard arrives as a file with no name
 								// worth showing; posting it is what a person means by pasting it
-								// here, and the text arm of the same paste is left alone. A
-								// directory has no message to carry a file, so the paste stays
-								// text.
-								if (conv?.type === "directory") return;
+								// here, and the text arm of the same paste is left alone.
+								if (!takesFiles) return;
 								const files = [...e.clipboardData.files];
 								if (files.length === 0) return;
 								e.preventDefault();

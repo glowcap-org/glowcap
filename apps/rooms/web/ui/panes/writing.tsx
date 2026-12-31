@@ -24,7 +24,8 @@ import { saidSession } from "../rooms/directory.ts";
 import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { sessionPermits, type State } from "../store/projection.ts";
+import { fillsField } from "../store/drafts.ts";
+import { NO_DRAFT, sessionPermits, type State } from "../store/projection.ts";
 import { type RoomPlace, roomPlace } from "../store/rooms.ts";
 import { directOpening, headedToWrite, peerReplaced, writingPhase } from "../store/writing.ts";
 import { dirStanding } from "../content/text.ts";
@@ -87,6 +88,15 @@ export function useFolded(
 	const standing = !tall && stands ? slot : null;
 	if (standing !== stood) setStood(standing);
 	return !tall && !stands;
+}
+
+/** Whether the message field of `conv` stands for a file dropped anywhere on
+ * its column. The column can't tell that an emptied field is still being
+ * written in, so there only the field takes the file. */
+export function useColumnTakesFiles(conv: Conv | null): boolean {
+	const { tall, drafts } = useWriting();
+	const holds = useRoomsState((state) => conv != null && fillsField(state.drafts.get(conv.key) ?? NO_DRAFT));
+	return conv != null && conv.type !== "directory" && drafts && (tall || holds);
 }
 
 /** A join or an opening says nothing until it has run long enough to be a

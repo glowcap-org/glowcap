@@ -15,6 +15,7 @@ import { rememberRefusal } from "../../web/ui/rooms/admission_feedback.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
 import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { useFileDrop } from "../../web/ui/composer/files.ts";
+import { useColumnTakesFiles } from "../../web/ui/panes/writing.tsx";
 import { draftKey } from "../../web/ui/store/convs.ts";
 import { patchDir } from "../../web/ui/store/dirs.ts";
 import { setRoomMembership } from "../../web/ui/store/rooms.ts";
@@ -216,7 +217,7 @@ Deno.test("a drop stops the send and leaves the words to go on with", () => {
 });
 
 Deno.test("a dropped file goes once, to the nearest field that stands under it", () => {
-	const dropped = (text: string, closed: boolean, thread?: string, under = true) => {
+	const dropped = (text: string, closed: boolean, thread?: string, under = true, stands = !closed || text !== "") => {
 		const added: (string | undefined)[] = [];
 		let answered = false;
 		const event = {
@@ -229,8 +230,8 @@ Deno.test("a dropped file goes once, to the nearest field that stands under it",
 		};
 		const Drop = () => {
 			const conv = useRoomsState((state) => state.convs.get(room.key) ?? null);
-			const field = useFileDrop(conv, thread);
-			const column = useFileDrop(conv);
+			const field = useFileDrop(stands, thread);
+			const column = useFileDrop(useColumnTakesFiles(conv));
 			for (const { over } of [field, column]) over(fakeHandle<DragEvent>(event));
 			answered = event.defaultPrevented;
 			event.defaultPrevented = false;
@@ -251,6 +252,11 @@ Deno.test("a dropped file goes once, to the nearest field that stands under it",
 		assertEquals(dropped("", false, thread), taken);
 		assertEquals(dropped("half a sent", true, thread), taken, "words keep the field standing");
 		assertEquals(dropped("", true, thread), { added: [], answered: false });
+		assertEquals(
+			dropped("", true, thread, true, true),
+			taken,
+			"a field still written in stands once it is cleared",
+		);
 		assertEquals(dropped("", false, thread, false), { added: [], answered: false }, "a dialog covers the field");
 	}
 });

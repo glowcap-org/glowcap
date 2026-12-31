@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../rooms/conversation.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
+import { useColumnTakesFiles } from "./writing.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
 import { ConversationSessions } from "../live/ConversationSessions.tsx";
 import { JoinCard } from "../cards/JoinCard.tsx";
@@ -42,7 +43,8 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	const nick = dir?.saidNick ?? "";
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
-	const fileDrop = useFileDrop(conv);
+	const takesFiles = useColumnTakesFiles(conv);
+	const fileDrop = useFileDrop(takesFiles);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
@@ -150,7 +152,7 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	// The invitation to drop is drawn only where the file can go. A field that
 	// stands in a conversation with no way to carry a file still takes the drop,
 	// and the admission the picker uses says why in the log.
-	const dropInvited = fileDrop.takes && conversationTakesFiles(conv);
+	const dropInvited = takesFiles && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
