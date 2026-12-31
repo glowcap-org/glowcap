@@ -345,8 +345,8 @@ devcontainer sets `0.0.0.0`).
 The dev front tells its backend the address browsers reach it at, as
 `--http-public`: `http://localhost:<port>/` for the port Vite listens on, or
 `GLOWCAP_ROOMS_DEV_HTTP_PUBLIC` where something publishes that port at another
-address, as the devcontainer does. The backend prints that address as `web ui`
-and its shared session treats a relay route there as the front's own relay.
+address, as the devcontainer does and with `-Dhot-reload=false` too. The backend
+prints it as `web ui`, and its shared session relays through that address itself.
 Where the backend cannot reach that address itself, as in the devcontainer,
 open the page at exactly that address. A browser at another name for the same
 machine, such as `127.0.0.1` for `localhost`, advertises a relay route under
