@@ -361,15 +361,21 @@ impl HostShared {
 	/// can end a session when input has stayed refused for memory as long as
 	/// it waits. Only the retry tick can resume a failed drain.
 	pub(crate) fn measure_memory_wait(self: &Rc<Self>) {
+		if self.memory_drain_due() && !self.kicks.retry.get() {
+			self.kick_committed();
+		}
+	}
+
+	fn memory_drain_due(self: &Rc<Self>) -> bool {
 		if self.raw.get().is_null() {
-			return;
+			return false;
 		}
 		// A driver loop owns the clock after adoption. A patience change
 		// can shorten the wait that its park task already read.
 		#[cfg(not(target_arch = "wasm32"))]
 		if let Some(driver) = self.driver_loop() {
 			driver.note_step_activity();
-			return;
+			return false;
 		}
 		let now = monotonic_ms();
 		let mut wait_ms: i64 = -1;
@@ -379,16 +385,14 @@ impl HostShared {
 		if let Err(error) = check_host(rc) {
 			self.stop_memory_clock();
 			self.report_host_failure("host.memory", &error);
-			return;
+			return false;
 		}
 		if wait_ms <= 0 {
 			self.stop_memory_clock();
-			if wait_ms == 0 && !self.kicks.retry.get() {
-				self.kick_committed();
-			}
-			return;
+			return wait_ms == 0;
 		}
 		self.wake_for_memory_at(now.saturating_add(wait_ms));
+		false
 	}
 
 	pub(super) fn stop_memory_clock(&self) {
@@ -550,6 +554,9 @@ impl HostShared {
 				return;
 			};
 			if yielded {
+				// Start the writer interval even if work stays queued. This
+				// drain continues after the yield, so it needs no extra kick.
+				self.memory_drain_due();
 				// A FLUSH may have just woken a writer. A cooperative
 				// budget check can complete without giving it a turn.
 				tokio::task::yield_now().await;

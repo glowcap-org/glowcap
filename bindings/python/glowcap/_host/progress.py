@@ -299,7 +299,7 @@ class _ProgressMixin(HostMixinBase):
         self._memory_timer = None
         self._measure_memory_wait()
 
-    def _measure_memory_wait(self) -> None:
+    def _measure_memory_wait(self, *, draining: bool = False) -> None:
         """After a drain or a refused buffer give the Host its clock. The
         deadline can require a drain before the next I/O retry, without
         waking any caller waiting for that retry."""
@@ -315,7 +315,7 @@ class _ProgressMixin(HostMixinBase):
             return
         if wait_ms.value <= 0:
             self._cancel_memory_timer()
-            if wait_ms.value == 0 and not self._drain_paused:
+            if wait_ms.value == 0 and not draining and not self._drain_paused:
                 self.schedule_kick()
             return
         due = now + wait_ms.value
@@ -449,6 +449,8 @@ class _ProgressMixin(HostMixinBase):
                 if parked:
                     self.signal_close_activity()
                 if yielded:
+                    # Start the writer interval even if the next batch is full.
+                    self._measure_memory_wait(draining=True)
                     await _next_loop_turn()
         finally:
             if admitted_task is not None:

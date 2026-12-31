@@ -150,6 +150,7 @@ export abstract class HostLimits extends HostLifecycle {
 		this.scheduleKick();
 	}
 
+	protected _memoryReadingOwed = false;
 	private readonly _memoryWait = new Uint8Array(8);
 	private readonly _memoryDelay = new DataView(this._memoryWait.buffer);
 
@@ -159,7 +160,9 @@ export abstract class HostLimits extends HostLifecycle {
 	measureMemoryWait(): void {
 		// RESUME may already be out of the core while a drain is still
 		// notifying writers. That drain supplies the next clock reading.
-		if (this.released || this._driverLoop != null || this._runningBatches !== 0) return;
+		if (this.released || this._driverLoop != null) return;
+		this._memoryReadingOwed = this._runningBatches !== 0;
+		if (this._memoryReadingOwed) return;
 		const now = monotonicNowMs();
 		let wait: bigint;
 		try {

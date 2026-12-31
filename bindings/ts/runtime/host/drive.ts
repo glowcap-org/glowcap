@@ -443,14 +443,15 @@ export abstract class HostDrive extends HostApplication {
 			// Signaling only when work ran keeps a close driver's own no-op
 			// kicks from waking the waiter it just armed.
 			if (actions.length > 0) this.signalCloseActivity();
-			// A failed pop here or in an overlapping drain pauses the loop.
-			// The last batch still owes the clock reading normally made at idle.
-			if (this._drainOwed) return this.measureMemoryWait();
-			if (yielded) {
-				if (this._raw === NULL) return;
+			// RESUME hands the turn to the writers even if more actions are
+			// queued. A drain already continuing after the yield needs no kick.
+			if (yielded && !this._drainOwed && this._raw !== NULL) {
 				this._drainWaiting = true;
+				this.measureMemoryWait();
 				await yieldToRuntime();
 				this._drainWaiting = false;
+			} else if (this._memoryReadingOwed) {
+				this.measureMemoryWait();
 			}
 		}
 	}

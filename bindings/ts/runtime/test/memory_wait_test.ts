@@ -178,7 +178,7 @@ Deno.test("overlapping drains share one retry after a refused pop", async () => 
 	assertEquals(host.failuresOf("host.drain"), 1);
 });
 
-Deno.test("an overlapping drain cannot start the writer clock halfway through a batch", async () => {
+Deno.test("the writer clock starts between batches even when the next drain is busy or fails", async () => {
 	const { givenMs, calls } = memoryClock();
 	class BatchHost extends BusyHost {
 		readonly batch = [HOST_ACTION_FLUSH, HOST_ACTION_FLUSH, HOST_ACTION_RESUME];
@@ -196,18 +196,20 @@ Deno.test("an overlapping drain cannot start the writer clock halfway through a 
 			return super.getSession(ptr);
 		}
 	}
-	for (const failingPops of [0, 1]) {
+	for (const next of ["busy", "overlap", "failed"]) {
 		const host = new BatchHost();
-		host.failingPops = failingPops;
+		if (next === "busy") host.batch.push(HOST_ACTION_FLUSH, HOST_ACTION_RESUME);
+		if (next === "failed") host.failingPops = 1;
 		givenMs.length = 0;
 		try {
 			await replacing(calls, async () => {
-				await Promise.all([host.tryActions(), host.tryActions()]);
+				if (next === "busy") await host.tryActions();
+				else await Promise.all([host.tryActions(), host.tryActions()]);
 			});
-			assertDeepEquals(host.readingsAtFlush, [0, 0]);
+			assertDeepEquals(host.readingsAtFlush, next === "busy" ? [0, 0, 1] : [0, 0]);
 			assert(givenMs.length > 0, "the batch never gave the Host its clock");
 			await host.drainRetry;
-			assertEquals(host.failuresOf("host.drain"), failingPops);
+			assertEquals(host.failuresOf("host.drain"), next === "failed" ? 1 : 0);
 		} finally {
 			await host.close();
 		}
