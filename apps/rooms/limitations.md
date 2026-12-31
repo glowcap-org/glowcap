@@ -183,6 +183,7 @@ moderators.
   page, holds it for
   <!-- value rust/application/src/server/rooms/vacancy.rs PUBLIC_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a public room
   and <!-- value rust/application/src/server/rooms/vacancy.rs PRIVATE_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a private one.
+  Until then no other room can take a public room's name.
 - A shared session that stays connected keeps your seat while your browser is
   closed. After the server restarts, everyone has that long to come back.
 - An entry link grants no management.

@@ -171,3 +171,21 @@ fn a_restart_holds_every_room_the_document_names_until_it_names_them_no_more() {
 	world.rooms.follow_authority(&authority(), 30);
 	assert_eq!(world.rooms.next_vacancy_deadline(), None);
 }
+
+#[test]
+fn an_empty_public_room_keeps_its_name_for_whoever_returns() {
+	let mut world = World::new(true);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let alice = world.enter(1, &entrance, "Alice");
+	world.rooms.post(&entrance.room, alice, "hello", 0).unwrap();
+	world.rooms.connection_closed(1, 0);
+	assert_eq!(world.left(&entrance.room, 0), Some(seat_held_ms(RoomPolicy::Open)));
+	let den = RoomKey::managed(DEN);
+	let taken = |world: &World, own: Option<&RoomKey>| (world.rooms).listed_name_taken("garden", own, &world.authority);
+	assert!(taken(&world, None), "a bridge or another server's room");
+	assert!(taken(&world, Some(&den)), "a managed room taking the name");
+	assert!(!taken(&world, Some(&entrance.room)));
+	let again = world.open(2, "Garden", RoomPolicy::Open);
+	assert_eq!(again.room, entrance.room);
+	assert!(taken(&world, Some(&entrance.room)), "a live room is already open");
+}

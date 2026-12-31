@@ -237,7 +237,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		{
 			return Err(differs());
 		}
-		if policy.is_listed() && self.listed_name_taken(name, recovery, authority) {
+		let key = match recovery {
+			Some(recovery) => RoomKey::managed(recovery),
+			None if policy.is_listed() => RoomKey::public(name),
+			None => RoomKey::managed(fresh.private_key.as_str()),
+		};
+		if policy.is_listed() && self.listed_name_taken(name, Some(&key), authority) {
 			return Err(Refusal::coded(
 				FailureCode::RoomExists,
 				format!("room \"{name}\" already exists"),
@@ -249,13 +254,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				managed: Some((name.into(), policy)),
 			})
 		};
-		if let Some(recovery) = recovery
-			&& let Some(recovered) = self.rooms.get(&RoomKey::managed(recovery))
+		if recovery.is_some()
+			&& let Some(recovered) = self.rooms.get(&key)
 		{
 			if recovered.name != name || recovered.policy != policy {
 				return Err(differs());
 			}
-			let key = recovered.key.clone();
 			if recovered.members.is_empty() {
 				self.await_opener(&key, now);
 			}
@@ -269,11 +273,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				},
 			});
 		}
-		let key = match recovery {
-			Some(recovery) => RoomKey::managed(recovery),
-			None if policy.is_listed() => RoomKey::public(name),
-			None => RoomKey::managed(fresh.private_key.as_str()),
-		};
 		// A private room's subject follows its recovery key; a public room's, its name.
 		let durable = if key.is_public() { name } else { key.as_str() };
 		let subject = authority.subject(durable).cloned().unwrap_or_default();

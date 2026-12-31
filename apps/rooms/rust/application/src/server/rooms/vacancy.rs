@@ -125,7 +125,7 @@ impl<C> Default for Vacancies<C> {
 }
 
 impl<C> Vacancies<C> {
-	fn until(&self, room: &RoomKey) -> Option<u64> {
+	pub fn until(&self, room: &RoomKey) -> Option<u64> {
 		self.rooms.get(room).map(|vacancy| vacancy.until)
 	}
 	fn insert(&mut self, room: RoomKey, vacancy: Vacancy<C>) {

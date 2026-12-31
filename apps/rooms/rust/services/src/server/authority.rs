@@ -473,7 +473,7 @@ fn set_policy(seat: Seat, id: String, name: String, policy: RoomPolicy, generati
 			if policy.is_listed()
 				&& (state
 					.rooms
-					.listed_name_taken(&held_name, Some(&held_id), &state.authority)
+					.listed_name_taken(&held_name, Some(&RoomKey::managed(&held_id)), &state.authority)
 					|| state.irc.holds_name(&held_name)
 					|| state.foreign.holds_name(&held_name))
 			{

@@ -361,16 +361,18 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		self.public.contains_key(&state::folded(name))
 	}
 	/// Whether listing a room as `name` meets another room this server answers
-	/// for: a live listed room, a managed room's recorded name, or a durable
-	/// room link. `own` is a managed room's recovery key, whose own name and
-	/// live room never collide with it.
-	pub fn listed_name_taken(&self, name: &str, own: Option<&str>, authority: &super::links::Authority) -> bool {
-		let own_key = own.map(RoomKey::managed);
+	/// for: a live listed room, an empty one whose members may still return,
+	/// a managed room's recorded name, or a durable room link. `own` is the
+	/// room asking, which meets neither its own record nor its own wait. A
+	/// managed room may also meet itself live.
+	pub fn listed_name_taken(&self, name: &str, own: Option<&RoomKey>, authority: &super::links::Authority) -> bool {
+		let public = RoomKey::public(name);
 		let live = self
 			.public
 			.get(&state::folded(name))
-			.is_some_and(|key| Some(key) != own_key.as_ref());
-		live || authority.public_name_taken(name, own)
+			.is_some_and(|key| key.is_public() || Some(key) != own);
+		let waiting = Some(&public) != own && self.vacant.until(&public).is_some();
+		live || waiting || authority.public_name_taken(name, own.map(RoomKey::durable_name))
 	}
 	/// A fresh registration id for a public-room generation, drawn by the
 	/// adapter. The policy checks it names nothing live.
