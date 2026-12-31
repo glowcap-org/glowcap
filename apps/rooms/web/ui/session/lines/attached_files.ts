@@ -192,18 +192,17 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		}
 	}
 
-	/** Retire live attachment references when their attached transport is replaced.
-	 * A loaded object URL is independent of the transport and may keep rendering.
-	 * Only views whose bytes still come from the dead session become lost. */
-	markLost(reason: string, directory?: string): void {
-		if (this.#frame != null) cancelAnimationFrame(this.#frame);
-		this.#frame = null;
-		this.#progress.clear();
-		for (const id of [...this.#files.keys()]) {
-			if (this.#files.get(id)?.durable === true) continue;
-			if (directory != null && !this.#attachmentIsOn(id, directory)) continue;
-			this.#markViewLost(id, reason);
-			this.#release(id);
+	/** Give up the files of `key` still to be read once its membership ends. One
+	 * already loaded, or kept in the archive, stays readable. */
+	markLost(key: string, reason: string): void {
+		for (const item of state.historyOf(this.#store, key)) {
+			if (item.kind !== "chat") continue;
+			for (const { id } of item.attachments ?? []) {
+				const file = this.#files.get(id);
+				if (file == null || file.durable) continue;
+				state.updateAttachment(this.#store, key, id, { got: undefined, error: reason, lost: true });
+				this.#release(id);
+			}
 		}
 	}
 
@@ -365,29 +364,6 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		}
 		this.#progress.delete(id);
 		this.#transfers.delete(id);
-	}
-
-	#attachmentIsOn(id: number, directory: string): boolean {
-		for (const conversation of this.#store.get().convs.values()) {
-			if (conversation.dir !== directory) continue;
-			if (
-				state.historyOf(this.#store, conversation.key).some((item) => carries(item, id))
-			) return true;
-		}
-		return false;
-	}
-
-	#markViewLost(id: number, reason: string): void {
-		for (const conversation of this.#store.get().convs.values()) {
-			if (
-				!state.historyOf(this.#store, conversation.key).some((item) => carries(item, id))
-			) continue;
-			state.updateAttachment(this.#store, conversation.key, id, {
-				got: undefined,
-				error: reason,
-				lost: true,
-			});
-		}
 	}
 }
 

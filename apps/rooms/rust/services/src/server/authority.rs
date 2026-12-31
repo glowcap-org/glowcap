@@ -112,10 +112,7 @@ impl State {
 	pub(super) fn unpublish(&mut self, kind: Kind, name: &str) -> Option<String> {
 		let swiss = String::from(self.links.drop(kind, name)?);
 		if let Err(cause) = self.host.remove_durable(&swiss) {
-			self.report(Notice::UnpublishFailed {
-				swiss: swiss.clone(),
-				cause,
-			});
+			self.report(Notice::UnpublishFailed(cause));
 		}
 		Some(swiss)
 	}

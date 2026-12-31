@@ -18,16 +18,18 @@ import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "../../state
 export function bindTabVisibility(store: RoomsStore): () => void {
 	store.noteVisibility(!document.hidden);
 	const onChange = () => store.noteVisibility(!document.hidden);
-	// A page restored from the back-forward cache never reported being hidden.
-	const onShow = (event: PageTransitionEvent) => {
-		if (event.persisted) store.noteReturn();
-	};
 	document.addEventListener("visibilitychange", onChange);
-	addEventListener("pageshow", onShow);
-	return () => {
-		document.removeEventListener("visibilitychange", onChange);
-		removeEventListener("pageshow", onShow);
-	};
+	return () => document.removeEventListener("visibilitychange", onChange);
+}
+
+/** End the page's session as the reader leaves the page. The browser may keep
+ * the page and show it again on Back, by then without a session, so that page
+ * loads afresh to open one. */
+export function endWithPage(end: () => void, reload: () => void): void {
+	addEventListener("pagehide", end, { once: true });
+	addEventListener("pageshow", (event) => {
+		if (event.persisted) reload();
+	});
 }
 
 /** Mirror whether the device reports a network into the page's store. */

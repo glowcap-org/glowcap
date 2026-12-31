@@ -353,12 +353,6 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 	// another try reads them from the start. They stay open until the verb
 	// exits, which is after the wait for the post to settle.
 	let standing = Cell::new(None);
-	// A turn's lines belong where it answers, in its own conversation.
-	let sends = if conversation == turn.conversation {
-		turn.place.0
-	} else {
-		rooms_application::room::place::Place::Main
-	};
 	let what = What::Send {
 		to: place(request, dm.as_ref())?,
 		files: u32::try_from(files.len()).unwrap_or(u32::MAX),
@@ -368,13 +362,14 @@ pub async fn send(request: &Request, turn: &Turn) -> Result<Value, Error> {
 		dm,
 		conversation,
 		(&what, &standing),
-		&(caption, files, &turn.budget, &standing, sends),
-		&|live, conversation, operation, (caption, files, budget, standing, sends)| {
+		&(caption, files, turn, &standing),
+		&|live, conversation, operation, (caption, files, turn, standing)| {
 			Box::pin(async move {
+				let place = turn.place_in(conversation);
 				// The send gets what the budget leaves when the call starts.
 				let uploaded = live
 					.view
-					.send_files(operation, conversation, *sends, caption, files, budget.main_ms())
+					.send_files(operation, conversation, place, caption, files, turn.budget.main_ms())
 					.await
 					.inspect_err(|error| {
 						// A post that committed and could not be kept still read

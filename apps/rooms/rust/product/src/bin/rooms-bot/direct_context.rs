@@ -178,7 +178,7 @@ pub async fn say(
 ) -> Result<rooms_services::session::attached::Sent, rooms_services::session::attached::Error> {
 	use rooms_application::content::session::workspace::Conversation;
 	if turn.conversation == conversation {
-		let said = rooms_services::session::attached::Said::from(text).placed(turn.place.0);
+		let said = rooms_services::session::attached::Said::from(text).placed(turn.place_in(conversation));
 		return live.view.say(operation, conversation, said).await;
 	}
 	let before = live.view.snapshot().await?;

@@ -211,6 +211,9 @@ Releases before 0.1.10 are in the
 - The Rooms message box now shows its whole reason when you cannot write, with its buttons at the bottom right. Before, it cut a long reason to two lines, and **Less** could stay beside a short one after you changed rooms.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
 - Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.
+- When you lose one Rooms room, files you had not opened in your other rooms and direct messages stay readable. Before, they were marked as lost too.
+- A Rooms bot answering in a thread can post in another room or send a file by direct message. Before, those posts carried the thread and were refused.
+- A Rooms picture someone takes back while you have it open now closes.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.
 - A Rooms server gives a session key to the member who proves it. Before, a connection that proved nothing could claim another member's key first. That member was then refused as **That address isn't yours.** and direct connections meant for them went to the other connection. Restart the server to get this.
 - An invitation to a bridged IRC room ends when the member who made it leaves. In every room, an invitation that already let someone in no longer counts toward the 64 a room can hold.

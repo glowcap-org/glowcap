@@ -9,7 +9,7 @@
 import type { OpenOrigin } from "../open_session.ts";
 import type { DirId } from "../../rust/directory_id.ts";
 import type { Theme } from "./view_state.ts";
-import { type AttachmentView, type ViewerDirection } from "../chat/conversation.ts";
+import type { AttachmentView, Item, ViewerDirection } from "../chat/conversation.ts";
 import type { DiagnosticRow } from "../../../../lib/operator/server_rows.ts";
 import type { ListenerRow } from "../../../../lib/operator/server_rows.ts";
 import type { PeeringState, RoomsOperatorState, TracePublishState } from "../operations/capabilities.ts";
@@ -253,6 +253,12 @@ export function closeViewer(store: RoomsStore): void {
 	if (store.get().viewing !== null) store.set({ viewing: null });
 }
 
+/** The files a line shows. A withdrawn line keeps its files in the history but
+ * draws none of them, so neither the arrows nor an open viewer may reach them. */
+function shownFiles(item: Item): readonly AttachmentView[] {
+	return item.kind === "chat" && !item.withdrawn && item.withdrawal == null ? item.attachments ?? [] : [];
+}
+
 /** Move to the adjacent picture in this conversation's message order.
  *
  * The conversation owns the order, not the gallery that happened to draw a
@@ -269,11 +275,7 @@ export function stepViewer(store: RoomsStore, direction: ViewerDirection): Attac
 	let previous: AttachmentView | null = null;
 	let found = false;
 	for (const item of history) {
-		// A withdrawn line's bubble hides its pictures, so the arrows
-		// must not step onto them either: the walk and the log describe one
-		// conversation.
-		if (item.kind !== "chat" || item.attachments === undefined || item.withdrawn === true) continue;
-		for (const file of item.attachments) {
+		for (const file of shownFiles(item)) {
 			if (file.id === viewing.id) {
 				if (direction === "previous") {
 					if (previous != null) store.set({ viewing: { key: viewing.key, id: previous.id } });
@@ -295,7 +297,7 @@ export function stepViewer(store: RoomsStore, direction: ViewerDirection): Attac
 
 /** The file the viewer is showing, read live from its line so a fetch landing
  * while it is open reaches it. Null when nothing is open, or when the line it
- * named has gone. */
+ * named has gone or was withdrawn. */
 export function viewedAttachment(
 	snapshot: Readonly<Pick<State, "viewing" | "histories">>,
 ): AttachmentView | null {
@@ -303,8 +305,7 @@ export function viewedAttachment(
 	if (viewing === null) return null;
 	const history = snapshot.histories.get(viewing.key) ?? [];
 	for (const item of history) {
-		if (item.kind !== "chat") continue;
-		const attachment = item.attachments?.find((file) => file.id === viewing.id);
+		const attachment = shownFiles(item).find((file) => file.id === viewing.id);
 		if (attachment !== undefined) return attachment;
 	}
 	return null;

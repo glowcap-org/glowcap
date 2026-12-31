@@ -95,6 +95,8 @@ Deno.test("the viewer steps through conversation images in message order", () =>
 	assert(state.stepViewer(store, "next") === third, "Right did not skip non-image attachments");
 	assert(state.stepViewer(store, "next") === null, "Right stepped onto a withdrawn line's picture");
 	assert(state.viewedAttachment(store.get()) === third, "the viewer moved at its trailing edge");
+	state.openViewer(store, room.key, gone.attachments?.[0]?.id ?? 0);
+	assert(state.viewedAttachment(store.get()) === null, "a withdrawn picture stayed in the viewer");
 	state.closeViewer(store);
 });
 
