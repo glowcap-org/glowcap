@@ -6,7 +6,6 @@ mod awaited;
 mod bootstrap;
 mod incoming;
 pub use activity::{Activity, ActivityDelivery, Event, MAX_EVENTS as MAX_ACTIVITY_EVENTS, MAX_TOKEN_BYTES};
-mod bundle;
 mod content;
 mod continuation;
 mod coordination;
@@ -57,7 +56,6 @@ mod refusals;
 mod results;
 mod uploads;
 pub use bootstrap::{Bootstrap, BootstrapOptions};
-pub use bundle::OperationsBundle;
 use glowcap::{
 	Host, Ref, Result,
 	loam::{ControlPowers, PolicyValue, Registration, Schema},
