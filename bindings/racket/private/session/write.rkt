@@ -21,7 +21,7 @@
 ;; with this pass, and the writer ends its session through pump.
 (late-require
  ["../action.rkt"
-  (retry-later!)]
+  (retry-take-later!)]
  ["../pump.rkt"
   (end-failed-take! end-failed-write!)])
 
@@ -67,7 +67,7 @@
        (cond
          [(read-last-abort c) (failed-take #f)]
          [(= rc ERR-INTERNAL)
-          (call-as-atomic (lambda () (retry-later! (session-host c))))]
+          (call-as-atomic (lambda () (retry-take-later! (session-host c))))]
          [else (failed-take (and (misused-call? rc) error))]))]
     [else
      (set-box! (session-frame-in-hand? c) #t)

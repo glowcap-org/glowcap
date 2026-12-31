@@ -233,6 +233,10 @@ class _PublicationMixin(HostMixinBase):
         """
         patience = _c_uint("patience_ms", patience_ms, ctypes.c_uint32, minimum=1)
         _check_host(_host.glowcap_host_set_memory_patience(self.raw, patience))
+        if self._driver_loop is not None:
+            self._driver_loop.schedule_step()
+        elif self._memory_timer is not None:
+            self._measure_memory_wait()
 
     def set_memory_session_floor(self, floor_bytes: int) -> None:
         """Set how many bytes a session may hold and still have its new calls

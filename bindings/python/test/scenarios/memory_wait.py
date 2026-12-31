@@ -64,13 +64,21 @@ async def run() -> None:
     try:
         await turns()
         _least_limit(server)
-        server.set_memory_patience(20)
+        server.set_memory_patience(60_000)
         began = asyncio.get_running_loop().time()
-        with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 5):
+        # Neither the initial patience nor the I/O retry can satisfy
+        # the three-second bound. Only a rearmed deadline can.
+        with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000):
             asking = asyncio.ensure_future(dialed.fetch("echo"))
+            pending.append(asking)
+            async with asyncio.timeout(2):
+                while not server.memory_standing().sessions_held:
+                    await turns()
+            server.set_memory_patience(20)
             ended = await raised(accepted.serve())
         waited = asyncio.get_running_loop().time() - began
-        assert waited >= 0.020, f"the session ended {waited:.3f}s into a 20 ms wait"
+        # The core sees the monotonic clock rounded down to milliseconds.
+        assert waited >= 0.019, f"the session ended {waited:.3f}s into a 20 ms wait"
         assert isinstance(ended, GlowcapError) and ended.abort is not None, repr(ended)
         assert "OutOfMemory" in ended.abort.error_name, ended.abort
         standing = server.memory_standing()

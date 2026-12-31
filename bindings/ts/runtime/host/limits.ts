@@ -6,6 +6,7 @@ import { INVALID_ARGUMENT, SESSION_LIMIT_OPTIONS_ABI_VERSION } from "@glowcap/ab
 import { checkHost, GlowcapError } from "../errors.ts";
 import { hostS } from "../internal/ffi/host.ts";
 import { L } from "../internal/layout.ts";
+import { monotonicNowMs } from "../lifecycle.ts";
 import { HostLifecycle } from "./lifecycle.ts";
 
 /** Selective overrides copied into sessions minted after the call. Omitted or
@@ -127,6 +128,8 @@ export abstract class HostLimits extends HostLifecycle {
 			);
 		}
 		checkHost(hostS.glowcap_host_set_memory_patience(this._raw, patienceMs));
+		if (this._driverLoop != null) this.scheduleKick();
+		else if (this._memoryTimer != null) this.measureMemoryWait();
 	}
 
 	/** Set how many bytes a session may hold and still have its new calls read
@@ -145,6 +148,39 @@ export abstract class HostLimits extends HostLifecycle {
 		checkHost(hostS.glowcap_host_set_memory_session_floor(this._raw, floorBytes));
 		// A higher floor is progress for input the Host held, and no caller waits on it.
 		this.scheduleKick();
+	}
+
+	private readonly _memoryWait = new Uint8Array(8);
+	private readonly _memoryDelay = new DataView(this._memoryWait.buffer);
+
+	/** After a drain or refused buffer, give the Host its clock. The deadline
+	 * can require a drain before the next I/O retry. It never releases the
+	 * callers waiting for that retry. Binding-internal. */
+	measureMemoryWait(): void {
+		if (this.released || this._driverLoop != null) return;
+		const now = monotonicNowMs();
+		let wait: bigint;
+		try {
+			checkHost(hostS.glowcap_host_memory_progress(this._raw, now, this._memoryWait));
+			wait = this._memoryDelay.getBigInt64(0, true);
+		} catch (error) {
+			this.recordCallerlessBindingFailure("host.memory", error);
+			return;
+		}
+		if (wait <= 0n) {
+			this.cancelMemoryTimer();
+			if (wait === 0n && !this._drainOwed) this.scheduleKick();
+			return;
+		}
+		const due = now + wait;
+		if (this._memoryTimer?.due === due) return;
+		this.cancelMemoryTimer();
+		// A u32 patience can exceed setTimeout's signed 32-bit range.
+		const timer = setTimeout(() => {
+			this._memoryTimer = null;
+			this.measureMemoryWait();
+		}, Math.min(2_147_483_647, Math.max(0, Number(due - monotonicNowMs()))));
+		this._memoryTimer = { due, timer };
 	}
 
 	/** The bytes this Host and its sessions hold now. */

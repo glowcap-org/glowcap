@@ -83,7 +83,10 @@
                    "memory patience is a positive uint32 count of milliseconds"))
   (call-with-host m
     (lambda ()
-      (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms)))))
+      (check/host (glowcap_host_set_memory_patience (host-ptr m) patience-ms))
+      (define alarm (unbox (host-memory-alarm m)))
+      (when alarm (semaphore-post (memory-alarm-wake alarm)))
+      (when (host-loop-of m) (host-bump-progress! m)))))
 
 ;; Set how many bytes a session may hold and still have its new calls read while the Host
 ;; refuses new work for memory. Such a call is read when it and a reply as large as a

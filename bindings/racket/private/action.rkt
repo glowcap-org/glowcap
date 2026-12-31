@@ -45,6 +45,7 @@
   (release-kept!)])
 
 (provide drain-host-actions!
+         retry-take-later!
          retry-later!
          host-commit!
          spawn-dial-worker
@@ -359,9 +360,9 @@
      (host-bump-progress! m)])
   ;; A turn this pass resumed may have parked a session release.
   (define released? (host-drain-parked-releases! m))
-  ;; Only a pass that ran the library's drain can act on a wait that ran out.
-  (define due?
-    (and (or (not failing?) retry?) (not (drained-failed? pass)) (memory-wait-ran-out? m)))
+  ;; Even a failed drain may follow a refused feed. Give the Host the time
+  ;; but leave the next drain to the retry if the pump is paused.
+  (define due? (and (memory-wait-ran-out? m) (not (unbox (host-drain-failing? m)))))
   (merge-drain-effects
    (drain-effects (reverse (drained-fires pass)) #f (drained-any? pass) #f)
    (if (or (drained-more? pass) released? due? (host-gift-ids-needed? m))
@@ -370,65 +371,79 @@
                        (lambda (ids) (answer-gifts-and-drain! m ids)))
        no-drain-effects)))
 
-;; Give the Host the time, as `glowcap_host_memory_progress` asks, so it can end a session
-;; when input has stayed refused for memory as long as it waits. A drain and the retry
-;; timer both come here, and while the Host measures a wait the timer runs. Returns
-;; whether the wait ran out, which the next drain acts on. A refusal is kept as the Host's
-;; failure. The caller is in the drain's atomic section.
+;; Each wake has its own thread. A listener among an earlier wake's effects
+;; may block. Keep the Host weakly while parked, then take its lock before
+;; checking that the work still belongs to this wake.
+(define (wake-host-on! m evt run)
+  (define waiting (make-weak-box m))
+  (void
+   (kept-thread
+    (lambda ()
+      (park 'host-drain evt)
+      (define m (weak-box-value waiting))
+      (when m
+        (with-host-drain m #:allow-released? #t #:idle-silent? #t (lambda () (run m))))))))
+
+;; Replacing or cancelling a deadline wakes the old thread. Only the current
+;; alarm may measure again, and only the retry tick may retry a failed drain.
+(define (arm-memory-alarm! m due)
+  (define old (unbox (host-memory-alarm m)))
+  (unless (and old (= due (memory-alarm-due old)))
+    (host-cancel-memory-alarm! m)
+    (define alarm (memory-alarm due (make-semaphore 0)))
+    (set-box! (host-memory-alarm m) alarm)
+    (wake-host-on! m (choice-evt (alarm-evt due #t) (memory-alarm-wake alarm))
+      (lambda (m)
+        (cond
+          [(not (eq? alarm (unbox (host-memory-alarm m)))) no-drain-effects]
+          [else
+           (set-box! (host-memory-alarm m) #f)
+           (if (memory-wait-ran-out? m) (drain-pump-actions! m) no-drain-effects)])))))
+
+;; Give the Host the time after a drain or a refused buffer, or when the Host
+;; asked for it. A zero delay calls for a drain. The caller is in an atomic section.
 (define (memory-wait-ran-out? m)
   (cond
-    ;; A driver loop gives the time to a Host it has taken.
     [(or (unbox (host-released? m)) (host-loop-of m)) #f]
     [else
-     (define-values (rc wait-ms) (glowcap_host_memory_progress (host-ptr m) (monotonic-ms)))
+     (define now (monotonic-ms))
+     (define-values (rc wait-ms) (glowcap_host_memory_progress (host-ptr m) now))
      (cond
        [(not (= rc OK))
         (with-handlers ([raised-failure?
                          (lambda (error) (host-record-binding-failure! m "host.memory" error))])
           (check/host rc))
         #f]
-       [(positive? wait-ms) (retry-later! m) #f]
-       [else (zero? wait-ms)])]))
+       [(positive? wait-ms) (arm-memory-alarm! m (+ now wait-ms)) #f]
+       [else (host-cancel-memory-alarm! m) (zero? wait-ms)])]))
 
-;; How long work the Host had no memory for waits for its next try. A test sets a
-;; shorter one.
+;; A writer does not run a drain. When one is due, let the alarm run it.
+(define (retry-take-later! m)
+  (when (memory-wait-ran-out? m) (arm-memory-alarm! m (monotonic-ms)))
+  (retry-later! m))
+
+;; Tests can keep a retry out of reach, or bring it closer.
 (define current-memory-retry-ms (make-parameter HOST-MEMORY-RETRY-MS))
 
-;; Start the Host's one retry timer, unless it is running. When it ends it tries a failed
-;; drain and the releases the Host kept, each only if it still waits, and what is refused
-;; again starts the next one. Returns an event for that end, on which a reader waits to feed
-;; a chunk the Host had no memory for. A kept release fails nothing and holds back nothing. Each
-;; round has its own thread, because a listener among the effects of an earlier one may
-;; block. The thread holds the Host weakly while it waits, so an unused Host can still be
-;; collected, and a released one ends it. The caller is in an atomic section.
+;; A single retry tick paces failed drains, kept releases, and callers that
+;; need to repeat a feed or take. The caller is in an atomic section.
 (define (retry-later! m)
   (unless (unbox (host-retry-tick m))
     (define tick (make-semaphore 0))
     (set-box! (host-retry-tick m) tick)
-    (define waiting (make-weak-box m))
-    (define retry-ms (current-memory-retry-ms))
-    (void
-     (kept-thread
-      (lambda ()
-        (park 'host-drain #:ms retry-ms)
-        (define m (weak-box-value waiting))
-        (when m
-          (with-host-drain m #:allow-released? #t #:idle-silent? #t
-            (lambda ()
-              (set-box! (host-retry-tick m) #f)
-              (semaphore-post tick)
-              (cond
-                [(unbox (host-released? m)) no-drain-effects]
-                [else
-                 ;; A failing drain measures nothing, so every round gives the
-                 ;; Host the time before the retry that acts on it.
-                 (define failing? (unbox (host-drain-failing? m)))
-                 (define due? (memory-wait-ran-out? m))
-                 (define drained
-                   (if (or failing? due?)
-                       (drain-pump-actions! m #:retry? failing?)
-                       no-drain-effects))
-                 (merge-drain-effects drained (release-kept! m))]))))))))
+    (define due (+ (current-inexact-monotonic-milliseconds) (current-memory-retry-ms)))
+    (wake-host-on! m (alarm-evt due #t)
+      (lambda (m)
+        (set-box! (host-retry-tick m) #f)
+        (semaphore-post tick)
+        (cond
+          [(unbox (host-released? m)) no-drain-effects]
+          [else
+           (define drained
+             (if (unbox (host-drain-failing? m))
+                 (drain-pump-actions! m #:retry? #t)
+                 no-drain-effects))
+           (merge-drain-effects drained (release-kept! m))]))))
   (semaphore-peek-evt (unbox (host-retry-tick m))))
 
 ;; Mark the Host's drain as failing and arrange its next try. A session that is over and

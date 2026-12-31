@@ -265,7 +265,9 @@ impl Host {
 			})?;
 		// SAFETY: `self.shared.raw()` is the live `GlowcapHost` handle `guard_handle` proved non-null; the wait is an
 		// integer passed by value.
-		check_host(unsafe { ffi::glowcap_host_set_memory_patience(self.shared.raw(), patience_ms) })
+		check_host(unsafe { ffi::glowcap_host_set_memory_patience(self.shared.raw(), patience_ms) })?;
+		self.shared.measure_memory_wait();
+		Ok(())
 	}
 
 	/// Set how many bytes a session may hold and still have its new calls

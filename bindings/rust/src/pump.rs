@@ -300,6 +300,8 @@ async fn refusal(shared: &Rc<SessionShared>, refused: Error) -> Result<Option<Er
 /// Wait for the Host's next tick, to ask again for what it had no memory for.
 /// Fails when the transport closes first.
 async fn await_memory(shared: &SessionShared) -> Result<()> {
+	// A refused feed or take can start a wait shorter than the retry tick.
+	shared.host.measure_memory_wait();
 	tokio::select! {
 		biased;
 		() = shared.closed.notified() => Err(Error::from_code(sys::ERR_CLOSED)),

@@ -162,6 +162,7 @@ export abstract class HostState {
 	// A failed drain left work, and its retry is waiting to try again.
 	protected _drainOwed = false;
 	protected _drainRetry: Promise<void> | null = null;
+	protected _memoryTimer: { due: bigint; timer: ReturnType<typeof setTimeout> } | null = null;
 	protected _retryTick: Promise<void> | null = null;
 	// Ends the tick early once the Host is released and nothing is left to retry.
 	protected _endRetryTick = () => {};
@@ -433,6 +434,12 @@ export abstract class HostState {
 		this._oldestUnobserved = undefined;
 	}
 
+	protected cancelMemoryTimer(): void {
+		if (this._memoryTimer == null) return;
+		clearTimeout(this._memoryTimer.timer);
+		this._memoryTimer = null;
+	}
+
 	/** Transfer FFI ownership to a DriverLoop after its ABI claim succeeds;
 	 * only that loop may release the handle. Binding-internal. */
 	attachDriverLoop(driverLoop: DriverLoopHandle): HostFinalizerState {
@@ -440,6 +447,7 @@ export abstract class HostState {
 			throw new GlowcapError(INVALID_ARGUMENT, "host is not transferable");
 		}
 		unregisterHostFinalizer(this);
+		this.cancelMemoryTimer();
 		this._driverLoop = driverLoop;
 		return this._finalizerState;
 	}

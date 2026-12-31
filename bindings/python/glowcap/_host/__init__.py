@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
-    from .state import RetiringSession
+    from .state import MemoryTimer, RetiringSession
 from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
@@ -208,12 +208,11 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._action_drains: set[asyncio.Task] = set()
         # The scheduled drain that has not started, which later kicks share.
         self._waiting_drain: asyncio.Task[None] | None = None
-        # Whether the last action drain failed, whether drains wait for the
-        # timer, the one timer for everything the Host had no memory or room for,
-        # its count of ticks, and the event that wakes whoever waits for a tick
-        # or for a drain to succeed.
+        # The Host's own deadline is independent of the retry tick. Only
+        # the retry timer may resume a failed drain or wake an I/O retry.
         self._drain_failing = False
         self._drain_paused = False
+        self._memory_timer: MemoryTimer | None = None
         self._retry_timer: asyncio.TimerHandle | None = None
         self._retry_ticks = 0
         self._drain_progress = asyncio.Event()

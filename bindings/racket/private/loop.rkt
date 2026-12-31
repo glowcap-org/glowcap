@@ -82,6 +82,8 @@
       (check/driver rc)
       (set-driver-loop-handle! lp h)
       (set-box! (host-driver-loop m) lp)
+      (host-cancel-memory-alarm! m)
+      (set-box! (host-drain-failing? m) #f)
       (set! adopted? #t))
     lp))
 

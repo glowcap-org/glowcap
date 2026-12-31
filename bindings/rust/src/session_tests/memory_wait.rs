@@ -1,7 +1,6 @@
 //! A session the Host ends because its input stayed refused for memory. The
-//! binding gives the Host the time on the timer it runs for retries, so the
-//! session ends after the wait the Host was told to keep. The tests run on
-//! Tokio's paused clock.
+//! binding follows the Host's deadline independently of the retry interval.
+//! The tests run on Tokio's paused clock.
 use super::ending_stream::{Ending, connect_ending};
 use super::support::*;
 use crate::{Argument, PendingWork};
@@ -41,18 +40,45 @@ fn assert_ended_for_memory(ended: crate::Result<()>) {
 	assert!(abort.error_name.contains("OutOfMemory"), "{abort:?}");
 }
 
-#[tokio::test(start_paused = true)]
-async fn a_session_whose_call_stays_refused_is_ended_after_the_wait() {
+#[tokio::test]
+async fn shortening_a_wait_preserves_its_start_and_does_not_wake_retries() {
 	LocalSet::new()
 		.run_until(async {
 			let (server, client, ending) = connected_without_room().await;
+			// The first Host establishes the process clock's epoch. Pause
+			// after that so the test's clock can never start behind it.
+			tokio::time::pause();
 			let began = tokio::time::Instant::now();
+			let shared = server.shared();
+			let retry = shared.next_tick();
+			tokio::pin!(retry);
 			let mut asking = Box::pin(ending.dialed.fetch(LAST));
-			let (ended, asked) = tokio::join!(ending.accepted.ended(), &mut asking);
-			assert_ended_for_memory(ended);
-			assert!(asked.is_err(), "a Host without room served a call");
-			assert!(began.elapsed() >= PATIENCE, "{:?}", began.elapsed());
-			assert!(began.elapsed() <= PATIENCE * 2 + RETRY * 2, "{:?}", began.elapsed());
+			let patience = Duration::from_millis(100);
+			let call = async {
+				tokio::time::timeout(patience / 2, &mut asking).await.unwrap_err();
+				assert_eq!(server.memory_standing().unwrap().sessions_held, 1);
+				server.set_memory_patience(patience).unwrap();
+				let (ended, asked) = tokio::join!(ending.accepted.ended(), &mut asking);
+				assert_ended_for_memory(ended);
+				assert!(asked.is_err(), "a Host without room served a call");
+			};
+			tokio::select! {
+				biased;
+				() = &mut retry => panic!("retry woke before the session ended at {:?}", began.elapsed()),
+				() = call => {}
+			}
+			let resolution = Duration::from_millis(1);
+			assert!(
+				(patience..=patience + resolution).contains(&began.elapsed()),
+				"{:?}",
+				began.elapsed()
+			);
+			retry.await;
+			assert!(
+				(RETRY..=RETRY + resolution).contains(&began.elapsed()),
+				"{:?}",
+				began.elapsed()
+			);
 			let standing = server.memory_standing().unwrap();
 			let (whole, half) = (
 				crate::machine_memory_share(100).unwrap().unwrap(),

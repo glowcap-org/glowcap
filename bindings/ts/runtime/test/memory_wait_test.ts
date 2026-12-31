@@ -7,6 +7,7 @@ import type { Ptr } from "../internal/ffi/runtime.ts";
 import { bareLocator } from "../locator.ts";
 import { Session } from "../session.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
+import { BusyHost } from "../../test/ending_rig.ts";
 import { replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 
@@ -100,44 +101,64 @@ Deno.test("a floor set while a call waits lets the Host read it", async () => {
 	});
 });
 
-Deno.test("a Host is given the time after a drain and at each interval while it has a wait to measure", async () => {
-	const host = new Host();
-	const inbox = host.spawn(() => null);
-	// A wait is running, then it runs out, then nothing waits.
-	const answers = [100n, 0n, -1n];
-	const askedAt: number[] = [];
+/** Run one trace of the core's answers and record each clock reading. */
+function memoryClock(...answers: bigint[]) {
 	const givenMs: number[] = [];
 	const calls = {
 		glowcap_host_memory_progress(_host: Ptr, now: number | bigint, out: Uint8Array) {
-			askedAt.push(performance.now());
 			givenMs.push(Number(now));
 			new DataView(out.buffer, out.byteOffset).setBigInt64(0, answers.shift() ?? -1n, true);
 			return OK;
 		},
 	};
-	const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+	return { givenMs, calls };
+}
+
+Deno.test("shortening a memory wait advances the Host deadline without advancing retries", async () => {
+	const host = new Host();
+	const inbox = host.spawn(() => null);
+	const { givenMs, calls } = memoryClock(5_000n, 100n, 0n, -1n);
 	await withVirtualClock(async () => {
 		await replacing(calls, async () => {
 			host.tell(inbox, "hear", []);
-			await wait(1);
-			assertEquals(askedAt.length, 1);
-			// The interval gives it again with no drain. The wait has run
-			// out, so a drain follows, and that drain asks once more.
-			await wait(HOST_MEMORY_RETRY_MS);
-			assertEquals(askedAt.length, 3);
-			assert(
-				askedAt[1] - askedAt[0] > HOST_MEMORY_RETRY_MS - 2,
-				`asked again after ${askedAt[1] - askedAt[0]} ms`,
-			);
-			assert(
-				givenMs[1] - givenMs[0] > HOST_MEMORY_RETRY_MS - 2,
-				`the Host was given a time ${givenMs[1] - givenMs[0]} ms later`,
-			);
-			// With nothing waiting the timer stops.
-			for (let tick = 0; tick < 3; tick++) await wait(HOST_MEMORY_RETRY_MS);
-			assertEquals(askedAt.length, 3);
+			await pause(1);
+			assertEquals(givenMs.length, 1);
+			host.setMemoryPatience(100);
+			await pause(1);
+			assertEquals(givenMs.length, 2);
+			// The deadline wakes the Host and the resulting drain measures
+			// again. The independent I/O retry remains on its original tick.
+			const start = performance.now();
+			const retried = host.retryTick().then(() => performance.now() - start);
+			assertEquals(Math.round(await retried), HOST_MEMORY_RETRY_MS);
+			assertEquals(givenMs.length, 4);
+			assertEquals(givenMs[2] - givenMs[1], 100);
+			await pause(5_000);
+			assertEquals(givenMs.length, 4);
 			await host.close();
 		});
 	});
 	assertEquals(host.takeFailures().length, 0);
+});
+
+Deno.test("an expired memory deadline leaves a failed drain to its retry", async () => {
+	const host = new BusyHost();
+	host.failingPops = 1;
+	const { givenMs, calls } = memoryClock(0n, 0n, -1n);
+	await withVirtualClock(async () => {
+		await replacing(calls, async () => {
+			await host.tryActions();
+			const retry = host.drainRetry;
+			assert(retry !== null, "a failed drain must retry");
+			// A second kick while paused sees the same expired deadline.
+			// Neither reading should schedule a kick of its own.
+			await host.tryActions();
+			assertEquals(givenMs.length, 2);
+			await retry;
+			assertEquals(givenMs.length, 3);
+			assert(givenMs[2] - givenMs[0] >= HOST_MEMORY_RETRY_MS - 1);
+		});
+	});
+	await host.close();
+	assertEquals(host.failuresOf("host.drain"), 1);
 });

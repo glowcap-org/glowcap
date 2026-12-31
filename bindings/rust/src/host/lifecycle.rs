@@ -317,6 +317,7 @@ impl HostShared {
 	}
 
 	fn retire_ffi_host(&self, raw: *mut ffi::GlowcapHost) {
+		self.stop_memory_clock();
 		crate::trace::detach_host(raw);
 		self.raw.set(core::ptr::null_mut());
 		crate::gc::retire(self);

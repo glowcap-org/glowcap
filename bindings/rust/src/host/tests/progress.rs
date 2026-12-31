@@ -1,6 +1,23 @@
 //! A drain that waits to start covers each kick asked for until it does.
 use super::*;
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(start_paused = true)]
+async fn changing_patience_after_adoption_wakes_the_driver() {
+	use crate::abi_constants::{DRIVER_DEFAULT_HANDSHAKE_MS, DRIVER_DEFAULT_SETTLE_MS};
+	let host = Host::new_host();
+	let driver = host
+		.shared
+		.ensure_driver_loop(DRIVER_DEFAULT_HANDSHAKE_MS, DRIVER_DEFAULT_SETTLE_MS)
+		.unwrap();
+	let wake = driver.step_activity();
+	tokio::pin!(wake);
+	wake.as_mut().enable();
+	host.set_memory_patience(Duration::from_millis(10)).unwrap();
+	tokio::time::timeout(Duration::ZERO, wake).await.unwrap();
+	assert!(host.take_failures().unwrap().is_empty());
+}
+
 #[test]
 fn kicks_before_a_drain_starts_share_it() {
 	let runtime = tokio::runtime::Builder::new_current_thread()

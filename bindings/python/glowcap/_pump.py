@@ -243,6 +243,7 @@ async def _await_memory(session) -> None:
     # The Host's one timer paces every retry. A release or a delivered CLOSE
     # ends the wait early.
     closed = session.close_delivered
+    session.host._measure_memory_wait()
     await session.host.wait_for_retry(lambda: session.released or session.close_delivered != closed)
 
 

@@ -46,6 +46,7 @@ class _LifecycleMixin(HostMixinBase):
         assert self._finalizer is not None
         self._finalizer.detach()
         self._finalizer = None
+        self._cancel_memory_timer()
         self._driver_loop = loop
         # The loop drains this Host from here on and retries its own failures.
         self._drain_ended(None)

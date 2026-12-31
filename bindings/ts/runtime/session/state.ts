@@ -173,6 +173,7 @@ export class SessionState implements PumpHandle, WriterOwner, MintAwaitHandle, P
 		return this.#host.tryActions();
 	}
 	waitForMemory(): Promise<void> {
+		this.#host.measureMemoryWait();
 		return this.withinCloseDeadline(this.#host.retryTick());
 	}
 	signalCloseActivity(): void {

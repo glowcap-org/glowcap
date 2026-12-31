@@ -69,6 +69,13 @@ to release that session before closing another. A call already accepted
 cannot be replayed, so running out of memory during that call can end
 its own session immediately.
 
+If you drive a Host through C, call `glowcap_host_memory_progress` after
+each drain and whenever the Host refuses a feed or resume for memory.
+A positive result in `out_wait_ms` tells you when to call again, even
+on a quiet connection. Zero means drain now. A negative result means
+there's no deadline. Keep that clock separate from retries. For example,
+a Host with 100 ms of patience needs attention before a 250 ms retry.
+
 If you collect actions in batches, run the batch and yield to your
 writers when you see `RESUME`. After a final `FLUSH`, the first clock
 reading after you take `RESUME` starts one retry interval for the writer

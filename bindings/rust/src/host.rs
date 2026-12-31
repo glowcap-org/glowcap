@@ -446,6 +446,7 @@ impl HostShared {
 			return Ok(lp);
 		}
 		let lp = crate::driver_loop::LoopShared::take_host(self, handshake_ms, settle_ms)?;
+		self.stop_memory_clock();
 		*self.driver_loop.borrow_mut() = Some(Rc::clone(&lp));
 		Ok(lp)
 	}
