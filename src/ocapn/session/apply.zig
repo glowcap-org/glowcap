@@ -1,9 +1,7 @@
 //! Session apply: the "commit the message's effect" half of the state machine.
 //!
-//! The public spine is the three dispatch appliers (`applySend`, `applyRecv`,
-//! `applyRecvView`), reached through `Session.recordSend` / `recordRecv` /
-//! `recordRecvView`, plus the two commit steps the engine drives directly
-//! (`retainSentExportRef`, `installInboundAnswerNamed`).
+//! `applySend` and `applyRecv` commit validated messages. The engine also
+//! calls `retainSentExportRef` and `installInboundAnswerNamed` directly.
 //! Recursive sent-export accounting lives in `apply/sent_exports.zig`. Appliers run
 //! only after the matching validator in `validate.zig` has proven the message
 //! valid, and they mutate the authoritative tables: installing answers,
@@ -35,33 +33,19 @@ pub const releaseSentExports = sent_exports.releaseExports;
 pub const listSentExports = sent_exports.listSentExports;
 pub const ensureSentResolutionExportCapacity = sent_exports.ensureResolutionCapacity;
 
-pub fn applyRecvView(self: *Session, body: *const model.view.Body, introduced: *const validate.IntroducedImports) !void {
-    switch (body.*) {
-        // The borrowed steady-state kinds share one apply body with the owned
-        // retain path; the rarer owned-fallback kinds never arrive here (they
-        // are routed through `recordRecv` by `recordRecvView`).
-        .abort, .deliver, .resolve, .start_session => try applyRecvShared(self, body, introduced),
-        // The owned dispatch's twin arms: a projection op exports a promise at
-        // the new answer position (CapTP § op:get "Receiving"); the engine
-        // anchors the projection itself.
-        .get => |get| try installInboundAnswerNamed(self, .fromWire(get.answer)),
-        .index => |index| try installInboundAnswerNamed(self, .fromWire(index.answer)),
-        .untag => |untag| try installInboundAnswerNamed(self, .fromWire(untag.answer)),
-        else => {},
-    }
-}
-
-/// The one inbound apply body for the kinds both recv representations carry
-/// (`abort` / `deliver` / `resolve` / `start_session`). `anytype` over the
-/// owned `model.Message` and the borrowed `model.view.Body`, like the
-/// validate walkers, so the two paths cannot drift. `introduced` is the far-
-/// mention record the validate walk produced over this same message: apply
-/// consumes it instead of re-walking the argument tree, so one inbound
-/// deliver/resolve's argument bytes are traversed once, in validation.
-/// `message` points at the owned or the borrowed message, so the deliver arm
-/// reads its tree in place.
-fn applyRecvShared(self: *Session, message: anytype, introduced: *const validate.IntroducedImports) !void {
+/// Apply the imports recorded by validation without walking the argument
+/// tree again. Both representations read the message in place.
+pub fn applyRecv(
+    self: *Session,
+    comptime source: validate.Inbound,
+    message: *const source.Body(),
+    introduced: *const validate.IntroducedImports,
+) !void {
     switch (message.*) {
+        .gc_export, .gc_answer => unreachable, // protocol.recordGc
+        .listen => {},
+        // Projection ops introduce an answer. The engine anchors the projection.
+        inline .get, .index, .untag => |op| try installInboundAnswerNamed(self, .fromWire(op.answer)),
         .abort => self.close(),
         .deliver => |*deliver| {
             if (deliver.answer) |answer| {
@@ -120,7 +104,6 @@ fn applyRecvShared(self: *Session, message: anytype, introduced: *const validate
             if (self.handshake_local_sent) try self.transitionToOpen();
             self.handshake_remote_received = true;
         },
-        else => {},
     }
 }
 
@@ -166,14 +149,7 @@ pub fn applySend(self: *Session, message: model.Message, inventory: session.Inve
     // the only fallible storage those arms need before taking any wire-delta
     // retain, so an allocator refusal cannot leave authority for a frame that
     // never committed. validateSend already proved the position is fresh.
-    const produced_answer: ?model.AnswerPosition = switch (message) {
-        .deliver => |deliver| deliver.answer,
-        .get => |get| get.answer,
-        .index => |index| index.answer,
-        .untag => |untag| untag.answer,
-        else => null,
-    };
-    if (produced_answer) |answer|
+    if (message.answerProduced()) |answer|
         try self.outbound_answers.ensureInstallable(self.allocator, answer);
 
     // Account every `near` export we put on the wire so a later
@@ -190,9 +166,7 @@ pub fn applySend(self: *Session, message: model.Message, inventory: session.Inve
         // Sending `op:get` / `op:index` / `op:untag` allocates the projected
         // answer on our side (ADR-0004): install it outbound so the partner's
         // `op:resolve` for it validates as an answer we are owed.
-        .get => |get| installPreparedOutboundAnswer(self, get.answer, null),
-        .index => |index| installPreparedOutboundAnswer(self, index.answer, null),
-        .untag => |untag| installPreparedOutboundAnswer(self, untag.answer, null),
+        inline .get, .index, .untag => |op| installPreparedOutboundAnswer(self, op.answer, null),
         // A sent `op:resolve` is routed through `applySentResolve` by
         // `recordSend`, never here, it consumes the resolution (moves it into
         // the answer store) under a single-owner contract `applySend`'s
@@ -223,14 +197,8 @@ pub fn applySend(self: *Session, message: model.Message, inventory: session.Inve
             self.local_preference = local_preference;
             self.handshake_local_sent = true;
         },
-        // No send-side table mutation beyond export-retain accounting
-        // above: `op:listen` anchors at the engine seam, and `op:abort` records
-        // here without closing
-        // CapTP close (when required) is `Peer.commitAbortOutbound` after the
-        // frame is on `outbound`, so the partner can still take it. Listing
-        // them explicitly (rather
-        // than `else`) makes a new `model.Message` kind fail to compile until
-        // its apply decision is classified here.
+        // A listen records its claim here. An abort closes only after the
+        // engine queues its frame in Peer.commitAbortOutbound.
         .listen => |listen| listen_claims.record(self, listen),
         .abort => {},
     }
@@ -330,22 +298,6 @@ fn commitSentResolution(
     // retain can survive without the stored resolution it describes.
     resolution_store.commitPreparedResolutionStore(self, prepared_store, resolution);
     resolution_owned = false;
-}
-
-pub fn applyRecv(self: *Session, message: model.Message, introduced: *const validate.IntroducedImports) !void {
-    switch (message) {
-        .gc_export, .gc_answer => unreachable, // protocol.recordGc
-        // `op:get` / `op:index` / `op:untag` export a promise at the new answer
-        // position (CapTP § op:get "Receiving"): install the inbound answer the
-        // partner will pipeline against. The engine anchors the projection
-        // itself.
-        .get => |get| try installInboundAnswerNamed(self, .fromWire(get.answer)),
-        .index => |index| try installInboundAnswerNamed(self, .fromWire(index.answer)),
-        .untag => |untag| try installInboundAnswerNamed(self, .fromWire(untag.answer)),
-        // abort / deliver / resolve / start_session share one body with the
-        // borrowed-view path.
-        else => try applyRecvShared(self, &message, introduced),
-    }
 }
 
 /// Install the imports the validate walk recorded for this message (a

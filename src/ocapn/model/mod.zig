@@ -567,80 +567,23 @@ pub const Message = union(enum) {
     get: Get,
     index: Index,
     untag: Untag,
+
+    /// The fresh answer this message introduces. A resolve names an
+    /// existing answer, so it produces none.
+    pub fn answerProduced(self: Message) ?AnswerPosition {
+        return switch (self) {
+            inline .deliver, .get, .index, .untag => |op| op.answer,
+            .resolve, .gc_export, .gc_answer, .start_session, .abort, .listen => null,
+        };
+    }
 };
 
-pub const MessageKind = struct {
-    tag_name: []const u8,
-    model_name: []const u8,
-};
+const kinds = @import("kinds.zig");
+pub const MessageKind = kinds.MessageKind;
+pub const message_kinds = kinds.messages(Message);
+pub const assertKindSetMatches = kinds.assertKindSetMatches;
 
-pub const message_kinds = [_]MessageKind{
-    .{ .tag_name = "deliver", .model_name = "Deliver" },
-    .{ .tag_name = "resolve", .model_name = "Resolve" },
-    .{ .tag_name = "gc_export", .model_name = "GcExport" },
-    .{ .tag_name = "gc_answer", .model_name = "GcAnswer" },
-    .{ .tag_name = "start_session", .model_name = "StartSession" },
-    .{ .tag_name = "abort", .model_name = "Abort" },
-    .{ .tag_name = "listen", .model_name = "Listen" },
-    .{ .tag_name = "get", .model_name = "Get" },
-    .{ .tag_name = "index", .model_name = "Index" },
-    .{ .tag_name = "untag", .model_name = "Untag" },
-};
-
-/// Bind a satellite kind registry to `Message` at compile time: assert that
-/// `Registry`'s fields mirror `Message`'s arms by name and order. Each registry
-/// that restates the message-kind set (the engine's `EventKind`, the Cap'n
-/// Proto wire `Kind`) calls this so a new `Message` arm cannot land without
-/// its mirror. The wire ids stay explicit (they are external contracts, not
-/// derivations). This only forbids the set from drifting. `Registry` may be
-/// an `enum` or a `union` so the same assert covers `view.Body` too.
+/// The borrowed body and the wire registry must mirror Message in order.
 pub fn assertMirrorsMessageKinds(comptime Registry: type) void {
-    const arms = @typeInfo(Message).@"union".field_names;
-    const mirror = switch (@typeInfo(Registry)) {
-        .@"enum" => |info| info.field_names,
-        .@"union" => |info| info.field_names,
-        else => @compileError("kind registry must be an enum or union"),
-    };
-    if (arms.len != mirror.len)
-        @compileError("kind registry arity drifted from model.Message");
-    inline for (arms, mirror) |arm_name, field_name| {
-        if (!std.mem.eql(u8, arm_name, field_name))
-            @compileError("kind registry must mirror model.Message arm '" ++
-                arm_name ++ "' in order, found '" ++ field_name ++ "'");
-    }
-}
-
-// The owned (`model.*`) and borrowed (`model.view.*`) shapes of one wire
-// value stay arm-for-arm mirrored without a dedicated assertion: `fromOwned`
-// switches exhaustively over the owned arms and must produce a view arm for
-// each, and `toOwned` does the reverse, so an arm added to either shape alone
-// is a compile error in the projection rather than a drift.
-
-/// Bind a wire kind registry to a model union by *set*: every arm name appears
-/// on both sides and the counts match, without pinning the order. This is the
-/// order-independent sibling of `assertMirrorsMessageKinds`, for the one pair
-/// whose orders legitimately differ: a wire enum's discriminants are an external
-/// contract, and the Cap'n Proto `ArgKind` numbers `@"struct"` and `big_integer`
-/// in wire order, not the order `model.Argument` declares them. So only the set
-/// is asserted. A new `Model` arm without its registry field (or the reverse) is
-/// a compile error, so the two cannot drift apart even though neither derives
-/// from the other. Equal arity plus every model arm matched proves the bijection,
-/// since names are unique within each type.
-pub fn assertKindSetMatches(comptime Model: type, comptime Registry: type) void {
-    const arms = @typeInfo(Model).@"union".field_names;
-    const fields = switch (@typeInfo(Registry)) {
-        .@"enum" => |info| info.field_names,
-        else => @compileError("kind registry must be an enum"),
-    };
-    if (arms.len != fields.len)
-        @compileError("kind registry arity drifted from " ++ @typeName(Model));
-    inline for (arms) |arm_name| {
-        comptime var found = false;
-        inline for (fields) |field_name| {
-            if (std.mem.eql(u8, arm_name, field_name)) found = true;
-        }
-        if (!found)
-            @compileError(@typeName(Model) ++ " arm '" ++ arm_name ++
-                "' has no matching " ++ @typeName(Registry) ++ " field");
-    }
+    kinds.assertMirror(Message, Registry);
 }

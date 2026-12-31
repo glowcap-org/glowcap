@@ -22,7 +22,6 @@ const session = @import("session");
 
 const engine = @import("../mod.zig");
 const outbound = @import("../outbound.zig");
-const passable = @import("../node/passable.zig");
 
 const Peer = engine.Peer;
 
@@ -58,7 +57,7 @@ pub const Encoded = struct {
 /// Whether `message` leaves as an `Encoded` row rather than a queued tree.
 pub fn admits(self: *const Peer, message: model.Message) bool {
     if (message == .deliver) return true;
-    return self.session_state.captp_version == .next and passable.answerProducedBy(message) != null;
+    return self.session_state.captp_version == .next and message.answerProduced() != null;
 }
 
 /// Validate, encode, reserve, record, and queue `message`, borrowing it and
@@ -94,7 +93,7 @@ pub fn admit(
     if (admission == .producer) try self.admitOutboundProducer(charge);
     try self.session_state.validateSendInventoried(message, inventory);
 
-    const answer = passable.answerProducedBy(message);
+    const answer = message.answerProduced();
     const wants_resolver = answer != null and (message != .deliver or message.deliver.resolve_me_desc == null);
     const resolver: ?model.NearRef = if (wants_resolver)
         try self.session_state.mintMentionedResolverExport(answer.?, .object)

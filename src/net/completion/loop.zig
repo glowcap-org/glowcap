@@ -203,29 +203,8 @@ pub fn Loop(comptime Backend: type, comptime DialResolver: type) type {
         /// Closes whose `submitClose` failed and must be retried. Zero on
         /// every healthy loop, so the retry sweep never runs.
         pending_close_submits: usize = 0,
-        /// The out-of-band wake (ADR-0014): a recv armed on a socketpair half
-        /// whose completion runs `handler` on this thread and re-arms. The
-        /// sanctioned cross-thread entry, a worker nudges the other half
-        /// (`driver.SettleMailbox.post`), replacing the connect-and-drop
-        /// wake `runUntil` documents.
-        wake: ?struct {
-            fd: Fd,
-            ctx: ?*anyopaque,
-            handler: *const fn (?*anyopaque) void,
-        } = null,
-        /// True from successful wake-recv submission until its one completion
-        /// is dispatched. The wake descriptor is caller-owned, so shutdown
-        /// retires this operation with `submitCancel` rather than closing it.
-        wake_armed: bool = false,
-        /// A wake re-arm whose submit failed (transient ring pressure) and
-        /// must be retried. Bounds the next wait like an owed close, so the
-        /// wake channel cannot silently go deaf.
-        wake_rearm_pending: bool = false,
-        /// A cancellation the backend has not admitted yet. Kept separate from
-        /// `wake_cancel_pending`: a refused submit mints no completion, while an
-        /// admitted cancel must be drained even if the target recv wins first.
-        wake_cancel_submit_pending: bool = false,
-        wake_cancel_pending: bool = false,
+        /// Borrowed wake channel and its outstanding operations (ADR-0014).
+        wake: Wake = .idle,
         /// The slot whose `make_conn_ctx` is running, if any. Teardown of that
         /// slot is deferred until the hook returns: the context being built
         /// borrows the slot's peer, and reclaiming it underneath would free
@@ -416,11 +395,7 @@ pub fn Loop(comptime Backend: type, comptime DialResolver: type) type {
             self.tearing_down = true;
             std.debug.assert(self.listener_close_fd == null);
             std.debug.assert(!self.listener_close_pending);
-            std.debug.assert(self.wake == null);
-            std.debug.assert(!self.wake_armed);
-            std.debug.assert(!self.wake_rearm_pending);
-            std.debug.assert(!self.wake_cancel_submit_pending);
-            std.debug.assert(!self.wake_cancel_pending);
+            std.debug.assert(self.wake == .idle);
             for (self.conns, 0..) |*c, slot| if (c.state != .free) {
                 std.debug.assert(c.ops_in_flight == 0);
                 // A closing connection's fd rides its already-queued close op;

@@ -57,13 +57,10 @@ pub fn Machine(
             try Lifecycle.retryPendingCloses(self);
             try Lifecycle.retryListenerClose(self);
             var wake_cancel_refusal: ?anyerror = null;
-            if (self.shutting_down) {
-                Wake.retryWakeCancel(self) catch |err| {
-                    wake_cancel_refusal = err;
-                };
-            } else {
-                try Wake.retryWakeRearm(self);
-            }
+            Wake.retry(self) catch |err| {
+                if (!self.shutting_down) return err;
+                wake_cancel_refusal = err;
+            };
 
             // One adapter turn per loop turn. A continuation asks only for a
             // zero-time poll, not another callback in this stack frame, so
@@ -85,8 +82,7 @@ pub fn Machine(
             // completion that cannot arrive until it does.
             if (self.pending_close_submits != 0 or
                 (self.listener_close_fd != null and !self.listener_close_pending) or
-                self.wake_rearm_pending or
-                self.wake_cancel_submit_pending)
+                wake_cancel_refusal != null)
             {
                 timeout = if (timeout < 0) state.close_retry_ms else @min(timeout, state.close_retry_ms);
             }
@@ -202,15 +198,7 @@ pub fn Machine(
             // field before submit so `deinit` does not double-close; Backends
             // must yield an accept completion (result < 0) when one was armed.
             if (first) {
-                // A queued re-arm owns no backend operation, so retiring it is
-                // immediate. An admitted recv does own one and must be canceled
-                // explicitly: the wake fd belongs to the mailbox, not this loop.
-                self.wake_rearm_pending = false;
-                if (self.wake_armed) {
-                    self.wake_cancel_submit_pending = true;
-                } else {
-                    self.wake = null;
-                }
+                Wake.beginShutdown(self);
                 if (self.listen_fd) |fd| {
                     self.listen_fd = null;
                     self.listener_close_fd = fd;
@@ -236,10 +224,8 @@ pub fn Machine(
             // operations and may complete in either order. Keep polling until
             // both retire; clearing accept_armed at submit time can otherwise
             // leave a late accept completion queued past deinit.
-            while (anyBusy(self) or self.listener_close_fd != null or self.accept_armed or
-                self.wake_armed or self.wake_cancel_submit_pending or self.wake_cancel_pending)
+            while (anyBusy(self) or self.listener_close_fd != null or self.accept_armed or self.wake != .idle)
                 try pollOnce(self, null);
-            self.wake = null;
         }
 
         /// Dispatch every completion in a batch, then surface the first
@@ -266,41 +252,13 @@ pub fn Machine(
         pub fn dispatch(self: *Self, comp: Completion) !void {
             const slot = state.slotOf(comp.user_data);
             switch (state.opOf(comp.user_data)) {
-                // The out-of-band wake (ADR-0014): recycle the pool buffer
-                // that carried the nudge bytes, run the armed handler on this
-                // owning thread, and re-arm. No slot belongs to it.
                 .wake => {
-                    std.debug.assert(self.wake_armed);
-                    self.wake_armed = false;
                     if (comp.borrowed.active()) Flow.recycleBorrowedPayload(self, comp);
-                    // Shutdown owns no callbacks and no new recv submissions.
-                    // The separate cancel completion may arrive before or after
-                    // this target completion, so each retires only its own seat.
-                    if (self.shutting_down) {
-                        // If cancellation was still being refused, the target
-                        // completed naturally and there is no cancel operation
-                        // left to submit or drain.
-                        self.wake_cancel_submit_pending = false;
-                        return;
-                    }
-                    // A momentarily empty buffer pool completes a recv with
-                    // no data and a negative result, which is transient
-                    // pressure and not a closed channel. The connection
-                    // arm parks and re-arms for it, and the wake must too, or
-                    // one starved poll deafens it for the loop's life. A
-                    // refused allocation (`OutOfMemory`) fails a data receive,
-                    // but the wake retries it, because the channel still owes
-                    // its signal.
-                    if (comp.receiveMemoryPressure()) {
-                        self.wake_rearm_pending = true;
-                    } else {
-                        try Wake.onWakeCompletion(self, comp.result);
-                    }
+                    try Wake.onRecv(self, comp);
                 },
                 .wake_cancel => {
-                    std.debug.assert(self.wake_cancel_pending);
-                    self.wake_cancel_pending = false;
                     if (comp.borrowed.active()) Flow.recycleBorrowedPayload(self, comp);
+                    Wake.onCancel(self);
                 },
                 // The only handler that may fail the loop: an accept operation
                 // or dead re-arm is loop-global. Every per-connection handler

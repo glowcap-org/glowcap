@@ -216,44 +216,40 @@ pub fn recordSentResolutionNamed(
 }
 
 pub fn recordRecv(self: *Session, message: model.Message) !void {
-    try admitInState(self, message);
-    defer resetRecvScratch(self);
-    if (message == .gc_export or message == .gc_answer) return recordGc(self, &message);
-    var introduced: validate.IntroducedImports = undefined;
-    introduced.init(self.recv_scratch.allocator(), self);
-    try validate.validateRecv(self, message, &introduced);
-    switch (message) {
-        .deliver => |*deliver| try prepareValidatedInboundDeliver(self, deliver, &introduced),
-        .resolve => try prepareIntroducedImports(self, &introduced),
-        else => {},
-    }
-    try apply.applyRecv(self, message, &introduced);
+    return recordInbound(self, .owned, &message);
 }
 
-/// Borrowed-validate / owned-on-retain inbound path. Common message kinds
-/// validate and apply directly from the codec-neutral view. GC vectors use one
-/// turn-local owned materialization only after their feature gate succeeds.
+/// Validate directly from the frame. GC materializes its vectors in scratch.
 pub fn recordRecvView(self: *Session, body: model.view.Body) !void {
-    try admitInState(self, body);
+    return recordInbound(self, .view, &body);
+}
+
+fn recordInbound(self: *Session, comptime source: validate.Inbound, body: *const source.Body()) !void {
+    try admitInState(self, body.*);
     defer resetRecvScratch(self);
-    if (body == .gc_export or body == .gc_answer) return recordGc(self, &body);
+    if (body.* == .gc_export or body.* == .gc_answer) {
+        if (!self.features.wire_delta) return error.FeatureNotNegotiated;
+        return recordGc(self, switch (source) {
+            .owned => body,
+            .view => &(try body.toOwned(self.recv_scratch.allocator())),
+        });
+    }
+
     var introduced: validate.IntroducedImports = undefined;
     introduced.init(self.recv_scratch.allocator(), self);
-    try validate.validateRecvView(self, &body, &introduced);
-    switch (body) {
+    try validate.validateRecv(self, source, body, &introduced);
+    switch (body.*) {
         .deliver => |*deliver| try prepareValidatedInboundDeliver(self, deliver, &introduced),
         .resolve => try prepareIntroducedImports(self, &introduced),
         else => {},
     }
-    try apply.applyRecvView(self, &body, &introduced);
+    try apply.applyRecv(self, source, body, &introduced);
 }
 
-/// GC introduces no imports. Both representations share the feature gate
-/// before any copy, then hand the validated release to its owner.
-fn recordGc(self: *Session, source: anytype) !void {
-    if (!self.features.wire_delta) return error.FeatureNotNegotiated;
+/// GC introduces no imports. The caller checks negotiation before copying
+/// a borrowed release vector into receive scratch.
+fn recordGc(self: *Session, message: *const model.Message) !void {
     const scratch = self.recv_scratch.allocator();
-    const message = if (@TypeOf(source.*) == model.Message) source else &(try source.toOwned(scratch));
     switch (message.*) {
         .gc_export => |release| {
             try gc.validateGcExport(release);
@@ -280,7 +276,7 @@ pub fn validateInboundDeliverView(
     std.debug.assert(body.* == .deliver);
     try admitInState(self, body.*);
     defer resetRecvScratch(self);
-    try validate.validateRecvView(self, body, introduced);
+    try validate.validateRecv(self, .view, body, introduced);
 }
 
 /// Reserve every table row the validated deliver may add. The matching apply
@@ -349,7 +345,7 @@ pub fn applyValidatedInboundDeliverView(
     introduced: *const validate.IntroducedImports,
 ) !void {
     std.debug.assert(body.* == .deliver);
-    try apply.applyRecvView(self, body, introduced);
+    try apply.applyRecv(self, .view, body, introduced);
 }
 
 /// Record the semantic resolve synthesized from a resolver callback deliver.
@@ -380,7 +376,7 @@ pub fn applyValidatedResolverCallbackResolve(
     resolve: model.view.Resolve,
     introduced: *const validate.IntroducedImports,
 ) !void {
-    try apply.applyRecvView(self, &.{ .resolve = resolve }, introduced);
+    try apply.applyRecv(self, .view, &.{ .resolve = resolve }, introduced);
 }
 
 /// Commit a listener fire whose target, payload, export capacity, and outbound

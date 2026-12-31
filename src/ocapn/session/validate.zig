@@ -1,12 +1,9 @@
 //! Session validation: the "is this message even allowed?" half of the state
 //! machine.
 //!
-//! The public spine is the three dispatch validators (`validateSend`,
-//! `validateRecv`, `validateRecvView`), reached through `Session.recordSend` /
-//! `recordRecv` / `recordRecvView`, plus the kind validators the engine runs
-//! before its own pre-apply steps (`validateInboundDeliverView` and
-//! `validateInboundListen`). The per-kind rules stay here as module-local
-//! orchestration. Passable argument/reference validation lives behind
+//! Send and receive dispatch each have one validator. The engine can also
+//! validate a deliver or listen before preparing its own state changes.
+//! Passable argument/reference validation lives behind
 //! `validate/passable.zig`: its one `anytype` walk serves both
 //! owned `model.*` values and borrowed `model.view.*` projections, including
 //! the `IntroducedImports` record apply consumes. Validators never mutate
@@ -32,27 +29,47 @@ const bootstrap_position = session.bootstrap_position;
 /// Per-message imports recorded by the Passable walk and consumed by apply.
 pub const IntroducedImports = passable.IntroducedImports;
 
-pub fn validateRecvView(self: *Session, body: *const model.view.Body, introduced: *IntroducedImports) !void {
+/// Both receive paths use the same sequence. Only a decoded wire message
+/// needs the wire-specific resolve checks. Semantic messages can also carry
+/// a settlement translated from a resolver callback.
+pub const Inbound = enum {
+    owned,
+    view,
+
+    pub fn Body(comptime source: Inbound) type {
+        return switch (source) {
+            .owned => model.Message,
+            .view => model.view.Body,
+        };
+    }
+};
+
+pub fn validateRecv(
+    self: *Session,
+    comptime source: Inbound,
+    body: *const source.Body(),
+    introduced: *IntroducedImports,
+) !void {
     // State admission is gated at the dispatch head (`admitInState`); this is
     // the kind-specific validation. `op:start-session` keeps its own
     // "negotiating-only" rule because the gate admits it in `open` too, a
     // second handshake there is the kind-specific violation.
     switch (body.*) {
         .start_session => |ss| try validateStartSession(self, ss, .remote_received),
-        .deliver => |*deliver| try validateInboundDeliverAny(self, deliver, introduced),
+        .deliver => |*deliver| try validateInboundDeliver(self, deliver, introduced),
         .resolve => |resolve| {
-            if (self.needsV1_0Translation()) return error.UnexpectedMessage;
-            if (!self.outbound_answers.isQuestion(resolve.answer)) return error.InvalidReference;
+            if (source == .view) {
+                if (self.needsV1_0Translation()) return error.UnexpectedMessage;
+                if (!self.outbound_answers.isQuestion(resolve.answer)) return error.InvalidReference;
+            }
             try validateInboundResolve(self, resolve, introduced);
         },
         .listen => |listen| try validateInboundListen(self, listen),
-        .get => |get| try validateProjectionOp(self, get.receiver, get.answer),
-        .index => |index| try validateProjectionOp(self, index.receiver, index.answer),
-        // `op:untag` is in the pinned 1.0 draft. The negotiated feature only
-        // gates what we send to a partner; a conforming inbound operation is
-        // always admitted and answered.
-        .untag => |untag| try validateProjectionOp(self, untag.receiver, untag.answer),
-        else => {},
+        // The untag feature controls sending only. Accept it on receipt
+        // under the same profile and authority rules as get and index.
+        inline .get, .index, .untag => |op| try validateProjectionOp(self, op.receiver, op.answer),
+        .abort => {},
+        .gc_export, .gc_answer => unreachable, // protocol.recordGc
     }
 }
 
@@ -68,7 +85,7 @@ fn validateProjectionOp(self: *Session, receiver: anytype, answer: model.AnswerP
     try checkInboundAnswerPosition(self, answer);
 }
 
-/// The one `op:start-session` kind rule, shared by all three dispatch
+/// The one `op:start-session` kind rule, shared by both dispatch
 /// validators: the session must still be negotiating, this half of the
 /// handshake must not have been observed yet (`half` names which flag the
 /// caller's direction owns), and the declared CapTP version must match the
@@ -76,7 +93,7 @@ fn validateProjectionOp(self: *Session, receiver: anytype, answer: model.AnswerP
 fn validateStartSession(
     self: *Session,
     ss: anytype,
-    half: enum { local_sent, remote_received },
+    comptime half: enum { local_sent, remote_received },
 ) Error!void {
     if (self.state != .negotiating) return error.UnexpectedMessage;
     const already_observed = switch (half) {
@@ -183,7 +200,7 @@ pub fn validateInboundListen(self: *Session, listen: anytype) RecvViewError!void
 /// Public because the engine's V1.0 resolver-callback translation
 /// (`Session.recordResolverCallbackResolve`) validates a synthesized resolve
 /// with this exact body, minus the wire-`op:resolve` refusal in
-/// `validateRecvView`, so the synthesized and canonical resolve paths cannot
+/// `validateRecv`, so the synthesized and canonical resolve paths cannot
 /// drift.
 pub fn validateInboundResolve(self: *Session, resolve: anytype, introduced: *IntroducedImports) RecvViewError!void {
     const entry = self.outbound_answers.getPtr(resolve.answer) orelse
@@ -249,27 +266,12 @@ pub fn validateSend(self: *Session, message: model.Message, inventory: session.I
         },
         // `op:get` / `op:index` / `op:untag` name a receiver like a deliver
         // target: it must be something we hold (ADR-0004).
-        .get => |get| {
+        inline .get, .index, .untag => |op, kind| {
             if (self.captp_version == .next) return error.UnexpectedMessage;
-            try checkOutboundAnswerPosition(self, get.answer);
-            try passable.validateReference(self, get.receiver, .sent, .held_import, .call);
+            if (kind == .untag and !self.features.untag) return error.FeatureNotNegotiated;
+            try checkOutboundAnswerPosition(self, op.answer);
+            try passable.validateReference(self, op.receiver, .sent, .held_import, .call);
         },
-        .index => |index| {
-            if (self.captp_version == .next) return error.UnexpectedMessage;
-            try checkOutboundAnswerPosition(self, index.answer);
-            try passable.validateReference(self, index.receiver, .sent, .held_import, .call);
-        },
-        .untag => |untag| {
-            if (self.captp_version == .next) return error.UnexpectedMessage;
-            if (!self.features.untag) return error.FeatureNotNegotiated;
-            try checkOutboundAnswerPosition(self, untag.answer);
-            try passable.validateReference(self, untag.receiver, .sent, .held_import, .call);
-        },
-        // `op:abort` carries no send-side validation. Listing the remaining
-        // no-op kinds explicitly (rather than `else`) makes a new
-        // `model.Message` kind fail to compile until its send-side validation
-        // is classified here, the silent-drop that produced the wire-delta
-        // bug cannot recur.
         .abort => {},
     }
 }
@@ -297,27 +299,6 @@ pub fn validateSentResolutionValue(
 ) passable.SendArgError!void {
     const root: ?*const model.Argument = if (resolution == .fulfill) &resolution.fulfill else null;
     try passable.certifySent(self, inventory, root, .resolution);
-}
-
-pub fn validateRecv(self: *Session, message: model.Message, introduced: *IntroducedImports) !void {
-    // State admission is gated at the dispatch head (`admitInState`). Inbound
-    // `op:start-session` keeps its negotiating-only / no-duplicate rule and
-    // also checks the partner's CapTP version against this session's profile.
-    switch (message) {
-        .start_session => |ss| try validateStartSession(self, ss, .remote_received),
-        .deliver => |deliver| try validateInboundDeliverAny(self, deliver, introduced),
-        // No V1.0 wire-resolve refusal here: this path also validates the
-        // engine-synthesized semantic `Resolve` from a resolver callback;
-        // the wire refusal lives in `validateRecvView`.
-        .resolve => |resolve| try validateInboundResolve(self, resolve, introduced),
-        .gc_export, .gc_answer => unreachable, // protocol.recordGc
-        .listen => |listen| try validateInboundListen(self, listen),
-        .get => |get| try validateProjectionOp(self, get.receiver, get.answer),
-        .index => |index| try validateProjectionOp(self, index.receiver, index.answer),
-        .untag => |untag| try validateProjectionOp(self, untag.receiver, untag.answer),
-        // `op:abort` is always admitted and carries no kind-specific rule.
-        else => {},
-    }
 }
 
 fn validateOutboundDeliver(self: *Session, deliver: model.Deliver, inventory: session.Inventory) !void {
@@ -352,7 +333,7 @@ fn checkInboundAnswerPosition(self: *Session, answer: model.AnswerPosition) Erro
     if (self.inbound_answers.contains(.fromWire(answer))) return error.UnexpectedMessage;
 }
 
-fn validateInboundDeliverAny(self: *Session, deliver: anytype, introduced: *IntroducedImports) RecvViewError!void {
+fn validateInboundDeliver(self: *Session, deliver: anytype, introduced: *IntroducedImports) RecvViewError!void {
     if (self.captp_version == .next and deliver.answer != null and deliver.resolve_me_desc == null) return error.UnexpectedMessage;
     if (deliver.answer) |answer| try checkInboundAnswerPosition(self, answer);
     try passable.validateDeliverOrListenTarget(self, deliver.target, .received);
