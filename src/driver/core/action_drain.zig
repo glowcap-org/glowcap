@@ -5,7 +5,6 @@
 //! error in every embedder, not a silent miss in a hand-rolled copy.
 
 const Host = @import("host.zig").Host;
-const host_action = @import("host/action.zig");
 
 /// Why an embedder-facing drain returned. A finite Host quantum
 /// returns `.yielded` before asking the core for another slice. Explicitly
@@ -53,23 +52,24 @@ pub fn drainActions(host: *Host, io: anytype, exec: anytype) !DrainResult {
         switch (action) {
             .flush => |peer_handle| try exec.flush(peer_handle),
             .close => |peer_handle| try exec.close(peer_handle),
-            .need_gift_id => |n| {
-                const outcome = host.provideGiftId(n.ticket, &gift_id) catch |err| {
-                    host_action.retryEffect(host, action);
-                    return err;
-                };
-                switch (outcome) {
-                    .unobserved => |cause| return .{ .unobserved_gift_failure = cause },
-                    .stale, .provided, .delivered => {},
+            inline .dial, .cancel_dial, .need_gift_id => |effect, tag| {
+                // A handler can start more work before refusing this effect.
+                // Reserve its return until the handler commits or rolls back.
+                host.retry_slots += 1;
+                defer host.retry_slots -= 1;
+                errdefer {
+                    if (tag == .dial) host.node.rollbackDialEffect(effect.ticket, effect.route_index);
+                    host.actions.pushReserved(action);
                 }
-            },
-            .dial => |d| exec.dial(d) catch |err| {
-                host_action.retryEffect(host, action);
-                return err;
-            },
-            .cancel_dial => |d| exec.cancelDial(d) catch |err| {
-                host_action.retryEffect(host, action);
-                return err;
+                switch (tag) {
+                    .dial => try exec.dial(effect),
+                    .cancel_dial => try exec.cancelDial(effect),
+                    .need_gift_id => switch (try host.provideGiftId(effect.ticket, &gift_id)) {
+                        .unobserved => |cause| return .{ .unobserved_gift_failure = cause },
+                        .stale, .provided, .delivered => {},
+                    },
+                    else => unreachable,
+                }
             },
             .settled, .failed => try exec.complete(action),
             // This is a scheduling boundary, not an I/O arm. Return before

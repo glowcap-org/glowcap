@@ -145,6 +145,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     // capability rows, and every shell stays readable until the Vat is gone.
     var shells = self.sessions;
     self.sessions = .empty;
+    self.notices = .{};
     var retire_it = shells.valueIterator();
     while (retire_it.next()) |session| {
         self.traceClose(session.*);

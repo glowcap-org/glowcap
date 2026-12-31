@@ -167,6 +167,9 @@ pub const Host = struct {
     publication_lookup: ?*const @import("publication_lookup.zig").Lookup = null,
     /// The embedder-facing action FIFO. `nextAction` drains it.
     actions: engine.ActionFifo(HostAction) = .{},
+    notices: @import("host/notifications.zig").Notices = .{},
+    /// Owned actions out with a drain executor that may still refuse.
+    retry_slots: usize = 0,
     /// The most recently popped action. Its byte views stay valid until the
     /// next `nextAction`, which frees them.
     last_action: ?HostAction = null,

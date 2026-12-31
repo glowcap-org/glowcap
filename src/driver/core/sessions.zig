@@ -17,6 +17,7 @@ const engine = @import("engine");
 const actors = @import("actors");
 
 const host_mod = @import("host.zig");
+const notices = @import("host/notifications.zig");
 const host_close = @import("host/close.zig");
 const host_pump = @import("host/pump.zig");
 const host_memory = @import("host/memory.zig");
@@ -411,6 +412,7 @@ pub fn releaseSession(self: *Host, session: *HostSession) SessionReleaseError!vo
         capability_promise.sessionReleased(self, peer_handle, session.served.closeReason("connection released"));
         vow_release.dropSessionRows(self, session, session.served.closeReason("connection released"));
         std.debug.assert(self.sessions.remove(peer_handle));
+        notices.retire(self, session, .release);
         retireSessionShell(self, session);
     }
     host_pump.finishCommittedVerb(self, "session release cleanup failed");
@@ -633,7 +635,7 @@ fn failOpen(self: *Host, session: *HostSession) void {
     // tolerant: enrolled only when the failure came after `enroll`.
     _ = self.sessions.remove(session.peer_handle);
     finishSessionOpen(self, session);
-    host_pump.removeFreshSessionActions(self, session);
+    notices.retire(self, session, .rollback);
     self.vat.discardFreshIngress(session.served.port.ingress);
     session.control.ingress_cancelled = true;
     retireSessionShell(self, session);

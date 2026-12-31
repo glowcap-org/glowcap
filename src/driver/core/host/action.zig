@@ -9,6 +9,7 @@ const value_mod = @import("../value.zig");
 const lower = @import("capabilities/lower.zig");
 const engine = @import("engine");
 
+const notices = @import("notifications.zig");
 const host_mod = @import("../host.zig");
 const host_pump = @import("pump.zig");
 const pump_schedule = @import("pump/schedule.zig");
@@ -331,28 +332,13 @@ pub fn freeAdopted(self: *Host, action: HostAction) void {
     freePayload(self, action);
 }
 
-/// Put a popped, retryable external-effect action back on the FIFO after its
-/// executor refused before commit. Popping left one physical slot, so this
-/// append cannot allocate.
-pub fn retryEffect(self: *Host, action: HostAction) void {
-    switch (action) {
-        .dial => |dial| {
-            self.node.rollbackDialEffect(dial.ticket, dial.route_index);
-            self.actions.pushReserved(action);
-        },
-        .cancel_dial => self.actions.pushReserved(action),
-        .need_gift_id => self.actions.pushReserved(action),
-        else => unreachable,
-    }
-}
-
 /// The one FIFO pop under both action verbs: compact the dead prefix past
 /// the threshold and hand out the front row, owning nothing.
 fn popAction(self: *Host) ?HostAction {
     while (self.actions.pop(self.allocator)) |action| {
         switch (action) {
-            .flush => |handle| (self.sessions.get(handle) orelse continue).control.flush_action_pending = false,
-            .close => |handle| (self.sessions.get(handle) orelse continue).control.close_action_pending = false,
+            .flush => |handle| if (!notices.take(self, .flush, handle)) continue,
+            .close => |handle| if (!notices.take(self, .close, handle)) continue,
             .resume_work => self.resume_action_pending = false,
             else => if (!beginEffect(self, action)) continue,
         }
@@ -396,10 +382,10 @@ fn resumeWorkForActionDrain(self: *Host) HostError!void {
 /// carries it is infallible by then. Every parked select-or-dial enliven
 /// (ADR-0007) settles the same way, under an id its caller already holds.
 /// Every live session owes at most one flush and one close notification,
-/// both irreversible once a frame or a close verdict exists. A pending dial
-/// may owe a cancellation per running route, even if its last waiter left.
-/// A caller
-/// naming `extra` is saying what it is adding on top: the action it is
+/// both irreversible once a frame or a close verdict exists. The FIFO
+/// counts occupied seats, so only unfilled reservations belong here.
+/// A pending dial may owe a cancellation per running route, even if its
+/// last waiter left. The caller adds `extra` for the action it is
 /// about to push, the vow or parked enliven it is about to mint, or the
 /// session whose two notifications do not exist yet.
 ///
@@ -411,8 +397,8 @@ fn resumeWorkForActionDrain(self: *Host) HostError!void {
 pub fn reserveActions(self: *Host, extra: usize) !void {
     try self.actions.reserve(
         self.allocator,
-        self.pendingVowCount() + self.pending_enliven_count + 2 * self.sessions.count() +
-            self.node.pendingDialCancellationCapacity() + extra +
+        self.pendingVowCount() + self.pending_enliven_count + self.notices.owed(self.sessions.count()) +
+            self.node.pendingDialCancellationCapacity() + self.retry_slots + extra +
             // A hook can run other verbs before refusing its borrowed dial.
             @intFromBool(self.last_action != null and self.last_action.? == .dial),
     );

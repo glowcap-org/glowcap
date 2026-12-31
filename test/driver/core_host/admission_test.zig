@@ -1,7 +1,6 @@
-//! Session admission and its notifications: transport profiles own
+//! Session admission and teardown. Transport profiles own
 //! extension semantics, the iroh dial pin refuses a wrong-identity hello,
-//! one flush and one close per session, reserved notifications stay
-//! allocation-free, and partner aborts retire without an echo.
+//! and partner aborts retire without an echo.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -74,9 +73,11 @@ test "Host aggregate footprint and supported verb shapes stay within their budge
     // the actions that left the Node's queue. Eight more point at the memory
     // limit the embedder owns, and the input that waits for it has its own
     // budget below. One allocation holds both session bitmaps, leaving
-    // room for the frame cap bound.
+    // room for the frame cap bound. Two Host words count queued and
+    // retired session notices instead of reserving queued seats twice.
+    // One counts retryable effects held by drain executors.
     try std.testing.expectEqual(@as(usize, 96), @sizeOf(@FieldType(Host, "memory_state")));
-    try std.testing.expectEqual(@as(usize, 3080), @sizeOf(Host));
+    try std.testing.expectEqual(@as(usize, 3104), @sizeOf(Host));
     try std.testing.expectEqual(@as(usize, 8), @alignOf(Host));
     try std.testing.expectEqual(@as(usize, 88), @sizeOf(driver.core.HostAction));
 }
@@ -329,67 +330,6 @@ test "byte-fed iroh dial pin: a hello claiming another identity is refused; a sa
         const seen = try dialer.partnerIdentity(dialed);
         try std.testing.expectEqual(driver.core.DurableProvenance.unauthenticated, seen.provenance);
     }
-}
-
-test "queueUniqueSessionAction keeps one flush and one close per session" {
-    const allocator = std.testing.allocator;
-    var host = test_host.init(allocator, @as([32]u8, @splat(0x0b)), Host.Options.init(.unchecked, frame_cap));
-    defer host.deinit();
-    const a_session = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7101", &.{});
-    const b_session = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7102", &.{});
-    const a = a_session.peer_handle;
-    const b = b_session.peer_handle;
-    try driver.core.testing.queueUniqueSessionAction(&host, .flush, a);
-    try driver.core.testing.queueUniqueSessionAction(&host, .flush, a);
-    try driver.core.testing.queueUniqueSessionAction(&host, .close, a);
-    try driver.core.testing.queueUniqueSessionAction(&host, .close, a);
-    try driver.core.testing.queueUniqueSessionAction(&host, .flush, b);
-    var flushes: usize = 0;
-    var closes: usize = 0;
-    while (try host.nextAction()) |action| {
-        switch (action) {
-            .flush => |id| {
-                flushes += 1;
-                try std.testing.expect(id == a or id == b);
-            },
-            .close => |id| {
-                closes += 1;
-                try std.testing.expectEqual(a, id);
-            },
-            else => try std.testing.expect(false),
-        }
-    }
-    try std.testing.expectEqual(@as(usize, 2), flushes);
-    try std.testing.expectEqual(@as(usize, 1), closes);
-}
-
-test "reserved session notifications remain allocation-free after mint" {
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
-    var host = test_host.init(failing.allocator(), @as([32]u8, @splat(0x2b)), Host.Options.init(.unchecked, frame_cap));
-    defer host.deinit();
-    const session = try publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7103", &.{});
-
-    // A queued frame and a terminal verdict can both need notification after
-    // protocol ownership has moved. Mint reserved these two slots; neither
-    // enqueue may consult the allocator in that irreversible window.
-    failing.fail_index = failing.alloc_index;
-    try driver.core.testing.queueUniqueSessionAction(&host, .flush, session.peer_handle);
-    try driver.core.testing.queueUniqueSessionAction(&host, .close, session.peer_handle);
-    try std.testing.expect(!failing.has_induced_failure);
-
-    failing.fail_index = std.math.maxInt(usize);
-    try std.testing.expect((try host.takeAction()).? == .flush);
-    try std.testing.expect((try host.takeAction()).? == .close);
-
-    // A reservation is reusable capacity, not a one-shot tail index. Repeated
-    // pop/push cycles must compact the dead prefix without allocating or ever
-    // reaching appendAssumeCapacity at the physical end of the backing.
-    failing.fail_index = failing.alloc_index;
-    for (0..256) |_| {
-        try driver.core.testing.queueUniqueSessionAction(&host, .flush, session.peer_handle);
-        try std.testing.expect((try host.takeAction()).? == .flush);
-    }
-    try std.testing.expect(!failing.has_induced_failure);
 }
 
 test "abort encode OOM still closes authority and exposes close notification" {

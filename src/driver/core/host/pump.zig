@@ -5,6 +5,7 @@
 const foundation = @import("foundation");
 const engine = @import("engine");
 
+const notices = @import("notifications.zig");
 const host_mod = @import("../host.zig");
 const host_close = @import("close.zig");
 const host_admission = @import("admission.zig");
@@ -29,8 +30,6 @@ pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
 pub const hasSessionWork = pump_schedule.hasSessionWork;
 pub const flushHeldReleases = pump_schedule.flushHeldReleases;
-pub const removeFreshSessionActions = pump_schedule.removeFreshSessionActions;
-pub const queueHostAction = pump_schedule.queueHostAction;
 pub const CondemnError = pump_condemn.CondemnError;
 pub const condemn = pump_condemn.condemn;
 pub const condemnAndClose = pump_condemn.condemnAndClose;
@@ -41,8 +40,6 @@ pub const condemnUnsealed = pump_condemn.condemnUnsealed;
 pub const endSession = pump_condemn.endSession;
 pub const peerFailed = pump_condemn.peerFailed;
 const retireQuietly = pump_condemn.retireQuietly;
-pub const UniqueSessionActionTag = pump_schedule.UniqueSessionActionTag;
-const queueUniqueSessionAction = pump_schedule.queueUniqueSessionAction;
 
 /// The tail of every top-level verb: run the releases callbacks queued, then
 /// encode and pump until quiescent, and repeat while a callback in that pump
@@ -200,7 +197,7 @@ fn drainWork(self: *Host) !void {
                         // amplification has its own resumable counter in `Served` and
                         // reports `LocalTurnLimitExceeded` above.
                         markDirty(self, peer_handle);
-                        queueUniqueSessionAction(self, .flush, peer_handle);
+                        notices.post(self, .flush, peer_handle);
                     }
                     // `.held` schedules nothing: the session is marked again
                     // when a taken frame makes room (`HostSession.takeOutbound`)
@@ -217,14 +214,14 @@ fn drainWork(self: *Host) !void {
                         // until it runs. The finish waits for it and looks
                         // again.
                         if (owed.finishWaits(self, peer_handle)) {
-                            if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
+                            if (session.served.hasOutbound()) notices.post(self, .flush, peer_handle);
                             scheduleDeferredSessionWork(self, peer_handle);
                             continue :work;
                         }
                         condemnAndClose(self, session, .graceful_shutdown, "session closing");
                         continue :work;
                     }
-                    if (session.served.hasOutbound()) queueUniqueSessionAction(self, .flush, peer_handle);
+                    if (session.served.hasOutbound()) notices.post(self, .flush, peer_handle);
                     continue :work;
                 },
                 .local => if (self.vat.local_ingress.pending_turns != 0) {
@@ -284,10 +281,9 @@ pub const RetryError = error{ OutOfMemory, OutboundBackpressure };
 
 fn drainNodeAction(self: *Host) !bool {
     if (!self.node.hasAction()) return false;
-    // Reserve the largest Host-side consequence, then execute through the
-    // Node's peek/commit seam. A fulfilled settle may still need a fallible
-    // Vat clone; if it fails, the action remains at the queue head.
-    try self.reserveActions(1);
+    // Sessions and vows already own their notices. Only a new external
+    // effect reserves another seat, in queueHostAction. A refusal leaves
+    // the original Node action at the head.
     const action = self.node.peekAction().?;
     switch (try execNodeAction(self, action)) {
         .done => try self.node.consumePeekedAction(),
@@ -464,11 +460,9 @@ fn endDialRoute(self: *Host, ticket: engine.Node.PendingId, route_index: usize, 
 /// flush notification is queued for the embedder and the dispatch error
 /// passes through.
 pub fn failDispatch(self: *Host, peer_handle: engine.PeerHandle, err: anytype) @TypeOf(err) {
-    queueUniqueSessionAction(self, .flush, peer_handle);
+    notices.post(self, .flush, peer_handle);
     return err;
 }
-
-pub const testing = pump_schedule.testing;
 
 /// Whole-frame inbound spine: latch, body, fail projection, committed tail.
 pub fn dispatchUnderLatch(self: *Host, session: *HostSession, body: anytype) !void {

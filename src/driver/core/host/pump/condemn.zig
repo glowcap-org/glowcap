@@ -9,9 +9,9 @@ const model = @import("model");
 const actors = @import("actors");
 const engine = @import("engine");
 
+const notices = @import("../notifications.zig");
 const host_mod = @import("../../host.zig");
 const host_close = @import("../close.zig");
-const pump_schedule = @import("schedule.zig");
 const ended = @import("../session/ended.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -52,8 +52,8 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     retireAuthority(self, session, session.served.closeReason(message)) catch |err| if (first_error == null) {
         first_error = err;
     };
-    if (session.served.hasOutbound()) pump_schedule.queueUniqueSessionAction(self, .flush, session.peer_handle);
-    pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
+    if (session.served.hasOutbound()) notices.post(self, .flush, session.peer_handle);
+    notices.post(self, .close, session.peer_handle);
     if (first_error) |err| return err;
 }
 
@@ -67,8 +67,8 @@ fn retire(self: *Host, session: *HostSession, reason: []const u8) actors.Ingress
     const hold = self.callback_latch.hold();
     defer hold.release();
     const retired = retireAuthority(self, session, reason);
-    if (session.served.hasOutbound()) pump_schedule.queueUniqueSessionAction(self, .flush, session.peer_handle);
-    pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
+    if (session.served.hasOutbound()) notices.post(self, .flush, session.peer_handle);
+    notices.post(self, .close, session.peer_handle);
     return retired;
 }
 
@@ -80,7 +80,7 @@ pub fn retireQuietly(self: *Host, session: *HostSession, reason: []const u8) act
     if (session.isTerminating()) return;
     host_close.markSessionTerminating(self, session, reason);
     const retired = retireAuthority(self, session, reason);
-    pump_schedule.queueUniqueSessionAction(self, .close, session.peer_handle);
+    notices.post(self, .close, session.peer_handle);
     return retired;
 }
 

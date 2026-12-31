@@ -88,6 +88,8 @@ test {
     _ = @import("core_host/vow/allocation_test.zig");
     _ = @import("core_host/vow/session_close_test.zig");
     _ = @import("core_host/admission_test.zig");
+    _ = @import("core_host/notifications_test.zig");
+    _ = @import("core_host/action_drain_test.zig");
     _ = @import("core_host/session_cap_test.zig");
     _ = @import("core_host/memory/limit_test.zig");
     _ = @import("core_host/memory/floor_test.zig");

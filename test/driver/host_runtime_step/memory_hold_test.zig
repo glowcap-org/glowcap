@@ -107,8 +107,7 @@ test "memory pressure offers a retained call before closing ahead of its wire re
     try std.testing.expect(rig.session.transport_held_bytes > 0);
     try core.setMemorySessionFloor(@intCast(used));
     rig.resident.write_open = true;
-    try core.reserveActions(1);
-    core.actions.pushReserved(flush);
+    driver.core.testing.queueUniqueSessionAction(core, .flush, flush.flush);
     rig.clock.advanceMs(patience);
     for (0..4) |_| _ = try rig.stepQuiet();
     try std.testing.expectEqual(0, core.memoryStanding().counts.sessions_ended);
