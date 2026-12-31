@@ -53,7 +53,7 @@ impl World {
 	}
 	pub(super) fn open(&mut self, c: u32, name: &str, policy: RoomPolicy) -> Entrance {
 		self.rooms
-			.open(c, open(name, policy), fresh(c * 10), &self.authority)
+			.open(c, open(name, policy), fresh(c * 10), &self.authority, 0)
 			.unwrap()
 			.entrance
 	}

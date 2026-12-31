@@ -61,7 +61,7 @@ import { useRoomsState, useRoomsStore, useSessionPermission } from "../state/use
 import { landsHere } from "../rooms/lands_here.ts";
 import { standsIn } from "../state/operations/address.ts";
 import { pagePath } from "../browser/base_path.ts";
-import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../state/all.ts";
+import { actingDir, emptyDirs, existingRoom, leavingAsks, leavingDeletesOn, leavingDropsOn } from "../state/all.ts";
 
 function SidebarPane(
 	{
@@ -165,11 +165,11 @@ function SidebarPane(
 		),
 		mark: joinMark(form?.resolved.act ?? "join", landing, dirs, destinations),
 	};
-	/** Leave a conversation from its row. One that would drop something typed
-	 * opens its card, which asks first. */
+	/** Leave a conversation from its row. One that would drop something typed,
+	 * or delete the room, opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
-		const drops = leavingDrops(store.get(), key) || (standsIn(key, activeKey) && pageHolds());
-		if (!drops) return await go();
+		const asks = leavingAsks(store.get(), key) || (standsIn(key, activeKey) && pageHolds());
+		if (!asks) return await go();
 		await goTo(key, async () => {
 			await app.showActiveConversation(rooms.showConv(key));
 			if (store.get().activeKey === key) app.aboutConversation("about", true);
@@ -420,7 +420,8 @@ function SidebarPane(
 							onAbout={about}
 							onJoinOn={(dir) => reach(dir)}
 							onLeaveDir={(dir) =>
-								leavingDropsOn(store.get(), dir) || (pageDir === dir && pageHolds())
+								leavingDropsOn(store.get(), dir) || leavingDeletesOn(store.get(), dir) ||
+									(pageDir === dir && pageHolds())
 									? app.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>

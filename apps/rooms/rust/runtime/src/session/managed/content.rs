@@ -278,6 +278,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 			| rooms_application::signaling::CHECK
 			| protocol::AWAY
 			| protocol::LEAVE
+			| protocol::STEP_OUT
 			| protocol::REVOKE
 			| rooms_application::bridge::SUBMIT
 			| protocol::PUBLICATION_READY

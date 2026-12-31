@@ -28,6 +28,8 @@ pub struct SessionFace {
 /// Everything the snapshot reads.
 pub struct View<'a, C, R> {
 	pub rooms: &'a Rooms<C, R>,
+	/// The clock the rooms' waits are read against.
+	pub now: u64,
 	pub directory: &'a Directory<C, R>,
 	pub authority: &'a Authority,
 	pub sessions: Vec<SessionFace>,
@@ -91,7 +93,7 @@ pub fn snapshot<C: Copy + Ord, R: Clone>(
 	}
 	// The server's rows read "issued" from its authority, since a link that
 	// stands may not route for this caller. An IRC bridge publishes its own.
-	let stewards = stewardship_rows(view.rooms, view.authority, link);
+	let stewards = stewardship_rows(view.rooms, view.authority, link, view.now);
 	let issued = stewards
 		.iter()
 		.map(|own| (own, view.authority.has_steward(&own.name)))

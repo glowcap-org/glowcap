@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import type { DirView } from "../state/rooms/directory.ts";
 import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
-import { leavingDropsOn } from "../state/all.ts";
+import { leavingDeletesOn, leavingDropsOn } from "../state/all.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
@@ -31,6 +31,7 @@ import {
 	directoryGrantedNameNote,
 	directoryLeaveAsk,
 	directoryLeaveCommit,
+	directoryLeaveDeletesRooms,
 	directoryLeaveDoor,
 	directoryLeaveNameGoesBack,
 	directoryNothingOpen,
@@ -81,6 +82,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 		else if (open) setAsking(false);
 	}, [askingLeave, open]);
 	const drops = useRoomsState((state) => leavingDropsOn(state, dir.id));
+	const deletes = useRoomsState((state) => leavingDeletesOn(state, dir.id));
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const onPage = useRoomsState(({ activeKey, convs }) =>
@@ -143,8 +145,8 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 						id="dircardLeaveSaid"
 						label={directoryLeaveLabel(name)}
 						say={`${directoryLeaveAsk(name)} ${whatGoes(rooms, lines)} ${directoryLeaveNameGoesBack}${
-							drops ? ` ${leaveDropsUnsent}` : ""
-						}`}
+							deletes ? ` ${directoryLeaveDeletesRooms}` : ""
+						}${drops ? ` ${leaveDropsUnsent}` : ""}`}
 						keep={directoryLeaveKeep}
 						commit={directoryLeaveCommit}
 						keepId="dircardLeaveStay"

@@ -40,6 +40,7 @@ pub const WITHDRAWN: &str = "withdrawn";
 pub const REFILED: &str = "refiled";
 pub const TYPING: &str = "typing";
 pub const LEAVE: &str = "leave";
+pub const STEP_OUT: &str = "stepOut";
 pub const SUBJECT: &str = "subject";
 pub const LINE_BYTES: &str = "line-bytes";
 pub const WATCHING: &str = "watching";

@@ -438,6 +438,10 @@ impl Index {
 	pub(super) fn holds(&self, room: &str) -> bool {
 		self.rooms.contains_key(&fold(room))
 	}
+	/// The key of every room with kept lines.
+	pub(super) fn room_keys(&self) -> impl Iterator<Item = &str> {
+		self.rooms.keys().map(String::as_str)
+	}
 	pub fn rooms(&self) -> usize {
 		self.rooms.len()
 	}

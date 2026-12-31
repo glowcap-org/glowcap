@@ -84,6 +84,9 @@ pub struct StewardshipRow {
 	pub bridged: bool,
 	/// How many people and bots are in the room now.
 	pub members: u64,
+	/// How long an empty private room has left before it is deleted, in
+	/// milliseconds, while it waits for its people to come back.
+	pub expires_in: Option<u64>,
 }
 
 /// Every room with something to steward, sorted by what a reader sees each
@@ -99,8 +102,9 @@ pub fn stewardship_rows<C: Copy + Ord, R: Clone>(
 	rooms: &Rooms<C, R>,
 	authority: &Authority,
 	link: impl Fn(Kind, &str) -> Option<String>,
+	now: u64,
 ) -> Vec<StewardshipRow> {
-	let mut rows: Vec<_> = stewardship_candidates(rooms, authority, link).collect();
+	let mut rows: Vec<_> = stewardship_candidates(rooms, authority, link, now).collect();
 	rows.sort_by_cached_key(|row| stewardship_order(&row.name, &row.label));
 	rows
 }
@@ -110,6 +114,7 @@ pub fn stewardship_candidates<'a, C: Copy + Ord + 'a, R: Clone + 'a>(
 	rooms: &'a Rooms<C, R>,
 	authority: &'a Authority,
 	link: impl Fn(Kind, &str) -> Option<String> + 'a,
+	now: u64,
 ) -> impl Iterator<Item = StewardshipRow> + 'a {
 	let mut names: BTreeMap<_, _> = rooms
 		.faces()
@@ -120,7 +125,7 @@ pub fn stewardship_candidates<'a, C: Copy + Ord + 'a, R: Clone + 'a>(
 	}
 	names
 		.into_values()
-		.map(move |(name, live)| row_of(live.as_ref(), authority, &link, name))
+		.map(move |(name, live)| row_of(live.as_ref(), authority, &link, name, rooms.expires_in(name, now)))
 }
 
 /// The durable name the operator's verbs act on: a live room's, or one the
@@ -153,8 +158,15 @@ pub fn stewardship_row<C: Copy + Ord, R: Clone>(
 	authority: &Authority,
 	link: impl Fn(Kind, &str) -> Option<String>,
 	name: &str,
+	now: u64,
 ) -> StewardshipRow {
-	row_of(live_room(rooms, name).as_ref(), authority, &link, name)
+	row_of(
+		live_room(rooms, name).as_ref(),
+		authority,
+		&link,
+		name,
+		rooms.expires_in(name, now),
+	)
 }
 
 /// The version of the room link `name` has now. One made after it is revoked
@@ -184,6 +196,7 @@ fn row_of(
 	authority: &Authority,
 	link: &impl Fn(Kind, &str) -> Option<String>,
 	name: &str,
+	expires_in: Option<u64>,
 ) -> StewardshipRow {
 	let managed = authority.managed_room(name);
 	let (label, visibility) = match (live, managed) {
@@ -223,6 +236,7 @@ fn row_of(
 		},
 		bridged: false,
 		members: live.map_or(0, |room| room.members as u64),
+		expires_in,
 	}
 }
 
@@ -260,7 +274,7 @@ mod tests {
 		let authority = Authority::read(&Document::decode(TOMBSTONES).unwrap()).unwrap();
 		let rooms = Rooms::<u8, u8>::new(None, crate::files::FileLimits::default());
 		let link = |_: Kind, _: &str| Some(String::from("ocapn://held"));
-		let rows = stewardship_rows(&rooms, &authority, link);
+		let rows = stewardship_rows(&rooms, &authority, link, 0);
 		assert_eq!(
 			rows.iter().map(|row| row.name.as_str()).collect::<Vec<_>>(),
 			["Garden", "~00000000000000000000000000000001"],
@@ -273,7 +287,7 @@ mod tests {
 			("Garden", Visibility::Listed)
 		);
 		assert_eq!((&managed.steward, &managed.manager), (&None, &None));
-		let answered = stewardship_row(&rooms, &authority, link, "garden");
+		let answered = stewardship_row(&rooms, &authority, link, "garden", 0);
 		assert_eq!(
 			(answered.label.as_str(), answered.visibility),
 			("garden", Visibility::Listed)
@@ -284,7 +298,7 @@ mod tests {
 			.unwrap()
 			.expect("a record to drop");
 		assert_eq!(
-			stewardship_rows(&rooms, &forgotten, link)
+			stewardship_rows(&rooms, &forgotten, link, 0)
 				.iter()
 				.map(|row| row.name.as_str())
 				.collect::<Vec<_>>(),
@@ -303,14 +317,14 @@ mod tests {
 			.unwrap()
 			.expect("counters to drop");
 		assert!(cleared.document().revoked_rooms.as_slice().is_empty());
-		assert!(stewardship_rows(&rooms, &cleared, link).is_empty());
+		assert!(stewardship_rows(&rooms, &cleared, link, 0).is_empty());
 	}
 
 	#[test]
 	fn every_listed_name_is_owned_and_a_stranger_is_not() {
 		let authority = Authority::read(&Document::decode(KEPT).unwrap()).unwrap();
 		let rooms = Rooms::<u8, u8>::new(None, crate::files::FileLimits::default());
-		let rows = stewardship_rows(&rooms, &authority, |_, _| None);
+		let rows = stewardship_rows(&rooms, &authority, |_, _| None, 0);
 		assert_eq!(rows.len(), 3, "a linked room, a managed record, a manager-only room");
 		for row in &rows {
 			assert_eq!(
@@ -331,12 +345,12 @@ mod tests {
 		let subject = crate::room::subject::Subject::new("left behind".into(), None).unwrap();
 		let authority = kept.with_subject("Empty", &subject).unwrap().unwrap();
 		let rooms = Rooms::<u8, u8>::new(None, crate::files::FileLimits::default());
-		let rows = stewardship_rows(&rooms, &authority, |_, _| None);
+		let rows = stewardship_rows(&rooms, &authority, |_, _| None, 0);
 		assert_eq!(rows.len(), 4);
 		assert_eq!(owned_name(&rooms, &authority, "EMPTY").as_deref(), Some("Empty"));
 		let forgotten = authority.with_room_forgotten("Empty").unwrap().unwrap();
 		assert_eq!(forgotten.subject("Empty"), None);
-		assert_eq!(stewardship_rows(&rooms, &forgotten, |_, _| None).len(), 3);
+		assert_eq!(stewardship_rows(&rooms, &forgotten, |_, _| None, 0).len(), 3);
 		assert_eq!(owned_name(&rooms, &forgotten, "Empty"), None);
 	}
 
@@ -344,12 +358,13 @@ mod tests {
 	fn a_manager_with_no_members_link_or_steward_still_has_a_row() {
 		let authority = Authority::read(&Document::decode(KEPT).unwrap()).unwrap();
 		let rooms = Rooms::<u8, u8>::new(None, crate::files::FileLimits::default());
-		let rows = stewardship_rows(&rooms, &authority, |kind, _| {
+		let link = |kind, _: &str| {
 			Some(match kind {
 				Kind::Manager => "ocapn://held/m".into(),
 				_ => "ocapn://held/s".into(),
 			})
-		});
+		};
+		let rows = stewardship_rows(&rooms, &authority, link, 0);
 		let old = rows
 			.iter()
 			.find(|row| row.name == "old")

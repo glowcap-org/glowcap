@@ -8,7 +8,7 @@ fn disconnect_keeps_offline_presence_but_releases_the_live_seat() {
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
 	world.join(1, &entrance, "Alice");
 	let bob = world.join(2, &entrance, "Bob").membership;
-	let effects = world.rooms.connection_closed(2);
+	let effects = world.rooms.connection_closed(2, 0);
 	let heard = notices(&effects, 1);
 	assert!(
 		!heard
@@ -58,7 +58,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	assert!(matches!(notices(&left, 1)[0], Notice::Leave { nick, .. } if nick == "Bob"));
 	assert!(world.rooms.rooms[&entrance.room].offline.is_empty());
 	world.join(2, &entrance, "Bob");
-	world.rooms.connection_closed(2);
+	world.rooms.connection_closed(2, 0);
 	world.directory.connection_closed(2);
 	let returned = world.join(3, &entrance, "bob");
 	let heard = notices(&returned.effects, 1);
@@ -66,7 +66,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	assert!(matches!(heard[1], Notice::Join { nick, count: 2 } if nick == "bob"));
 	assert!(world.rooms.rooms[&entrance.room].offline.is_empty());
 	assert!(
-		world.rooms.connection_closed(2).tells.is_empty(),
+		world.rooms.connection_closed(2, 0).tells.is_empty(),
 		"a stale disconnect cannot mark the successor offline"
 	);
 	world.rooms.leave(&entrance.room, returned.membership).unwrap();
@@ -86,7 +86,7 @@ fn offline_churn_is_bounded_and_a_subscription_receives_one_batch() {
 	for index in 0..=MAX_ROOM_OFFLINE {
 		let connection = index as u32 + 2;
 		world.join(connection, &entrance, &format!("member-{index}"));
-		let effects = world.rooms.connection_closed(connection);
+		let effects = world.rooms.connection_closed(connection, 0);
 		if index == MAX_ROOM_OFFLINE {
 			assert!(matches!(notices(&effects, 1)[0], Notice::Forgotten(nick) if nick == "member-0"));
 			assert_eq!(
@@ -123,7 +123,7 @@ fn disconnect_notices_share_one_body_across_recipients() {
 	world.join(1, &entrance, "Alice");
 	world.join(2, &entrance, "Bob");
 	world.join(3, &entrance, "Carol");
-	let effects = world.rooms.connection_closed(2);
+	let effects = world.rooms.connection_closed(2, 0);
 	let (Notice::Offline { names: first, .. }, Notice::Offline { names: second, .. }) =
 		(notices(&effects, 1)[0], notices(&effects, 3)[0])
 	else {
@@ -157,7 +157,7 @@ fn replaced_connection_cannot_mark_its_successor_offline() {
 			None,
 		)
 		.unwrap();
-	assert!(world.rooms.connection_closed(2).tells.is_empty());
+	assert!(world.rooms.connection_closed(2, 0).tells.is_empty());
 	assert_eq!(world.rooms.member_count(&entrance.room), 2);
 	assert!(
 		world
@@ -174,9 +174,9 @@ fn offline_names_end_with_their_room_generation() {
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
 	world.join(1, &entrance, "Alice");
 	world.join(2, &entrance, "Bob");
-	world.rooms.connection_closed(2);
+	world.rooms.connection_closed(2, 0);
 	assert_eq!(world.rooms.rooms[&entrance.room].offline.len(), 1);
-	world.rooms.connection_closed(1);
+	world.rooms.connection_closed(1, 0);
 	assert!(!world.rooms.rooms.contains_key(&entrance.room));
 	let next = world.open(3, "Garden", RoomPolicy::Open);
 	let arrival = world.join(3, &next, "Carol");

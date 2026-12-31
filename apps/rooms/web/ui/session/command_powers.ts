@@ -97,11 +97,11 @@ export function commandPowers(
 	const directory = () => active()?.dir;
 	/** Whether leaving moves the page over something typed on it. */
 	const pageDrops = () => onScreen() && tab.unsavedForms.onPage;
-	/** Leave, unless that `drops` something. The card asks about it
+	/** Leave, unless that would lose something and `asks` first. The card does
 	 * while the reader is attending. Otherwise nothing is left, and the answer
 	 * says so where the command was typed. */
-	const leaving = async (drops: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
-		if (!drops) await leave();
+	const leaving = async (asks: boolean, what: string, ask: () => void, leave: () => Promise<unknown>) => {
+		if (!asks) await leave();
 		else if (attending()) ask();
 		else return leaveKeepsUnsent(what);
 		return null;
@@ -206,7 +206,7 @@ export function commandPowers(
 				return null;
 			}
 			return await leaving(
-				state.leavingDrops(store.get(), row.key) || pageDrops(),
+				state.leavingAsks(store.get(), row.key) || pageDrops(),
 				convCalled(row),
 				() => browser.aboutConversation("about", true),
 				() => session.requests.run("leaveConversation", [row.persistId]),
@@ -360,7 +360,7 @@ export function commandPowers(
 			const id = directory();
 			if (id == null) return noDirectoryToGiveBack;
 			return await leaving(
-				state.leavingDropsOn(store.get(), id) || pageDrops(),
+				state.leavingDropsOn(store.get(), id) || state.leavingDeletesOn(store.get(), id) || pageDrops(),
 				directoryName(id, store.get().homeDirectory),
 				() => browser.aboutDirectory(id, true),
 				() => session.requests.run("leaveDirectory", [id]),

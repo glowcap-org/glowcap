@@ -283,6 +283,12 @@ export const operatorForgetRetiring: RetiringWords = {
 export function operatorRoomMembers(count: number): string {
 	return count === 0 ? "Empty" : count === 1 ? "1 member" : `${count} members`;
 }
+/** What an empty private room says while it waits for its people, with the
+ * seconds it has left. */
+export function operatorRoomExpires(seconds: number): string {
+	return `Empty, deleted in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
+export const operatorRoomExpiring = "Empty, being deleted";
 export const operatorForgetRoomEffect =
 	"Everyone in the room is removed, every copy of its links stops working at once, and its subject and kept messages are gone. The name is free to use again.";
 export const operatorIssuing = "Issuing…";

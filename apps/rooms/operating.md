@@ -470,6 +470,10 @@ before accepting connections again.
 The [Operations page](operations.md#forgetting-several-rooms) can forget several rooms
 at once.
 
+The server [deletes a private room by itself](limitations.md#keeping-a-room) once
+nobody has a seat in it. Until then the room's row counts down the time it has left.
+If the messages can't be erased, the server reports the failure and tries again.
+
 The operator cannot enter a room or kick anyone on its own authority.
 Peered rooms stay under their source directory. Bridged IRC rooms take no
 manager link and are removed with their bridge.

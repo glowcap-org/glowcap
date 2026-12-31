@@ -66,7 +66,17 @@ pub(crate) fn list<A: ListArgument, T, const N: usize>(
 	List::new(out).ok_or(Refusal::Budget)
 }
 pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refusal> {
-	let [name, label, visible, version, steward, manager, bridged, members] = tuple(value)?;
+	let [
+		name,
+		label,
+		visible,
+		version,
+		steward,
+		manager,
+		bridged,
+		members,
+		expires_in,
+	] = tuple(value)?;
 	let row = Stewardship {
 		name: text(&name)?,
 		label: text(&label)?,
@@ -84,6 +94,7 @@ pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refus
 		},
 		bridged: boolean(&bridged)?,
 		members: number(&members)?,
+		expires_in: nullable(&expires_in, || number(&expires_in))?,
 	};
 	row.validate()?;
 	Ok(row)

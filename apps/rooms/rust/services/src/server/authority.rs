@@ -5,6 +5,7 @@
 //! or takes down durable names and answers the caller. A name recorded but
 //! not published is answered by the next restart. A name published but not
 //! recorded is gone with the process. Only one of those heals itself.
+pub(super) mod forget;
 pub(super) mod link_ask;
 pub(super) mod links;
 pub(super) mod queue;
@@ -256,7 +257,8 @@ fn steward(
 				};
 				let nick = nick.as_str().ok_or("kick needs one member name")?;
 				let key = rooms::durable_key(&name);
-				let effects = state.rooms.kick(&key, nick).map_err(|refusal| refusal.reason())?;
+				let now = state.now();
+				let effects = state.rooms.kick(&key, nick, now).map_err(|refusal| refusal.reason())?;
 				state.apply_rooms(effects);
 				Ok(Argument::Void)
 			}

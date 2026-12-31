@@ -178,12 +178,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	/// Take a room out of the index: its invitations end, its lines stop
 	/// answering, its files go, and its public name frees. Announcing the
-	/// closure is the caller's.
+	/// closure is the caller's. A private one waits for the seats it holds.
 	pub(super) fn forget_room(&mut self, key: &RoomKey) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some(room) = self.rooms.remove(key) else {
 			return effects;
 		};
+		if !room.policy.is_listed() {
+			self.vacate(key, room.seats_until);
+		}
 		if room.retain_numbering {
 			self.numbering.room_dormant(key.clone(), room.line_numbers.start);
 		}
@@ -243,17 +246,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 	}
 
-	/// The connection ended: every membership it held goes as a leave would,
-	/// every room it opened and never entered goes with it, and every upload
-	/// and invitation it owned ends.
-	pub fn connection_closed(&mut self, connection: C) -> Effects<C, R> {
+	/// The connection ended: every membership it held goes as a leave would
+	/// with its seat held, every room it opened and never entered goes with
+	/// it, and every upload and invitation it owned ends.
+	pub fn connection_closed(&mut self, connection: C, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let keys: Vec<RoomKey> = self.rooms.keys().cloned().collect();
 		for key in keys {
 			let membership = self.rooms[&key].member_of(connection).map(|member| member.key);
 			match membership {
 				Some(membership) => {
-					effects.extend(self.leave_member(&key, membership, None, Departure::Disconnected));
+					effects.extend(self.drop_seat(&key, membership, now));
 				}
 				None => {
 					let room = &self.rooms[&key];
@@ -267,9 +270,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		effects
 	}
 
+	/// One seat ends as its connection would end it: the room says its member
+	/// is offline, and holds the seat for them.
+	pub(super) fn drop_seat(&mut self, key: &RoomKey, membership: MembershipKey, now: u64) -> Effects<C, R> {
+		self.hold_seat(key, now);
+		self.leave_member(key, membership, None, Departure::Disconnected)
+	}
+
 	/// A member is asked to leave by a steward: everyone hears why first, the
 	/// member hears the room's word, and the leave follows.
-	pub fn kick(&mut self, key: &RoomKey, nick: &str) -> Result<Effects<C, R>, super::Refusal> {
+	pub fn kick(&mut self, key: &RoomKey, nick: &str, now: u64) -> Result<Effects<C, R>, super::Refusal> {
 		if nick.is_empty() {
 			return Err(super::Refusal::plain("kick names the member to ask out"));
 		}
@@ -295,6 +305,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			inbox,
 			Notice::Ended(alloc::format!("You were asked to leave #{name}.")),
 		);
+		self.hold_seat(key, now);
 		effects.extend(self.leave_member(key, membership, None, Departure::Ended));
 		Ok(effects)
 	}

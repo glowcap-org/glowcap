@@ -1,9 +1,12 @@
 //! Retiring the rows an operator chose, a batch at a time.
 use super::{
 	super::document::Store, Category, ForgetAsk, RetireError, Shared, Value, acts, batch, faces, forgettable, history,
-	link_as_shown, prepare_forget, reference_acts, retire_forgotten, verbs,
+	link_as_shown, prepare_forget, reference_acts, verbs,
 };
-use crate::server::authority;
+use crate::server::authority::{
+	self,
+	forget::{ROOM_REMOVED, retire_forgotten},
+};
 use glowcap::Argument;
 use rooms_application::{
 	failure::{Failure, FailureCode},
@@ -158,7 +161,7 @@ async fn forget(shared: &Shared, ask: ForgetAsk) -> Result<(), RetireError> {
 		let reserved = history::reserve_worker(&state).map_err(RetireError::Failed)?;
 		let name = ask.name.clone();
 		let prepare = prepare_forget(ask);
-		let retire = retire_forgotten(name);
+		let retire = retire_forgotten(name, ROOM_REMOVED);
 		let checking = stage.clone();
 		let committing = stage.clone();
 		authority::queue::request_forget(

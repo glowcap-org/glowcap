@@ -125,7 +125,7 @@ impl Content for Upstream {
 				Ok(Argument::Void)
 			}
 			"leave-count" => Ok((self.retirements.get() as i64).into()),
-			"leave" => {
+			"leave" | "stepOut" => {
 				assert_eq!(
 					input.payload,
 					if self.options == 7 { b"name" } else { b"seat" },

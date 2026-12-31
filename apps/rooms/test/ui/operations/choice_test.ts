@@ -27,6 +27,7 @@ const room = (name: string, more: Partial<StewardshipView>): StewardshipView => 
 	managerLink: null,
 	bridged: false,
 	members: 0,
+	expiresAt: null,
 	...more,
 });
 

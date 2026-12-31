@@ -30,6 +30,7 @@ mod receipts;
 mod recorded;
 mod support;
 mod threads;
+mod vacancy;
 mod watching;
 
 #[test]
@@ -105,7 +106,7 @@ fn opening_and_entering_seat_members_and_announce_the_room() {
 	// The name is taken, case-insensitively, and by publication too.
 	let refused = world
 		.rooms
-		.open(3, open("GARDEN", RoomPolicy::Open), fresh(30), &world.authority)
+		.open(3, open("GARDEN", RoomPolicy::Open), fresh(30), &world.authority, 0)
 		.unwrap_err();
 	assert_eq!(refused.code, Some(FailureCode::RoomExists));
 	let entry_id = alloc::string::String::from(world.rooms.listed().next().unwrap().id.text().as_str().unwrap());
@@ -257,7 +258,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 		world.rooms.leave(&entrance.room, bob).unwrap_err().code,
 		Some(FailureCode::NotRoomMember)
 	);
-	let effects = world.rooms.connection_closed(1);
+	let effects = world.rooms.connection_closed(1, 0);
 	assert_eq!(effects.presence, vec![1]);
 	assert!(
 		matches!(&effects.events[0], Event::Room { kind: RoomChange::Closed, entry } if entry.name.text().as_str() == Some("Garden"))
@@ -271,7 +272,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 	// An opened room nobody entered goes with its opener.
 	world.open(5, "Empty", RoomPolicy::Open);
 	assert!(world.rooms.public_name_taken("empty"));
-	world.rooms.connection_closed(5);
+	world.rooms.connection_closed(5, 0);
 	assert!(!world.rooms.public_name_taken("empty"));
 }
 
@@ -496,7 +497,7 @@ fn presence_subject_away_typing_and_kick_say_the_rooms_word() {
 	let effects = world.rooms.typing(&entrance.room, bob.membership, true, 0).unwrap();
 	assert_eq!(effects.tells.len(), 1, "the typer is not told");
 	assert_eq!(effects.tells[0].connection, 1);
-	let effects = world.rooms.kick(&entrance.room, "bob").unwrap();
+	let effects = world.rooms.kick(&entrance.room, "bob", 0).unwrap();
 	assert!(matches!(&effects.tells[0].notice, Notice::Said(text) if text == "Bob was asked to leave"));
 	assert!(
 		effects.tells.iter().any(|t| t.connection == 2
@@ -518,7 +519,7 @@ fn presence_subject_away_typing_and_kick_say_the_rooms_word() {
 			.is_some()
 	);
 	assert_eq!(
-		world.rooms.kick(&entrance.room, "nobody").unwrap_err().reason(),
+		world.rooms.kick(&entrance.room, "nobody", 0).unwrap_err().reason(),
 		"nobody here answers to \"nobody\""
 	);
 }

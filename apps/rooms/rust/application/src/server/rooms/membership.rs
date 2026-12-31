@@ -473,6 +473,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		self.leave_member(room, membership, None, Departure::Left)
 	}
+	/// `retire_membership` for a member who means to return. The seat ends as
+	/// a lost connection would end it, while its connection goes on.
+	pub fn step_out(&mut self, room: &RoomKey, membership: MembershipKey, now: u64) -> Effects<C, R> {
+		if seated(&self.rooms, room, membership).is_err() {
+			return Effects::default();
+		}
+		self.drop_seat(room, membership, now)
+	}
 
 	/// Mint one invitation into this room generation, carrying the minter's
 	/// say-so for as long as the minting membership lasts.

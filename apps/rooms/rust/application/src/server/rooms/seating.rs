@@ -238,9 +238,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some((key, _)) = already {
 			effects.extend(self.leave_member(&entrance.room, key, None, Departure::Continued));
 		}
+		let seats_until = self.occupy(&entrance.room);
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
+		room.seats_until = room.seats_until.max(seats_until);
 		room.members.push(Member {
 			key,
 			author,

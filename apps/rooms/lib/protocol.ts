@@ -131,9 +131,9 @@ export { LINK, LINK_PUBLICATION } from "./generated/protocol_data.ts";
 
 /** Room and membership methods a client sends. `subscribe(nick, inboxCap,
  * voucher?)` returns `[seat, kind, subject, files, identity]`. The client sends
- * `post(text)`, `typing(on)`, and `leave()` to that seat. A post broadcasts
- * to every subscriber. Typing is ephemeral and never stored or echoed.
- * Leaving drops this membership without closing the connection.
+ * `post(text)`, `typing(on)`, `leave()` and `stepOut()` to that seat. A post
+ * broadcasts to every subscriber. Typing is never stored or echoed. Leaving
+ * gives the seat up, and stepping out holds it for the member's return.
  *
  * `identity` is what the room's entrances answer from `managedRoomIdentity`, so
  * a client keeps one row for a room however it came in.

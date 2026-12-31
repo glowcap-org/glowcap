@@ -9,7 +9,7 @@ pub type Name = Text<65536, true>;
 pub type Rows<T> = List<Object<T>, { super::super::MAX_PAGE as usize }>;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Stewardship {
 	pub name: Name,
 	pub label: Field,
@@ -19,6 +19,7 @@ pub struct Stewardship {
 	pub manager: Nullable<Field>,
 	pub bridged: bool,
 	pub members: SafeInteger,
+	pub expires_in: Nullable<SafeInteger>,
 }
 impl Stewardship {
 	/// A link cell is null or a sturdyref, never an empty string.

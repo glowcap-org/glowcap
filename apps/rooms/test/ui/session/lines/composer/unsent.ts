@@ -346,6 +346,33 @@ for (const refusal of ["refused", "told to wait"] as const) {
 	});
 }
 
+Deno.test("leaving asks before it deletes a private room nobody else is in", () => {
+	using f = fixture();
+	const { store } = f.tab;
+	const { dir, key } = f.first;
+	const deletes = () => state.leavingDeletes(store.get(), key);
+	const here = (...members: [nick: string, online: boolean][]) =>
+		store.set({
+			members: new Map([[key, new Map(members.map(([nick, online]) => [nick, { online, away: "" }]))]]),
+		});
+	here(["me", true]);
+	assertEquals(
+		[deletes(), state.leavingDeletesOn(store.get(), dir)],
+		[null, false],
+		"a public name reopens its room",
+	);
+	state.setRoomPolicy(store, key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
+	assertEquals([deletes(), state.leavingDeletesOn(store.get(), dir)], ["now", true]);
+	assertEquals(state.leavingAsks(store.get(), key), true, "with nothing typed");
+	here(["me", true], ["ada", false]);
+	assertEquals(deletes(), "soon", "somebody who lost their connection may come back");
+	here(["me", true], ["ada", true]);
+	assertEquals(deletes(), null);
+	here(["me", true]);
+	state.setRoomMembership(store, key, { state: "joining" });
+	assertEquals(deletes(), null, "nobody is asked about a room they are not in");
+});
+
 Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {
 	using f = fixture();
 	const { store } = f.tab;

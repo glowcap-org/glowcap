@@ -191,6 +191,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),
 			lifetime_owner: owner,
+			seats_until: 0,
 			line_numbers,
 			retain_numbering,
 			threads,
@@ -207,6 +208,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		request: Open<'_>,
 		fresh: Fresh,
 		authority: &Authority,
+		now: u64,
 	) -> Result<Opening, Refusal> {
 		let Open {
 			name,
@@ -248,14 +250,18 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			if recovered.name != name || recovered.policy != policy {
 				return Err(differs());
 			}
+			let key = recovered.key.clone();
+			if !policy.is_listed() && recovered.members.is_empty() {
+				self.await_opener(&key, now);
+			}
 			return Ok(Opening {
+				bootstrap: bootstrap(&key),
 				entrance: Entrance {
-					room: recovered.key.clone(),
+					room: key,
 					durable: None,
 					kind: MembershipKind::Participant,
 					gate: Gate::Always,
 				},
-				bootstrap: bootstrap(&recovered.key),
 			});
 		}
 		let key = match recovery {
@@ -276,6 +282,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			authority,
 		)?;
 		self.register_room(room)?;
+		if !policy.is_listed() {
+			self.await_opener(&key, now);
+		}
 		Ok(Opening {
 			entrance: Entrance {
 				room: key.clone(),

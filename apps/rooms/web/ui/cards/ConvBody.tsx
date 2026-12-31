@@ -13,7 +13,7 @@ import { canWatchInstead } from "../state/rooms/room_policy.ts";
 import { memberIdentity } from "../state/rooms/member_identity.ts";
 import type { DirView } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
-import { leavingDrops, standingFor } from "../state/all.ts";
+import { leavingDeletes, leavingDrops, standingFor } from "../state/all.ts";
 import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useSessionActs } from "../session/acts.ts";
@@ -36,6 +36,8 @@ import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { onOperations } from "../state/operations/address.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import {
+	leaveDeletesRoom,
+	leaveDeletesRoomSoon,
 	leaveDmAsk,
 	leaveDmCommit,
 	leaveDmSay,
@@ -63,8 +65,9 @@ function leaveCommit(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmCommit : leaveRoomCommit;
 }
 
-function leaveSaid(conv: SessionConv): string {
+function leaveSaid(conv: SessionConv, deletes: ReturnType<typeof leavingDeletes>): string {
 	if (conv.type === "dm") return leaveDmSay(conv.id);
+	if (deletes !== null) return deletes === "now" ? leaveDeletesRoom : leaveDeletesRoomSoon;
 	if (conv.held) return leavePrivateRoomSay(conv.id);
 	return leaveRoomSay(roomCalled(conv.id, false));
 }
@@ -312,6 +315,7 @@ function LeaveControls(
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
+	const said = leaveSaid(conv, useRoomsState((state) => leavingDeletes(state, conv.key)));
 	const watching = useAsyncAction(
 		() => acts.watchRoom(conv.key),
 		useLateRefusal((why) => watchRefused(roomCalled(conv.id, false), why)),
@@ -328,7 +332,7 @@ function LeaveControls(
 				<Confirm
 					id="convcardLeaveSaid"
 					label={leaveAsk(conv)}
-					say={drops ? `${leaveSaid(conv)} ${leaveDropsUnsent}` : leaveSaid(conv)}
+					say={drops ? `${said} ${leaveDropsUnsent}` : said}
 					keep={directoryLeaveKeep}
 					commit={leaveCommit(conv)}
 					keepId="convcardLeaveStay"

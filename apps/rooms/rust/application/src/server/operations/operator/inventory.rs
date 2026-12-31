@@ -95,6 +95,8 @@ pub struct ForeignFace {
 /// Everything the inventories read.
 pub struct View<'a, C, R> {
 	pub rooms: &'a Rooms<C, R>,
+	/// The clock the rooms' waits are read against.
+	pub now: u64,
 	pub directory: &'a Directory<C, R>,
 	pub authority: &'a Authority,
 	pub sessions: Vec<SessionRow<C>>,
@@ -147,7 +149,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 	/// The sources of one category, each with its place in the list.
 	pub fn sources(&self, category: Category, link: &dyn Fn(Kind, &str) -> Option<String>) -> Vec<Source<Row, Act>> {
 		let mut sources: Vec<_> = match category {
-			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link)
+			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link, self.now)
 				.map(|row| Source {
 					key: shown_key(&row.name, &row.label, "0"),
 					text: stewardship_search_text(&row),

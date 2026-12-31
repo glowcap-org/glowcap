@@ -40,6 +40,7 @@ export const WITHDRAWN = "withdrawn";
 export const REFILED = "refiled";
 export const TYPING = "typing";
 export const LEAVE = "leave";
+export const STEP_OUT = "stepOut";
 export const SUBJECT = "subject";
 export const LINE_BYTES = "line-bytes";
 export const WATCHING = "watching";

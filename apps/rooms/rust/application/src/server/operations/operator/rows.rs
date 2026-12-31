@@ -5,7 +5,7 @@ use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-	/// `[name, label, visibility, version, steward|null, manager|null, bridged, members]`.
+	/// `[name, label, visibility, version, steward|null, manager|null, bridged, members, expiresIn|null]`.
 	Stewardship(StewardshipRow),
 	/// `[name, label, visibility, version]`.
 	Link {
@@ -157,6 +157,10 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 		},
 		W::boolean(row.bridged),
 		W::integer(row.members),
+		match row.expires_in {
+			Some(left) => W::integer(left),
+			None => W::null(),
+		},
 	])
 }
 

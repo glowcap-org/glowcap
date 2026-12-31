@@ -128,9 +128,9 @@ pub(super) struct State {
 	connections: BTreeMap<u64, Connection>,
 	next: u64,
 	start: Instant,
-	/// Admission may create the first upload deadline while the serving loop
-	/// sleeps. Coalesced notifications make it reconsider that deadline.
-	pub upload_admitted: Rc<tokio::sync::Notify>,
+	/// A verb can move a deadline while the serving loop sleeps. Coalesced
+	/// notifications make it read them again.
+	pub deadlines: Rc<tokio::sync::Notify>,
 	/// The work queue. A verb reserves its seat here before it commits
 	/// anything that depends on the work happening.
 	pub work: mpsc::Sender<Work>,
@@ -187,7 +187,7 @@ impl State {
 			connections: BTreeMap::new(),
 			next: 0,
 			start: Instant::now(),
-			upload_admitted: Rc::new(tokio::sync::Notify::new()),
+			deadlines: Rc::new(tokio::sync::Notify::new()),
 			work,
 			history,
 			idle_history: None,
@@ -338,7 +338,7 @@ impl State {
 		self.introductions.closed(connection);
 		super::irc::departed(self, connection);
 		let effects = self.policy.connection_closed(connection);
-		let rooms = self.rooms.connection_closed(connection);
+		let rooms = self.rooms.connection_closed(connection, self.now());
 		self.forget_foreign_from(connection);
 		self.connections.remove(&connection);
 		self.operator.borrow_mut().closed(connection);
@@ -385,6 +385,7 @@ impl State {
 	/// and every held ask it passed is answered unless a hold is coalescing
 	/// the word.
 	pub fn changed(&self) {
+		self.deadlines.notify_one();
 		let woken = self.operator.borrow_mut().note();
 		wake(woken);
 	}

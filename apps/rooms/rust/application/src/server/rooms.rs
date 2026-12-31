@@ -26,6 +26,7 @@ mod publications;
 mod receipts;
 mod seating;
 mod state;
+mod vacancy;
 pub(crate) use state::roster_count;
 #[cfg(test)]
 mod tests;
@@ -38,6 +39,7 @@ pub use publications::ThreadPublication;
 pub use receipts::{Delivery, Differs};
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
+pub use vacancy::SEAT_HELD_MS;
 
 /// The identity and display of a live room, without who is in it or activity.
 pub struct RoomFace<'a> {
@@ -125,6 +127,8 @@ pub struct Refused<R> {
 /// Every live room on one server.
 pub struct Rooms<C, R> {
 	rooms: BTreeMap<RoomKey, Room<C, R>>,
+	/// Every private room nobody is in, and what it waits for.
+	vacant: BTreeMap<RoomKey, vacancy::Vacancy>,
 	/// Listed rooms by folded public name. A managed room listed under a
 	/// public name stands here too, under its managed key.
 	public: BTreeMap<String, RoomKey>,
@@ -160,6 +164,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	pub fn numbered(history: Option<history::Index>, limits: FileLimits, numbering: LineNumbers) -> Self {
 		Self {
 			rooms: BTreeMap::new(),
+			vacant: BTreeMap::new(),
 			public: BTreeMap::new(),
 			by_entry: BTreeMap::new(),
 			per_owner: BTreeMap::new(),
@@ -273,7 +278,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 	/// An operator ends one exact membership: the member hears why, and the
 	/// leave follows.
-	pub fn end_membership(&mut self, key: &RoomKey, membership: MembershipKey, why: &str) -> Effects<C, R> {
+	pub fn end_membership(&mut self, key: &RoomKey, membership: MembershipKey, why: &str, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some((connection, inbox)) = self
 			.rooms
@@ -284,12 +289,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return effects;
 		};
 		effects.tell(connection, inbox, Notice::Ended(why.into()));
+		self.hold_seat(key, now);
 		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended));
 		effects
 	}
 	/// An operator removes one exact room generation: every member hears
-	/// why, the room goes, and a listed one is announced closed.
-	pub fn retire_room(&mut self, key: &RoomKey, why: &str) -> Effects<C, R> {
+	/// why, the room goes, and a listed one is announced closed. A private
+	/// one waits for them as it does for a dropped connection.
+	pub fn retire_room(&mut self, key: &RoomKey, why: &str, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some(room) = self.rooms.get(key) else {
 			return effects;
@@ -299,6 +306,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		for member in &room.members {
 			effects.tell(member.connection, member.inbox.clone(), Notice::Ended(why.into()));
 		}
+		self.hold_seat(key, now);
 		effects.extend(self.forget_room(key));
 		if listed {
 			effects.events.push(crate::directory::Event::Room {
@@ -308,14 +316,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		effects
 	}
-	/// Forget the lines kept for a room whose name is being freed, so the
-	/// next room under that name starts empty. The key is what history files
-	/// the room under, whether or not the room is live.
-	pub fn forget_history(&mut self, key: &RoomKey) {
+	/// Delete a room whose name is being freed: anyone in it hears why, and
+	/// its kept lines go, so the next room under that name starts empty. The
+	/// key is what history files the room under, whether or not it is live.
+	pub fn erase_room(&mut self, key: &RoomKey, why: &str, now: u64) -> Effects<C, R> {
+		let effects = self.retire_room(key, why, now);
+		self.vacant.remove(key);
 		self.numbering.room_live(key);
 		if let Some(history) = &mut self.history {
 			history.forget_room(key.as_str());
 		}
+		effects
 	}
 	/// Whether history keeps anything under `key`, live room or not. A factory
 	/// reset leaves kept lines that no authority row names, and Forget reaches

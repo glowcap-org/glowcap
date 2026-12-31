@@ -383,6 +383,7 @@ pub(super) fn directory_verb(
 				return Err(FailureCode::RoomExists.line(format_args!("room \"{name}\" already exists")));
 			}
 			let fresh = fresh(&state)?;
+			let now = state.now();
 			let state = &mut *state;
 			let opening = state
 				.rooms
@@ -396,6 +397,7 @@ pub(super) fn directory_verb(
 					},
 					fresh,
 					&state.authority,
+					now,
 				)
 				.map_err(refusal)?;
 			let session = state

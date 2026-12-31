@@ -23,7 +23,8 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 			return Err(refuse("direct continuation operation exceeds its wire budget"));
 		}
 		let class = match input.method {
-			"leave"
+			wire::LEAVE
+			| wire::STEP_OUT
 			| "withdraw"
 			| "discard"
 			| "revoke"

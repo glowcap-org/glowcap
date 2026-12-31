@@ -43,6 +43,21 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 			.iter()
 			.any(|row| matches!(row, workspace::Conversation::Direct(row) if row.id == *id && !row.closed)))
 	}
+	/// Whether the person left the room this worker holds a seat in: its row
+	/// is gone, or asks for no seat. A session that is ending, or a row that
+	/// cannot be read, leaves nothing.
+	pub(super) async fn room_left(&self) -> bool {
+		let workspace::InboxSelection::Room { id, .. } = &self.selected else {
+			return false;
+		};
+		let Ok(owner) = self.writer.root() else { return false };
+		let root = Workspace::local(self.writer.host.clone(), self.platform.clone(), owner.clone());
+		root.owner_snapshot(&owner).await.is_ok_and(|snapshot| {
+			!snapshot.intent.conversations.as_slice().iter().any(
+				|row| matches!(row, workspace::Conversation::Room(row) if row.id == *id && row.requests_membership()),
+			)
+		})
+	}
 	/// Give up what this worker leased in the row, when it has to. A refused
 	/// write leaves the reason for the next cleanup.
 	pub(super) async fn expire(&mut self) -> Result<()> {

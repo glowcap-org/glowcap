@@ -8,7 +8,11 @@ mod batch;
 mod chosen;
 
 use super::super::{
-	authority, history, irc, rooms,
+	authority::{
+		self,
+		forget::{ROOM_REMOVED, forgotten_key, retire_forgotten},
+	},
+	history, irc, rooms,
 	state::{Shared, State},
 };
 use glowcap::{Argument, Session, current_session};
@@ -262,7 +266,7 @@ fn forget(state: &State, ask: ForgetAsk) -> Result<Argument, String> {
 		verbs::FORGET_ROOM,
 		reserved,
 		prepare,
-		retire_forgotten(name),
+		retire_forgotten(name, ROOM_REMOVED),
 	)
 }
 
@@ -290,21 +294,6 @@ fn prepare_forget(
 		}
 		Ok((state.authority.with_room_forgotten(name)?, key))
 	}
-}
-
-/// The one room `name` files its records under. A public room can be named like
-/// a private room's key, and records under that text do not say which of the
-/// two they belong to, so forgetting either is refused.
-fn forgotten_key(state: &State, name: &str) -> Result<rooms_application::server::rooms::RoomKey, String> {
-	let durable = rooms::durable_key(name);
-	let public = rooms_application::server::rooms::RoomKey::public(name);
-	if public == durable || state.rooms.face_by_key(&public).is_none() {
-		return Ok(durable);
-	}
-	if state.authority.owned_name(name).is_some() || state.rooms.face_by_key(&durable).is_some() {
-		return Err("Two rooms share this name, so forgetting one could erase the other.".into());
-	}
-	Ok(public)
 }
 
 /// Whether retirement stopped before or after the change committed.
@@ -342,19 +331,6 @@ pub(in crate::server) fn nobody_in(members: usize) -> Result<(), String> {
 		return Err("Someone joined a room you chose while it was empty, so it stays.".into());
 	}
 	Ok(())
-}
-
-fn retire_forgotten(name: String) -> impl FnOnce(&mut State, &rooms_application::server::rooms::RoomKey) {
-	move |state, key| {
-		let effects = state.rooms.retire_room(key, acts::ROOM_REMOVED);
-		state.rooms.forget_history(key);
-		state.apply_rooms(effects);
-		for kind in [Kind::Room, Kind::Steward, Kind::Manager] {
-			if let Some(token) = state.unpublish(kind, &name) {
-				state.authority_ended(&name, kind, &token);
-			}
-		}
-	}
 }
 
 /// The durable name an operator verb acts on: a live room's, or one this
@@ -405,6 +381,7 @@ fn stewardship_row(state: &State, name: &str, caller: &Session) -> Result<Argume
 		&state.authority,
 		|kind, name| state.held_link(kind, name, Some(caller)),
 		name,
+		state.now(),
 	);
 	Ok(rows::wire_stewardship::<rooms_glowcap::Arguments>(&row))
 }
@@ -414,6 +391,7 @@ fn stewardship_row(state: &State, name: &str, caller: &Session) -> Result<Argume
 fn view<'a>(state: &'a State, journal: &'a Journal, connection: u64) -> Result<View<'a, u64, glowcap::Ref>, String> {
 	Ok(View {
 		rooms: &state.rooms,
+		now: state.now(),
 		directory: &state.policy,
 		authority: &state.authority,
 		sessions: state

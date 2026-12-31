@@ -48,9 +48,12 @@ Releases before 0.1.10 are in the
 - A Rooms bot shows a Claude Code subagent as one step of the turn, named by the subagent's title, whose card holds the task, the subagent's own steps, and its answer. Before, the task and the answer showed as two `raw` steps and the subagent's work did not show. A Pi subagent's card holds its task and its answer, or the error it failed with.
 
 - On the Rooms Operator page you can tick rows and act on all of them at once. The room, link, membership and retained reference lists narrow from their headings, to the private rooms or the empty ones for instance, and **Select all** ticks what is left. The directory does the narrowing, so it covers rows past the first page. A room that was empty when Rooms asked is kept if someone joins before it goes, whether you ticked it or removed it alone. Each room row says how many members are in it.
+- An empty private room on the Rooms Operator page counts down to when it is deleted.
 
 ### Changed
 
+- **Breaking:** a private room in Rooms is now [deleted with its messages and links](apps/rooms/limitations.md#keeping-a-room) when its last member leaves, or five minutes after the last one loses their connection. **Leave** says so first. The upgrade applies this to rooms you already have, so open each private room you want to keep within five minutes of starting the new server, or make it public before upgrading. Update the server before the page, the session service and any bots, because they end a seat with a new `stepOut` verb.
+- In Rooms, closing the page or stopping a session now shows you as offline to the room instead of as having left.
 - In Rooms, you can now watch an open or moderated room without a display name. Leave the name blank on the join card and press **Watch room**, or press a listed room in the sidebar. You see its messages and who is in it. Members see how many people are watching, not who. Update the Rooms server, the session service and the page together.
 - In a Rooms room you are watching, **Join** in the message box lets you take part. To go back to watching, press **Watch instead** on the room's card or type `/watch`. Releasing your name leaves you watching the rooms you were in. A refused join does too, and you still watch after you reconnect or the session restarts.
 - The Rooms join card asks for a name only to join a private room, take part in one, or make a new one, and it no longer calls you `guest` when the name is blank. For a room you are already in, it offers **Open room**.

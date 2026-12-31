@@ -63,6 +63,10 @@ export function leaveDmSay(nick: string): string {
 export function leavePrivateRoomSay(room: string): string {
 	return `Leave ${room}? You’ll need its link or a new invitation to return.`;
 }
+/** Leaving a private room nobody else is in. */
+export const leaveDeletesRoom = "Nobody else is here, so the room and its messages will be deleted.";
+export const leaveDeletesRoomSoon =
+	"Nobody else is here now. The room and its messages will be deleted, unless somebody who just lost their connection comes back.";
 export function leaveRoomSay(named: string): string {
 	return `Leave ${named}? You can come back by its name.`;
 }

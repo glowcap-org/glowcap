@@ -140,6 +140,8 @@ pub(super) struct Room<C, R> {
 	/// The connection that opened the room. An empty room it opened goes
 	/// with it.
 	pub lifetime_owner: C,
+	/// When the last seat that ended without its member leaving runs out.
+	pub seats_until: u64,
 	/// Room-local numbers in the range reserved for this server run.
 	pub line_numbers: core::ops::Range<u64>,
 	pub retain_numbering: bool,
