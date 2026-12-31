@@ -167,10 +167,9 @@ pub const Host = struct {
     /// The most recently popped action. Its byte views stay valid until the
     /// next `nextAction`, which frees them.
     last_action: ?HostAction = null,
-    /// A C convenience-pump arm refused before committing its effect. The
-    /// borrowed action remains `last_action` and must be projected again before
-    /// any later FIFO row. Keeping the retry here preserves action order and
-    /// payload ownership without a second queue representation.
+    /// A C pump hook refused before committing its effect. Its payload
+    /// stays borrowed until retry. Dials return to the FIFO instead so
+    /// they cannot block memory relief.
     retry_last_action: bool = false,
     /// Rows in `vows` whose producer can still settle. Kept at the row
     /// lifecycle boundary so action reservation and close admission stay O(1)

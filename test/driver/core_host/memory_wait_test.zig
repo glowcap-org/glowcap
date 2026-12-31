@@ -25,33 +25,6 @@ fn options() Host.Options {
     return set;
 }
 
-// The slot can outlive any number of pops, cancellations and compactions.
-// Compare every hint with the answer for the remaining live queue.
-test "any hint agrees with a full scan for an effect behind dials" {
-    const allocator = std.testing.allocator;
-    var host = test_host.init(allocator, @splat(0x97), options());
-    defer host.deinit();
-    const dial: driver.core.HostAction = .{ .dial = .{ .ticket = 1, .route_index = 0 } };
-    for (0..16) |_| try host.actions.push(allocator, dial);
-    const rows = host.actions.unpoppedMut();
-    for (0..rows.len) |at| {
-        rows[at] = .resume_work;
-        for (0..rows.len + 2) |hint| {
-            var slot = hint;
-            try std.testing.expect(!driver.core.testing.onlyDialsQueued(&host, &slot));
-            try std.testing.expectEqual(at, slot);
-        }
-        rows[at] = dial;
-    }
-    // An effect whose session has left cannot postpone the ending.
-    rows[8] = .{ .flush = .from(1) };
-    var slot: usize = 8;
-    while (host.actions.peek() != null) {
-        try std.testing.expect(driver.core.testing.onlyDialsQueued(&host, &slot));
-        _ = host.actions.pop(allocator);
-    }
-}
-
 test "a wait that ran out as room came back ends no one when the Host refuses again" {
     const allocator = std.testing.allocator;
     var limit = try pressure.Allocator.init(allocator, fixture.roomy);

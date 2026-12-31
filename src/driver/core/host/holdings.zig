@@ -3,7 +3,9 @@
 //! extra weight to stalled output or to preserving pending operations.
 
 const std = @import("std");
-const Refusal = @import("foundation").pressure.Allocator.Refusal;
+const Allocator = @import("foundation").pressure.Allocator;
+const Refusal = Allocator.Refusal;
+const Host = @import("../host.zig").Host;
 const HostSession = @import("../host.zig").HostSession;
 
 /// The partner's share outside the Peer, including an unfinished write.
@@ -50,8 +52,8 @@ pub fn queuedOutput(session: *const HostSession) usize {
     return if (bytes != 0 and session.wireLive()) bytes else 0;
 }
 
-// The scan retires each wait after ranking its session. Remember which
-// candidate could own the allocation the limit refused before that step.
+// The Host retires the waits before it acts on the choice. Remember
+// which candidate could own the allocation the limit refused.
 const Candidate = struct {
     session: *HostSession,
     waited: bool,
@@ -104,7 +106,7 @@ pub const Recovery = union(enum) {
     }
 };
 
-/// Rank while the Host already walks the sessions to retire waits.
+/// Rank before the Host retires the waits and sampled output.
 /// One measurement per session, three candidates, no second search.
 pub const Selection = struct {
     needed: u64 = 0,
@@ -182,4 +184,45 @@ fn quietSession(session: *const HostSession) bool {
     if (peer.hasEvent() or peer.queuedOutboundBytes() != 0) return false;
     if (session.sealed) |channel| if (channel.hasStagedInbound()) return false;
     return session.transport_held_bytes == 0 and session.transport_input_bytes == 0 and !session.feed_tail.isActive();
+}
+
+/// What a Host's memory limit has cost since the Host began.
+pub const Counts = struct {
+    /// Sessions refused as they opened, because the Host refused new work.
+    sessions_refused: u64 = 0,
+    /// Sessions ended to give memory back (`endSessionIfDue`).
+    sessions_ended: u64 = 0,
+};
+
+/// Where a Host stands against its memory limit. An application reads it
+/// to show, record or act on. The Host logs nothing.
+pub const Standing = struct {
+    /// The bytes the Host counts now.
+    allocated: u64,
+    /// The limits, or null for a Host with none.
+    limits: ?Allocator.Limits,
+    /// The Host holds calls that start new work and refuses new sessions.
+    refusing: bool,
+    /// Sessions that wait for memory now, with input to read or output to send.
+    sessions_held: u32,
+    counts: Counts,
+};
+
+/// A mark can outlive a wait. Count only live waits and retries.
+pub fn standing(host: *const Host) Standing {
+    var held: u32 = 0;
+    if (host.memory != null) {
+        var all = host.sessions.valueIterator();
+        var sessions = all.marked(host.memory_state.observed);
+        while (sessions.next()) |session| {
+            if (session.*.room.waiting() and session.*.canServeInput()) held += 1;
+        }
+    }
+    return .{
+        .allocated = if (host.memory) |memory| memory.allocated() else 0,
+        .limits = if (host.memory) |memory| memory.limitsNow() else null,
+        .refusing = if (host.memory) |memory| memory.refusesNew() else false,
+        .sessions_held = held,
+        .counts = host.memory_state.counts,
+    };
 }

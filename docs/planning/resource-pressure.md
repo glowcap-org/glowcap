@@ -306,10 +306,14 @@ the partner releases them or the session ends.
 - The wait is the trade an embedder chooses. A long one keeps every
   session and serves calls late. A short one ends a session sooner, so
   the others are served sooner.
-- A counting Host reserves one retry bit per session slot at open. A held
-  read and a blocked sealed write on the same session share one flush.
-  Only marked sessions are visited on a retry. A full wait still considers
-  quiet sessions that hold memory without generating new events.
+- A counting Host reserves two bits per session slot at open. One marks
+  retries. A held read and a blocked sealed write share one flush. The
+  other marks sessions with a retry, a wait or sampled output, so a
+  successful retry can clear the wait without visiting idle sessions.
+  Choosing a session to close still considers quiet sessions.
+- At the final offer, the Host drains effects that can free memory ahead
+  of dials, including a dial a pump hook refused. Each group keeps its
+  original order.
 - A byte-fed embedder gives the Host the time after each drain. The
   bindings do this on the timer they already run for retries, so they
   end a session up to two of that timer's intervals later.

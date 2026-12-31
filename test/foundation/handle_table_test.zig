@@ -160,7 +160,7 @@ test "a rotating marked walk matches a full walk filtered by live membership at 
     const n = 3 * width + 3;
     for (0..n) |i| {
         const handle: Handle = @fromBackingInt((@as(u64, 1) << 32) | i);
-        try table.reserveWithMarks(allocator, handle, &marks);
+        try table.reserveWithMarks(allocator, handle, &.{&marks});
         if (i != 1) table.placeReserved(handle, i);
     }
     // Include an empty word, a hole, a partial last word and unused capacity.
@@ -189,19 +189,24 @@ fn marked(i: usize) bool {
 
 test "failed mark reservation leaves no row visible and the same handle can retry" {
     const allocator = std.testing.allocator;
-    var refusing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = 1 });
-    var table: handle_table.Mirror(Handle, u8) = .empty;
-    defer table.deinit(allocator);
-    var marks: std.bit_set.Dynamic = .{};
-    defer marks.deinit(allocator);
-    const handle: Handle = @fromBackingInt(@as(u64, 1) << 32);
-    try std.testing.expectError(error.OutOfMemory, table.reserveWithMarks(refusing.allocator(), handle, &marks));
-    try std.testing.expectEqual(0, table.rowCount());
-    try std.testing.expectEqual(0, marks.bit_length);
-    try table.reserveWithMarks(allocator, handle, &marks);
-    table.placeReserved(handle, 7);
-    marks.set(0);
-    var rows = table.valueIterator();
-    var subset = rows.marked(marks);
-    try std.testing.expectEqual(7, subset.next().?.*);
+    for (0..3) |fail_index| {
+        var refusing = std.testing.FailingAllocator.init(allocator, .{ .fail_index = fail_index });
+        var table: handle_table.Mirror(Handle, u8) = .empty;
+        defer table.deinit(allocator);
+        var marks = [_]std.bit_set.Dynamic{ .{}, .{} };
+        defer for (&marks) |*bits| bits.deinit(allocator);
+        const handle: Handle = @fromBackingInt(@as(u64, 1) << 32);
+        const sets = [_]*std.bit_set.Dynamic{ &marks[0], &marks[1] };
+        try std.testing.expectError(error.OutOfMemory, table.reserveWithMarks(refusing.allocator(), handle, &sets));
+        try std.testing.expectEqual(0, table.rowCount());
+        try table.reserveWithMarks(allocator, handle, &sets);
+        table.placeReserved(handle, 7);
+        for (&marks) |*bits| {
+            try std.testing.expect(!bits.isSet(0));
+            bits.set(0);
+            var rows = table.valueIterator();
+            var subset = rows.marked(bits.*);
+            try std.testing.expectEqual(7, subset.next().?.*);
+        }
+    }
 }

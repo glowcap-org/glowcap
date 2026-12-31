@@ -159,6 +159,17 @@ pub fn ActionFifo(comptime T: type) type {
             self.list.appendAssumeCapacity(row);
         }
 
+        /// Restore a refused pop to its reserved seat. A reservation
+        /// during the attempt may have compacted away the dead prefix.
+        pub fn restoreReserved(self: *Self, row: T) void {
+            if (self.head != 0) {
+                self.head -= 1;
+                self.list.items[self.head] = row;
+            } else {
+                self.list.insertAssumeCapacity(0, row);
+            }
+        }
+
         /// Borrow the next row without consuming it. Used when the consequence
         /// of an action is fallible: commit the consequence first, then pop.
         pub fn peek(self: *const Self) ?T {

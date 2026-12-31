@@ -200,6 +200,7 @@ pub fn deinitOutcome(self: *Host) ?anyerror {
     self.vows.deinit(self.allocator);
     enliven.deinitParkedEnlivens(self);
     self.memory_state.retries.deinit(self.allocator);
+    self.memory_state.observed.deinit(self.allocator);
     self.held_releases.deinit(self.allocator);
     self.session_finishes.deinit(self.allocator);
     capability_promise.deinit(self);

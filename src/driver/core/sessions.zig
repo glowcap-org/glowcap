@@ -465,8 +465,11 @@ fn mint(self: *Host, source: PeerSource, spec: RoleSpec, transport: []const u8) 
     };
     errdefer self.node.removePeer(peer_handle);
     // A refusal must never need memory to mark its session for retry.
-    const retries = if (self.memory != null) &self.memory_state.retries else null;
-    try self.sessions.reserveWithMarks(self.allocator, peer_handle, retries);
+    const marks = &self.memory_state;
+    try self.sessions.reserveWithMarks(self.allocator, peer_handle, if (self.memory != null)
+        &.{ &marks.retries, &marks.observed }
+    else
+        &.{});
     return mintShell(self, source, peer_handle, spec, transport);
 }
 
@@ -591,7 +594,7 @@ pub const spawnHosted = publication.spawnHosted;
 /// its closed Peer. Call after `unindexSession`, because the directory borrows
 /// the transport and designator from this shell.
 pub fn retireSessionShell(self: *Host, session: *HostSession) void {
-    host_memory.cancelRetry(session);
+    host_memory.forgetSession(session);
     finishSessionOpen(self, session);
     // The Peer can outlive this shell, and the name it borrowed cannot.
     if (session.sealed != null) session.served.port.peer.releaseSealedName();

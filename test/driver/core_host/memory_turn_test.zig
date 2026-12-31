@@ -30,7 +30,10 @@ fn options() Host.Options {
 fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.PeerHandle) ![]const engine.PeerHandle {
     try server.setMemoryLimits(fixture.refusingFrom(server.memory.?.allocated()));
     for (waiting) |session| session.bufferRefused(.write_buffer);
+    try std.testing.expectEqual(waiting.len, server.memoryStanding().sessions_held);
     try server.setMemoryLimits(fixture.roomy);
+    _ = server.progressMemory(0);
+    try std.testing.expectEqual(waiting.len, server.memoryStanding().sessions_held);
     var offered: usize = 0;
     while (try server.nextAction()) |action| switch (action) {
         .flush => |handle| {
@@ -43,6 +46,8 @@ fn offer(server: *Host, waiting: []const *HostSession, order: *[count]engine.Pee
         try std.testing.expect(!session.room.held());
         session.bufferMade(.write_buffer);
     }
+    try std.testing.expectEqual(0, server.memoryStanding().sessions_held);
+    try std.testing.expectEqual(0, server.memory_state.observed.count());
     return order[0..offered];
 }
 
@@ -87,6 +92,7 @@ test "sessions that wait for memory are offered room in turn" {
     try server.releaseSession(in_order[0]);
     try std.testing.expectEqual(0, server.memory_state.held);
     try std.testing.expectEqual(0, server.memory_state.retries.count());
+    try std.testing.expect(!server.memory_state.observed.isSet(glowcap.foundation.handle_table.index(removed)));
     try server.setMemoryLimits(fixture.roomy);
     const replacement = try harness.publishAndOpenAccepted(&server, "tcp", addresses[0], &.{});
     const index = glowcap.foundation.handle_table.index;
@@ -94,4 +100,72 @@ test "sessions that wait for memory are offered room in turn" {
     try std.testing.expect(removed != replacement.peer_handle);
     while (try server.nextAction()) |_| {}
     try std.testing.expectEqualSlices(engine.PeerHandle, first[1..], try offer(&server, in_order[1..], &order));
+}
+
+test "relief keeps effect order across every interleaving with dials and dead actions" {
+    const allocator = std.testing.allocator;
+    var host = try Host.init(allocator, @splat(0x97), @splat(0x98), options());
+    defer host.deinit();
+    const dial: driver.core.HostAction = .{ .dial = .{ .ticket = 1, .route_index = 0 } };
+    for (0..8) |_| try host.actions.push(allocator, dial);
+    for (0..256) |mask| {
+        const rows = host.actions.unpoppedMut();
+        var effects: usize = 0;
+        for (rows, 0..) |*row, index| {
+            if ((mask >> @intCast(index)) & 1 == 0) {
+                row.* = if (index % 2 == 0)
+                    .{ .dial = .{ .ticket = 1, .route_index = index } }
+                else
+                    .{ .flush = .from(1) };
+            } else {
+                row.* = .{ .failed = .{ .peer_handle = null, .vow_id = effects + 1, .failure = .closed, .message = .fallback, .cause = .{} } };
+                effects += 1;
+            }
+        }
+        try std.testing.expectEqual(effects != 0, driver.core.testing.preferRelief(&host));
+        for (1..effects + 1) |ticket| {
+            try std.testing.expect(driver.core.testing.preferRelief(&host));
+            try std.testing.expectEqual(ticket, host.actions.pop(allocator).?.failed.vow_id);
+        }
+        try std.testing.expect(!driver.core.testing.preferRelief(&host));
+        var remaining = host.actions.unpopped();
+        for (0..8) |index| {
+            if ((mask >> @intCast(index)) & 1 != 0) continue;
+            if (index % 2 == 0) try std.testing.expectEqual(index, remaining[0].dial.route_index);
+            remaining = remaining[1..];
+        }
+        try std.testing.expectEqual(0, remaining.len);
+        for (0..effects) |_| try host.actions.push(allocator, dial);
+    }
+}
+
+test "a refused borrowed dial yields to the final writer then returns first among dials" {
+    const allocator = std.testing.allocator;
+    var limit = try glowcap.foundation.pressure.Allocator.init(allocator, fixture.roomy);
+    var host = try Host.initLimited(&limit, @splat(0x71), @splat(0x72), options());
+    defer host.deinit();
+    const session = try harness.publishAndOpenAccepted(&host, "tcp", addresses[0], &.{});
+    while (try host.nextAction()) |_| {}
+    for (addresses[1..]) |address| {
+        _ = try host.enlivenSelectOrDial(.{ .peer = harness.tcpLocator(address), .swissnum = "widget" });
+    }
+    const first = (try host.nextAction()).?.dial;
+    // A pump hook can reserve more space before refusing. The original
+    // front slot may no longer exist when the hook returns.
+    try host.reserveActions(host.actions.list.capacity);
+    try std.testing.expect(host.retryBorrowedAction());
+    try std.testing.expectEqual(first, (try host.peekAction()).?.dial);
+
+    try host.setMemoryPatience(10);
+    try host.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+    session.bufferRefused(.write_buffer);
+    try std.testing.expectEqual(10, host.progressMemory(0));
+    try std.testing.expectEqual(0, host.progressMemory(10));
+    try std.testing.expectEqual(session.peer_handle, (try host.peekAction()).?.flush);
+    try std.testing.expectEqual(session.peer_handle, (try host.nextAction()).?.flush);
+    try std.testing.expect((try host.takeAction()).? == .resume_work);
+    session.bufferMade(.write_buffer);
+    try host.setMemoryLimits(fixture.roomy);
+    _ = host.progressMemory(11);
+    try std.testing.expectEqual(first, (try host.nextAction()).?.dial);
 }

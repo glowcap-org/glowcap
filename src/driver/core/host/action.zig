@@ -199,12 +199,17 @@ pub fn hasRunnableWork(self: *const Host) bool {
 
 /// Preserve the current borrowed pop for the next `nextAction` call. This is
 /// the transactional refusal path for the C convenience pump: a non-OK arm
-/// means it committed no externally visible effect, so the exact action must
-/// remain first without being copied or appended behind younger rows.
+/// means it committed no externally visible effect. Restore a dial to
+/// the FIFO so a final pressure drain can put relief ahead of it.
 pub fn retryBorrowedAction(self: *Host) bool {
     if (self.last_action == null or self.retry_last_action) return false;
-    if (self.last_action.? == .dial)
-        self.node.rollbackDialEffect(self.last_action.?.dial.ticket, self.last_action.?.dial.route_index);
+    if (self.last_action.? == .dial) {
+        const action = self.last_action.?;
+        self.node.rollbackDialEffect(action.dial.ticket, action.dial.route_index);
+        self.last_action = null;
+        self.actions.restoreReserved(action);
+        return true;
+    }
     self.retry_last_action = true;
     return true;
 }
@@ -237,22 +242,29 @@ pub fn liveHead(self: *Host) ?HostAction {
     return null;
 }
 
-/// Whether every action still queued is a dial. A dial frees no memory and
-/// a Host that refuses new work refuses it, so it is the one queued action
-/// that cannot be why memory is still held.
-pub fn onlyDialsQueued(self: *const Host, slot: *usize) bool {
-    // Draining a long dial prefix must not search it once per pop.
-    // Compaction, removal or cancellation can invalidate the hint.
-    // Only a live effect proves we can skip the search.
-    const queued = self.actions.unpopped();
-    const offset = slot.* -| self.actions.head;
-    if (offset < queued.len and blocksEnding(self, &queued[offset])) return false;
-    for (queued, self.actions.head..) |*action, index| {
-        if (!blocksEnding(self, action)) continue;
-        slot.* = index;
-        return false;
-    }
-    return true;
+/// A refused dial parks the whole drain. Put effects that can free
+/// memory first, preserving both effect order and dial route order.
+pub fn preferRelief(self: *Host) bool {
+    const queued = self.actions.unpoppedMut();
+    if (queued.len == 0) return false;
+    if (blocksEnding(self, &queued[0])) return true;
+    return partitionRelief(self, queued) != 0;
+}
+
+// Stable in-place partition. Skip ordered runs at both ends. A dial
+// prefix followed by flushes takes one rotation. Interleaving costs at
+// most logarithmic stack depth and O(n log n) moves, with no heap work.
+fn partitionRelief(self: *const Host, rows: []HostAction) usize {
+    var first: usize = 0;
+    while (first < rows.len and blocksEnding(self, &rows[first])) first += 1;
+    var end = rows.len;
+    while (end > first and !blocksEnding(self, &rows[end - 1])) end -= 1;
+    if (end == first) return first;
+    const mid = first + (end - first) / 2;
+    const left = first + partitionRelief(self, rows[first..mid]);
+    const right = partitionRelief(self, rows[mid..end]);
+    std.mem.rotate(HostAction, rows[left .. mid + right], mid - left);
+    return left + right;
 }
 
 fn blocksEnding(self: *const Host, action: *const HostAction) bool {
@@ -268,6 +280,7 @@ fn actionLive(self: *const Host, action: HostAction) bool {
     return switch (action) {
         .need_gift_id => |need| self.node.hasPendingGift(need.ticket),
         .dial => |dial| self.node.dialEffectBeginnable(dial.ticket, dial.route_index),
+        .cancel_dial => |cancel| self.node.dialCancellationOwed(cancel.ticket, cancel.route_index),
         .flush, .close => |peer_handle| self.sessions.contains(peer_handle),
         else => true,
     };
@@ -408,6 +421,8 @@ pub fn reserveActions(self: *Host, extra: usize) !void {
     try self.actions.reserve(
         self.allocator,
         self.pendingVowCount() + self.pending_enliven_count + 2 * self.sessions.count() +
-            self.node.pendingDialCancellationCapacity() + extra,
+            self.node.pendingDialCancellationCapacity() + extra +
+            // A hook can run other verbs before refusing its borrowed dial.
+            @intFromBool(self.last_action != null and self.last_action.? == .dial),
     );
 }

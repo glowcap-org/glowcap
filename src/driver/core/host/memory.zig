@@ -122,13 +122,24 @@ pub inline fn markRefused(session: *host_mod.HostSession, cause: host_mod.HostSe
         session.room.output = true;
     }
     if (!session.canServeInput()) return;
+    observe(session);
     session.room.wait = session.room.wait.after(.{ .refused = cause });
     const state = &session.host.memory_state;
     if (state.wait == .idle) state.wait = .pending;
 }
 
+fn observe(session: *host_mod.HostSession) void {
+    session.host.memory_state.observed.set(foundation.handle_table.index(session.peer_handle));
+}
+
+pub fn forgetSession(session: *host_mod.HostSession) void {
+    cancelRetry(session);
+    if (session.host.memory != null) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
 fn hold(session: *host_mod.HostSession) void {
     if (session.room.held()) return;
+    observe(session);
     const state = &session.host.memory_state;
     state.retries.set(foundation.handle_table.index(session.peer_handle));
     state.held += 1;
@@ -144,6 +155,8 @@ pub fn cancelRetry(session: *host_mod.HostSession) void {
     if (state.held == 0) state.offer = .untimed;
     session.room.input = false;
     session.room.output = false;
+    if (session.room.wait.isIdle() and session.undrained_bytes == 0)
+        state.observed.unset(foundation.handle_table.index(session.peer_handle));
 }
 
 /// A frame consumed the held input. A blocked sealed write still needs
@@ -235,7 +248,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     }
     if (decisionDueMs(host)) |due_ms| if (now_ms < due_ms) return due_ms -| now_ms;
     if (state.wait == .writing) {
-        state.wait = .{ .offered = 0 };
+        state.wait = .offered;
         return 0;
     }
     const starting = state.wait == .pending;
@@ -261,7 +274,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         // An unmarked session can contribute output to a new sample,
         // but cannot affect expiry. Never dirty its shell at expiry.
         if (s.room.wait.isIdle()) {
-            if (starting and sample) s.undrained_bytes = holdings.queuedOutput(s);
+            if (starting and sample) sampleOutput(s);
             continue;
         }
         if (!s.canServeInput()) {
@@ -278,7 +291,7 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         if (starting) measureWait(s, sample);
     }
     if (!waits) {
-        state.wait = .idle;
+        clearObservations(host);
         return -1;
     }
     // Only newer refusals remain. Measure them from this boundary.
@@ -289,9 +302,9 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     if (due) {
         if (write_due) {
             // Offer every due writer one last, shared retry interval.
-            state.wait = .{ .flushing = 0 };
+            state.wait = .flushing;
             if (state.held != 0) state.offer = .due;
-        } else state.wait = .{ .due = 0 };
+        } else state.wait = .due;
         return 0;
     }
     state.wait = .{ .measuring = now_ms };
@@ -302,20 +315,32 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
 // The clock and the drain observe the same return of room. Every mark
 // ends, including newer refusals. Held bytes still need their offer.
 fn relief(host: *Host) i64 {
-    var sessions = host.sessions.valueIterator();
+    clearObservations(host);
+    return if (host.memory_state.held != 0) 0 else -1;
+}
+
+fn clearObservations(host: *Host) void {
+    var all = host.sessions.valueIterator();
+    var sessions = all.marked(host.memory_state.observed);
     while (sessions.next()) |session| stopWait(session.*);
     host.memory_state.wait = .idle;
-    return if (host.memory_state.held != 0) 0 else -1;
 }
 
 fn stopWait(session: *host_mod.HostSession) void {
     session.room.wait = session.room.wait.after(.stopped);
     session.undrained_bytes = 0;
+    if (!session.room.held()) session.host.memory_state.observed.unset(foundation.handle_table.index(session.peer_handle));
+}
+
+fn sampleOutput(session: *host_mod.HostSession) void {
+    const bytes = holdings.queuedOutput(session);
+    if (bytes != 0) observe(session);
+    if (bytes != session.undrained_bytes) session.undrained_bytes = bytes;
 }
 
 fn measureWait(session: *host_mod.HostSession, sample: bool) void {
     session.room.wait = session.room.wait.after(.measured);
-    if (sample) session.undrained_bytes = holdings.queuedOutput(session);
+    if (sample) sampleOutput(session);
 }
 
 /// Patience changes apply while measuring. Once the Host offers
@@ -334,21 +359,18 @@ fn decisionDueMs(host: *const Host) ?i64 {
 /// after the final write offer. A peek never spends this boundary.
 pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
     const state = &host.memory_state;
-    const slot = switch (state.wait) {
-        inline .due, .flushing, .offered => |*index| index,
-        else => return false,
-    };
-    // Let older effects make room before the final offer. A dial
-    // waits on the same memory. No held-set walk per queued action.
-    if (!host_action.onlyDialsQueued(host, slot)) return false;
+    if (!state.ending()) return false;
     const limit = refusing(host) orelse {
         _ = relief(host);
         return false;
     };
+    if (host_action.preferRelief(host)) return false;
+    // A final offer or close can itself queue work behind the dials.
+    defer _ = host_action.preferRelief(host);
     if (state.wait == .due and state.held != 0) {
         state.offer = .due;
         if (offerHeld(host)) {
-            state.wait = .{ .offered = 0 };
+            state.wait = .offered;
             return false;
         }
     }
@@ -367,7 +389,8 @@ pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
 fn stillDue(host: *const Host) bool {
     var ranges = host.sessions.valueRanges(host.memory_state.turn -| 1);
     for (&ranges) |*sessions| {
-        while (sessions.next()) |entry| {
+        var marked = sessions.marked(host.memory_state.observed);
+        while (marked.next()) |entry| {
             const session = entry.*;
             if (session.room.wait.isDue() and session.canServeInput()) return true;
         }
@@ -397,17 +420,29 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     var still_waits = false;
     // Input refused during that wait keeps its place in the next one.
     var later_waits = false;
-    var sessions = host.sessions.valueIterator();
-    while (sessions.next()) |session| {
+    // Ranking needs every holding, even a quiet session's. Keep
+    // bitmap probes out of that walk. Cleanup needs only marked slots.
+    if (rank) {
+        var sessions = host.sessions.valueIterator();
+        while (sessions.next()) |session| selection.consider(session.*);
+    }
+    var all = host.sessions.valueIterator();
+    var marked = all.marked(state.observed);
+    while (marked.next()) |session| {
         const s = session.*;
-        selection.consider(s);
-        if (s.undrained_bytes != 0) s.undrained_bytes = 0;
         const wait = s.room.wait;
-        if (wait.isIdle()) continue;
-        const live = s.canServeInput();
-        still_waits = still_waits or (live and wait.isDue());
-        s.room.wait = if (live) wait.after(.restarted) else .idle;
-        later_waits = later_waits or !s.room.wait.isIdle();
+        if (wait.isIdle() or !s.canServeInput()) {
+            stopWait(s);
+            continue;
+        }
+        still_waits = still_waits or wait.isDue();
+        s.room.wait = wait.after(.restarted);
+        if (s.room.wait.isIdle()) {
+            stopWait(s);
+        } else {
+            s.undrained_bytes = 0;
+            later_waits = true;
+        }
     }
     state.wait = if (later_waits) .pending else .idle;
     if (!still_waits) return;
@@ -438,6 +473,9 @@ pub const State = struct {
     /// One bit per session slot, reserved at mint. A read and a write
     /// blocked together share one retry and leave the set together.
     retries: std.bit_set.Dynamic = .{},
+    /// Superset of waits, retries and sampled output. A successful
+    /// last offer can retire these without ranking unrelated sessions.
+    observed: std.bit_set.Dynamic = .{},
     /// When held input is next offered while the limit refuses.
     offer: union(enum) {
         /// No offer is timed.
@@ -456,17 +494,16 @@ pub const State = struct {
         idle,
         pending,
         measuring: i64,
-        // An ending uses the clock's slot for a hint into the FIFO.
-        due: usize,
-        flushing: usize,
+        due,
+        flushing,
         writer_sent,
         writing: i64,
-        offered: usize,
+        offered,
     } = .idle,
     /// Whether a previous close has given lasting relief.
     recovery: holdings.Recovery = .ready,
     /// What the limit has cost since the Host began (`standing`).
-    counts: Counts = .{},
+    counts: holdings.Counts = .{},
 
     /// A terminal driver no longer advances either operational clock.
     pub fn disarm(self: *State) void {
@@ -482,44 +519,7 @@ pub const State = struct {
     }
 };
 
-/// What a Host's memory limit has cost since the Host began.
-pub const Counts = struct {
-    /// Sessions refused as they opened, because the Host refused new work.
-    sessions_refused: u64 = 0,
-    /// Sessions ended to give memory back (`endSessionIfDue`).
-    sessions_ended: u64 = 0,
-};
-
-/// Where a Host stands against its memory limit. An application reads it
-/// to show, record or act on. The Host logs nothing.
-pub const Standing = struct {
-    /// The bytes the Host counts now.
-    allocated: u64,
-    /// The limits, or null for a Host with none.
-    limits: ?Allocator.Limits,
-    /// The Host holds calls that start new work and refuses new sessions.
-    refusing: bool,
-    /// Sessions that wait for memory now, with input to read or output to send.
-    sessions_held: u32,
-    counts: Counts,
-};
-
-/// Read where this Host stands. It visits every session once.
-pub fn standing(host: *const Host) Standing {
-    var held: u32 = 0;
-    var sessions = host.sessions.valueIterator();
-    while (sessions.next()) |session| {
-        if (session.*.room.waiting() and session.*.canServeInput()) held += 1;
-    }
-    const memory = host.memory;
-    return .{
-        .allocated = if (memory) |counted| counted.allocated() else 0,
-        .limits = if (memory) |counted| counted.limitsNow() else null,
-        .refusing = refusing(host) != null,
-        .sessions_held = held,
-        .counts = host.memory_state.counts,
-    };
-}
+pub const standing = holdings.standing;
 
 /// Whether the limit refuses new work now, would once `bytes` more were
 /// allocated, or has no place for them.

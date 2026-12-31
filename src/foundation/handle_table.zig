@@ -255,17 +255,16 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
         /// fail. Rows up to that index that hold nothing are added with
         /// generation zero, which no handle carries.
         pub fn reserve(self: *Self, allocator: std.mem.Allocator, handle: H) std.mem.Allocator.Error!void {
-            return self.reserveWithMarks(allocator, handle, null);
+            return self.reserveWithMarks(allocator, handle, &.{});
         }
 
-        /// Reserve an optional subset alongside the rows, before publishing
-        /// any new row to an iterator. A failed resize leaves both lengths
-        /// intact. The subset follows the table's geometric growth.
-        pub fn reserveWithMarks(self: *Self, allocator: std.mem.Allocator, handle: H, marks: ?*std.bit_set.Dynamic) std.mem.Allocator.Error!void {
+        /// Reserve every subset before publishing a row. A failed resize
+        /// can grow storage but never exposes a row missing a bit.
+        pub fn reserveWithMarks(self: *Self, allocator: std.mem.Allocator, handle: H, marks: []const *std.bit_set.Dynamic) std.mem.Allocator.Error!void {
             comptime std.debug.assert(role == .mirror);
             const needed = @as(usize, index(handle)) + 1;
             try self.rows.ensureTotalCapacity(allocator, needed);
-            if (marks) |bits| {
+            for (marks) |bits| {
                 if (bits.bit_length < self.rows.capacity)
                     try bits.resize(allocator, self.rows.capacity, false);
             }
