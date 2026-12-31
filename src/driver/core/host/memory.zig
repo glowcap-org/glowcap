@@ -162,8 +162,6 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     // A return to pressure cannot become a fresh incident until the
     // clock observes relief. Only fresh incidents weigh queued output.
     const sample = state.recovery == .ready;
-    // A drained tail holds only spare capacity between reads. A callback
-    // may still be inside a read, with room reserved for its suffix.
     const reclaim = !host.withinCallback();
     var waiting = false;
     var due = false;
@@ -173,19 +171,8 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     while (if (starting) sessions.next() else observed.next()) |session| {
         const s = session.*;
         if (!s.room.wait.isIdle() and !s.canServeInput()) waits.stopWait(s);
-        const tail = &s.feed_tail;
-        if (reclaim) {
-            const spare = tail.buf.len != 0 and !tail.isActive();
-            if (spare) tail.deinit(host.allocator);
-            const trimmed = if (s.sealed) |channel| blk: {
-                // A write failure can end a plaintext borrow without a read.
-                if (channel.pendingPlaintext() != null) waits.checkBuffers(s);
-                break :blk channel.trimInbound(host.allocator);
-            } else false;
-            if ((spare or trimmed) and limits.refusing(host) == null) return relief(host);
-        } else if (tail.buf.len != 0 or s.sealed != null) waits.checkBuffers(s);
-        // An unmarked session can contribute output to a new sample,
-        // but cannot affect expiry. Never dirty its shell at expiry.
+        if (trimBuffers(s, reclaim) and limits.refusing(host) == null) return relief(host);
+        // An idle session can still contribute output to a new sample.
         if (s.room.wait.isIdle()) {
             if (starting and sample) waits.sampleOutput(s);
             continue;
@@ -203,10 +190,12 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
         clearObservations(host);
         return -1;
     }
-    // Only newer refusals remain. Measure them from this boundary.
+    // Only newer refusals remain. A fresh output sample must include
+    // quiet sessions. Otherwise the marks cover every wait to advance.
     if (!starting and !due) {
         sessions = host.sessions.valueIterator();
-        while (sessions.next()) |session| waits.measureWait(session.*, sample);
+        observed = sessions.marked(state.observed());
+        while (if (sample) sessions.next() else observed.next()) |session| waits.measureWait(session.*, sample);
     }
     if (due) {
         if (write_due) {
@@ -219,6 +208,22 @@ fn endWaitMs(host: *Host, now_ms: i64) i64 {
     state.wait = .{ .measuring = now_ms };
     if (state.recovery == .returning) state.recovery.returning = host.memory.?.inUse();
     return host.opts.memory_patience_ms;
+}
+
+/// A callback can still be using a drained tail for the rest of its read.
+/// A write failure can also end a plaintext borrow without another read.
+inline fn trimBuffers(session: *host_mod.HostSession, reclaim: bool) bool {
+    const tail = &session.feed_tail;
+    if (!reclaim) {
+        if (tail.buf.len != 0 or session.sealed != null) waits.checkBuffers(session);
+        return false;
+    }
+    const allocator = session.host.allocator;
+    const spare = tail.buf.len != 0 and !tail.isActive();
+    if (spare) tail.deinit(allocator);
+    const channel = session.sealed orelse return spare;
+    if (channel.pendingPlaintext() != null) waits.checkBuffers(session);
+    return channel.trimInbound(allocator) or spare;
 }
 
 // The clock and the drain observe the same return of room. Every mark

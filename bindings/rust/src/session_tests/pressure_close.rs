@@ -170,6 +170,48 @@ async fn ordinary_close_does_not_add_a_write_shutdown_or_read_wait() {
 		.await;
 }
 
+async fn expect_pending(mut task: Pin<&mut impl Future>) {
+	std::future::poll_fn(|cx| {
+		assert!(task.as_mut().poll(cx).is_pending());
+		Poll::Ready(())
+	})
+	.await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_flushed_abort_reclaims_a_parked_reader_without_peer_traffic() {
+	LocalSet::new()
+		.run_until(async {
+			let (stream, mut peer) = tokio::io::duplex(64 * 1024);
+			let channel = crate::Channel::stream(stream).for_transport(crate::TRANSPORT_TCP);
+			let (host, session) = super::close_deadline::dialed_over(channel);
+			let shared = &session.shared;
+			let wire = shared.pump().unwrap();
+			let mut reader = std::pin::pin!(crate::pump::serve_loop(Rc::clone(shared)));
+			let mut retired = std::pin::pin!(session.closed());
+			expect_pending(reader.as_mut()).await;
+			expect_pending(retired.as_mut()).await;
+			assert!(wire.reader.borrow().is_none());
+
+			// Enter the same handoff as the writer after its final flush.
+			// The peer stays silent until the serving task gives up the reader.
+			shared.record_close_result(sys::OK);
+			let mut closing = std::pin::pin!(crate::pump::pressure_close::finish(shared, wire));
+			expect_pending(closing.as_mut()).await;
+			tokio::time::timeout(Duration::ZERO, reader)
+				.await
+				.expect("the reader still needs a packet after the final flush")
+				.unwrap();
+			expect_pending(retired.as_mut()).await;
+			peer.shutdown().await.unwrap();
+			closing.await.unwrap();
+			shared.close_transport();
+			retired.await.unwrap();
+			host.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn cancelling_read_retirement_closes_the_transport() {
 	LocalSet::new()
@@ -177,15 +219,12 @@ async fn cancelling_read_retirement_closes_the_transport() {
 			let (stream, mut peer) = tokio::io::duplex(64);
 			let channel = crate::Channel::stream(stream).for_transport(crate::TRANSPORT_TCP);
 			let (host, session) = super::close_deadline::dialed_over(channel);
-			let shared = Rc::clone(host.shared().sessions.borrow().values().next().unwrap());
+			let shared = &session.shared;
 			let wire = shared.pump().unwrap();
-			let mut closing = Box::pin(crate::pump::pressure_close::finish(&shared, wire));
-			std::future::poll_fn(|cx| {
-				assert!(closing.as_mut().poll(cx).is_pending());
-				Poll::Ready(())
-			})
-			.await;
-			drop(closing);
+			{
+				let closing = std::pin::pin!(crate::pump::pressure_close::finish(shared, wire));
+				expect_pending(closing).await;
+			}
 			assert!(
 				wire.retiring.get(),
 				"a cancelled drain left its half-closed transport live"

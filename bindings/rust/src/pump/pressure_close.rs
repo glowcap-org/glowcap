@@ -1,39 +1,9 @@
 //! TCP write-half shutdown after a flushed pressure abort. The serve task
 //! returns its existing read half before this owner discards through EOF.
 use crate::Result;
-use crate::channel::Reader;
 use crate::session_shared::{ChannelWire, SessionShared, io_err};
 use crate::sys::host as ffi;
-use std::{io, rc::Rc};
-
-/// Return the one read half on exit or cancellation. In particular a CLOSE
-/// lets the writer claim it after the serve task stops polling it.
-pub(super) struct ReaderLease<'a> {
-	reader: Option<Reader>,
-	channel: &'a ChannelWire,
-}
-impl<'a> ReaderLease<'a> {
-	pub(super) fn new(reader: Reader, channel: &'a ChannelWire) -> Self {
-		Self {
-			reader: Some(reader),
-			channel,
-		}
-	}
-	pub(super) async fn read(&mut self) -> io::Result<Option<&[u8]>> {
-		match self.reader.as_mut() {
-			Some(reader) => reader.read().await,
-			None => Err(io::Error::other("the channel's read lease has ended")),
-		}
-	}
-}
-impl Drop for ReaderLease<'_> {
-	fn drop(&mut self) {
-		if !self.channel.retiring.get() {
-			*self.channel.reader.borrow_mut() = self.reader.take();
-			self.channel.outbound.progress.notify_waiters();
-		}
-	}
-}
+use std::rc::Rc;
 
 /// Called only after a successful closing flush, while the session handle
 /// remains live. Other transport and close paths have no additional await.
@@ -48,23 +18,22 @@ pub(super) fn wanted(shared: &SessionShared, channel: &ChannelWire) -> bool {
 
 /// Retirement owns no separate task or deadline. Cancellation after shutdown
 /// closes the transport too, so no half-closed channel is left unattended.
-struct Retire {
-	shared: Rc<SessionShared>,
-	armed: bool,
-}
-impl Drop for Retire {
+struct RetireOnDrop<'a>(Option<&'a Rc<SessionShared>>);
+
+impl Drop for RetireOnDrop<'_> {
 	fn drop(&mut self) {
-		if self.armed {
-			self.shared.close_transport();
+		if let Some(shared) = self.0 {
+			shared.close_transport();
 		}
 	}
 }
 
 pub(crate) async fn finish(shared: &Rc<SessionShared>, channel: &ChannelWire) -> Result<()> {
-	let mut retire = Retire {
-		shared: Rc::clone(shared),
-		armed: true,
-	};
+	// Only now can a parked read stop reporting failures against the last
+	// write. Return its lease even if the peer sends nothing. This wake
+	// precedes our own registration for transport retirement below.
+	shared.closed.notify_waiters();
+	let mut retire = RetireOnDrop(Some(shared));
 	let drain = async {
 		{
 			let mut writer = channel.writer.lock().await;
@@ -108,6 +77,6 @@ pub(crate) async fn finish(shared: &Rc<SessionShared>, channel: &ChannelWire) ->
 	};
 	// The writer records a returned failure before releasing the session.
 	// A dropped future instead keeps the guard armed and retires immediately.
-	retire.armed = false;
+	retire.0 = None;
 	outcome
 }

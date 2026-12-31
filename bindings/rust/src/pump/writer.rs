@@ -153,7 +153,7 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 pub(crate) async fn write_remaining(shared: &Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
 	let outbound = &channel.outbound;
-	let closed = || shared.released.get() || channel.retiring.get() || shared.close_delivered();
+	let closed = || channel.input_ended(shared);
 	let rounds = async {
 		loop {
 			super::drained(shared).await;

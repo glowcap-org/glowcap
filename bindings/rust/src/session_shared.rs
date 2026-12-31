@@ -115,6 +115,14 @@ pub(crate) struct ChannelWire {
 	pub(crate) outbound: crate::pump::writer::Outbound,
 }
 
+impl ChannelWire {
+	/// After CLOSE the writer may still be draining the wire. A reader
+	/// waiting on physical retirement would keep that writer waiting.
+	pub(crate) fn input_ended(&self, session: &SessionShared) -> bool {
+		session.released.get() || self.retiring.get() || session.close_delivered()
+	}
+}
+
 /// The per-session state the handle, the serve task, and the host's action
 /// drain share. Fields the [`crate::pump`] path reads are `pub(crate)`.
 pub(crate) struct SessionShared {
@@ -150,7 +158,8 @@ pub(crate) struct SessionShared {
 	/// The Host adopted this dial independently of application handles. An
 	/// implicit final-handle drop must not condemn it. Explicit close still can.
 	pub(crate) host_retained: Cell<bool>,
-	// Wakes the serve task off its parked read when the connection closes.
+	// Stops a parked read after the final pressure flush or on retirement.
+	// Waiters for physical release must check `released` after each wake.
 	pub(crate) closed: Notify,
 	// The auto-started serve task's handle; `Session::serve` takes it.
 	serving: Cell<Option<tokio::task::JoinHandle<Result<()>>>>,
@@ -445,7 +454,7 @@ impl SessionShared {
 	/// that delivers its CLOSE no longer than a transport may take to close.
 	pub(crate) fn bound_undelivered_close(self: &Rc<Self>) {
 		let Some(channel) = self.channel() else { return };
-		if self.released.get() || channel.retiring.get() || self.close_delivered() {
+		if channel.input_ended(self) {
 			return;
 		}
 		// The read fails only for a handle this thread does not own, and such a

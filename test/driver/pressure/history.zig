@@ -19,6 +19,19 @@ fn bit(i: usize) Mask {
     return @as(Mask, 1) << @intCast(i);
 }
 
+// The marked walk must return exactly the waiting sessions in table
+// order. This history has neither queued output nor receive buffers.
+fn checkWalk(host: *const Host, slots: Slots, waiting: Mask) !void {
+    var table = host.sessions.valueIterator();
+    var marked = table.marked(host.memory_state.observed());
+    for (slots, 0..) |slot, i| {
+        if (waiting & bit(i) == 0) continue;
+        try equal(slot.?, (marked.next() orelse return error.MissingWaiter).*);
+    }
+    try expect(marked.next() == null);
+    try equal(@popCount(waiting), host.memory_state.observed().count());
+}
+
 fn drain(host: *Host) !void {
     for (0..32) |_| if (try host.nextAction() == null) return;
     return error.PressureDrainDidNotFinish;
@@ -152,6 +165,7 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
             if (bit(i) & (reads | late) != 0) s.bufferRefused(.read_buffer);
             if (bit(i) & writes != 0) s.bufferRefused(.write_buffer);
         };
+        try checkWalk(&host, slots, waiting | late);
         now += patience;
         try equal(1, host.progressMemory(now - 1));
         try equal(0, host.progressMemory(now));
@@ -167,13 +181,8 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
             for (slots, 0..) |slot, i| if (slot) |s| {
                 if (bit(i) & reads & made != 0) s.bufferMade(.read_buffer);
                 if (bit(i) & writes & sent != 0) s.bufferMade(.write_buffer);
-                // No session in this history queues application output.
-                // After delivery only unfinished causes need observation.
-                if (live & bit(i) != 0) {
-                    const index = glowcap.foundation.handle_table.index(s.peer_handle);
-                    try equal((due | late) & bit(i) != 0, host.memory_state.observed().isSet(index));
-                }
             };
+            try checkWalk(&host, slots, due | late);
             try drain(&host);
             try equal(ended, host.memoryStanding().counts.sessions_ended);
             now += retry;
@@ -199,6 +208,7 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
         _ = host.progressMemory(now);
         try drain(&host);
         try equal(0, host.memoryStanding().sessions_held);
+        try checkWalk(&host, slots, 0);
         // Reopening after relief and releasing an unrelated session must
         // leave the original outstanding close alone.
         if (row[3] & 1 != 0) {

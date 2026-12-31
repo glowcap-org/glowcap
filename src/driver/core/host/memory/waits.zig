@@ -15,6 +15,11 @@ pub const Room = packed struct(u8) {
     output: bool = false,
     wait: Wait = .idle,
 
+    /// Changing the wait alone leaves both outstanding retries in place.
+    fn after(self: Room, comptime event: Wait.Event) Room {
+        return .{ .input = self.input, .output = self.output, .wait = self.wait.after(event) };
+    }
+
     pub fn held(self: Room) bool {
         return self.input or self.output;
     }
@@ -238,7 +243,7 @@ pub fn holdForRoom(session: *HostSession) void {
 }
 
 pub fn stopWait(session: *HostSession) void {
-    finishSample(session, .{ .input = session.room.input, .output = session.room.output, .wait = session.room.wait.after(.stopped) });
+    finishSample(session, session.room.after(.stopped));
 }
 
 /// Finish the expired causes and keep any that began during this
@@ -251,9 +256,9 @@ pub fn restart(session: *HostSession) bool {
     }
     // Restart only clears expired marks. A change means at least one
     // expired, even if a later refusal is still waiting.
-    const remaining = wait.after(.restarted);
-    finishSample(session, .{ .input = session.room.input, .output = session.room.output, .wait = remaining });
-    return wait != remaining;
+    const remaining = session.room.after(.restarted);
+    finishSample(session, remaining);
+    return wait != remaining.wait;
 }
 
 fn finishSample(session: *HostSession, remaining: Room) void {

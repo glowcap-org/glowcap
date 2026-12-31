@@ -98,7 +98,7 @@ const Rig = struct {
     }
 };
 
-test "memory pressure gives back only a drained stream buffer before starting a wait" {
+test "memory pressure revisits a drained stream buffer after its last wait clears" {
     var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
     {
         var rig: Rig = undefined;

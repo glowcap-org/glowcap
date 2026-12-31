@@ -12,15 +12,49 @@
 //! core bounds each session's outbound queue and refuses input past its
 //! high-water mark, so the reader needs no second bound of its own.
 
-use std::rc::Rc;
+use std::{io, rc::Rc};
 
+use crate::channel::Reader;
 use crate::host::check_host;
-use crate::session_shared::{SessionShared, io_err};
+use crate::session_shared::{ChannelWire, SessionShared, io_err};
 use crate::sys::host as ffi;
 use crate::{AbortDomain, AbortInfo, Error, Result, sys};
 
 pub(crate) mod pressure_close;
 pub(crate) mod writer;
+
+/// Return the one read half on exit or cancellation. In particular a CLOSE
+/// lets the writer claim it after the serve task stops polling it.
+struct ReaderLease<'a> {
+	reader: Option<Reader>,
+	channel: &'a ChannelWire,
+}
+impl<'a> ReaderLease<'a> {
+	fn take(channel: &'a ChannelWire) -> Result<Self> {
+		let reader = channel.reader.borrow_mut().take().ok_or_else(|| {
+			Error::with_detail(sys::ERR_INTERNAL, "the connection's read half is already taken".into())
+		})?;
+		Ok(Self {
+			reader: Some(reader),
+			channel,
+		})
+	}
+
+	async fn read(&mut self) -> io::Result<Option<&[u8]>> {
+		match self.reader.as_mut() {
+			Some(reader) => reader.read().await,
+			None => Err(io::Error::other("the channel's read lease has ended")),
+		}
+	}
+}
+impl Drop for ReaderLease<'_> {
+	fn drop(&mut self) {
+		if !self.channel.retiring.get() {
+			*self.channel.reader.borrow_mut() = self.reader.take();
+			self.channel.outbound.progress.notify_waiters();
+		}
+	}
+}
 
 /// Drive a freshly opened connection's keyed handshake to an open session.
 /// The signed `op:start-session` was encoded by the open. Its FLUSH is on the
@@ -35,34 +69,30 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: boo
 	shared.host.drive().await;
 	handshake_live(shared, retained_dial)?;
 	let channel = shared.pump()?;
-	let Some(reader) = channel.reader.borrow_mut().take() else {
+	let mut reader = ReaderLease::take(channel)?;
+	while !shared.handshake_open() {
+		handshake_live(shared, retained_dial)?;
+		let read = tokio::select! {
+			biased;
+			() = shared.closed.notified() => return handshake_live(shared, retained_dial),
+			read = reader.read() => read,
+		};
+		let (end, error) = match read {
+			Ok(Some(chunk)) => {
+				feed(shared, chunk).await?;
+				continue;
+			}
+			Ok(None) => (sys::TRANSPORT_ENDED, None),
+			Err(error) => (sys::TRANSPORT_READ_FAILED, Some(io_err(error))),
+		};
+		shared.report_transport_closed(end, error)?;
+		shared.terminal_result()?;
 		return Err(Error::with_detail(
-			sys::ERR_INTERNAL,
-			"the connection's read half is already taken".to_string(),
+			sys::ERR_CLOSED,
+			"connection closed during the OCapN handshake".to_string(),
 		));
-	};
-	let mut reader = pressure_close::ReaderLease::new(reader, channel);
-	async {
-		while !shared.handshake_open() {
-			handshake_live(shared, retained_dial)?;
-			let (end, error) = match reader.read().await {
-				Ok(Some(chunk)) => {
-					feed(shared, chunk).await?;
-					continue;
-				}
-				Ok(None) => (sys::TRANSPORT_ENDED, None),
-				Err(error) => (sys::TRANSPORT_READ_FAILED, Some(io_err(error))),
-			};
-			shared.report_transport_closed(end, error)?;
-			shared.terminal_result()?;
-			return Err(Error::with_detail(
-				sys::ERR_CLOSED,
-				"connection closed during the OCapN handshake".to_string(),
-			));
-		}
-		handshake_live(shared, retained_dial)
 	}
-	.await
+	handshake_live(shared, retained_dial)
 }
 
 #[cfg(any(test, feature = "async"))]
@@ -71,7 +101,7 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 	// keeps other sessions progressing. Observe that outcome before claiming a
 	// read half that retirement may already have released.
 	shared.terminal_result()?;
-	let closed = shared.released.get() || shared.pump()?.retiring.get() || shared.close_delivered();
+	let closed = shared.pump()?.input_ended(shared);
 	let closing = if !closed && retained_dial && shared.host.closing() {
 		// FINISH seals new work but preserves the ticket that owns this
 		// handshake. The core session state changes when cancellation wins.
@@ -96,26 +126,19 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 /// error ends the loop at once. The teardown below breaks the vows.
 pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
-	let Some(reader) = channel.reader.borrow_mut().take() else {
-		return Err(Error::with_detail(
-			sys::ERR_INTERNAL,
-			"the connection's read half is already taken".to_string(),
-		));
-	};
-	let mut reader = pressure_close::ReaderLease::new(reader, channel);
+	let mut reader = ReaderLease::take(channel)?;
 	let outcome: Result<()> = async {
 		resume_feed(&shared).await?;
 		loop {
-			if shared.released.get() || channel.retiring.get() || shared.close_delivered() {
+			if channel.input_ended(&shared) {
 				return Ok(());
 			}
 			tokio::select! {
 				biased;
-				_ = shared.closed.notified() => return Ok(()),
+				() = shared.closed.notified() => return Ok(()),
 				read = reader.read() => {
 					match read {
 						Ok(None) => return writer::write_remaining(&shared).await, // clean EOF
-						Ok(Some(_)) if shared.close_delivered() => return Ok(()),
 						Ok(Some(chunk)) => feed(&shared, chunk).await?,
 						// The Host judges what the failed read cost. When
 						// that is nothing, the writer finishes the pass it
@@ -138,13 +161,9 @@ pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 		}
 	}
 	.await;
-	// A feed refusal already wrote the typed op:abort for the partner. Preserve
-	// that primary error while teardown carries the local consequence.
-	// The wire is gone: the close reports it to the core, which retires the
-	// session and settles pending work, and then releases the connection.
-	// Idempotent with an application `close()`. A delivered CLOSE already
-	// retired the session, and its writer owns the transport close.
-	if !shared.released.get() && !channel.retiring.get() && !shared.close_delivered() {
+	// After CLOSE the writer owns retirement. Otherwise report the wire
+	// loss here so the core can settle the remaining calls.
+	if !channel.input_ended(&shared) {
 		match outcome {
 			// A refused feed recorded its own failure. Any other error is a write
 			// that could not finish.
@@ -212,13 +231,12 @@ async fn resume_feed(shared: &Rc<SessionShared>) -> Result<()> {
 	.await
 }
 
-/// Make one call that gives the core input, again while the core asks for it
-/// again, and then drain what it queued. A session the core has ended refuses
-/// the call, so nothing is asked before it.
+/// Retry the same input while the core refuses it. Once CLOSE arrives the
+/// writer owns retirement and can be waiting for this reader to return.
 async fn give_input(shared: &Rc<SessionShared>, call: impl Fn(*mut ffi::GlowcapHostSession) -> i32) -> Result<()> {
 	let channel = shared.pump()?;
 	loop {
-		if shared.released.get() || channel.retiring.get() || shared.close_delivered() {
+		if channel.input_ended(shared) {
 			return Ok(());
 		}
 		let rc = call(shared.ptr.get());

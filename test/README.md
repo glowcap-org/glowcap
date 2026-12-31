@@ -161,6 +161,11 @@ retry, another drain cannot spend that delay. The
 [writer](../bindings/proofs/memory_wait/WRITER.bend) must register before
 it reads the clock because that very call can deliver the FLUSH it needs.
 
+The [Rust transport tests](../bindings/rust/src/session_tests/pressure_close.rs)
+exercise the handoff after a pressure abort. Once the last write has
+flushed, the writer must be able to reclaim a parked reader even if the
+peer stays silent. A peer that keeps sending cannot extend the deadline.
+
 ### Binding secondary failures
 
 Cleanup preserves the primary error and retains the earliest eligible
@@ -499,7 +504,14 @@ Sessions that wait for memory are offered room in one pass that starts at
 the turn. Bend proves that the pass offers every session once, and that the
 session offered first is the last one the next pass offers. Zig reads the
 order of four sessions from the Host's flush actions.
-[Memory turn laws](driver/memory_turn_laws/LAWS.bend)
+
+At expiry the Host can skip sessions with no work left. The
+[memory turn laws](driver/memory_turn_laws/LAWS.bend) compare that walk
+with a full pass. Both must visit the same sessions in the same order for
+each job, checking waits, tracking queued output and reclaiming buffers.
+A session can need all three. Zig checks the actual iterator against the
+history of refusals and retries. Choosing a session to close still takes
+every live session into account.
 
 A session waits for memory when the Host's limit refuses its input, the
 buffer its transport reads into, or the buffer for its next sealed frame.
