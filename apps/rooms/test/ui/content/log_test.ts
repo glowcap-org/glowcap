@@ -204,3 +204,11 @@ Deno.test("equal text cannot hide a named line while another send waits for its 
 	// Independent messages keep their identities even when the words agree.
 	assertEquals(drawnIds([sending, echo, { ...echo, id: 3, lineId: 8 }]), [1, 2, 3]);
 });
+
+Deno.test("the unread rule moves to the next line drawn when its own is hidden", () => {
+	const line = (id: number, from: string): Item => ({ kind: "chat", id, from, text: "hi", mine: false, at: 0 });
+	const history = [line(1, "ada"), line(2, "bob"), line(3, "ada")];
+	const kinds = (ignored: ReadonlySet<string>) => blocksOf(history, 2, ignored).map((block) => block.kind);
+	assertEquals(kinds(none), ["day", "group", "unread", "group", "group"]);
+	assertEquals(kinds(new Set(["bob"])), ["day", "group", "unread", "group"]);
+});
