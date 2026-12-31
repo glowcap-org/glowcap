@@ -153,6 +153,7 @@ test "loam collection capacity failure aborts the whole tracing batch" {
     const id = try store.allocateId();
     var r = f.record(id, "root");
     r.rooted = true;
+    r.edges = &.{.{ .target = id }};
     try store.putCopying(r, null);
     try f.commit(store, &fixture.backend);
     const before = store.metadata;
@@ -177,6 +178,7 @@ test "a store that writes have filled still deletes and collects" {
     const root = try store.allocateId();
     var r = f.record(root, "root");
     r.rooted = true;
+    r.edges = &.{.{ .target = root }};
     try store.putCopying(r, null);
     try f.commit(store, backend);
     const empty = backend.storedBytes();
@@ -225,6 +227,47 @@ test "a store that writes have filled still deletes and collects" {
     try store.begin();
     try store.putCopying(f.record(try store.allocateId(), &payload), null);
     try f.commit(store, backend);
+}
+
+test "loam collection at the soft limit preserves packed roots and reclaims an orphan" {
+    var roots: [32]core.ObjectId = undefined;
+    var limits = f.limits;
+    limits.max_changes = roots.len + 1;
+    var fixture = try f.Fixture.initWith(std.testing.allocator, limits);
+    defer fixture.deinit();
+    const store = &fixture.store;
+    const backend = &fixture.backend;
+
+    try store.begin();
+    const orphan = try store.allocateId();
+    for (&roots, 0..) |*root, index| {
+        root.* = try store.allocateId();
+        var record = f.record(root.*, "");
+        record.rooted = true;
+        if (index % 2 == 0) record.edges = &.{.{ .target = orphan, .strength = .weak }};
+        try store.putCopying(record, null);
+    }
+    try store.putCopying(f.record(orphan, ""), null);
+    try f.commit(store, backend);
+
+    // A capacity divisible by 16 puts the soft limit at twelve of those
+    // sixteenths. Keep the rows within eleven bytes of the soft limit.
+    const before = backend.storedBytes();
+    const sixteenth = try std.math.divCeil(usize, before, 12);
+    try backend.resize(16 * sixteenth);
+    for (0..1024) |_| {
+        try step(store, backend, 1);
+        if (store.metadata.collection.phase == .idle) break;
+    } else return error.CollectionDidNotFinish;
+
+    try std.testing.expectEqual(@as(u64, 1), store.metadata.collection.reclaimed_objects);
+    try std.testing.expect(backend.storedBytes() < before);
+    try std.testing.expectError(error.Gone, f.load(store, backend, orphan));
+    for (roots) |root| {
+        const lease = try f.load(store, backend, root);
+        defer store.release(lease) catch unreachable;
+        try std.testing.expect((try store.view(lease)).rooted);
+    }
 }
 
 test "loam collection cannot use an incomplete root snapshot when root capacity is exhausted" {
