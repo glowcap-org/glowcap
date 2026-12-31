@@ -270,3 +270,47 @@ test "loam worker lands a carried name outside the storage contract as a storage
     try driveUntilQuiet(&fixture, &worker);
     try std.testing.expect(capture.broken);
 }
+
+test "loam worker keeps matching tickets separate and recovery exclusive" {
+    var a: f.Fixture = undefined;
+    try a.init(.{});
+    defer a.deinit();
+    var b: f.Fixture = undefined;
+    try b.init(.{});
+    defer b.deinit();
+    var slots: [2]Worker.Slot = undefined;
+    var worker: Worker = .init(&slots, 2);
+    var first: f.Capture = .{};
+    var second: f.Capture = .{};
+    try queueAdd(&a, &first);
+    try queueAdd(&b, &second);
+    const left = (try worker.next(a.attached, .when_uncertain)).?;
+    const right = (try worker.next(b.attached, .when_uncertain)).?;
+    try std.testing.expectEqualDeep(left.request.write.ticket, right.request.write.ticket);
+    try Worker.run(left, UnknownCommit{ .inner = &a.data.backend });
+    try Worker.run(right, &b.data.backend);
+    try std.testing.expectError(error.StaleCompletion, worker.complete(left, b.attached));
+    try worker.complete(right, b.attached);
+    try worker.complete(left, a.attached);
+    try worker.release(right);
+    try worker.release(left);
+    try driveUntilQuiet(&b, &worker);
+    try std.testing.expectEqual(@as(?i64, 4), second.value);
+
+    // Only the first write needs recovery. The other attachment has
+    // ordinary work ready both before and after the result lands.
+    var third: f.Capture = .{};
+    try queueAdd(&b, &third);
+    const recovery = (try worker.next(a.attached, .when_uncertain)).?;
+    try std.testing.expect(recovery.request == .recover);
+    try std.testing.expectError(error.Busy, worker.next(b.attached, .when_uncertain));
+    try Worker.run(recovery, &a.data.backend);
+    try std.testing.expectError(error.StaleCompletion, worker.complete(recovery, b.attached));
+    try worker.complete(recovery, a.attached);
+    try std.testing.expectError(error.Busy, worker.next(b.attached, .when_uncertain));
+    try worker.release(recovery);
+    try driveUntilQuiet(&a, &worker);
+    try driveUntilQuiet(&b, &worker);
+    try std.testing.expectEqual(@as(?i64, 4), first.value);
+    try std.testing.expectEqual(@as(?i64, 8), third.value);
+}

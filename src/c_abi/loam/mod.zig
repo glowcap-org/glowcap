@@ -138,6 +138,20 @@ pub const embedding = struct {
     pub const Attachment = attached.Attachment;
     pub const Work = works.Work;
     pub const Worker = works.Worker;
+
+    /// Engine archives run the same work slot the Loam archive completes.
+    /// Include their shared declarations without exposing them in bindings.
+    pub fn archiveFingerprint(comptime name: []const u8, comptime Archive: type) u64 {
+        const work_layouts = [_]shared.archive_contract.Layout{
+            shared.archive_contract.cOnlyLayout("Work", Work),
+            shared.archive_contract.cOnlyLayout("Worker", Worker),
+            shared.archive_contract.cOnlyLayout("Slot", Worker.Slot),
+        };
+        return shared.archive_contract.fingerprint(name, Archive, .{
+            &shared.contract_layouts, &Archive.contract_layouts, &work_layouts,
+        });
+    }
+
     pub const store = owners.store;
     pub const attachment = attached.attachment;
     pub const work = works.from;
@@ -363,7 +377,7 @@ pub const contract_layouts = [_]shared.archive_contract.Layout{
     shared.archive_contract.layout("GLOWCAPLOAMPAGEREPLACEMENT", GlowcapLoamPageReplacement),
     shared.archive_contract.layout("GLOWCAPLOAMRESOURCE", GlowcapLoamResource),
 };
-pub const GLOWCAP_LOAM_ARCHIVE_FINGERPRINT = shared.archive_contract.fingerprint("glowcap_loam", @This(), .{ &shared.contract_layouts, &contract_layouts });
+pub const GLOWCAP_LOAM_ARCHIVE_FINGERPRINT = embedding.archiveFingerprint("glowcap_loam", @This());
 pub fn glowcap_loam_archive_fingerprint() callconv(.c) u64 {
     return GLOWCAP_LOAM_ARCHIVE_FINGERPRINT;
 }

@@ -95,6 +95,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Rebuild Loam and its storage engine archives together. Their fingerprints now include the worker slot they share. Zig callers that inspect a slot can use `slot.active()` in place of `slot.active`.
 - Zig embedders can register a pinned Peer with only one Node at a time. A second registration returns `error.PeerAlreadyRegistered`. Use `Node.removePeer` in place of `Peer.detachNodeServices` to release a registration. For a Host session, use `Host.releaseSession`. Request a visit through `Peer.requestVisit` in place of `NodeServices.queueVisit`.
 - Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.
 - In Zig, use `session.transportName()` in place of `session.transport` to read the netlayer that opened a `HostSession`. The name and dial target share one allocation.
@@ -255,6 +256,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Loam worker rejects a result sent to the wrong attachment even if the two stores issued identical tickets. A second attachment can no longer start work during recovery.
 - A failed poll leaves queued completions available for the next call. Cancelling a dial reports a failed close once. Relay and onion connections no longer retry a close that completed with an error, since the operating system can already have reused the descriptor.
 - An onion listener can reopen as soon as its close completes, even if setup was still writing. The control reply limit now counts the same bytes whether a line arrives whole or split across reads.
 - A wire that loses a write releases the unsent frame while it waits for the partner’s last message. Closing the wire releases buffered input even if you keep the session handle. The close still reports any output the partner was owed.

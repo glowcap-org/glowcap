@@ -91,13 +91,19 @@ pub const Worker = struct {
     /// One submitted request and its result. A slot borrows the request's
     /// buffers from the Store until `Worker.release` frees it.
     pub const Slot = struct {
-        active: bool = false,
+        /// Zero marks a free slot. Only the owner compares this identity.
+        /// The executor never needs a pointer back to the attachment.
+        origin: usize = 0,
         request: Request = undefined,
         /// Written only by `settle`. `Worker.run` and the C ABI read whether a
         /// result exists, and only `Carried.land` turns its failure back into
         /// an error.
         result: ?Carried = null,
         completed: bool = false,
+
+        pub fn active(self: *const Slot) bool {
+            return self.origin != 0;
+        }
 
         /// Record the result of this slot's request. Every writer goes
         /// through here, so the slot never holds a Zig error value.
@@ -116,6 +122,7 @@ pub const Worker = struct {
     readers: usize,
     active: usize = 0,
     reading: usize = 0,
+    recovering: bool = false,
 
     /// `readers` must be at least one, so reads and recovery can run.
     pub fn init(slots: []Slot, readers: usize) Worker {
@@ -136,9 +143,9 @@ pub const Worker = struct {
     pub fn next(self: *Worker, attachment: *Attachment, recover: Recovery) !?*Slot {
         try attachment.topLevel();
         const recovery = recover == .forced or attachment.awaitsRecovery();
-        if (recovery and self.active != 0) return error.Busy;
+        if (self.recovering or (recovery and self.active != 0)) return error.Busy;
         const slot = for (self.slots) |*slot| {
-            if (!slot.active) break slot;
+            if (!slot.active()) break slot;
         } else return error.Busy;
         const request: Request = if (recovery)
             .{ .recover = try attachment.recoveryBatch() }
@@ -149,7 +156,8 @@ pub const Worker = struct {
             .write => |value| .{ .write = value },
             .lookup => |value| .{ .lookup = value },
         } else return null;
-        slot.* = .{ .active = true, .request = request };
+        slot.* = .{ .origin = @intFromPtr(attachment), .request = request };
+        self.recovering = recovery;
         self.active += 1;
         if (request != .write) self.reading += 1;
         return slot;
@@ -161,7 +169,7 @@ pub const Worker = struct {
     /// for `complete` to return.
     pub fn run(slot: *Slot, backend: anytype) !void {
         comptime core.backend.checkBackend(@TypeOf(backend));
-        if (!slot.active or slot.completed or slot.result != null) return error.StaleCompletion;
+        if (!slot.active() or slot.completed or slot.result != null) return error.StaleCompletion;
         slot.settle(switch (slot.request) {
             .read => |request| .{ .read = backend.read(request) },
             .write => |batch| .{ .write = backend.commit(batch) },
@@ -171,10 +179,11 @@ pub const Worker = struct {
     }
 
     /// Install a run slot's result through `completeRead`, `completeWrite`,
-    /// `completeLookup`, or `resolve`. The slot is consumed even when the
-    /// attachment refuses the result, so a second completion is stale.
+    /// `completeLookup`, or `resolve`. Tickets can coincide across stores.
+    /// Only the submitting attachment can consume this slot, even when
+    /// installing its result fails.
     pub fn complete(self: *Worker, slot: *Slot, attachment: *Attachment) !void {
-        if (!self.holds(slot) or !slot.active or slot.completed) return error.StaleCompletion;
+        if (!self.holds(slot) or slot.origin != @intFromPtr(attachment) or slot.completed) return error.StaleCompletion;
         try attachment.topLevel();
         const result = (slot.result orelse return error.WorkerNotRetired).land();
         slot.completed = true;
@@ -190,9 +199,10 @@ pub const Worker = struct {
     /// Free a completed slot and its borrow of the request. A slot that has not
     /// completed is `error.Busy`.
     pub fn release(self: *Worker, slot: *Slot) !void {
-        if (!self.holds(slot) or !slot.active) return error.StaleCompletion;
+        if (!self.holds(slot) or !slot.active()) return error.StaleCompletion;
         if (!slot.completed) return error.Busy;
         self.active -= 1;
+        self.recovering = false;
         if (slot.request != .write) self.reading -= 1;
         slot.* = .{};
     }
