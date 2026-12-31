@@ -182,7 +182,9 @@ moderators.
   closing the page, holds it for
   <!-- value rust/application/src/server/rooms/vacancy.rs SEAT_HELD_MS milliseconds -->300 seconds<!-- /value -->.
   A shared session that stays connected keeps your seat while your browser is
-  closed. After the server restarts, everyone has that long to come back.
+  closed. After the server restarts, everyone has that long to come back. A
+  public room made private, or whose name is released, follows this rule from
+  then on.
 - An entry link grants no management.
 - If every copy of the manager is lost, the directory operator has to recover
   one. Passing the manager on gives the other holder management too, and you

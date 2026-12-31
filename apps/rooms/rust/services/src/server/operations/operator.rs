@@ -10,9 +10,9 @@ mod chosen;
 use super::super::{
 	authority::{
 		self,
-		forget::{ROOM_REMOVED, forgotten_key, retire_forgotten},
+		forget::{ROOM_REMOVED, retire_forgotten},
 	},
-	history, irc, rooms,
+	history, irc,
 	state::{Shared, State},
 };
 use glowcap::{Argument, Session, current_session};
@@ -30,6 +30,7 @@ use rooms_application::{
 				read_snapshot, rows, verbs,
 			},
 		},
+		rooms::RoomKey,
 	},
 };
 use rooms_glowcap::Value;
@@ -272,18 +273,10 @@ fn forget(state: &State, ask: ForgetAsk) -> Result<Argument, String> {
 
 fn prepare_forget(
 	ask: ForgetAsk,
-) -> impl FnOnce(
-	&State,
-) -> Result<
-	(
-		Option<rooms_application::server::links::Authority>,
-		rooms_application::server::rooms::RoomKey,
-	),
-	String,
-> {
+) -> impl FnOnce(&State) -> Result<(Option<rooms_application::server::links::Authority>, RoomKey), String> {
 	move |state| {
 		let name = &ask.name;
-		let key = forgotten_key(state, name)?;
+		let key = RoomKey::durable(name);
 		if let Some(version) = &ask.version
 			&& *version != faces::room_version(&state.rooms, &state.authority, name)
 		{
@@ -363,7 +356,7 @@ fn forgettable_room(state: &State, asked: &str) -> Result<String, String> {
 		if !admits_room(asked) {
 			return Err(refused);
 		}
-		let key = rooms::durable_key(asked);
+		let key = RoomKey::durable(asked);
 		let kept = match &state.idle_history {
 			Some(directory) => history::kept_file(directory, &key)?,
 			None => state.rooms.holds_history(&key),

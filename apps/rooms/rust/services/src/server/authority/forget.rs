@@ -4,7 +4,6 @@
 use super::super::{
 	history,
 	notice::Notice,
-	rooms,
 	state::{Shared, State},
 };
 use rooms_application::{room::authority::Kind, server::rooms::RoomKey};
@@ -14,21 +13,6 @@ pub(in crate::server) const ROOM_REMOVED: &str = "room-retired: An operator remo
 const ROOM_EXPIRED: &str = "room-retired: This private room was deleted because nobody was in it.";
 /// What the operator reads beside a deletion that failed.
 const EXPIRING: &str = "deleting an empty private room";
-
-/// The one room `name` files its records under. A public room can be named like
-/// a private room's key, and records under that text do not say which of the
-/// two they belong to, so forgetting either is refused.
-pub(in crate::server) fn forgotten_key(state: &State, name: &str) -> Result<RoomKey, String> {
-	let durable = rooms::durable_key(name);
-	let public = RoomKey::public(name);
-	if public == durable || state.rooms.face_by_key(&public).is_none() {
-		return Ok(durable);
-	}
-	if state.authority.owned_name(name).is_some() || state.rooms.face_by_key(&durable).is_some() {
-		return Err("Two rooms share this name, so forgetting one could erase the other.".into());
-	}
-	Ok(public)
-}
 
 /// Take down everything live and published of the room `name`, once its
 /// record is gone. Anyone in it hears `why`.

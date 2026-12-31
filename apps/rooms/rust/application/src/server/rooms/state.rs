@@ -1,7 +1,7 @@
 //! What one live room holds, and the keys the adapter's actors are named by.
 use super::MAX_ROOM_MEMBERS;
 use crate::{
-	directory::{OriginProof, PublicationKind, RoomInfo, registration::Id},
+	directory::{OriginProof, PublicationKind, RoomInfo, creation::RecoveryKey, registration::Id},
 	fields::{Nullable, SafeInteger, Text},
 	files::{FileMember, FileRoom},
 	room::{
@@ -33,6 +33,8 @@ pub enum RoomKey {
 	Managed(String),
 }
 
+const _: () = assert!(super::MAX_ROOM < RecoveryKey::LEN);
+
 impl RoomKey {
 	pub fn public(name: &str) -> Self {
 		let mut key = String::with_capacity(name.len() + 1);
@@ -42,6 +44,15 @@ impl RoomKey {
 	}
 	pub fn managed(id: &str) -> Self {
 		Self::Managed(id.into())
+	}
+	/// The key the room with the durable `name` lives under. A public name is
+	/// always shorter than a recovery key, so it never reads as one.
+	pub fn durable(name: &str) -> Self {
+		if RecoveryKey::accepts(name) {
+			Self::managed(name)
+		} else {
+			Self::public(name)
+		}
 	}
 	/// The key a history row names, read back: the text `as_str` gave when
 	/// the room was recorded, so the mark says which namespace it is.
@@ -140,8 +151,8 @@ pub(super) struct Room<C, R> {
 	/// The connection that opened the room. An empty room it opened goes
 	/// with it.
 	pub lifetime_owner: C,
-	/// When the last seat that ended without its member leaving runs out.
-	pub seats_until: u64,
+	/// The seats that ended without their members leaving.
+	pub held: super::vacancy::HeldSeats<C>,
 	/// Room-local numbers in the range reserved for this server run.
 	pub line_numbers: core::ops::Range<u64>,
 	pub retain_numbering: bool,

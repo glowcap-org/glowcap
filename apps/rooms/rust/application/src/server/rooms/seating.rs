@@ -237,11 +237,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some((key, _)) = already {
 			effects.extend(self.leave_member(&entrance.room, key, None, Departure::Continued));
 		}
-		let seats_until = self.occupy(&entrance.room);
+		self.occupy(&entrance.room);
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
-		room.seats_until = room.seats_until.max(seats_until);
+		// A connection that stepped out to come back under another name is not
+		// also away under the old one.
+		let renamed = room
+			.held
+			.take_back(connection, nick)
+			.and_then(|old| room.forget_offline(&old));
 		room.members.push(Member {
 			key,
 			author,
@@ -267,6 +272,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			effects.tell(connection, inbox.clone(), Notice::Watching(watching));
 		} else {
 			self.broadcast(&entrance.room, &mut effects, Notice::Watching(watching), None);
+		}
+		if let Some(old) = renamed {
+			self.broadcast(&entrance.room, &mut effects, Notice::Forgotten(old), None);
 		}
 		if let Some(nick) = nick {
 			self.returning_name(&entrance.room, nick, &mut effects);

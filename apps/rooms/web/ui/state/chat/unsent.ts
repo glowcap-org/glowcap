@@ -27,7 +27,7 @@ export function leavingDrops(state: Unsent & Pick<State, "waitingSends">, key: s
 
 /** Whether leaving the conversation `key` ends it for good. A private room is
  * deleted once nobody is in it, `soon` when somebody who lost their connection
- * can still come back to it, and `now` when nobody can. */
+ * may still come back to it, and `now` when nobody can. */
 export function leavingDeletes(state: Pick<State, "convs" | "members">, key: string): "now" | "soon" | null {
 	const conv = state.convs.get(key);
 	if (conv?.type !== "room" || !conv.held || conv.membership.state !== "joined") return null;

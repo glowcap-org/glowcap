@@ -28,7 +28,10 @@ use rooms_application::{
 		authority::{self as verbs, room_identity},
 		policy::{MembershipKind, RoomPolicy},
 	},
-	server::{links::Registration, rooms::room_name_refusal},
+	server::{
+		links::Registration,
+		rooms::{RoomKey, room_name_refusal},
+	},
 };
 use rooms_glowcap::Value;
 
@@ -256,7 +259,7 @@ fn steward(
 					return Err("kick needs one member name".into());
 				};
 				let nick = nick.as_str().ok_or("kick needs one member name")?;
-				let key = rooms::durable_key(&name);
+				let key = RoomKey::durable(&name);
 				let now = state.now();
 				let effects = state.rooms.kick(&key, nick, now).map_err(|refusal| refusal.reason())?;
 				state.apply_rooms(effects);

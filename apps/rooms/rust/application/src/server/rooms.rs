@@ -128,7 +128,7 @@ pub struct Refused<R> {
 pub struct Rooms<C, R> {
 	rooms: BTreeMap<RoomKey, Room<C, R>>,
 	/// Every private room nobody is in, and what it waits for.
-	vacant: BTreeMap<RoomKey, vacancy::Vacancy>,
+	vacant: BTreeMap<RoomKey, vacancy::Vacancy<C>>,
 	/// Listed rooms by folded public name. A managed room listed under a
 	/// public name stands here too, under its managed key.
 	public: BTreeMap<String, RoomKey>,
@@ -289,7 +289,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return effects;
 		};
 		effects.tell(connection, inbox, Notice::Ended(why.into()));
-		self.hold_seat(key, now);
+		self.hold_seat(key, membership, now);
 		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended));
 		effects
 	}
@@ -306,7 +306,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		for member in &room.members {
 			effects.tell(member.connection, member.inbox.clone(), Notice::Ended(why.into()));
 		}
-		self.hold_seat(key, now);
+		self.hold_seats(key, now);
 		effects.extend(self.forget_room(key));
 		if listed {
 			effects.events.push(crate::directory::Event::Room {

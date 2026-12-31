@@ -141,13 +141,9 @@ pub fn owned_name<C: Copy + Ord, R: Clone>(rooms: &Rooms<C, R>, authority: &Auth
 		.or_else(|| authority.owned_name(asked).map(String::from))
 }
 
-/// The live room filed under `name`. One room's public name can read as the
-/// text of another's key, and the keyed room comes first.
+/// The live room filed under `name`.
 fn live_room<'a, C: Copy + Ord, R: Clone>(rooms: &'a Rooms<C, R>, name: &str) -> Option<RoomFace<'a>> {
-	RecoveryKey::accepts(name)
-		.then(|| rooms.face_by_key(&RoomKey::managed(name)))
-		.flatten()
-		.or_else(|| rooms.face_by_key(&RoomKey::public(name)))
+	rooms.face_by_key(&RoomKey::durable(name))
 }
 
 /// The row `name` answers right now, whether or not the list holds it: the

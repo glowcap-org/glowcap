@@ -191,7 +191,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),
 			lifetime_owner: owner,
-			seats_until: 0,
+			held: Default::default(),
 			line_numbers,
 			retain_numbering,
 			threads,
@@ -223,6 +223,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			&& !RecoveryKey::accepts(recovery)
 		{
 			return Err(Refusal::plain("a private room recovery key is invalid"));
+		}
+		if let Some(recovery) = recovery {
+			self.not_being_forgotten(&RoomKey::managed(recovery))?;
 		}
 		let differs =
 			|| Refusal::plain("this room is recorded with another name or policy, and its manager changes them");
@@ -385,13 +388,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// The entrance a durable room link publishes: it rebuilds an empty room
 	/// only when its first subscriber arrives.
 	pub fn durable_entrance(&self, durable: &str, kind: MembershipKind, authority: &Authority) -> Entrance {
-		let key = if RecoveryKey::accepts(durable) {
-			RoomKey::managed(durable)
-		} else {
-			RoomKey::public(durable)
-		};
 		Entrance {
-			room: key,
+			room: RoomKey::durable(durable),
 			durable: Some(durable.into()),
 			kind,
 			gate: Gate::Link {

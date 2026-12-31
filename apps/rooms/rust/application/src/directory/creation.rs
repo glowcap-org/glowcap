@@ -44,8 +44,10 @@ pub use crate::protocol_data::{
 /// Reusing it retries that creation. Generating a new one requests a new room.
 pub struct RecoveryKey(String);
 impl RecoveryKey {
+	/// The `~` and 32 hexadecimal digits.
+	pub const LEN: usize = 33;
 	pub fn accepts(value: &str) -> bool {
-		value.len() == 33
+		value.len() == Self::LEN
 			&& value.starts_with('~')
 			&& value.as_bytes()[1..]
 				.iter()
@@ -60,7 +62,7 @@ impl RecoveryKey {
 	}
 	/// A fresh key from caller-supplied entropy, in the one form `accepts`.
 	pub fn from_entropy(entropy: [u8; 16]) -> Self {
-		let mut key = alloc::string::String::with_capacity(33);
+		let mut key = alloc::string::String::with_capacity(Self::LEN);
 		key.push('~');
 		key.push_str(&lower_hex(&entropy));
 		Self(key)

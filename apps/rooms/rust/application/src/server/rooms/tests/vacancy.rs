@@ -87,6 +87,37 @@ fn stepping_out_holds_the_seat_as_a_lost_connection_does() {
 }
 
 #[test]
+fn a_member_who_returns_and_then_leaves_holds_nothing() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "den", PRIVATE);
+	let room = entrance.room.clone();
+	world.enter(1, &entrance, "Alice");
+	world.rooms.connection_closed(1, 1000);
+	let entrance = world.reopen(2, &room);
+	let alice = world.enter(2, &entrance, "alice");
+	world.rooms.leave(&room, alice).unwrap();
+	assert_eq!(world.left(&room, 2000), Some(0));
+}
+
+#[test]
+fn a_member_who_steps_out_to_change_name_is_not_also_offline() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "den", PRIVATE);
+	let room = entrance.room.clone();
+	let alice = world.enter(1, &entrance, "Alice");
+	let bob = world.enter(2, &entrance, "Bob");
+	world.rooms.step_out(&room, alice, 7);
+	let renamed = world.join(1, &entrance, "Ada");
+	assert!(
+		(notices(&renamed.effects, 2).iter()).any(|notice| matches!(notice, Notice::Forgotten(old) if old == "Alice"))
+	);
+	assert!(world.rooms.rooms[&room].offline.is_empty());
+	world.rooms.leave(&room, bob).unwrap();
+	world.rooms.leave(&room, renamed.membership).unwrap();
+	assert_eq!(world.left(&room, 8), Some(0), "the name left behind holds no seat");
+}
+
+#[test]
 fn a_listed_room_is_never_held_and_never_due() {
 	let mut world = World::new(false);
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);

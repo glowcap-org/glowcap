@@ -181,11 +181,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// closure is the caller's. A private one waits for the seats it holds.
 	pub(super) fn forget_room(&mut self, key: &RoomKey) -> Effects<C, R> {
 		let mut effects = Effects::default();
-		let Some(room) = self.rooms.remove(key) else {
+		let Some(mut room) = self.rooms.remove(key) else {
 			return effects;
 		};
 		if !room.policy.is_listed() {
-			self.vacate(key, room.seats_until);
+			self.vacate(key, core::mem::take(&mut room.held));
 		}
 		if room.retain_numbering {
 			self.numbering.room_dormant(key.clone(), room.line_numbers.start);
@@ -273,7 +273,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// One seat ends as its connection would end it: the room says its member
 	/// is offline, and holds the seat for them.
 	pub(super) fn drop_seat(&mut self, key: &RoomKey, membership: MembershipKey, now: u64) -> Effects<C, R> {
-		self.hold_seat(key, now);
+		self.hold_seat(key, membership, now);
 		self.leave_member(key, membership, None, Departure::Disconnected)
 	}
 
@@ -305,7 +305,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			inbox,
 			Notice::Ended(alloc::format!("You were asked to leave #{name}.")),
 		);
-		self.hold_seat(key, now);
+		self.hold_seat(key, membership, now);
 		effects.extend(self.leave_member(key, membership, None, Departure::Ended));
 		Ok(effects)
 	}

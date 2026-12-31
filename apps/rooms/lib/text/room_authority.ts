@@ -36,7 +36,7 @@ export const roomModeratorDiscard = "Discard room moderator link";
 export const roomModerationRevokeAll = "Revoke room moderation for everyone";
 export const roomManagerDiscardSay = "This session gives up its manager link. Other copies still work.";
 export const roomNameReleaseSay =
-	"No one can come in by the public name any more. The room, the people in it and your links all stay. Changing the room’s access registers it again.";
+	"No one can come in by the public name any more. The people in the room and your links stay. The room is private from then on, so it is deleted with its messages once nobody is in it. Changing the room’s access registers it again.";
 export const roomLinkRevokeSay =
 	"This link and the current moderator link stop working for everyone right away. People already in the room stay in, and you can make new ones afterwards.";
 /** The same question in a private room, which nobody finds by its name. */
