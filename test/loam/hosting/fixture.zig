@@ -95,3 +95,13 @@ pub const Fixture = struct {
         return error.DidNotQuiesce;
     }
 };
+
+/// Stage one record and complete its write as refused for room.
+pub fn refuseWrite(attached: *hosting.Attachment) !void {
+    const store = attached.store;
+    try store.begin();
+    try store.putCopying(records.record(try store.allocateId(), "refused"), null);
+    _ = try attached.submit();
+    const batch = (try attached.nextWrite()).?;
+    try attached.completeWrite(batch.ticket, .{ .unchanged = error.StorageCapacity });
+}

@@ -28,6 +28,33 @@ law one_more_session_preserves_the_maximum:
   for +y: Bool
   {bytes(consider(Holding{a, x}, Holding{b, y})) == Nat.max(a, b) : Nat}
 
+# Fold the real pairwise choice over any nonempty table. The reference
+# uses only sizes. It keeps closing rows in the maximum as well.
+def scan(rest: List<&2, Candidate>, leader: Candidate) -> Candidate:
+  match rest:
+    case Nil{}: leader
+    case row <> rows: scan(rows, consider(leader, row))
+
+def maximum(rest: List<&2, Candidate>, size: Nat) -> Nat:
+  match rest:
+    case Nil{}: size
+    case row <> rows: maximum(rows, Nat.max(size, bytes(row)))
+
+law every_scan_keeps_the_maximum_including_closing_rows:
+  for +rest: List<&2, Candidate>
+  for +leader: Candidate
+  {bytes(scan(rest, leader)) == maximum(rest, bytes(leader)) : Nat}
+
+# The gap is measured after considering this row for the maximum.
+# A later leader can only widen it. Checking the gap before inspecting
+# the session's work must give the same answer as checking at the end.
+law pruning_a_quiet_candidate_cannot_change_its_final_eligibility:
+  for +gap: Nat
+  for +limit: Nat
+  for +growth: Nat
+  {Bool.and(Nat.is_lt(gap, limit), Nat.is_lt(Nat.add(gap, growth), limit)) ==
+   Nat.is_lt(Nat.add(gap, growth), limit) : Bool}
+
 law a_tie_keeps_the_first_session:
   for +a: Nat
   for +x: Bool
@@ -216,3 +243,91 @@ law a_full_clear_interval_restores_both_preferences:
   for +refusing: Bool
   for +elapsed: Bool
   {observe_all([Reading{False{}, elapsed}, Reading{refusing, True{}}], Returning{}) == Fresh{} : Recovery}
+
+# The three scans have already supplied their finalists. 'weighted'
+# means a live prefix covering the need strictly beat the raw maximum.
+# 'eligible' includes local quiet, reserve and the final gap check.
+# 'owes' is the cross-session check, made only on the finalist.
+type Choice is Data:
+  WaitForRelease{}
+  Maximum{}
+  OldOutput{}
+  Alternative{}
+
+def spare_call(+eligible: Bool, +owes: Bool, +own: Bool) -> Choice:
+  match eligible owes own:
+    case True{} False{} True{}: Alternative{}
+    case _ _ _: Maximum{}
+
+def preference(+recovery: Recovery, +weighted: Bool, eligible: Bool, owes: Bool, own: Bool) -> Choice:
+  match recovery:
+    case Fresh{}:
+      match weighted:
+        case True{}: OldOutput{}
+        case False{}: spare_call(eligible, owes, own)
+    case Returning{}: spare_call(eligible, owes, own)
+    case _: Maximum{}
+
+def choose(+recovery: Recovery, +live: Bool, +hard: Bool, weighted: Bool, eligible: Bool, owes: Bool, own: Bool) -> Choice:
+  match recovery live:
+    case ClosingSession{} _: WaitForRelease{}
+    case _ False{}: WaitForRelease{}
+    case _ True{}:
+      match hard:
+        case True{}: Maximum{}
+        case False{}: preference(recovery, weighted, eligible, owes, own)
+
+law a_closing_maximum_cannot_be_bypassed:
+  for +recovery: Recovery
+  for +hard: Bool
+  for +weighted: Bool
+  for +eligible: Bool
+  for +owes: Bool
+  for +own: Bool
+  {choose(recovery, False{}, hard, weighted, eligible, owes, own) == WaitForRelease{} : Choice}
+
+law hard_pressure_disables_both_preferences:
+  for +weighted: Bool
+  for +eligible: Bool
+  for +owes: Bool
+  for +own: Bool
+  {choose(Fresh{}, True{}, True{}, weighted, eligible, owes, own) == Maximum{} : Choice}
+
+law old_output_precedes_protecting_a_call:
+  for +eligible: Bool
+  for +owes: Bool
+  for +own: Bool
+  {choose(Fresh{}, True{}, False{}, True{}, eligible, owes, own) == OldOutput{} : Choice}
+
+law a_finalist_owing_output_cannot_spare_the_maximum:
+  for +eligible: Bool
+  for +own: Bool
+  {choose(Fresh{}, True{}, False{}, False{}, eligible, True{}, own) == Maximum{} : Choice}
+
+def if_started(+started: Nat) -> Choice:
+  match started:
+    case 0n: Maximum{}
+    case 1n+_: Alternative{}
+
+law a_quiet_alternative_requires_host_work:
+  for +replies: Nat
+  for +started: Nat
+  for +parked: Bool
+  {choose(Fresh{}, True{}, False{}, False{}, True{}, False{}, protect(work(replies, started, parked))) ==
+   if_started(started) : Choice}
+
+law a_release_without_relief_disables_both_preferences:
+  for +times: List<&2, Bool>
+  for +hard: Bool
+  for +weighted: Bool
+  for +eligible: Bool
+  for +owes: Bool
+  for +own: Bool
+  {choose(observe_all(Released{} <> short(times), ClosingSession{}), True{}, hard, weighted, eligible, owes, own) == Maximum{} : Choice}
+
+law a_quick_return_ignores_weight_and_rechecks_owed_output:
+  for +weighted: Bool
+  for +eligible: Bool
+  for +owes: Bool
+  for +own: Bool
+  {choose(Returning{}, True{}, False{}, weighted, eligible, owes, own) == spare_call(eligible, owes, own) : Choice}

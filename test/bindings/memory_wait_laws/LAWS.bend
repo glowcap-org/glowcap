@@ -90,3 +90,42 @@ law a_positive_delay_sleeps_while_time_remains:
   for +cap: Nat
   for +busy: Bool
   {schedule(DelayMs{1n+delay}, busy, 0n, 1n+cap) == Wake{1n+Nat.min(cap, delay)} : Action}
+
+# A failed drain owns one continuation until its retry. A due memory
+# reading can overlap any number of other drains during that delay.
+type DrainState is Data:
+  Free{}
+  Parked{}
+  Running{}
+
+def busy(+state: DrainState) -> Bool:
+  match state:
+    case Free{}: False{}
+    case _: True{}
+
+def claim(+action: Action, state: DrainState) -> DrainState:
+  match action:
+    case Kick{}: Running{}
+    case _: state
+
+def overlap(n: Nat, +state: DrainState) -> DrainState:
+  match n:
+    case 0n: state
+    case 1n+m: overlap(m, claim(schedule(Drain{}, busy(state), 0n, 1n), state))
+
+def retry(+state: DrainState) -> DrainState:
+  match state:
+    case Parked{}: Running{}
+    case _: state
+
+law competing_drains_cannot_spend_the_retry_delay:
+  for +n: Nat
+  {overlap(n, Parked{}) == Parked{} : DrainState}
+
+law the_retry_releases_a_parked_drain:
+  for +n: Nat
+  {retry(overlap(n, Parked{})) == Running{} : DrainState}
+
+law an_idle_drain_runs_on_demand:
+  for +n: Nat
+  {overlap(1n+n, Free{}) == Running{} : DrainState}

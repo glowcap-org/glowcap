@@ -17,9 +17,13 @@ comptime {
     _ = @import("codec/fuzz_test.zig");
     _ = @import("engine/fuzz_test.zig");
     _ = @import("driver/fuzz_test.zig");
+    _ = @import("driver/pressure/fuzz_test.zig");
+    _ = @import("foundation/pressure/fuzz_test.zig");
     _ = @import("model/fuzz_test.zig");
     _ = @import("net/fuzz_test.zig");
     _ = @import("session/fuzz_test.zig");
     _ = @import("actors/fuzz_test.zig");
     _ = @import("loam/collections/fuzz_test.zig");
+    _ = @import("loam/core/fuzz_test.zig");
+    _ = @import("loam/hosting/fuzz_test.zig");
 }

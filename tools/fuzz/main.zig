@@ -204,7 +204,7 @@ pub fn main(init: std.process.Init) !void {
         std.debug.print("      {d} runs\n", .{runs_after.n_runs - runs_before.n_runs});
     }
 
-    std.debug.print("\nno findings across {d} targets.\n", .{targets.len});
+    std.debug.print("\nno findings in this run ({d} of {d} targets).\n", .{ selected.len, targets.len });
 }
 
 /// Every fuzz target in the artifact, found by reading the test names out of

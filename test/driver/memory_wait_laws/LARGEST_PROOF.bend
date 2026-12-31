@@ -39,6 +39,25 @@ def L.one_more_session_preserves_the_maximum(a, b, x, y):
         Equal.cong(Nat, Nat, n => 1n+n, L.bytes(L.consider(L.Holding{i, x}, L.Holding{j, y})), Nat.max(i, j),
           L.one_more_session_preserves_the_maximum(i, j, x, y)))
 
+def L.every_scan_keeps_the_maximum_including_closing_rows(rest, leader):
+  match rest leader:
+    case Nil{} _: {==}
+    case L.Holding{b, y} <> +rows L.Holding{a, x}:
+      +next = L.consider(L.Holding{a, x}, L.Holding{b, y})
+      %L.one_more_session_preserves_the_maximum(a, b, x, y) : {
+        L.bytes(L.scan(rows, next)) == L.maximum(rows, _) : Nat}
+      L.every_scan_keeps_the_maximum_including_closing_rows(rows, next)
+
+def L.pruning_a_quiet_candidate_cannot_change_its_final_eligibility(gap, limit, growth):
+  match gap limit:
+    case 0n 0n:
+      match growth:
+        case 0n: {==}
+        case 1n+_: {==}
+    case 0n 1n+_: {==}
+    case 1n+_ 0n: {==}
+    case 1n+i 1n+j: L.pruning_a_quiet_candidate_cannot_change_its_final_eligibility(i, j, growth)
+
 law no_greater_than_self:
   for +a: Nat
   {Nat.is_lt(a, a) == False{} : Bool}
@@ -179,5 +198,39 @@ def L.a_quick_return_after_relief_requires_a_net_drop(times, elapsed):
 
 def L.a_full_clear_interval_restores_both_preferences(refusing, elapsed):
   match refusing:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_closing_maximum_cannot_be_bypassed(recovery, hard, weighted, eligible, owes, own):
+  match recovery:
+    case L.Fresh{}: {==}
+    case L.ClosingSession{}: {==}
+    case L.Unrelieved{}: {==}
+    case L.ClearSince{}: {==}
+    case L.Returning{}: {==}
+
+def L.hard_pressure_disables_both_preferences(weighted, eligible, owes, own): {==}
+
+def L.old_output_precedes_protecting_a_call(eligible, owes, own): {==}
+
+def L.a_finalist_owing_output_cannot_spare_the_maximum(eligible, own):
+  match eligible:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_quiet_alternative_requires_host_work(replies, started, parked):
+  match replies started:
+    case 0n 0n: {==}
+    case 0n 1n+_: {==}
+    case 1n+n _: L.a_quiet_alternative_requires_host_work(n, started, parked)
+
+def L.a_release_without_relief_disables_both_preferences(times, hard, weighted, eligible, owes, own):
+  match times hard:
+    case Nil{} True{}: {==}
+    case Nil{} False{}: {==}
+    case _ <> rest _: L.a_release_without_relief_disables_both_preferences(rest, hard, weighted, eligible, owes, own)
+
+def L.a_quick_return_ignores_weight_and_rechecks_owed_output(weighted, eligible, owes, own):
+  match weighted:
     case True{}: {==}
     case False{}: {==}

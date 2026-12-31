@@ -34,3 +34,30 @@ law the_tick_retries_a_take_even_without_a_flush:
 def a_flush_retries_the_take_and_keeps_the_next_pass(next, t): {==}
 def a_new_refusal_cannot_spend_the_same_flush(t): {==}
 def the_tick_retries_a_take_even_without_a_flush(next, t): {==}
+
+# Measuring the wait can itself deliver a FLUSH. Registration is the
+# refusal transition, and must happen before any delivery in that call.
+def deliver(n: Nat, pass: WriterPass) -> WriterPass:
+  match n:
+    case 0n: pass
+    case 1n+m: deliver(m, step(WriterFlush{}, pass))
+
+def measure(n: Nat, pass: WriterPass) -> WriterPass:
+  deliver(n, step(WriterRefused{}, pass))
+
+law even_an_eager_flush_wakes_the_registered_take:
+  for +n: Nat
+  for +pass: WriterPass
+  {measure(1n+n, pass) == step(WriterFlush{}, pass) : WriterPass}
+
+law without_a_new_flush_the_writer_waits_for_the_tick:
+  for +next: Bool
+  for +tick: Nat
+  {measure(0n, WriterPass{False{}, next, tick}) == WriterPass{True{}, next, tick} : WriterPass}
+
+def even_an_eager_flush_wakes_the_registered_take(n, pass):
+  match n pass:
+    case 0n WriterPass{_, _, _}: {==}
+    case 1n+m WriterPass{_, _, t}: even_an_eager_flush_wakes_the_registered_take(m, WriterPass{False{}, True{}, t})
+
+def without_a_new_flush_the_writer_waits_for_the_tick(next, tick): {==}

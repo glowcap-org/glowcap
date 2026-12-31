@@ -266,7 +266,7 @@ export async function withSealedPair(
 	const dialer = new Host(undefined, { context });
 	const accepter = new Host();
 	const refused: number[] = [];
-	const blocked = Promise.withResolvers<void>();
+	let blocked = Promise.withResolvers<void>();
 	let armed = starvesHello;
 	let target: Ptr | null = null;
 	const starvingTake = (session: Ptr, ...rest: unknown[]) => {
@@ -303,6 +303,7 @@ export async function withSealedPair(
 				accepted,
 				refused,
 				starve() {
+					blocked = Promise.withResolvers<void>();
 					armed = true;
 					return blocked.promise;
 				},

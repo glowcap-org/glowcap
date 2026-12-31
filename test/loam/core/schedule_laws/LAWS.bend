@@ -217,3 +217,41 @@ law the_count_of_cycles_is_held_to_its_most:
 law the_wait_doubles:
   {[patience(1n), patience(2n), patience(3n), after_cycle(0n, 3n, 3n), after_cycle(0n, 1n, 3n)] == [1n, 3n, 7n, 3n, 2n] :
     List<&2, Nat>}
+
+# A supplied store can hit the medium's quota even when collection
+# still has an allowance. Compare signed headroom without clipping a
+# deficit to zero. Inputs are accepted reports after accounting for
+# committed records. The ABI bounds the sums before this comparison.
+def report(more_allowance: Bool, quota: Nat, used: Nat, next_quota: Nat, next_used: Nat) -> Bool:
+  either(more_allowance, Nat.is_lt(Nat.add(quota, next_used), Nat.add(next_quota, used)))
+
+# A one-unit step is parked with a cycle still running and no commit.
+def wake(changed: Bool) -> Bool:
+  due(Room{changed}, False{}, False{}, True{}, False{}, False{}, False{})
+
+law more_collection_allowance_wakes_even_without_physical_relief:
+  for +quota: Nat
+  for +used: Nat
+  for +next_quota: Nat
+  for +next_used: Nat
+  {wake(report(True{}, quota, used, next_quota, next_used)) == True{} : Bool}
+
+law at_fixed_quota_only_a_drop_in_use_wakes:
+  for +quota: Nat
+  for +used: Nat
+  for +next: Nat
+  {wake(report(False{}, quota, used, quota, next)) == Nat.is_lt(next, used) : Bool}
+
+law at_fixed_use_only_a_rise_in_quota_wakes:
+  for +used: Nat
+  for +quota: Nat
+  for +next: Nat
+  {wake(report(False{}, quota, used, next, used)) == Nat.is_lt(quota, next) : Bool}
+
+# Includes equal growth (no wake) even when both reports are over quota.
+law growth_must_buy_more_than_the_bytes_written:
+  for +quota: Nat
+  for +used: Nat
+  for +raised: Nat
+  for +written: Nat
+  {wake(report(False{}, quota, used, Nat.add(raised, quota), Nat.add(written, used))) == Nat.is_lt(written, raised) : Bool}

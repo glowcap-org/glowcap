@@ -29,3 +29,18 @@ def L.a_due_drain_has_one_owner(busy, elapsed, cap):
     case False{}: {==}
 
 def L.a_positive_delay_sleeps_while_time_remains(delay, cap, busy): {==}
+
+def L.competing_drains_cannot_spend_the_retry_delay(n):
+  match n:
+    case 0n: {==}
+    case 1n+m: L.competing_drains_cannot_spend_the_retry_delay(m)
+
+def L.the_retry_releases_a_parked_drain(n):
+  match n:
+    case 0n: {==}
+    case 1n+m: L.the_retry_releases_a_parked_drain(m)
+
+def L.an_idle_drain_runs_on_demand(n):
+  match n:
+    case 0n: {==}
+    case 1n+m: L.an_idle_drain_runs_on_demand(m)

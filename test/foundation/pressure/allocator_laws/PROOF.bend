@@ -647,3 +647,21 @@ def no_growth(room, adds, whole, now, memory):
 
 def L.a_growth_without_a_place_keeps_the_old_charge(memory, adds, whole, now):
   no_growth(L.counted(adds, memory), adds, whole, now, memory)
+
+def L.a_held_retry_keeps_its_request(waiting, memory):
+  match waiting:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.a_measured_wait_keeps_its_request(held, memory):
+  match held:
+    case True{}: {==}
+    case False{}: {==}
+
+def or_nothing(+value: Bool) -> {Bool.or(value, False{}) == value : Bool}:
+  match value:
+    case True{}: {==}
+    case False{}: {==}
+
+def L.the_last_idle_tick_reopens_admission_only_below_soft(soft, hard, limit, count, above, was, on):
+  or_nothing(Nat.is_le(soft, Nat.add(count, above)))

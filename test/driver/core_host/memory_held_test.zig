@@ -16,12 +16,7 @@ const openWidgetPair = widget_pair.open;
 /// How long these Hosts wait on refused input before ending a session, the default.
 const patience_ms: i64 = driver.core.transport_close_ms;
 
-fn options() Host.Options {
-    var set = Host.Options.init(.unchecked, harness.frame_cap);
-    set.captp_version = .next;
-    set.features = model.FeatureSet.full().forCaptpVersion(.next);
-    return set;
-}
+const options = harness.nextRouteOptions;
 
 /// Keep the first frame the Host refused. With a moving limit each
 /// call starts one byte under soft until an answer table cannot grow.
@@ -131,9 +126,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         const held = limit.allocated();
         try server.setMemoryLimits(fixture.refusingFrom(held));
 
-        // The quiet partner's hello is refused, and offered again as a pump
-        // would. However often it is offered, a drain ends nothing until
-        // that whole wait has passed on the clock the Host is given.
+        // Retrying a refused hello cannot shorten the wait.
         var now_ms: i64 = 1_000;
         for (0..40) |_| {
             try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
@@ -146,9 +139,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try std.testing.expect(opened.pair.b.sessionOpen());
         try std.testing.expectEqual(held, limit.allocated());
 
-        // When the wait runs out, with nothing offered again, the next
-        // drain ends the session that holds the most, and what it held
-        // comes back.
+        // The next drain ends the session that holds the most.
         now_ms += patience_ms;
         _ = server.progressMemory(now_ms);
         try std.testing.expect(server.hasRunnableWork());
@@ -175,8 +166,10 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         while (try server.nextAction()) |_| {}
         try std.testing.expect(limit.allocated() < held);
 
-        // While the Host still refuses and the ended session is not yet
-        // released, a second wait that runs out ends no one.
+        // Give a live session the lead. Only the outstanding pressure
+        // close can prevent a second one now.
+        late.transport_input_bytes = @intCast(Host.sessionHeldBytes(opened.pair.b));
+        try std.testing.expect(Host.sessionHeldBytes(late) > Host.sessionHeldBytes(opened.pair.b));
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
         try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
@@ -186,8 +179,8 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try std.testing.expect(server.hasRunnableWork());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(!quiet.sessionClosed() and !late.sessionClosed());
-        // Once it is released, the third partner's next refusal starts a
-        // new wait, though it had waited that long before.
+        late.transport_input_bytes = 0;
+        // After release the next refusal must wait a full interval.
         try server.releaseSession(opened.pair.b);
         try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
         try std.testing.expectError(error.OutOfMemory, server.feed(late, late_hello.view()));
@@ -353,72 +346,16 @@ test "a call whose rows never fit ends the session that holds the most when the 
     try std.testing.expectEqual(0, limit.allocated());
 }
 
-test "memory selection distinguishes an undrained queue from a larger one that refilled" {
-    for (std.enums.values(Drain)) |drain| try expectSelection(drain);
-}
-
-const Drain = enum { stalled, partial, blocked_before, blocked_during, shortfall };
-
-fn expectSelection(drain: Drain) !void {
-    const allocator = std.testing.allocator;
-    var limit = try pressure.Allocator.init(allocator, fixture.roomy);
-    var first = test_host.init(allocator, @as([32]u8, @splat(0xa1)), options());
-    defer first.deinit();
-    var second = test_host.init(allocator, @as([32]u8, @splat(0xa2)), options());
-    defer second.deinit();
-    var server = try Host.initLimited(&limit, @splat(0xa3), @splat(0xa4), options());
-    defer server.deinit();
-    var dials: std.ArrayList(harness.ParkedDial) = .empty;
-    defer dials.deinit(allocator);
-    const stalled = (try harness.openPair(allocator, &first, &server, "127.0.0.1:7411", &dials)).b;
-    const moving = (try harness.openPair(allocator, &second, &server, "127.0.0.1:7412", &dials)).b;
-    const name: [2560]u8 = @splat('s');
-    _ = try server.fetch(stalled, name[0..1024]);
-    _ = try server.fetch(stalled, name[0..1024]);
-    _ = try server.fetch(moving, &name);
-    while (try server.nextAction()) |_| {}
-
-    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
-    moving.bufferRefused(.read_buffer);
-    if (drain == .blocked_before) stalled.bufferRefused(.write_buffer);
-    try std.testing.expect(server.progressMemory(0) > 0);
-    if (drain == .blocked_during) stalled.bufferRefused(.write_buffer);
-    if (drain == .blocked_before or drain == .blocked_during) stalled.bufferMade(.write_buffer);
-
-    // Queue a replacement before taking the first frame, so even the
-    // queue that makes progress is never empty during the wait.
-    _ = try server.fetch(moving, &name);
-    while (try server.nextAction()) |_| {}
-    var taken = (try moving.takeOutbound()).?;
-    taken.deinit();
-    if (drain == .partial) {
-        var part = (try stalled.takeOutbound()).?;
-        part.deinit();
-    }
-    const old = stalled.served.port.peer.encodedOutboundBytes();
-    const smaller = Host.sessionHeldBytes(stalled);
-    const larger = Host.sessionHeldBytes(moving);
-    try std.testing.expect(larger > smaller);
-    try std.testing.expectEqual(drain == .partial, larger - smaller >= old);
-    try std.testing.expect(moving.served.port.peer.encodedOutboundBytes() > old);
-    // The old bytes either cover the refusal exactly or fall one byte short.
-    const need = if (drain == .shortfall) old + 1 else old;
-    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() - (need - 1)));
-    try std.testing.expectEqual(need, limit.refusal().bytes);
-    try std.testing.expectEqual(0, server.progressMemory(patience_ms));
-    while (try server.nextAction()) |_| {}
-    const favor_stall = drain == .stalled;
-    try std.testing.expect(if (favor_stall) stalled.sessionClosed() else moving.sessionClosed());
-    try std.testing.expect(if (favor_stall) moving.sessionOpen() else stalled.sessionOpen());
-}
-
 test "memory selection spares pending work only when another close leaves room to reconnect" {
-    for (std.enums.values(Relief)) |mode| try expectRelief(mode);
+    for (std.enums.values(Relief)) |mode| try expectRelief(mode, null);
+    // Vary both samples independently of the hand-picked boundaries.
+    var prng = std.Random.DefaultPrng.init(0xa912);
+    for (0..12) |_| try expectRelief(.enough, prng.random());
 }
 
 const Relief = enum { pipeline, reply, enough, gap, floor, hard, retry, early, refill, falling, even, raised, unobserved };
 
-fn expectRelief(mode: Relief) !void {
+fn expectRelief(mode: Relief, random: ?std.Random) !void {
     const allocator = std.testing.allocator;
     var limit = try pressure.Allocator.init(allocator, fixture.roomy);
     var first = test_host.init(allocator, @splat(0xc1), options());
@@ -500,7 +437,8 @@ fn expectRelief(mode: Relief) !void {
     try std.testing.expect(!limit.refusesNew());
     try second.releaseSession(b.pair.a);
     // The clock may or may not have seen room between sessions.
-    if (mode != .retry and mode != .unobserved) _ = server.progressMemory(patience_ms);
+    const saw_relief = mode != .retry and mode != .unobserved;
+    if (saw_relief) _ = server.progressMemory(patience_ms);
     const restored = try openWidgetPair(allocator, &second, &server, &dials);
     if (other) |block| {
         // Fill the original limit again. Keep the refused frame and
@@ -526,10 +464,13 @@ fn expectRelief(mode: Relief) !void {
     try std.testing.expectEqual(held, Host.sessionHeldBytes(restored.pair.b));
     const soft = limit.allocated() - (need - 1);
     try server.setMemoryLimits(fixture.refusingFrom(if (mode == .raised) soft - need else soft));
-    const again = 2 * patience_ms - @as(i64, @intFromBool(mode != .enough));
-    // Under renewed pressure, giving back exactly the difference between
-    // the two sessions leaves no gain. One byte more should save the fetch.
-    const drop = switch (mode) {
+    const elapsed = if (random) |r|
+        r.intRangeAtMost(i64, 0, 2 * patience_ms)
+    else if (mode == .enough) patience_ms else patience_ms - 1;
+    const again = patience_ms + elapsed;
+    // Under renewed pressure the drop must exceed the difference between
+    // the sessions. An entire patience with room resets that requirement.
+    const drop = if (random) |r| r.intRangeAtMost(usize, 0, 2 * gap) else switch (mode) {
         .falling, .unobserved => gap + 1,
         .even => gap,
         else => 0,
@@ -541,7 +482,7 @@ fn expectRelief(mode: Relief) !void {
     try std.testing.expectEqual(patience_ms, wait);
     if (mode == .raised) try server.setMemoryLimits(fixture.refusingFrom(soft));
     try expireWait(&server, again);
-    const saved = mode == .enough or mode == .falling;
+    const saved = saw_relief and (elapsed >= patience_ms or drop > gap);
     try std.testing.expectEqual(saved, restored.pair.b.sessionClosed());
     try std.testing.expectEqual(saved, busy.sessionOpen());
     if (saved) {

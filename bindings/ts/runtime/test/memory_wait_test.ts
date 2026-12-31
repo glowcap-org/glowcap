@@ -20,6 +20,7 @@ import { assert, assertDeepEquals, assertEquals } from "../../test/assert.ts";
 import { BusyHost, outcome, withSealedPair } from "../../test/ending_rig.ts";
 import { replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
+import { pressureChoices } from "../../test/pressure.ts";
 
 /** Give the server the least memory limit it accepts, and return it. */
 function leastLimit(server: Host): number {
@@ -202,20 +203,6 @@ Deno.test("an expired memory deadline leaves a failed drain to its retry", async
 	assertEquals(host.failuresOf("host.drain"), 1);
 });
 
-Deno.test("overlapping drains share one retry after a refused pop", async () => {
-	const host = new BusyHost();
-	host.failingPops = 2;
-	await withVirtualClock(async () => {
-		await Promise.all([host.tryActions(), host.tryActions()]);
-		assertEquals(host.failedAt.length, 1);
-		await host.drainRetry;
-		assertEquals(host.failedAt.length, 2);
-		assert(host.failedAt[1] - host.failedAt[0] >= HOST_MEMORY_RETRY_MS - 1);
-	});
-	await host.close();
-	assertEquals(host.failuresOf("host.drain"), 1);
-});
-
 Deno.test("the writer clock starts between batches even when the next drain is busy or fails", async () => {
 	const { givenMs, calls } = memoryClock();
 	const ptr = 41n;
@@ -274,23 +261,35 @@ Deno.test("a take with no memory for a sealed hello is made again", async () => 
 	});
 });
 
-Deno.test("a take with no memory for a sealed frame is made again, and the session stays", async () => {
+Deno.test("pressure histories retry a refused sealed take on FLUSH or the shared tick", async () => {
 	await withVirtualClock(async () => {
 		await withSealedPair(false, async ({ dialed, accepted, refused, starve }) => {
 			accepted.host.publish("name", () => null);
 			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
 			await within(dialed.fetch("name"), 2_000, "a call before the take is starved");
-			const blocked = starve();
-			const start = performance.now();
-			const asking = dialed.fetch("name");
-			await within(blocked, 2_000, "the refused take");
-			const tick = dialed.host.retryTick();
-			dialed.requestFlush();
-			await within(asking, 2_000, "the call the kept frame carried");
-			assert(performance.now() - start < HOST_MEMORY_RETRY_MS, "FLUSH waited for the retry tick");
-			assert(dialed.host.retryTick() === tick, "FLUSH replaced the shared retry tick");
-			assertDeepEquals(refused, [INTERNAL]);
-			assertEquals(dialed.host.takeFailures().length, 0);
+			const draw = pressureChoices(7);
+			for (const flushes of [1, 0, ...Array.from({ length: 8 }, () => draw(5))]) {
+				const previous = refused.length;
+				const blocked = starve();
+				const start = performance.now();
+				const asking = dialed.fetch("name");
+				await within(blocked, 2_000, "the refused take");
+				const tick = dialed.host.retryTick();
+				for (let i = 0; i < flushes; i++) {
+					dialed.requestFlush();
+					if (draw(2)) await Promise.resolve();
+				}
+				await within(asking, 2_000, "the call the kept frame carried");
+				if (flushes) {
+					assert(performance.now() - start < HOST_MEMORY_RETRY_MS, "FLUSH waited for the retry tick");
+					assert(dialed.host.retryTick() === tick, "FLUSH replaced the shared retry tick");
+				} else {
+					assert(performance.now() - start >= HOST_MEMORY_RETRY_MS - 1, "take retried before its tick");
+				}
+				assertDeepEquals(refused.slice(previous), [INTERNAL]);
+				assertEquals(dialed.host.takeFailures().length, 0);
+				await tick;
+			}
 			await dialed.close();
 			await within(Promise.all(served), 2_000, "serve");
 		});
@@ -350,4 +349,40 @@ Deno.test("parked FLUSH and CLOSE stay with their original session when an addre
 		host.unregisterSession(ptr, replacement);
 		await host.close();
 	}
+});
+
+Deno.test("pressure histories give the last alarm and the parked drain one wake each", async () => {
+	await withVirtualClock(async () => {
+		for (let seed = 0; seed < 12; seed++) {
+			const draw = pressureChoices(seed);
+			const host = new BusyHost();
+			try {
+				const answers = Array.from({ length: 2 + draw(10) }, () => BigInt(1 + draw(8)));
+				const idle = draw(2) === 0;
+				if (idle) answers.push(-1n);
+				const { givenMs, calls } = memoryClock(...answers);
+				await replacing(calls, async () => {
+					for (const _ of answers) host.measureMemoryWait();
+					await pause(12);
+					assertEquals(givenMs.length, answers.length + Number(!idle));
+					if (!idle) {
+						const last = answers.length - 1;
+						assertEquals(givenMs[last + 1] - givenMs[last], Number(answers[last]));
+					}
+				});
+				host.failingPops = 2;
+				await Promise.all(Array.from({ length: 2 + draw(8) }, () => host.tryActions()));
+				const retry = host.drainRetry;
+				assert(retry !== null);
+				for (let i = draw(5); i > 0; i--) await host.tryActions();
+				assertEquals(host.failedAt.length, 1);
+				await retry;
+				assertEquals(host.failedAt.length, 2);
+				assert(host.failedAt[1] - host.failedAt[0] >= HOST_MEMORY_RETRY_MS - 1);
+			} finally {
+				await host.close();
+			}
+			assertEquals(host.failuresOf("host.drain"), 1);
+		}
+	});
 });

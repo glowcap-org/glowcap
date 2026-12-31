@@ -167,6 +167,17 @@ law each_cause_is_stepped_by_itself:
   for +event: Happening
   {mark_of(step(wait, event), cause) == follow(mark_of(wait, cause), cause, event) : Mark}
 
+def evolve(events: List<&2, Happening>, wait: Wait) -> Wait:
+  match events:
+    case Nil{}: wait
+    case event <> rest: evolve(rest, step(wait, event))
+
+law every_cause_tracks_its_own_history:
+  for +events: List<&2, Happening>
+  for +wait: Wait
+  for +cause: Cause
+  {mark_of(evolve(events, wait), cause) == follow_all(events, mark_of(wait, cause), cause) : Mark}
+
 # A buffer that is made ends the wait for it, however many times it was
 # refused first and however long that took.
 law an_end_is_the_end_of_its_own_cause:
@@ -281,7 +292,11 @@ law a_take_that_stays_refused_runs_out:
 # A take that makes its buffer, or finds nothing that needs one, ends the wait.
 law a_take_that_is_served_ends_its_wait:
   for +mark: Mark
-  {follow(mark, Writes{}, taken(BufferMade{})) == follow(mark, Writes{}, taken(NothingQueued{})) : Mark}
+  {follow(mark, Writes{}, taken(BufferMade{})) == Clear{} : Mark}
+
+law an_empty_take_ends_its_wait:
+  for +mark: Mark
+  {follow(mark, Writes{}, taken(NothingQueued{})) == Clear{} : Mark}
 
 # The Host offers held input again at a pace while it holds any, whether or
 # not its limit still refuses. `Untimed` is no time, `At` a time to wake at,

@@ -439,3 +439,31 @@ law a_growth_without_a_place_keeps_the_old_charge:
   for +whole: Nat
   for +now: Nat
   {charged(step(Grow{adds, whole, False{}, now}, memory)) == charged(memory) : Nat}
+
+# At the last clock reading no owner remains to repeat an allocation.
+# A held retry is still an owner even without a measured wait.
+def retire(+waiting: Bool, +held: Bool, memory: Memory) -> Memory:
+  match waiting held:
+    case False{} False{}: step(Forget{}, memory)
+    case _ _: memory
+
+law a_held_retry_keeps_its_request:
+  for +waiting: Bool
+  for +memory: Memory
+  {retire(waiting, True{}, memory) == memory : Memory}
+
+law a_measured_wait_keeps_its_request:
+  for +held: Bool
+  for +memory: Memory
+  {retire(True{}, held, memory) == memory : Memory}
+
+law the_last_idle_tick_reopens_admission_only_below_soft:
+  for +soft: Nat
+  for +hard: Nat
+  for +limit: Nat
+  for +count: Nat
+  for +above: Nat
+  for +was: Nat
+  for +on: Bool
+  {refuses_new(retire(False{}, False{}, Memory{soft, hard, limit, count, above, was, on})) ==
+   Nat.is_le(soft, Nat.add(count, above)) : Bool}
