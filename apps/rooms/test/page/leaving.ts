@@ -105,7 +105,7 @@ export async function run(
 	}
 	await tab.fill("#room", "elsewhere");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(async () =>
 			fail(
 				"a room could not be joined from the row of a directory with nothing on it: " +
@@ -207,7 +207,7 @@ export async function run(
 	await tab.fill("#joinAddressField", foreignLocator);
 	await tab.fill("#nick", "bo");
 	if (await reachDirectoryOnCard(tab, "elsewhere") === "question") await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("a directory that had been left could not be reached again"));
 	await openDirectoryCardFromCaption(tab, aboutOf("elsewhere"));
 	const grantedAgain = await tab.evaluate(() => {
@@ -261,7 +261,7 @@ export async function run(
 	await tab.getByRole("menuitemradio", { name: joinAddressHere, exact: true }).click();
 	await tab.fill("#nick", "cam");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("this page's own directory could not be reached again after it was left"));
 	await openDirectoryCardFromCaption(tab, aboutOf("lobby"));
 	const homeAgain = await tab.evaluate(() => {
@@ -283,7 +283,7 @@ export async function run(
 	// The old room's enabled composer can remain during authoritative lookup.
 	// Naming the next room requires the foreign destination to be selected.
 	await namedRoomRow(tab, "elsewhere", true).waitFor({ timeout: 30_000 });
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 		.catch(() => fail("could not return to the room on the directory that was not left"));
 
 	// The join card offers the addresses already in hand. A locator is forty

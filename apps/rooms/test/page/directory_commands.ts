@@ -5,7 +5,7 @@ import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
 
 export async function proveDirectoryCommands(tab: Page): Promise<void> {
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 10_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 10_000 })
 		.catch(() => fail("the directory conversation did not enable its command line"));
 	const placeholder = await tab.getAttribute("#line", "placeholder");
 	if (placeholder == null || !placeholder.toLowerCase().includes("command")) {

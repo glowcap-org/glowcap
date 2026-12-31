@@ -16,7 +16,7 @@ import { layerOf } from "../store/layers.ts";
 import { heldHereAlone, sessionKeeps } from "../store/drafts.ts";
 import { holdsUnsentLine } from "../rooms/conversation.ts";
 import { draftConv, draftThread, getConv } from "../store/convs.ts";
-import { watchConnections } from "../server/connection_watch.ts";
+import { watchConnections } from "../rooms/connection_watch.ts";
 import type { PageBuild } from "./served_build.ts";
 import type { UnsavedForms } from "../behavior/unsaved_forms.ts";
 

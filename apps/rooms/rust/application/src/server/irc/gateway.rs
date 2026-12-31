@@ -371,21 +371,21 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 		);
 	}
 	/// Keep the identity this connection is linked as for the proved `member`'s
-	/// next one, or forget the last when they left IRC. Called once a change
-	/// they asked for has taken effect.
+	/// next one. Called once the link they asked for is made.
 	pub fn keep_identity(&mut self, connection: C, network: &str, member: &str) {
 		let Some(identity) = self.identity(connection, network) else {
 			return;
 		};
-		if !identity.enabled {
-			self.kept.forget(member, network);
-			return;
-		}
 		let choice = Choice {
 			irc_nick: identity.irc_nick.clone(),
 			sasl: identity.sasl.clone(),
 		};
 		self.kept.put(member, network, choice);
+	}
+	/// Forget what the proved `member` was linked as. Called only when they ask
+	/// to be off IRC, because another of their connections may be linked as it.
+	pub fn forget_kept(&mut self, network: &str, member: &str) {
+		self.kept.forget(member, network);
 	}
 	/// A seat's phase or nick changed. Answers whether anything did.
 	pub fn show_seat(&mut self, key: &str, connection: C, phase: Phase, nick: Option<&str>) -> bool {

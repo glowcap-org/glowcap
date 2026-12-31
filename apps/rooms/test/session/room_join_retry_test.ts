@@ -27,6 +27,7 @@ import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
+import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
 import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
@@ -132,7 +133,7 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 			slot.tall = join.writing.tall;
 			return h("div", null, join.press, join.wait);
 		}
-		const markup = render(h(Slot));
+		const markup = render(h(WritingProvider, { conv: current() }, h(Slot)));
 		const shown = slot.press;
 		assert(isValidElement<{ onPress: () => void; busy: boolean }>(shown));
 		return { markup, props: shown.props, tall: slot.tall };

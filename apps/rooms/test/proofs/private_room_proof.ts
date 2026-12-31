@@ -319,7 +319,7 @@ try {
 	await ada.waitForFunction(
 		(label) => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
-			return line != null && !line.disabled &&
+			return line != null && line.matches("[data-sendable] #line") &&
 				[...document.querySelectorAll("#roomList li")].some((li) =>
 					(li.querySelector(".rname")?.textContent ?? "") === label &&
 					li.querySelector(".hash svg") === null && li.classList.contains("here")
@@ -424,7 +424,7 @@ try {
 	await di.click("#joinPrivate");
 	await di.click("#joinPrivate");
 	await di.click("#joinBtn");
-	await di.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await di.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(async () => {
 			const status = await di.textContent("#status").catch(() => "?");
 			fail(`di never reached a private room on the second server; status="${status}"`);

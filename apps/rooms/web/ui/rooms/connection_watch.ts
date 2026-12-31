@@ -1,8 +1,8 @@
 // Which of the page's directory connections it has had, and which it has now.
-// The mycelium dims from this, and the page checks its build from it.
+// The mycelium fades from this, and the page checks its build from it.
 
 import type { PageProjection } from "../store/projection.ts";
-import { type DirId, type DirView, saidSession } from "../rooms/directory.ts";
+import { type DirId, type DirView, saidSession } from "./directory.ts";
 
 /** The page's connections after one change to its directories. A directory
  * counts once it has been seen connected, because the arrival already grew the

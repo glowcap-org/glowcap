@@ -89,7 +89,7 @@ async function join(
 		await fillSettled(tab, "#room", "garden");
 		await tab.click("#joinBtn");
 	}
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(() =>
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(() =>
 		fail(`${nick} did not join through the relay door`)
 	);
 	return tab;

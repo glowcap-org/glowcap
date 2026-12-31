@@ -172,7 +172,7 @@ export async function run(
 	await tab.click(`.room-open:has-text("annex")`);
 
 	// The new room is on screen and carries its own line.
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 	const annexLine = "a line that belongs to the annex";
 	await tab.fill("#line", annexLine);
 	await tab.press("#line", "Enter");
@@ -493,7 +493,7 @@ export async function run(
 	// shows it.
 	const halfWritten = "a sentence I had not finished in the annex";
 	await tab.click('.room-open:has-text("annex")');
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 	await tab.fill("#line", halfWritten);
 	await tab.click('.room-open:has-text("lobby")');
 	const followed = await tab.inputValue("#line");
@@ -523,7 +523,7 @@ export async function run(
 		undefined,
 		{ timeout: 30_000 },
 	).catch(() => fail("leaving the second room did not leave the first one joined"));
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 10_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 10_000 })
 		.catch(async () =>
 			fail(
 				`leaving one of two rooms left the reader with nowhere to type; ${await tab.locator("body")

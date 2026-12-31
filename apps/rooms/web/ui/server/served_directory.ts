@@ -8,19 +8,13 @@ import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import type { RoomsSessionController } from "../controller/session.ts";
 import { membershipStatus } from "../session/managed/rooms/membership_status.ts";
 import { type PageProjection, relayAway } from "../store/projection.ts";
-import { serverInUse } from "./server_choice.ts";
 import { probeOutcome } from "./server_probe.ts";
 
 type Report = (source: string, error: unknown) => void;
 
-/** Show the Rooms server this browser uses and the directory it names, and
- * return that directory. The server is the one this device chose, else the
- * one that sent this page. A static host is no server, so with no choice
- * there is none. */
+/** Read the directory the page's Rooms server names, and return it. Null with
+ * no server. */
 export async function showServedDirectory(page: RoomsPage): Promise<string | null> {
-	const server = serverInUse();
-	page.projection.set({ server: server == null ? null : { ...server, directory: null } });
-	if (server == null) return null;
 	await readServedDirectory(page.projection);
 	return page.projection.get().server?.directory ?? null;
 }

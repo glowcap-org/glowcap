@@ -79,11 +79,10 @@ export const accessPrivate = "Private";
  * land somewhere else. */
 export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won’t find it.";
 export const recoveryPrivateSaved = "Join this private room with its saved link, or paste a current one.";
-export const recoveryLinkRevoked =
-	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
+const rejoinByName = "Rejoining by name may reach a different room that uses the name now.";
+export const recoveryLinkRevoked = `The saved link was revoked. ${rejoinByName}`;
 /** A spent invitation whose room name the directory lists as open to join. */
-export const recoverySpentListed =
-	"This invitation can’t be used again. Rejoining by name may reach a different room that uses the name now.";
+export const recoverySpentListed = `This invitation can’t be used again. ${rejoinByName}`;
 export const recoveryLinkLabel = "Current room link";
 /** Why a keepable link is not on offer: no archive peer is chosen, or the
  * chosen one is not connected. */

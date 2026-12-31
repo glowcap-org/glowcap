@@ -60,7 +60,7 @@ async function join(browser: Browser, httpPort: number): Promise<Page> {
 	await page.fill("#nick", "preview-reader");
 	await page.fill("#room", "preview-lab");
 	await page.click("#joinBtn");
-	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("the link-preview reader did not join"));
 	return page;
 }

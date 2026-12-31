@@ -22,7 +22,7 @@ export const serverRedirected: ServerTroubleSaid = {
 export const serverHidden = (origin: string): ServerTroubleSaid => ({
 	said: "The server answered, but this page can’t read the answer.",
 	next:
-		`Check the address, then open it and sign in if it asks. If that doesn’t help, the server may not allow ${origin}, or this browser may not be sending it your login.`,
+		`Check the address, then open it and sign in if it asks. If that doesn’t help, ask whoever runs the server to allow ${origin}. This browser may also not be sending it your login.`,
 	open: serverOpen,
 });
 export const serverUnreachable: ServerTroubleSaid = {
@@ -33,7 +33,7 @@ export const serverUnreachable: ServerTroubleSaid = {
 };
 export const serverTimedOut: ServerTroubleSaid = {
 	said: "The server took too long to answer.",
-	next: "It may be starting or turned off. Give it a moment.",
+	next: "It may still be starting, so try again in a moment. If it stays quiet, check that it’s running.",
 };
 export const serverRefused = (status: number): ServerTroubleSaid =>
 	status === 401 || status === 403

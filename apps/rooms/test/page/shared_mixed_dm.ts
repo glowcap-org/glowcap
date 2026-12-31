@@ -29,7 +29,7 @@ export async function proveSharedMixedDirect(
 	await ordinary.fill("#nick", "ordinary-member");
 	await ordinary.fill("#room", "mirror-two");
 	await ordinary.click("#joinBtn");
-	await ordinary.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () => {
+	await ordinary.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () => {
 		const state = await ordinary.evaluate(() => ({
 			join: document.getElementById("joinForm")?.textContent ?? null,
 			composer: document.getElementById("composerAvailability")?.textContent?.trim() ?? null,
@@ -101,7 +101,7 @@ export async function proveSharedMixedDirect(
 			timeout: 30_000,
 		})
 			.catch(() => fail("the disconnected browser's DM did not close automatically"));
-		if (await page.locator("#line").isEnabled()) fail("the closed DM still permits sending");
+		if (await page.locator("[data-sendable] #line").count()) fail("the closed DM still permits sending");
 		await awaitBubble(page, "ordinary browser replied to the shared member", "closed attached browser");
 	}
 }

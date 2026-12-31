@@ -154,5 +154,5 @@ export function createRoomsBrowserController(
  * page holds as that fact says nothing here. */
 export function setupRefusal(projection: PageProjection, error: unknown, link: string | null = null): string {
 	if (projection.get().savedSessionUnreadable && roomsErrorIn(error)?.code === SESSION_STATE_UNREADABLE) return "";
-	return attachedSessionFailureText(error, serverInUse(), link);
+	return attachedSessionFailureText(error, projection.get().server, link);
 }

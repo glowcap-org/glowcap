@@ -6,7 +6,6 @@ import { applicationModule } from "../../application.ts";
 import type { ControllerSelection } from "../../controller/selection.ts";
 import type { PageProjection } from "../../store/projection.ts";
 import { bindLinkToPage } from "./link/link_binding.ts";
-import { serverInUse } from "../../server/server_choice.ts";
 import { ManagedRoomsSession } from "./session.ts";
 import { openingWorkspace, requireWorkspaceOpen } from "../../rooms/workspace_choice.ts";
 import { ACTIVE_VIEW, type WorkspaceSnapshot } from "./model.ts";
@@ -34,7 +33,8 @@ export class ManagedSessionStartupFailure extends LocalRefusal {
  * in the session another place serves, which this browser attaches to. */
 export type OpenOrigin = "this-browser" | "attached";
 
-/** Open this tab's session, as `selection` says. A failure is rejected as it
+/** Open this tab's session, as `selection` says, dialing through `server` when
+ * there is one. A failure is rejected as it
  * is, once its opening is let go of, and `failed` hears it first with where
  * it arose. */
 export function openManagedSession(
@@ -42,6 +42,7 @@ export function openManagedSession(
 	selection: "saved" | "local",
 	failed: (error: unknown, origin: OpenOrigin) => void,
 	recovery: string | null,
+	server: string | undefined,
 ): Promise<{
 	session: ManagedRoomsSession;
 	local: boolean;
@@ -55,7 +56,7 @@ export function openManagedSession(
 		opening.mode === "existing",
 		report,
 		admission,
-		serverInUse()?.base,
+		server,
 		() => {
 			try {
 				requireWorkspaceOpen(opening);

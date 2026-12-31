@@ -12,6 +12,8 @@ import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/te
 import type { Item } from "../../web/ui/rooms/conversation.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { rememberRefusal } from "../../web/ui/rooms/admission_feedback.ts";
+import { patchDir } from "../../web/ui/store/dirs.ts";
+import { setRoomMembership } from "../../web/ui/store/rooms.ts";
 import { setDraft } from "../../web/ui/store/drafts.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { Stream } from "../../web/ui/panes/Stream.tsx";
@@ -174,6 +176,27 @@ Deno.test("Send runs a command through a wait that holds messages", () => {
 		return send.includes("disabled");
 	};
 	assertEquals([held("hello", false), held("hello", true), held("/topic hello", true)], [false, true, false]);
+});
+
+Deno.test("a drop stops the send and leaves the words to go on with", () => {
+	const drawn = (text: string, dropped: boolean, canPost = true) => {
+		const page = onPage(composer, at("bo"), HISTORY, {}, canPost, (projection) => {
+			setDraft(projection, text, room.key);
+			if (!dropped) return;
+			patchDir(projection, room.dir, { session: "disconnected", overdue: true });
+			setRoomMembership(projection, room.key, { state: "joining" });
+		});
+		const tag = (name: RegExp) => page.match(name)?.[0].includes("disabled");
+		return { field: tag(/<textarea[^>]*>/), send: tag(/<button[^>]*id="sendBtn"[^>]*>/) };
+	};
+	assertEquals(drawn("half a sent", false), { field: false, send: false });
+	assertEquals(drawn("half a sent", true), { field: false, send: true });
+	assertEquals(drawn("", true), { field: true, send: undefined }, "an empty field folds away");
+	assertEquals(
+		drawn("their draft", false, false),
+		{ field: true, send: true },
+		"a link that only reads keeps no draft",
+	);
 });
 
 Deno.test("each composer's band follows the region its conversation scrolls in, outside it", () => {

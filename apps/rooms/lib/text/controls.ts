@@ -65,7 +65,6 @@ export function composerMessageRoom(room: string): string {
 export const composerCommandLike = "A command, like /help";
 export const composerMessage = "Message";
 export const composerCommand = "Command";
-export const composerMessageUnavailable = "Message unavailable";
 export const composerEmptiesLine = "Nothing left on this message: sending takes it back";
 export const composerEditingFiles = "Editing this message’s files";
 export const composerEditingMessage = "Editing a message";

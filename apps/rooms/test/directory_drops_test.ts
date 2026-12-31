@@ -62,6 +62,24 @@ Deno.test("a directory's drop is said once it lasts, and a new phase does not st
 	}
 });
 
+Deno.test("a directory that connects late has a whole wait to grant the name again", () => {
+	const { projection, waits, elapse, stop } = watched();
+	try {
+		openDir(projection, a, "ocapn://a");
+		patchDir(projection, a, { session: "connected", requestedNick: "ada", nick: "ada" });
+		patchDir(projection, a, { session: "reconnecting", nick: "" });
+		const [drop] = waits;
+		patchDir(projection, a, { session: "connected" });
+		assertEquals([waits.size, waits.has(drop)], [1, false], "the drop's own wait ended with it");
+		assertEquals(projection.get().dirs.get(a)?.saidNick, "ada");
+		elapse();
+		assertEquals(projection.get().dirs.get(a)?.saidNick, "");
+	} finally {
+		stop();
+		projection.dispose();
+	}
+});
+
 Deno.test("a drop keeps the reader's name, and who was in the room until the drop is said", () => {
 	const { projection, elapse, stop } = watched();
 	const name = () => projection.get().dirs.get(a)?.saidNick;

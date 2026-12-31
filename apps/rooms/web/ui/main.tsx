@@ -74,7 +74,8 @@ import { watchDrops } from "./rooms/directory_drops.ts";
 import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "./page/build_reload.ts";
 import { servedPageBuild } from "./page/served_build.ts";
 import { pagePath, pathOffer, reloadPage } from "./page/page_base.ts";
-import { chooseServer, serverOffer } from "./server/server_choice.ts";
+import { chooseServer, serverInUse, serverOffer } from "./server/server_choice.ts";
+import { serverName } from "./server/server_name.ts";
 import { sessionOffer, withSessionOffer } from "./rooms/session_offer.ts";
 import { reachesLocalNetwork } from "./server/local_network.ts";
 import { openServedDirectory, showServedDirectory, startLocalRooms } from "./server/served_directory.ts";
@@ -111,17 +112,24 @@ let setupTarget: string | null = null;
 let openedWorkspaceId: string | null = null;
 function openWorkspace(selection: "saved" | "local" = "saved"): ReturnType<typeof openManagedSession> {
 	const failed = (error: unknown, origin: OpenOrigin) => store.noteSessionOpenFailure(page.projection, error, origin);
-	return openingWorkspace ??= openManagedSession(report, selection, failed, setupTarget).then((opened) => {
-		page.managedSession = opened.session;
-		opened.session.openings.keepsPage = () => keepsTyped(page, standOnActive);
-		openedWorkspaceId = opened.id;
-		addEventListener("pagehide", () => {
-			void opened.session.close().catch((error) =>
-				store.noteTrouble(page.projection, managedText.workspaceShutdown, refusalText(error))
-			);
-		}, { once: true });
-		return opened;
-	}).catch((error) => {
+	if (openingWorkspace != null) return openingWorkspace;
+	// The session dials through this server for as long as the page lives, so
+	// what the page says of its server is this one read.
+	const server = serverInUse();
+	page.projection.set({ server: server == null ? null : { ...server, directory: null } });
+	return openingWorkspace = openManagedSession(report, selection, failed, setupTarget, server?.base).then(
+		(opened) => {
+			page.managedSession = opened.session;
+			opened.session.openings.keepsPage = () => keepsTyped(page, standOnActive);
+			openedWorkspaceId = opened.id;
+			addEventListener("pagehide", () => {
+				void opened.session.close().catch((error) =>
+					store.noteTrouble(page.projection, managedText.workspaceShutdown, refusalText(error))
+				);
+			}, { once: true });
+			return opened;
+		},
+	).catch((error) => {
 		// A failed opening can be retried after its owner has retired. Failed
 		// cleanup keeps the rejection so another Store cannot take its lock.
 		if (!(error instanceof ManagedSessionStartupFailure)) openingWorkspace = null;
@@ -223,7 +231,7 @@ async function answerServerOffer(): Promise<void> {
 			<StrictMode>
 				<PageSurface>
 					<ServerOffer
-						host={new URL(base).host}
+						host={serverName(base)}
 						local={reachesLocalNetwork(new URL(base))}
 						onAnswer={answer}
 					/>

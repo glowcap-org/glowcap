@@ -429,7 +429,7 @@ export async function run(
 	await tab.keyboard.press("Escape");
 	await tab.waitForSelector("#dircardTitle", { state: "detached", timeout: 10_000 });
 	await namedRoomRow(tab, "elsewhere").locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])").catch(() =>
+	await tab.waitForSelector("[data-sendable] #line").catch(() =>
 		fail("returning from the directory did not put the room back")
 	);
 
@@ -548,7 +548,7 @@ export async function run(
 	{
 		await second.fill("#room", "lobby");
 		await second.click("#joinBtn");
-		await second.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+		await second.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 			.catch(() => fail("the second peer could not walk back in to be written to"));
 		// The directory grants whatever name is free, so the name to write to is
 		// read off their own roster row rather than assumed.
@@ -626,7 +626,7 @@ export async function run(
 		// Back to the room, which is where the scene after this one starts, and
 		// the second peer back out of it.
 		await tab.click('.room-open:has-text("lobby")');
-		await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 })
+		await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 })
 			.catch(() => fail("the room did not come back after reading a direct line"));
 		const theirs = namedRoomRow(second, "lobby");
 		await theirs.hover();

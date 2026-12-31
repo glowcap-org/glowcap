@@ -68,7 +68,7 @@ async function join(browser: Browser, port: number, nick: string): Promise<{ con
 	await tab.fill("#nick", nick);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	return { context, tab };
 }
 
@@ -214,7 +214,7 @@ try {
 		{ timeout: 30_000 },
 	).catch(() => fail("a session's own history did not share its file"));
 	await chooseArchive(alice.tab, sturdyref);
-	await alice.tab.waitForSelector("#line:not([disabled])", { timeout: 15_000 });
+	await alice.tab.waitForSelector("[data-sendable] #line", { timeout: 15_000 });
 	await send(alice.tab, KEPT);
 	await see(bob.tab, KEPT, "Bob");
 

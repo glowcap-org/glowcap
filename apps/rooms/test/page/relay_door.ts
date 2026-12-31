@@ -58,7 +58,7 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 			await fillSettled(open, "#room", "garden");
 			await open.click("#joinBtn");
 		}
-		await open.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+		await open.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 			.catch(async () =>
 				fail(
 					"the published page did not reach a directory through its relay door: " +
@@ -209,7 +209,7 @@ async function opensHeldRoomByRelayDoor(open: Page, page: string, address: strin
 	await fillSettled(open, "#joinAddressField", formatLocatorUri(relay));
 	await fillSettled(open, "#room", "garden");
 	await open.locator("#joinBtn").getByText(joinOpenRoom, { exact: true }).click();
-	await open.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () =>
+	await open.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () =>
 		fail(
 			"the directory's own relay door did not open the room already joined: " +
 				JSON.stringify({

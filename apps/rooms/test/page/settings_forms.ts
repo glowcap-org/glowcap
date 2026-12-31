@@ -192,7 +192,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		}
 		await historyCopy?.dispose();
 		await page.reload();
-		await page.waitForSelector("#line:not([disabled])").catch(async () => {
+		await page.waitForSelector("[data-sendable] #line").catch(async () => {
 			fail(
 				`The history-disabled workspace did not become interactive after reload: ${
 					JSON.stringify(await page.evaluate(() => document.body.innerText))
@@ -226,7 +226,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			fail("Message history did not turn on when its switch was pressed again");
 		}
 		await page.reload();
-		await page.waitForSelector("#line:not([disabled])");
+		await page.waitForSelector("[data-sendable] #line");
 		await page.click("#settingsBtn");
 		await page.click("#sessionTab");
 		if (!await page.isChecked("#keepHistoryToggle")) {
@@ -365,7 +365,7 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 			await page.locator(".session-data-modal").getByRole("button", { name: "Close", exact: true }).click();
 			await page.click("#settingsClose");
 			await page.reload();
-			await page.waitForSelector("#line:not([disabled])");
+			await page.waitForSelector("[data-sendable] #line");
 			if (await page.evaluate(() => document.documentElement.dataset.theme) !== importedTheme) {
 				fail("imported preferences did not survive reload");
 			}

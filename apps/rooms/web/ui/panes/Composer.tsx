@@ -18,7 +18,6 @@ import {
 	composerMessage,
 	composerMessageDirectly,
 	composerMessageRoom,
-	composerMessageUnavailable,
 	composerSend,
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
@@ -120,7 +119,12 @@ export function Composer(
 	const field = useRef<HTMLTextAreaElement>(null);
 	const filePick = useRef<HTMLInputElement>(null);
 	const join = useComposerReconnect(conv, field);
-	const { open: enabled, tall } = join.writing;
+	const { open, tall, drafts } = join.writing;
+	// An empty field gives its row up, and its send, while there is nothing to
+	// write here (`writingLook`). While the field stands it takes words, so a
+	// connection that drops under a sentence stops the send and nothing else.
+	const folded = !tall && !interrupts && draft === "";
+	const writable = drafts && !folded;
 	const [sessions, setSessions] = useState<HTMLElement | null>(null);
 	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
@@ -129,7 +133,7 @@ export function Composer(
 		conv,
 		draft,
 		state,
-		enabled,
+		enabled: writable,
 		dir,
 		agentCommands,
 	});
@@ -184,7 +188,7 @@ export function Composer(
 	// false. A pause stops it on the signal's own timer.
 	const { edit, typed } = useTypingSignal(
 		conv?.key ?? null,
-		thread == null && composerSpeaks(conv, { enabled, focused, changing, draft }),
+		thread == null && composerSpeaks(conv, { enabled: open, focused, changing, draft }),
 		draft,
 		session.setTyping,
 		setDraft,
@@ -193,19 +197,19 @@ export function Composer(
 	// Never carry a stray tray across a conversation switch. Arriving at a
 	// conversation on a wide screen also takes the caret, so you can type at once;
 	// on a phone it must not, because forcing the keyboard up would cover the
-	// messages you just opened. The composer can become sendable after the
+	// messages you just opened. The field can start taking words after the
 	// reader has moved on to another field, such as naming a new room; taking
 	// the caret then would close that field under their typing.
 	useEffect(() => {
 		dispatch({ kind: "tray", open: false });
-		if (mobile || !enabled) return;
+		if (mobile || !writable) return;
 		const held = document.activeElement;
 		if (
 			held instanceof HTMLElement && held !== field.current &&
 			held.matches("input, textarea, select, [contenteditable='true']")
 		) return;
 		field.current?.focus();
-	}, [conv?.key, mobile, enabled]);
+	}, [conv?.key, mobile, writable]);
 
 	useEffect(() => {
 		dispatch({ kind: "recalled", line: null });
@@ -262,17 +266,15 @@ export function Composer(
 				? composerMessageRoom(roomCalled(conv.id, conv.held))
 				: composerCommandLike)
 			: composerMessage);
-	// A placeholder names the addressee, and only while there is one to name. Why
-	// the field is unavailable is said once, on the row under it, where the tools
-	// it takes away stood, and the one place it can be read at all: a
-	// placeholder is hidden by whatever the reader had already typed, and a
-	// reason that disappears behind their own draft is a field that has gone
-	// quiet on them. The accessible name below carries it either way.
+	// The placeholder names the addressee. Why nothing can be sent is said once,
+	// on the row under the field, where the tools stood: a placeholder is hidden
+	// by whatever the reader had already typed. The field is described by it.
 	const sendCooldown = useActionCooldown(sendKey);
 	// A wait holds messages. A command goes through it, and Enter already
 	// sends one where a finger has only this button.
 	const commands = changing == null && agentCommands == null;
 	const submit = (text = draft) => {
+		if (!open) return;
 		const send = () => session.send(thread, agentCommands != null);
 		// The question can wait on a save, and words changed meanwhile were not sent.
 		if (commands && movesPage(text, conv)) {
@@ -283,11 +285,7 @@ export function Composer(
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	const unavailable = join.why || join.writing.why;
-	const placeholder = enabled ? addressee : "";
-	// An empty field gives its row up, and its send, while there is nothing to
-	// write here (`writingLook`).
-	const folded = !tall && !interrupts && draft === "";
-	useComposerFit({ field, band: bar, draft, enabled, placeholder });
+	useComposerFit({ field, band: bar, draft, placeholder: addressee });
 
 	return (
 		<ComposerScope.Provider value={scope}>
@@ -317,6 +315,7 @@ export function Composer(
 				<form
 					id={id("composer")}
 					data-arrival="fade"
+					data-sendable={open || undefined}
 					hidden={conv === null}
 					onSubmit={(e) => {
 						e.preventDefault();
@@ -379,19 +378,18 @@ export function Composer(
 							ref={field}
 							rows={1}
 							value={draft}
-							placeholder={placeholder}
+							placeholder={addressee}
 							autoComplete="off"
 							autoCapitalize="sentences"
 							enterKeyHint="send"
 							role="combobox"
-							aria-label={enabled
-								? (conv?.type === "directory" ? composerCommand : composerMessage)
-								: unavailable || composerMessageUnavailable}
+							aria-label={conv?.type === "directory" ? composerCommand : composerMessage}
+							aria-describedby={unavailable === "" ? undefined : id("composerAvailability")}
 							aria-autocomplete="list"
 							aria-expanded={listOpen}
 							aria-controls={listOpen ? id("completePop") : undefined}
 							aria-activedescendant={listOpen ? `complete${scope}-${pick}` : undefined}
-							disabled={!enabled}
+							disabled={!writable}
 							onChange={(e) => {
 								edit(e.target.value);
 								syncCaret(e.target);
@@ -535,7 +533,8 @@ export function Composer(
 					/>
 					<div className="composer-actions">
 						<ComposerTools
-							enabled={enabled}
+							// The reason takes the tools' place.
+							enabled={open || (writable && unavailable === "")}
 							mobile={mobile}
 							emojiOpen={emojiOpen}
 							onAttach={conversationTakesFiles(conv) ? () => filePick.current?.click() : undefined}
@@ -566,7 +565,7 @@ export function Composer(
 								tone={emptiesLine ? "danger" : canSend ? "accent" : "neutral"}
 								shape="circle"
 								type="submit"
-								disabled={!enabled || !canSend || sendWaits || draftFailure?.conflict}
+								disabled={!open || !canSend || sendWaits || draftFailure?.conflict}
 								onPointerDown={(e) => e.preventDefault()}
 							/>
 						))}
@@ -574,7 +573,7 @@ export function Composer(
 				</form>
 				{sessions != null && beside != null && createPortal(beside, sessions)}
 				<ComposerStatus
-					enabled={enabled}
+					enabled={writable}
 					capSaid={capSaid}
 					convKey={thread == null ? conv?.key ?? null : null}
 					nick={dir?.nick ?? ""}

@@ -477,8 +477,8 @@ Deno.test("an opened view's head and plain foot are flat chrome, and a session's
 	assert(compose.includes("padding: 0 var(--opened-side)"), "the field spans the card");
 	const field = rule(thread, ".live-compose > .composer");
 	assert(field.includes("--composer-side: 0"), "the conversation's composer takes the dialog's gutter, not its own");
-	const closed = rule(source("styles/composer.css"), ".composer form:has(textarea:disabled)");
-	assert(closed.includes("box-shadow: none"), "a field no one may write in keeps the flat well, in either view");
+	const closed = rule(source("styles/composer.css"), ".composer form:not([data-sendable])");
+	assert(closed.includes("box-shadow: none"), "a composer nothing can go from keeps the flat well, in either view");
 	const request = rule(source("styles/live-forms.css"), ".live-request");
 	assert(request.includes("var(--accent)") && request.includes("border-radius: var(--radius-well)"), request);
 });

@@ -112,7 +112,7 @@ try {
 	await tab.fill("#nick", "web-alice");
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 30_000 }).catch(async () => {
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 30_000 }).catch(async () => {
 		const status = await tab.textContent("#status").catch(() => "?");
 		fail(`join never completed; status="${status}"`);
 	});
@@ -128,7 +128,7 @@ try {
 	await tab.waitForFunction(
 		() =>
 			(document.getElementById("roomName")?.textContent ?? "").trim() === "bob" &&
-			(document.getElementById("line") as HTMLTextAreaElement | null)?.disabled === false,
+			document.getElementById("line")?.matches("[data-sendable] #line") === true,
 		null,
 		{ timeout: 30_000 },
 	);

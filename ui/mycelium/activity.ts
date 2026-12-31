@@ -1,6 +1,6 @@
 // Mycelium's drawing and recurring light share one activity lifetime.
 // Hidden pages, reduced motion, and device loss cancel every scheduled tick.
-// Dimming stops ambient light and breathing but keeps pointer responses.
+// While the threads are away, no new light starts and nothing breathes.
 // A modal dialog over the ground stops ambient light, breathing and pointer
 // responses. Light already alight finishes its run, so the ground settles
 // behind the dialog's cover instead of cutting off.
@@ -29,7 +29,7 @@ interface Effects {
 export class Activity {
 	readonly #motion = matchMedia("(prefers-reduced-motion: reduce)");
 	#stopped = false;
-	#dimmed = false;
+	#away = false;
 	#covered = false;
 	readonly #dialogs = new MutationObserver(() => this.#reread());
 	#frame = 0;
@@ -70,7 +70,7 @@ export class Activity {
 
 	/** Whether new light may start: ambient, breathing, or a pointer's. */
 	get lively(): boolean {
-		return this.active && !this.#covered;
+		return this.active && !this.#covered && !this.#away;
 	}
 
 	readonly refresh = () => {
@@ -97,9 +97,9 @@ export class Activity {
 
 	scheduleAmbient(delay = 2200 + Math.random() * 3800): void {
 		clearTimeout(this.#ambient);
-		if (!this.lively || this.#dimmed) return;
+		if (!this.lively) return;
 		this.#ambient = setTimeout(() => {
-			if (!this.lively || this.#dimmed) return;
+			if (!this.lively) return;
 			this.effects.ambient();
 			this.scheduleAmbient();
 		}, delay);
@@ -107,7 +107,7 @@ export class Activity {
 
 	breathe(): void {
 		this.cancelBreath();
-		if (!this.lively || this.#dimmed) return;
+		if (!this.lively) return;
 		this.effects.breath(performance.now());
 		// At the steepest part of a breath, opacity changes by one 8-bit
 		// channel step in 125 ms. Faster ticks would repeat the same shade.
@@ -118,12 +118,21 @@ export class Activity {
 		clearTimeout(this.#breathing);
 	}
 
-	setDimmed(dimmed: boolean): void {
-		this.#dimmed = dimmed;
-		if (dimmed) {
+	/** Whether the threads have been faded away. */
+	get away(): boolean {
+		return this.#away;
+	}
+
+	/** Say the threads are going or coming back. False when that is already so,
+	 * or once stopped. */
+	setAway(away: boolean): boolean {
+		if (this.#stopped || this.#away === away) return false;
+		this.#away = away;
+		if (away) {
 			clearTimeout(this.#ambient);
 			this.cancelBreath();
 		}
+		return true;
 	}
 
 	stop(): void {

@@ -26,7 +26,7 @@ export async function run(tab: Page, browser: Browser, httpPort: number): Promis
 	await second.fill("#nick", "bartholomew-longname");
 	await second.fill("#room", "lobby");
 	await second.click("#joinBtn");
-	await second.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () => {
+	await second.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () => {
 		fail(`the second peer did not join lobby: ${await second.locator("body").innerText()}`);
 	});
 	await proveRoomDepartures(second, "lobby");

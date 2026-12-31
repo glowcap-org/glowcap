@@ -16,7 +16,7 @@ import {
 	peopleHere,
 	type SessionConv,
 } from "../rooms/conversation.ts";
-import type { DirView } from "../rooms/directory.ts";
+import { type DirView, saidSession } from "../rooms/directory.ts";
 import { useConversationMembers } from "../hooks.ts";
 import { useDirectRoute, useRoomBearer } from "../rooms/session_fact.ts";
 import { conversationReach, dirConnection, dmPath } from "../content/text.ts";
@@ -86,8 +86,8 @@ export function ConvFacts(
 	const rooms = useRoomsSession();
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const people = conv.type === "room" ? peopleHere(conv, roster) : 0;
-	const phase = dir?.session;
-	const connection = dir == null ? null : dirConnection(dir.session, dir.statusText);
+	const phase = saidSession(dir);
+	const connection = dir == null ? null : dirConnection(phase, dir.statusText);
 	const asksLink = conv.type === "room" && conv.held;
 	const roomLink = useRoomBearer(asksLink ? conv : null, "link");
 	// An open line's path is read from its live session when the card opens,
@@ -126,7 +126,7 @@ export function ConvFacts(
 					</>
 				)}
 				<dt>{factYourName}</dt>
-				<dd>{grantedNameSaid(dir)}</dd>
+				<dd>{grantedNameSaid(dir?.saidNick)}</dd>
 				{conv.type === "room" && (
 					<>
 						{bridgeOrigin !== null && (

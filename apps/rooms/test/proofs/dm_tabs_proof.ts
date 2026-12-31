@@ -79,7 +79,7 @@ async function joinAs(browser: Browser, port: number, nick: string): Promise<{
 	await tab.fill("#nick", nick);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () => {
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () => {
 		const status = await tab.textContent("#status").catch(() => "?");
 		fail(`${nick} never joined; status="${status}"`);
 	});
@@ -376,7 +376,7 @@ try {
 	).catch(() => fail("Alice closed the direct message but its thread stayed in her rail"));
 	await namedDirectRow(bob.tab, "web-alice").locator(".row-state svg").waitFor({ timeout: 20_000 })
 		.catch(() => fail("Bob's row did not offer to reconnect once Alice, who is still here, closed the DM"));
-	if (await bob.tab.locator("#line").isEnabled()) fail("Bob's closed DM still permits sending");
+	if (await bob.tab.locator("[data-sendable] #line").count()) fail("Bob's closed DM still permits sending");
 	const said = await bob.tab.locator("#provenanceText").textContent();
 	if (said !== "Closed") fail(`the title bar calls Bob's closed DM ${said}`);
 	if (await bob.tab.locator("#dmList .presence-pip, #roomSigil .presence-pip").count() > 0) {

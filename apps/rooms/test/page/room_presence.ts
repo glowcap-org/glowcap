@@ -17,7 +17,7 @@ async function join(page: Page, httpPort: number, nick: string) {
 	await page.waitForFunction(
 		(room) =>
 			document.getElementById("roomName")?.textContent?.trim() === room &&
-			(document.querySelector<HTMLTextAreaElement>("#line")?.disabled === false),
+			document.querySelector<HTMLTextAreaElement>("#line")?.matches("[data-sendable] #line") === true,
 		room,
 		{ timeout: 30_000 },
 	);
@@ -61,7 +61,7 @@ export async function proveRoomPresence(browser: Browser, httpPort: number, atta
 		await join(fresh, httpPort, "presence-viewer");
 		await state(fresh, "offline");
 		await attached[0].reload();
-		await attached[0].waitForSelector("#line:not([disabled])");
+		await attached[0].waitForSelector("[data-sendable] #line");
 		await state(attached[0], "offline");
 		await Deno.mkdir(".local/probes", { recursive: true });
 		await attached[0].screenshot({ path: ".local/probes/room-offline-presence.png", fullPage: true });

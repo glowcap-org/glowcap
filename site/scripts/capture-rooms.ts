@@ -98,7 +98,7 @@ async function join(page: Page, nick: string): Promise<void> {
 	await page.fill("#room", room);
 	await page.fill("#nick", nick);
 	await page.click("#joinBtn");
-	await page.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await page.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 }
 
 /** Type a line and send it: Enter on a keyboard, the send button on a phone, where Enter breaks the line. */
@@ -415,7 +415,7 @@ try {
 		await phoneRoomRow.waitFor({ state: "visible", timeout: 30_000 });
 		await phoneRoomRow.click();
 	}
-	await attached.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await attached.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	await attached.locator("#roomName", { hasText: room }).waitFor({ timeout: 60_000 });
 	await post(attached, mira, "Same session, from my phone. Every room and the direct line came with it.", true);
 	await shot(attached, "rooms-session-attached");

@@ -40,7 +40,8 @@ export async function proveSharedRoomLink(directory: Directory, views: readonly 
 			// observe the completed opening before the next scene opens a form.
 			await view.waitForFunction((room) => {
 				const line = document.querySelector<HTMLTextAreaElement>("#line");
-				return document.querySelector("#roomName")?.textContent === room && line != null && !line.disabled;
+				return document.querySelector("#roomName")?.textContent === room && line != null &&
+					line.matches("[data-sendable] #line");
 			}, ROOM);
 		}
 	} finally {

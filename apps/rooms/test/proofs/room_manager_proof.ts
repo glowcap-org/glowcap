@@ -64,7 +64,7 @@ try {
 	await tab.fill("#nick", "ada");
 	await tab.fill("#room", "workshop");
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 
 	/** Open this conversation's card on its Capabilities panel, and wait for the
 	 * panel itself rather than for one element inside it: the card keeps both
@@ -167,7 +167,7 @@ try {
 	await tab.click("#newRoomBtn");
 	await tab.fill("#newRoomInput", "atelier");
 	await tab.press("#newRoomInput", "Enter");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	// The composer was already enabled by the room above, so waiting for it
 	// proves nothing about this one. The rail row is what says the second room
 	// exists, and the reload below is only a workspace rejoining its rooms if
@@ -184,7 +184,7 @@ try {
 	// The room pressed here is the one entered first, so what is recovered is a
 	// capability this workspace saved a reload ago rather than one just minted.
 	await tab.reload();
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(() => fail("the reloaded page never re-entered a room"));
 
 	// Marked, because the calibration press above is what a manager capability
@@ -202,7 +202,7 @@ try {
 		fail(`the join card called a known moderated room ${JSON.stringify(knownRoomLabel)}`);
 	}
 	await openRailRoom(tab, "workshop", true);
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 });
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 });
 	await openCapabilities("workshop");
 	await changeAccess("after the reload", accessPrivate);
 	await revokeLink("after the reload");

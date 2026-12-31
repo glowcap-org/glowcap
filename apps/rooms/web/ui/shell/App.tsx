@@ -22,6 +22,7 @@ import { ServerAsk } from "../panes/ServerAsk.tsx";
 import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
 import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
 import { Stream } from "../panes/Stream.tsx";
+import { WritingProvider } from "../panes/writing.tsx";
 import { Members } from "../panes/Members.tsx";
 import { GoesWithPage } from "../behavior/commitment.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
@@ -193,58 +194,66 @@ export function App() {
 							}
 						}}
 					>
-						<Topbar
-							conv={conv}
-							ops={ops.on}
-							railShown={railShown}
-							rosterShown={rosterShown}
-							onToggleRoster={toggleRoster}
-						/>
-						{(conv !== null || ops.on) && <SessionPausedNotice />}
-						<SessionLinkNotice />
-						<SessionEffectNotice />
-						<ServerAsk />
-						<NameAsk />
-						<div
-							className={noMembers ? "content no-members" : "content"}
-							id="content"
-							data-roster-motion={rosterMotion || undefined}
-							onTransitionEnd={(event) => {
-								if (
-									event.target === event.currentTarget &&
-									event.propertyName === "grid-template-columns"
-								) {
-									setRosterPress(null);
-								}
-							}}
-						>
-							<GoesWithPage value>
-								{ops.on
-									? (
-										<ErrorBoundary part="operations" over={path}>
-											<OneWait at={path}>
-												<Suspense
-													fallback={
-														<LoadingSurface what={operationsLoadingNoun} layout="page" />
-													}
-												>
-													<OpsMain segment={ops.segment} page={ops.page} />
-												</Suspense>
-											</OneWait>
-										</ErrorBoundary>
-									)
-									: (
-										<>
-											<Stream conv={conv} />
-											<ErrorBoundary part="member list" over={conv?.key}>
-												<div className="roster-slot" inert={mobile ? !rosterSheet : noMembers}>
-													<Members conv={room} shown={!noMembers && rosterShown} />
-												</div>
+						<WritingProvider conv={conv}>
+							<Topbar
+								conv={conv}
+								ops={ops.on}
+								railShown={railShown}
+								rosterShown={rosterShown}
+								onToggleRoster={toggleRoster}
+							/>
+							{(conv !== null || ops.on) && <SessionPausedNotice />}
+							<SessionLinkNotice />
+							<SessionEffectNotice />
+							<ServerAsk />
+							<NameAsk />
+							<div
+								className={noMembers ? "content no-members" : "content"}
+								id="content"
+								data-roster-motion={rosterMotion || undefined}
+								onTransitionEnd={(event) => {
+									if (
+										event.target === event.currentTarget &&
+										event.propertyName === "grid-template-columns"
+									) {
+										setRosterPress(null);
+									}
+								}}
+							>
+								<GoesWithPage value>
+									{ops.on
+										? (
+											<ErrorBoundary part="operations" over={path}>
+												<OneWait at={path}>
+													<Suspense
+														fallback={
+															<LoadingSurface
+																what={operationsLoadingNoun}
+																layout="page"
+															/>
+														}
+													>
+														<OpsMain segment={ops.segment} page={ops.page} />
+													</Suspense>
+												</OneWait>
 											</ErrorBoundary>
-										</>
-									)}
-							</GoesWithPage>
-						</div>
+										)
+										: (
+											<>
+												<Stream conv={conv} />
+												<ErrorBoundary part="member list" over={conv?.key}>
+													<div
+														className="roster-slot"
+														inert={mobile ? !rosterSheet : noMembers}
+													>
+														<Members conv={room} shown={!noMembers && rosterShown} />
+													</div>
+												</ErrorBoundary>
+											</>
+										)}
+								</GoesWithPage>
+							</div>
+						</WritingProvider>
 					</div>
 				</SurfaceScope>
 			</JoinFormProvider>

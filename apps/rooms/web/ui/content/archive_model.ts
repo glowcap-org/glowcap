@@ -20,7 +20,7 @@ export type ArchiveTargetView =
  * publication the issuer can revoke on its own. This row is only the bounded
  * choice the conversation card draws. The link itself is a bearer secret and
  * stays in the session snapshot. A control that copies it asks there at press
- * time (`session/bearer.ts`). */
+ * time (`session/custody_reads.ts`). */
 export interface ArchiveShareView {
 	readonly id: string;
 	readonly conversationKey: string;

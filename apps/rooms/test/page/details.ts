@@ -325,7 +325,7 @@ export async function run(tab: Page): Promise<void> {
 	await tab.waitForFunction(() => document.activeElement?.id === "roomAbout")
 		.catch(() => fail("closing the directory card did not return focus to the title"));
 	await namedRoomRow(tab, "lobby").locator(".room-open").click();
-	await tab.waitForSelector("#line:not([disabled])");
+	await tab.waitForSelector("[data-sendable] #line");
 
 	await tab.click("#roomAbout");
 	await tab.waitForSelector("#convcardTitle").catch(() => fail("returning to the room did not restore its title"));

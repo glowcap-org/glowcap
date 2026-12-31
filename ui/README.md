@@ -96,13 +96,15 @@ details where people read, work, and make decisions.
   behind both surfaces on devices with a fine pointer and hover. Touch-first
   devices and browsers without WebGPU use the plain background. Hidden tabs
   and reduced motion stop recurring animation work, and a modal dialog over
-  the ground stops its ambient light, breathing and pointer light. On the
-  site, which
-  scrolls, `startMycelium({ drift: true })` lets each plane rise a little
-  with the scroll, nearer ones more, moved by the compositor without
-  redrawing. Rooms does not scroll, so its ground holds still. A
-  surface that paints its own full-page ground hides it, so a page shows the
-  body's `--page-bg` instead of repainting it.
+  the ground stops its ambient light, breathing and pointer light.
+
+  A page calls `fade()` to take the threads away and `regrow()` to grow them
+  back, as Rooms does when its connections drop and return. On the site, which
+  scrolls, `startMycelium({ drift: true })` lets each plane rise a little with
+  the scroll, nearer ones more, moved by the compositor without redrawing.
+  Rooms does not scroll, so its ground holds still. A surface that paints its
+  own full-page ground hides it, so a page shows the body's `--page-bg` instead
+  of repainting it.
 - **Mark lockup:** `mark.css` owns where the still mushroom sits in its box,
   the bloom it takes under the pointer, and the `.wordmark` drawing. A new
   home takes those classes. It does not copy the numbers.

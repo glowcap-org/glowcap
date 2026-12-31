@@ -48,7 +48,7 @@ export async function proveProxySignIn(browser: Browser, httpPort: number): Prom
 		await page.fill("#nick", "signed-in");
 		await page.fill("#room", "signed-in-room");
 		await page.click("#joinBtn");
-		await page.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+		await page.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 		if (!readLocator) fail("the Rooms page never read its directory with the browser login");
 		await page.fill("#line", target);
 		await page.locator(".draft-link-previews .link-preview-card.ready").waitFor({ timeout: 10_000 });

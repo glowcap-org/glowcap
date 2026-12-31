@@ -219,7 +219,7 @@ and sending a direct message each use a separate connection.
 | What fails | What to check |
 | --- | --- |
 | Opening the page | Can the guest reach the site that serves the app and sign in if required? |
-| Connecting to the server | Does the app have the right server address? Does it need a sign-in at its own address first? Does it allow that page’s origin? |
+| Connecting to the server | Does the app have the right server address? Does the server need a sign-in at its own address first? Does it allow that page’s origin? |
 | Joining a room | Can the session reach the directory? |
 | Sending a direct message | Do the two peers have a route in common? Can both reach the relay if they need it? |
 

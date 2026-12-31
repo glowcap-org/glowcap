@@ -21,6 +21,7 @@ const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
 const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
 const { useComposerReconnect } = await import("../web/ui/panes/ComposerReconnect.tsx");
+const { WritingProvider } = await import("../web/ui/panes/writing.tsx");
 
 const home = dirId("127.0.0.1:1");
 const peer = registrationId(1);
@@ -67,7 +68,7 @@ function page(session: RoomsSessionController) {
 					h(
 						RoomsSessionProvider,
 						{ value: session },
-						h(Slot),
+						h(WritingProvider, { conv: direct }, h(Slot)),
 					),
 				),
 			),

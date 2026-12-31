@@ -9,6 +9,7 @@ import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/setti
 import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/rooms/conversation.ts";
 import type { DirId } from "../../web/ui/rooms/directory.ts";
 import { useRoomsState } from "../../web/ui/hooks.ts";
+import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { useDirectAttempt } from "../../web/ui/panes/direct_attempt.ts";
@@ -171,7 +172,9 @@ export function Rejoin({ projection, directory, direct, at }: {
 	});
 	return (
 		<SurfaceScope hidden={at === "hidden"} returnTo="act">
-			<RejoinPress conv={at === "moved" ? direct : conv} field={field} />
+			<WritingProvider conv={at === "moved" ? direct : conv}>
+				<RejoinPress conv={at === "moved" ? direct : conv} field={field} />
+			</WritingProvider>
 			<ReconnectPress projection={projection} direct={direct} moved={at === "moved"} />
 			<textarea ref={field} />
 		</SurfaceScope>

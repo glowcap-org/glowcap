@@ -25,7 +25,7 @@ import { useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { type RoomPlace, type RoomWay, roomWay } from "../store/rooms.ts";
 import { ROOM_PRESS } from "../content/text.ts";
 import { useDirectAttempt } from "./direct_attempt.ts";
-import { useWriting, type Writing } from "./writing.ts";
+import { useWriting, type Writing } from "./writing.tsx";
 
 /** A join this composer's press asked for, keyed on its room, with why the room
  * was not joined when it was pressed, and whether the join has been seen under
@@ -74,7 +74,7 @@ export function useComposerReconnect(
 	conv: Conv | null,
 	field: RefObject<HTMLElement | null>,
 ): { press: ReactNode; why: string; wait: ReactNode; writing: Writing } {
-	const writing = useWriting(conv);
+	const writing = useWriting();
 	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();

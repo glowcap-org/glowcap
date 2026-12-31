@@ -255,7 +255,7 @@ export async function run(
 	// beside a freshly filled name, which is why the two fills above wait for
 	// their fields to agree. Both halves stay, one stopped that flake, the
 	// other is how the next one gets diagnosed.
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 })
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 })
 		.catch(async () => {
 			const card = await tab.evaluate(() => ({
 				room: (document.getElementById("room") as HTMLInputElement | null)?.value,
@@ -319,7 +319,11 @@ export async function run(
 	).catch(async () => {
 		const state = await tab.evaluate(() => {
 			const line = document.querySelector<HTMLTextAreaElement>("#line");
-			return { draft: line?.value, disabled: line?.disabled, page: document.body.innerText.slice(0, 4000) };
+			return {
+				draft: line?.value,
+				sendable: line?.matches("[data-sendable] #line"),
+				page: document.body.innerText.slice(0, 4000),
+			};
 		});
 		fail("the foreign room did not confirm its post: " + JSON.stringify(state));
 	});

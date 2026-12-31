@@ -173,7 +173,7 @@ try {
 			// Connections that return behind a dialog brighten the ground, and
 			// the threads do not grow in again behind it.
 			const returned = await page.evaluate(async () => {
-				myceliumFixture.dim();
+				myceliumFixture.fade();
 				myceliumFixture.regrow();
 				const canvases = [...document.querySelectorAll("canvas:not(.mycelium-light)")];
 				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
@@ -267,8 +267,19 @@ try {
 			assert(recovered.adapters > beforeLoss.adapters && recovered.buffers > beforeLoss.buffers);
 			assertEquals(recovered.timers, 2, "device recovery starts one ambient and one breath timer");
 			assertEquals(await page.evaluate(() => myceliumFixture.gpuErrors()), []);
-			await page.evaluate(() => myceliumFixture.dim());
-			assertEquals((await page.evaluate(() => myceliumFixture.read())).timers, 0);
+			const faded = await page.evaluate(async () => {
+				myceliumFixture.fade();
+				const canvases = [...document.querySelectorAll("canvas")];
+				await Promise.all(canvases.flatMap((canvas) => canvas.getAnimations().map((fade) => fade.finished)));
+				return canvases.map((canvas) => getComputedStyle(canvas).opacity);
+			});
+			assertEquals(faded, faded.map(() => "0"), "the threads and their light are gone");
+			const awayAt = await page.evaluate(() => myceliumFixture.read());
+			assertEquals(awayAt.timers, 0);
+			await page.mouse.move(12, 12);
+			await page.mouse.down();
+			await page.mouse.up();
+			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 0, "the pointer lights nothing");
 			await page.evaluate(() => myceliumFixture.regrow());
 			assertEquals((await page.evaluate(() => myceliumFixture.read())).frames, 1);
 			await page.evaluate(() => myceliumFixture.stop());

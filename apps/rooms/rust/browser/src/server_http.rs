@@ -29,8 +29,8 @@ impl From<JsValue> for Unread {
 }
 
 /// Read `address`, with the browser's login when the anonymous read fails or
-/// is refused for want of one. A server that answers the first read is never
-/// sent a cookie. Neither read follows a redirect. The second reports one the
+/// is refused for want of one. A server on another origin that answers the
+/// first read is never sent a cookie. Neither read follows a redirect. The second reports one the
 /// browser shows this page: a redirect from another origin that does not list
 /// the page fails like any other hidden reply.
 pub(crate) async fn get(address: &str, signal: &AbortSignal) -> Result<Response, Unread> {

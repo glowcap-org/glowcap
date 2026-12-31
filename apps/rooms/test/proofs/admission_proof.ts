@@ -34,7 +34,7 @@ async function join(page: Page, nick: string) {
 	await reachDirectoryOnCard(page);
 	await page.fill("#room", "admission");
 	await page.click("#joinBtn");
-	await page.waitForSelector("#line:not([disabled])");
+	await page.waitForSelector("[data-sendable] #line");
 }
 try {
 	await waitForHttp(port);
@@ -80,12 +80,12 @@ try {
 	await first.click("#joinBtn");
 	await first.locator("#roomList .action-feedback").waitFor({ timeout: 10_000 }).catch(async () => {
 		fail(
-			await first.locator("#line:not([disabled])").count()
+			await first.locator("[data-sendable] #line").count()
 				? "immediate re-entry was admitted: its room-join token refilled before the re-entry arrived"
 				: "refused re-entry showed no feedback on its room row",
 		);
 	});
-	if (await first.locator("#line:not([disabled])").count()) fail("refused join presented an active composer");
+	if (await first.locator("[data-sendable] #line").count()) fail("refused join presented an active composer");
 	const timedFeedback = await first.locator("#roomList .action-feedback[data-timed]").evaluate((row) => {
 		const message = row.querySelector(".said");
 		const timer = row.querySelector(".retry-countdown");
@@ -108,10 +108,10 @@ try {
 		![...document.querySelectorAll("#roomList .rname")].some((row) => row.textContent?.trim() === "admission")
 	);
 	await first.waitForTimeout(11_000);
-	if (await first.locator("#line:not([disabled])").count()) fail("canceled cooldown joined later");
+	if (await first.locator("[data-sendable] #line").count()) fail("canceled cooldown joined later");
 	await first.fill("#room", "admission");
 	await first.click("#joinBtn");
-	await first.waitForSelector("#line:not([disabled])");
+	await first.waitForSelector("[data-sendable] #line");
 	await say(first, "admitted-first");
 	// Holding an attachment proves more than text retention alone. No upload
 	// or future post is manufactured by the countdown's expiry. The send

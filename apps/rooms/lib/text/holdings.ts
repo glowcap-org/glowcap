@@ -36,3 +36,12 @@ export const holdingsEditAsControls = "Edit links as controls";
 
 export const botAddRefused = (why: string): string => couldnt("add the bot", why);
 export const botForgetRefused = (why: string): string => couldnt("forget one of your bots", why);
+
+/** What the link field takes: the whole link the server prints, not just
+ * the secret name inside it. */
+export const capabilityUriLabel = "Link";
+export const capabilitySetUriRefused = "Enter the complete link the server printed.";
+export function capabilitySetMintedSaid(flag: string): string {
+	return `The server prints this link when started with ${flag}. Paste all of it here. Anyone who has it has the same access, so keep it private.`;
+}
+export const capabilitySetSaveTo = "Save";

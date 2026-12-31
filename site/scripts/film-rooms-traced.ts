@@ -158,7 +158,7 @@ await glideClick(mira, row);
 // The pointer goes back to rest below the conversation, off its text.
 await glide(mira, PHONE.width / 2, PHONE.height - 40, 400);
 await mira.locator("#roomName", { hasText: "ren" }).waitFor({ timeout: 30_000 });
-await mira.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+await mira.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 await mira.locator(".bubble", { hasText: plainRun(LINES.direct) }).last().waitFor({ timeout: 30_000 });
 // The conversation holds on her phone long enough to read.
 await viewer.waitForTimeout(1300);

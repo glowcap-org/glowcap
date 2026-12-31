@@ -338,7 +338,7 @@ export type Conv =
 		 *
 		 * A key says that an authority is held and tells one from another. It
 		 * opens nothing. The bearer string stays in the Rust session, and a
-		 * control that copies it asks there at press time (`session/bearer.ts`),
+		 * control that copies it asks there at press time (`session/custody_reads.ts`),
 		 * so a rail row subscribed to this map is never handed a secret it does
 		 * not draw. */
 		linkToken?: string;

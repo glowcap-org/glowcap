@@ -103,7 +103,7 @@ async function attach(page: Page, link: string, phone = false) {
 	if (phone && originalSize) await page.setViewportSize(originalSize);
 	await namedRoomRow(page, "mirror-one").waitFor();
 	await namedRoomRow(page, "mirror-one").click();
-	await page.waitForSelector("#line:not([disabled])", { timeout: 30_000 }).catch(async () => {
+	await page.waitForSelector("[data-sendable] #line", { timeout: 30_000 }).catch(async () => {
 		fail(`managed attachment did not become interactive: ${
 			JSON.stringify(
 				await page.evaluate(() => ({
@@ -228,7 +228,7 @@ try {
 	});
 	await proveReloadMidUpload(first, second);
 	await second.reload();
-	await second.waitForSelector("#line:not([disabled])");
+	await second.waitForSelector("[data-sendable] #line");
 	await bubble(second, "One managed member, two views");
 	// A use endpoint does not turn its public inventory into management.
 	deadline.at("reading where the session works and what it holds");
@@ -261,7 +261,7 @@ try {
 			const selected = document.querySelector("#roomList li.here .rname");
 			const line = document.getElementById("line");
 			return selected?.textContent?.trim() === "mirror-one" && line instanceof HTMLTextAreaElement &&
-				!line.disabled;
+				line.matches("[data-sendable] #line");
 		},
 		undefined,
 		{ timeout: 30_000 },
@@ -299,7 +299,7 @@ try {
 				}`,
 			)
 		);
-		await page.waitForSelector("#line:not([disabled])", { timeout: 30_000 });
+		await page.waitForSelector("[data-sendable] #line", { timeout: 30_000 });
 		if (!await keptItself(page)) fail("a page reloaded instead of reconnecting");
 		await bubble(page, "One managed member, two views");
 		// The restarted session rejoins the room on its own, after the page is back.

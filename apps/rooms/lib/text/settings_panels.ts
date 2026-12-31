@@ -1,4 +1,5 @@
-// What the Connection tab and its server card say. It loads with the tab.
+// What the Connection tab, its server card and the server dialog say. It loads
+// with whichever a person opens first.
 // `session_settings.ts` has the Session tab, `holdings.ts` the Holdings tab, and
 // `settings.ts` what is drawn before a tab is open.
 //

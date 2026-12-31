@@ -209,10 +209,10 @@ export function refusalBesideCountdown(err: unknown): string {
 }
 
 /** An unexplained failure while the Rooms server this browser connects through
- * turns it away. That server is the cause a person can do something about,
- * and Settings, under Connection, is where. */
+ * turns it away or doesn't answer. That server is the cause a person can do
+ * something about, and Settings, under Connection, is where. */
 export const relayUnreachable = (host: string, detail: string) =>
-	`Rooms couldn’t reach the Rooms server at ${host}, which this browser connects through. Rooms keeps trying. To use another server, open Settings, under Connection. (${detail})`;
+	`Rooms couldn’t connect through the Rooms server at ${host}. Rooms keeps trying. Settings, under Connection, says what’s wrong and lets you use another server. (${detail})`;
 
 /** This browser stands between a public page and a server on the person's own
  * computer or network, asking once or refusing until they allow it. */

@@ -1,6 +1,6 @@
 // What a directory's card says of leaving, and of the connection's own acts. It
 // loads with the card's body. The facts a room's card shares are in
-// `conversation.ts`.
+// `directory_facts.ts`.
 
 export function directoryDirectCount(lines: number): string {
 	return lines === 1 ? "1 direct message" : `${lines} direct messages`;

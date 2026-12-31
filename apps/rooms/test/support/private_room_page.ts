@@ -31,7 +31,7 @@ export async function makeRoom(tab: Page, label: string, privately: boolean): Pr
 	await tab.waitForFunction(
 		({ label, privately }) => {
 			const line = document.querySelector<HTMLInputElement>("#line");
-			return line !== null && !line.disabled &&
+			return line !== null && line.matches("[data-sendable] #line") &&
 				[...document.querySelectorAll("#roomList li")].some((row) =>
 					(row.querySelector(".rname")?.textContent ?? "") === label &&
 					(row.querySelector(".hash svg") !== null) === privately &&

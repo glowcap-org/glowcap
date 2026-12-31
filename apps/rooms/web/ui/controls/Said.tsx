@@ -29,17 +29,19 @@ import { useTextArrival } from "../behavior/text_arrival.ts";
 type SaidKind = "failure" | "warning" | "success";
 
 export function Said(
-	{ kind, id, as: Tag = "p", className, children }: {
+	{ kind, id, as: Tag = "p", className, announced = true, children }: {
 		kind: SaidKind;
 		id?: string;
 		as?: ElementType;
 		className?: string;
+		/** False inside a region that already announces what it holds. */
+		announced?: boolean;
 		children?: ReactNode;
 	},
 ) {
 	const empty = children == null || children === "";
 	const said = classNames("said", className);
-	const role = kind === "success" ? "status" : "alert";
+	const role = !announced ? undefined : kind === "success" ? "status" : "alert";
 	const row = useTextArrival<HTMLElement>(children, true);
 	return (
 		<Tag id={id} className={said} data-kind={kind} role={role} ref={row}>

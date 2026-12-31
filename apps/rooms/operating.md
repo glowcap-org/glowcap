@@ -600,7 +600,9 @@ Browser-to-browser WebRTC and the relay's TCP peers:
   List only pages you trust. When a login protects your server, a listed page
   can use the relay and read `locator`, `ice` and link previews with the login
   of anyone who opens it while signed in, if their browser sends that login from
-  another site. The published page can too, unless you replace the default.
+  another site. A browser names only a page's scheme, host and port, so
+  listing one page trusts every page at that address. The published page and
+  the rest of glowcap.org are trusted this way unless you replace the default.
 
   By default, `glowcap apps rooms deployment up` prints a link that
   opens the published page with your server. Listing your own page first

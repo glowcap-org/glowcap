@@ -393,12 +393,25 @@
    than opening a dialog because the question belongs to the row, and a modal
    over a modal is a shape neither the browser nor a screen reader handles
    well. */
-.confirm {
+.confirm,
+.refusal {
+	--said-in: var(--danger);
 	display: grid;
-	gap: var(--gap-row);
 	min-width: 0;
-	padding: 8px 0 2px 12px;
-	border-inline-start: 2px solid color-mix(in srgb, var(--danger) 65%, var(--rule));
+	padding: 2px 0 2px 12px;
+	border-inline-start: 2px solid color-mix(in srgb, var(--said-in) 65%, var(--rule));
+}
+.confirm > p,
+.refusal-next {
+	margin: 0;
+	font-size: var(--type-caption);
+	color: var(--ink);
+	line-height: 1.45;
+	text-wrap: pretty;
+}
+.confirm {
+	gap: var(--gap-row);
+	padding-block-start: 8px;
 	/* It settles into place from a little above rather than appearing between
 	   two frames, so a reader sees where the question came from: the act they
 	   just pressed. Short and decelerating, the way something arriving moves. */
@@ -411,35 +424,22 @@
 	}
 }
 .confirm[data-tone="primary"] {
-	border-inline-start-color: color-mix(in srgb, var(--accent) 65%, var(--rule));
-}
-.confirm > p {
-	margin: 0;
-	font-size: var(--type-caption);
-	color: var(--ink);
-	line-height: 1.45;
-	text-wrap: pretty;
+	--said-in: var(--accent);
 }
 
 /* What went wrong, what to do about it, and the acts that do it, behind one
    rule in the tone of what happened (`Refusal.tsx`). */
-.refusal {
+.refusal,
+.refusal-said {
 	display: grid;
 	gap: var(--gap-tight);
 	min-width: 0;
-	padding: 2px 0 2px 12px;
-	border-inline-start: 2px solid color-mix(in srgb, var(--danger) 65%, var(--rule));
 }
 .refusal[data-kind="warning"] {
-	border-inline-start-color: color-mix(in srgb, var(--warn) 65%, var(--rule));
+	--said-in: var(--warn);
 }
 .refusal-next {
-	margin: 0;
-	font-size: var(--type-caption);
-	color: var(--ink);
-	line-height: 1.45;
 	overflow-wrap: anywhere;
-	text-wrap: pretty;
 }
 .refusal > .actions {
 	margin-top: 4px;

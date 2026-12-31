@@ -76,7 +76,7 @@ async function joinAs(
 	await reachDirectoryOnCard(tab);
 	await tab.fill("#room", ROOM);
 	await tab.click("#joinBtn");
-	await tab.waitForSelector("#line:not([disabled])", { timeout: 60_000 }).catch(async () => {
+	await tab.waitForSelector("[data-sendable] #line", { timeout: 60_000 }).catch(async () => {
 		const status = await tab.textContent("#status").catch(() => "?");
 		fail(`${nick} never joined; status="${status}"`);
 	});

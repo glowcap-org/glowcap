@@ -16,8 +16,8 @@ function roomOf(row: HTMLElement): Room {
 	return { height: row.offsetHeight, width: row.offsetWidth, gap: parseFloat(getComputedStyle(row).marginBottom) };
 }
 
-/** The conversation a row names. */
-const named = (row: Element) => row.querySelector(".rname")?.textContent;
+/** The conversation a row names, without the marks beside its name. */
+const named = (row: Element) => (row.querySelector(".rname-text") ?? row.querySelector(".rname"))?.textContent;
 
 /** The filter answers each letter as it is typed, so rows follow it at once. */
 const filtering = () => document.querySelector('#railFilter[aria-expanded="true"]') != null;

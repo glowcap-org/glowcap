@@ -45,7 +45,9 @@ export function phasesWithin(scenario: string, limitSeconds: number, browser: ()
 							const line = document.getElementById("line") as HTMLTextAreaElement | null;
 							// The bar's text carries a send refusal and its cooldown.
 							const bar = document.querySelector(".composer")?.textContent?.slice(0, 500);
-							return line == null ? null : { value: line.value, disabled: line.disabled, bar };
+							return line == null
+								? null
+								: { value: line.value, sendable: line.matches("[data-sendable] #line"), bar };
 						})(),
 						// The join card carries a refused or still-running join's own words.
 						join: document.getElementById("joinScreen")?.textContent?.slice(0, 1000),

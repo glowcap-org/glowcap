@@ -82,8 +82,8 @@ session shows these of its own:
 
 ## Where a file goes
 
-The entry files sit at the top of `web/ui/`: the page itself, the scripts it loads, the application binding and the
-store's front. Everything else belongs to a folder.
+The top of `web/ui/` holds the page itself, the scripts it loads, the application binding, the store's front, and the
+hooks and limits every folder uses. Everything else belongs to a folder.
 
 | Folder | Holds |
 | --- | --- |
@@ -109,8 +109,8 @@ store's front. Everything else belongs to a folder.
 `page.js` is the browser entry point, and it loads the React application in `main.tsx`. A second, small entry,
 `ground.js`, starts the mycelium under the page ([shared renderer](../../../../ui/mycelium/live.ts)). It loads on its own so the threads come up under the
 opening screen while `page.js` is still arriving. Touch-first devices and browsers without WebGPU show the
-plain background. Both entries share `mycelium/link.ts`, which is how `page.js` dims
-the threads while every connection is lost and grows them back in when one returns.
+plain background. Both entries share `mycelium/link.ts`, which is how `page.js` fades
+the threads away while every connection is lost. When one returns they grow in again and a few sparks run along them.
 
 - **Production build.** The app's Vite configuration runs through Deno's pinned toolchain and publishes the entries as
   `page.js` and `ground.js`.
@@ -138,16 +138,6 @@ Vite splits the code at the points where a reader is already waiting for somethi
 - If `import()` refuses a required chunk, the opening screen is marked lost. That rejection does not reach the window's
   error handler, so the page handles it directly.
 - While a chunk loads, the page shows the shimmer an Operations page uses while waiting for its first answer.
-
-The component folders follow visual ownership:
-
-- `shell/` composes the page frame.
-- `cards/` holds focused subject cards.
-- `panes/` holds the conversation and modal work surfaces.
-- `settings/` holds the settings surface and its sections.
-- `ops/`, `sidebar/`, `composer/`, `message/`, and `live/` each own a narrower domain.
-- The shared [UI renderers](../../../../ui/) draw the mushroom and the threads beneath the page.
-- Reusable controls and composition helpers stay at this directory's root.
 
 State lives in three places:
 
@@ -369,7 +359,7 @@ The connection words separate a directory that never answered from one that answ
 - **Not connected**: the directory answered before and is still unreachable. Its card offers **Retry connection**, which
   starts a fresh reconnect window.
 
-Most drops end within a moment, so the page says these words only once one has lasted two seconds (`rooms/directory_drops.ts`).
+Most drops end within a moment, so the page says these words only once one has lasted <!-- value behavior/presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value --> (`rooms/directory_drops.ts`).
 Whatever a press depends on reads `session` and stops at once. Whatever describes the connection reads `saidSession`, so
 the sidebar, composer, member list and Settings change together. What names the reader reads `saidNick`, which outlives a
 drop. The directory's own card describes it as it is.

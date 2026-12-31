@@ -26,7 +26,7 @@ async function stalledState(page: Page): Promise<string> {
 async function reloadIntoSession(page: Page, what: string): Promise<void> {
 	await page.reload();
 	await page.waitForSelector("#boot", { state: "detached", timeout: 60_000 });
-	await page.waitForSelector("#line:not([disabled])", { timeout: 30_000 }).catch(async () =>
+	await page.waitForSelector("[data-sendable] #line", { timeout: 30_000 }).catch(async () =>
 		fail(`the attached session did not load again after ${what}: ${await stalledState(page)}`)
 	);
 }
