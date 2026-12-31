@@ -63,6 +63,10 @@ test "openAcceptedAdvertisedOver adopts an embedder-pinned peer: handshake, fetc
     });
 
     const adopted = try server.openAcceptedAdvertisedOver(&pinned, "tcp");
+    // Neither host may adopt the same wire again. The first handshake
+    // must still complete, including the hello already waiting to go out.
+    try std.testing.expectError(error.PeerAlreadyRegistered, server.openAcceptedAdvertisedOver(&pinned, "tcp"));
+    try std.testing.expectError(error.PeerAlreadyRegistered, client.openAcceptedAdvertisedOver(&pinned, "tcp"));
     const dialed = try client.openDialedLocator(.{
         .transport = "tcp",
         .designator = "127.0.0.1:7001",

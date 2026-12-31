@@ -295,10 +295,11 @@ check node assignment and the bounds on fresh exports.
 
 ### Handle generations
 
-Within one owner’s row, a freed generation stays stale through any number
-of reuses. Bend checks advancement and retirement. The Zig test exercises
-ordinary reuse and the final two generations.
-[Generation law](foundation/handle_generation_laws/LAWS.bend)
+The [handle laws](foundation/handle_generation_laws/LAWS.bend) show why
+reusing a slot can’t wake its new occupant and why retries wait for the
+next pass. The [Zig tests](foundation/handle_table_test.zig) cover the
+final two generations and all 4,096 combinations of replacement and retry
+across six registrations.
 
 ### Pressure limiter
 

@@ -300,7 +300,6 @@ pub const Peer = struct {
     pub const gifterSessionResolver = peer_lifecycle.gifterSessionResolver;
     pub const pendingWithdrawCount = peer_lifecycle.pendingWithdrawCount;
     pub const pendingWithdrawCapacity = peer_lifecycle.pendingWithdrawCapacity;
-    pub const detachNodeServices = peer_lifecycle.detachNodeServices;
 
     pub const demandPartnerName = peer_identity.demandPartnerName;
     pub const demandSealedPartner = peer_identity.demandSealedPartner;
@@ -399,7 +398,7 @@ pub const Peer = struct {
     pub const sessionIsOpen = peer_session.isOpen;
     pub const sessionIsClosed = peer_session.isClosed;
     pub const retireClosedSessionAuthority = peer_session.retireClosedAuthority;
-    pub const requestVisit = peer_session.requestVisit;
+    pub const requestVisit = @import("node/peers/membership.zig").requestVisit;
     pub const closeSession = peer_session.close;
     pub const limits = peer_session.limits;
     pub const codecId = peer_session.codecId;

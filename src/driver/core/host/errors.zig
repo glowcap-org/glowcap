@@ -110,6 +110,8 @@ pub const HostError = error{
     /// ranges is that a capability offered to the wrong session is refused, and
     /// a shared range gives that back silently.
     ExportRangeExhausted,
+    /// A pinned Peer can be driven by only one registration at a time.
+    PeerAlreadyRegistered,
     /// A Host verb was given a session owned by another Host. Peer ids and wire
     /// positions are Host/session-scoped and must never be resolved through a
     /// caller-selected owner.

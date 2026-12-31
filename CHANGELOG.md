@@ -95,6 +95,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Zig embedders can register a pinned Peer with only one Node at a time. A second registration returns `error.PeerAlreadyRegistered`. Use `Node.removePeer` in place of `Peer.detachNodeServices` to release a registration. For a Host session, use `Host.releaseSession`. Request a visit through `Peer.requestVisit` in place of `NodeServices.queueVisit`.
 - Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.
 - In Zig, use `session.transportName()` in place of `session.transport` to read the netlayer that opened a `HostSession`. The name and dial target share one allocation.
 - Zig callers set a running Host's wait with `try host.setMemoryPatience(ms)` and its floor with `try host.setMemorySessionFloor(bytes)`. Both follow the same thread and callback rules as changing the memory limit.

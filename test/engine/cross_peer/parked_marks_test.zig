@@ -146,7 +146,7 @@ test "detaching a Peer with marked groups leaves them parked for the standalone 
     rig.mark(0);
     rig.mark(1);
     try rig.expectSeats(&.{ 0, 1 }, &.{});
-    rig.exporter.detachNodeServices();
+    rig.node.removePeer(rig.receiver_id);
     try rig.expectSeats(&.{}, &.{ 0, 1 });
     try std.testing.expectEqual(@as(usize, 2), rig.exporter.pendingWithdrawCount());
     try std.testing.expectEqual(@as(usize, 0), rig.node.handoffWaiterCount(rig.receiver_id));

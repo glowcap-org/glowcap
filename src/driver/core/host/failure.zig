@@ -128,6 +128,7 @@ pub const HostFailure = struct {
                 error.SessionlessVow,
                 error.NotALocalVow,
                 error.PeerIdentityMismatch,
+                error.PeerAlreadyRegistered,
                 error.ForeignSession,
                 error.ForeignArgument,
                 error.ForeignTurn,

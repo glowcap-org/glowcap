@@ -242,16 +242,6 @@ pub const Node = struct {
     /// Home listener export → home-wire key, for O(1) fire dispatch.
     proxy_by_listener: proxy_topology.ByListener,
 
-    // ── Export ranges (`export_ranges.zig`) ─────────────────────────────────
-    // Disjoint per-session export numbering: the slot arithmetic, the range
-    // allocator, and the recycle queue. `export_ranges.zig` owns the bodies
-    // and the width constants.
-    const initialExportBase = export_ranges.initialExportBase;
-    const applyExportRange = export_ranges.applyExportRange;
-    const takeExportBase = export_ranges.takeExportBase;
-    const recycleExportBase = export_ranges.recycleExportBase;
-    const exportBaseEndFor = export_ranges.exportBaseEndFor;
-
     /// A node bound to a caller-supplied durable identity `seed`, with empty
     /// tables. Draw it at the embedder's I/O boundary because the sans-io core
     /// never generates entropy.
@@ -262,7 +252,7 @@ pub const Node = struct {
     }
 
     pub fn init(allocator: std.mem.Allocator, seed: [crypto.seed_bytes]u8) Node {
-        const base = initialExportBase(seed);
+        const base = export_ranges.initialExportBase(seed);
         const hash_secret = wire_hash.secret(seed);
         const table_multiplier = wire_hash.nodeMultiplier(hash_secret);
         return .{
@@ -272,7 +262,7 @@ pub const Node = struct {
             .promise_proxies = .keyed(table_multiplier),
             .proxy_by_listener = .keyed(table_multiplier),
             .next_export_base = base,
-            .export_base_end = exportBaseEndFor(base),
+            .export_base_end = export_ranges.exportBaseEndFor(base),
         };
     }
 

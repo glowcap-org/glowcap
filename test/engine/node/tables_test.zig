@@ -286,16 +286,27 @@ test "detaching borrowed peers releases Node-projected gift roots exactly once" 
     }
 }
 
-test "failed adopted registration severs the borrowed Node services link" {
-    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .fail_index = 0 });
-    const allocator = failing.allocator();
-    var node = Node.init(allocator, @as([crypto.seed_bytes]u8, @splat(0x18)));
-    defer node.deinit();
+test "failed adopted registration leaves the pinned Peer untouched" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, tryAdopt, .{});
+}
+
+fn tryAdopt(allocator: std.mem.Allocator) !void {
     var adopted = engine.Peer.initNegotiating(allocator);
     defer adopted.deinit();
-
-    try std.testing.expectError(error.OutOfMemory, node.registerPeerOver(&adopted));
-    try std.testing.expect(adopted.node_services.get() == null);
+    var node = Node.init(allocator, @splat(0x18));
+    defer node.deinit();
+    const base = adopted.session_state.exports.base;
+    const end = adopted.session_state.exports.end();
+    const id = node.registerPeerOver(&adopted) catch |err| {
+        try std.testing.expect(adopted.node_services.get() == null);
+        try std.testing.expectEqual(base, adopted.session_state.exports.base);
+        try std.testing.expectEqual(end, adopted.session_state.exports.end());
+        try std.testing.expectEqual(0, node.peers.count());
+        try std.testing.expectEqual(0, node.export_base_return_reservations);
+        return err;
+    };
+    adopted.requestVisit();
+    try std.testing.expectEqual(id, node.takeVisit().?);
 }
 
 test "peer handle exhaustion rejects owned and borrowed registration before acquiring resources" {

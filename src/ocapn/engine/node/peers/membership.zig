@@ -104,25 +104,14 @@ pub fn chainsOf(self: *Node, peer_handle: PeerHandle) *Chains {
 /// becomes visible. Every failure unwinds the peer and range, and the row
 /// commits last, so a failed registration spends no handle.
 pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerHandle {
-    if (self.peers.full()) return error.CapabilitySpaceExhausted;
-    try self.visits.ensureTotalCapacity(self.allocator, self.peers.count() + 1);
+    try reserveRegistration(self);
     const new_peer = try self.allocator.create(engine.Peer);
     new_peer.* = engine.Peer.initNegotiatingWith(self.allocator, options);
     errdefer {
-        new_peer.node_services = .none;
         new_peer.deinit();
         self.allocator.destroy(new_peer);
     }
-    try export_ranges.applyExportRange(self, new_peer);
-    errdefer export_ranges.recycleExportBase(self, new_peer.session_state.exports.base);
-
-    const handle = try self.peers.mint(self.allocator, .{ .peer = new_peer, .ownership = .node_owned });
-    new_peer.keyWireTables(
-        wire_hash.multiplier(self.wire_hash_secret, handle.int()),
-        wire_hash.bearerSecret(self.wire_hash_secret, handle.int()),
-    );
-    new_peer.node_services = .of(self, handle);
-    return handle;
+    return register(self, new_peer, .node_owned);
 }
 
 /// Register an embedder-owned, stably pinned peer without taking ownership.
@@ -131,16 +120,28 @@ pub fn registerPeer(self: *Node, options: engine.Peer.NegotiatingOptions) !PeerH
 /// surrendering its inline peer. The embedder must keep it alive until removal.
 /// Node detaches services and membership but never frees the peer itself.
 pub fn registerPeerOver(self: *Node, adopted: *engine.Peer) !PeerHandle {
+    // One services link, export range and pending visit belong to exactly
+    // one registration. Refuse before acquiring a range or changing the Peer.
+    if (adopted.node_services.get() != null) return error.PeerAlreadyRegistered;
+    try reserveRegistration(self);
+    return register(self, adopted, .borrowed);
+}
+
+fn reserveRegistration(self: *Node) !void {
     if (self.peers.full()) return error.CapabilitySpaceExhausted;
     try self.visits.ensureTotalCapacity(self.allocator, self.peers.count() + 1);
-    try export_ranges.applyExportRange(self, adopted);
-    errdefer export_ranges.recycleExportBase(self, adopted.session_state.exports.base);
-    const handle = try self.peers.mint(self.allocator, .{ .peer = adopted, .ownership = .borrowed });
-    adopted.keyWireTables(
+}
+
+fn register(self: *Node, target: *engine.Peer, ownership: Ownership) !PeerHandle {
+    const base = try export_ranges.reserveExportBase(self);
+    errdefer export_ranges.recycleExportBase(self, base);
+    const handle = try self.peers.mint(self.allocator, .{ .peer = target, .ownership = ownership });
+    target.session_state.setExportBase(base, export_ranges.export_range_span);
+    target.keyWireTables(
         wire_hash.multiplier(self.wire_hash_secret, handle.int()),
         wire_hash.bearerSecret(self.wire_hash_secret, handle.int()),
     );
-    adopted.node_services = .of(self, handle);
+    target.node_services = .of(self, handle);
     return handle;
 }
 
@@ -161,6 +162,16 @@ pub fn freeDetached(self: *Node, detached: *engine.Peer) void {
     self.allocator.destroy(detached);
 }
 
+/// A registered Peer has one reserved seat. Repeated requests keep
+/// their place without consulting the table or allocating.
+pub fn requestVisit(peer_to_visit: *engine.Peer) void {
+    if (peer_to_visit.visit_requested) return;
+    const services = peer_to_visit.node_services.get() orelse return;
+    const node = services.node;
+    node.visits.push(&node.peers, services.peer_handle);
+    peer_to_visit.visit_requested = true;
+}
+
 /// The next live registration that asked for a visit.
 pub fn takeVisit(self: *Node) ?PeerHandle {
     const entry = self.visits.take(&self.peers) orelse return null;
@@ -174,7 +185,7 @@ pub fn hasVisit(self: *const Node) bool {
 
 /// A borrowed Peer can outlive its registration, even on Node teardown.
 pub fn detachServices(live: *engine.Peer) bool {
-    live.detachNodeServices();
+    @import("../../peer/lifecycle.zig").detachNodeServices(live);
     const pending = live.visit_requested;
     live.visit_requested = false;
     return pending;

@@ -233,8 +233,6 @@ test "pending work follows live generations in FIFO order through reuse and comp
     var releases: Mirror.Pending = .{};
     defer releases.deinit(allocator);
 
-    // For every subset, retire those seats and immediately reuse their
-    // indices. Unchanged rows lead the replacements, in request order.
     var ids: [6]Handle = undefined;
     try visits.ensureTotalCapacity(allocator, ids.len);
     try releases.ensureTotalCapacity(allocator, ids.len);
@@ -243,34 +241,51 @@ test "pending work follows live generations in FIFO order through reuse and comp
         try mirror.reserve(allocator, id.*);
         mirror.placeReserved(id.*, i);
     }
-    for (0..1 << ids.len) |mask| {
-        var removed: [ids.len]bool = undefined;
-        for (&removed, 0..) |*flag, i| flag.* = (mask >> @intCast(i)) & 1 != 0;
-        for (ids) |id| {
-            visits.push(&owner, id);
-            releases.push(&mirror, id);
-        }
-        for (&ids, 0..) |*id, i| {
-            if (!removed[i]) continue;
-            try std.testing.expect(mirror.remove(id.*) and owner.remove(id.*));
-            visits.retire();
-            releases.retire();
-            id.* = try owner.mint(allocator, i);
-            mirror.placeReserved(id.*, i);
-            visits.push(&owner, id.*);
-            releases.push(&mirror, id.*);
-        }
-        for ([_]bool{ false, true }) |replaced| {
+
+    // Compare lazy retirement with a list that deletes immediately.
+    // Cross every set of replaced registrations with every set of retries.
+    const subsets = 1 << ids.len;
+    for (0..subsets) |removed| {
+        for (0..subsets) |retry| {
+            var storage: [ids.len]usize = undefined;
+            var expected: std.ArrayList(usize) = .initBuffer(&storage);
             for (ids, 0..) |id, i| {
-                if (removed[i] != replaced) continue;
-                const visit = visits.take(&owner).?;
-                const release = releases.take(&mirror).?;
-                try std.testing.expectEqual(id, visit.handle);
-                try std.testing.expectEqual(id, release.handle);
-                try std.testing.expectEqual(i, visit.value.*);
-                try std.testing.expectEqual(i, release.value.*);
+                visits.push(&owner, id);
+                releases.push(&mirror, id);
+                expected.appendAssumeCapacity(i);
             }
+            for (&ids, 0..) |*id, i| {
+                if ((removed >> @intCast(i)) & 1 == 0) continue;
+                try std.testing.expect(mirror.remove(id.*) and owner.remove(id.*));
+                visits.retire();
+                releases.retire();
+                _ = expected.orderedRemove(std.mem.findScalar(usize, expected.items, i).?);
+                id.* = try owner.mint(allocator, i);
+                mirror.placeReserved(id.*, i);
+                visits.push(&owner, id.*);
+                releases.push(&mirror, id.*);
+                expected.appendAssumeCapacity(i);
+            }
+
+            for ([_]bool{ true, false }) |first_pass| {
+                try std.testing.expectEqual(expected.items.len, visits.count());
+                try std.testing.expectEqual(expected.items.len, releases.count());
+                for (0..expected.items.len) |_| {
+                    const i = expected.orderedRemove(0);
+                    const visit = visits.take(&owner).?;
+                    const release = releases.take(&mirror).?;
+                    try std.testing.expectEqual(ids[i], visit.handle);
+                    try std.testing.expectEqual(ids[i], release.handle);
+                    try std.testing.expectEqual(i, visit.value.*);
+                    try std.testing.expectEqual(i, release.value.*);
+                    if (first_pass and (retry >> @intCast(i)) & 1 != 0) {
+                        visits.push(&owner, visit.handle);
+                        releases.push(&mirror, release.handle);
+                        expected.appendAssumeCapacity(i);
+                    }
+                }
+            }
+            try std.testing.expect(visits.count() == 0 and releases.count() == 0);
         }
-        try std.testing.expect(visits.count() == 0 and releases.count() == 0);
     }
 }

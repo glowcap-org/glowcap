@@ -62,3 +62,30 @@ test "a pending visit belongs to the registration, even when its Node goes away"
     try std.testing.expectEqual(@as(?engine.PeerHandle, id), next.takeVisit());
     try std.testing.expect(!next.hasVisit());
 }
+
+test "one pinned Peer can have only one registration and one driver" {
+    var peer = engine.Peer.initNegotiating(std.testing.allocator);
+    defer peer.deinit();
+    var first = Node.init(std.testing.allocator, @splat(0x1f));
+    defer first.deinit();
+    var other = Node.init(std.testing.allocator, @splat(0x20));
+    defer other.deinit();
+
+    const id = try first.registerPeerOver(&peer);
+    const base = peer.session_state.exports.base;
+    peer.requestVisit();
+    for ([_]*Node{ &first, &other }) |target| {
+        try std.testing.expectError(error.PeerAlreadyRegistered, target.registerPeerOver(&peer));
+        try std.testing.expectEqual(base, peer.session_state.exports.base);
+        try std.testing.expect(peer.node_services.get().?.node == &first);
+    }
+    try std.testing.expectEqual(id, first.takeVisit().?);
+    peer.requestVisit();
+    first.removePeer(id);
+    try std.testing.expect(!first.hasVisit());
+
+    const next = try other.registerPeerOver(&peer);
+    peer.requestVisit();
+    try std.testing.expectEqual(next, other.takeVisit().?);
+    try std.testing.expect(!other.hasVisit());
+}

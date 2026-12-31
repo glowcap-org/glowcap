@@ -1,14 +1,11 @@
 //! Disjoint per-session export numbering for one `Node` (the "Names carry three
 //! things" defence): the node-slot arithmetic, the per-session range allocator,
-//! and the recycle queue a released session's range returns through. `Node`
-//! aliases each function as its own and keeps the fields, because they are node
-//! state.
+//! and the recycle queue a released session's range returns through.
 
 const std = @import("std");
 
 const crypto = @import("crypto");
 
-const engine = @import("mod.zig");
 const node_mod = @import("node.zig");
 const Node = node_mod.Node;
 
@@ -36,7 +33,7 @@ const export_node_shift: u6 = 44;
 /// Sixteen bits of node identity. This defensive export partition is
 /// independent of routed-capability ids. Their namespaces are distinct.
 const export_node_slots: u64 = 1 << 16;
-const export_range_span: u64 = 1 << export_range_bits;
+pub const export_range_span: u64 = 1 << export_range_bits;
 comptime {
     // The fields must tile without overlapping, and the slots must tile the
     // configured export-allocation span exactly, a partial top slot would let the last node's
@@ -68,21 +65,14 @@ pub fn initialExportBase(seed: [crypto.seed_bytes]u8) u64 {
     return (node_slot << export_node_shift) | export_range_span;
 }
 
-/// Give `peer`'s session the next range, the one door a session's export
-/// numbers come through.
-///
-/// It runs at registration for both the owned and the adopted path, so
-/// there is no verb that enrols a session without numbering it. That is the
-/// whole point of it living here: the node is what holds many sessions, so
-/// this makes equal numbering across sessions structurally unlikely, and a
-/// layer above cannot forget to ask.
-pub fn applyExportRange(self: *Node, target: *engine.Peer) !void {
+/// Reserve both the range and its return slot. The caller installs the
+/// base on the Peer only after its registration can no longer fail.
+pub fn reserveExportBase(self: *Node) !u64 {
     const promised = self.freed_export_bases.liveLen() + self.export_base_return_reservations;
     try self.freed_export_bases.ensureTotalCapacity(self.allocator, promised + 1);
     self.export_base_return_reservations += 1;
     errdefer self.export_base_return_reservations -= 1;
-    const base = try takeExportBase(self);
-    target.session_state.setExportBase(base, export_range_span);
+    return takeExportBase(self);
 }
 
 /// One past this node's last range: the top of the slot `base` sits in.
@@ -98,7 +88,7 @@ pub fn exportBaseEndFor(base: u64) u64 {
 /// Refuses rather than carrying past the node's slot. Reaching that needs
 /// this node to hold every range in its slot at once, which the connection
 /// budget stops first. A node that merely churns connections recycles.
-pub fn takeExportBase(self: *Node) !u64 {
+fn takeExportBase(self: *Node) !u64 {
     if (self.freed_export_bases.pop(self.allocator)) |base| return base;
     if (self.next_export_base >= self.export_base_end) return error.ExportRangeExhausted;
     const base = self.next_export_base;
