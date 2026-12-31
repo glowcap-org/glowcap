@@ -32,6 +32,19 @@ fn answers(value: &str) -> Answers {
 	answers
 }
 
+/// The saved workspace names `revision`, which decides what is still staged.
+async fn adopt(
+	custody: &BridgeSecrets,
+	directory: &DocumentText,
+	scope: &DocumentText,
+	revision: Option<&DocumentText>,
+) {
+	custody
+		.recover(&[(directory.clone(), scope.clone(), revision.cloned())])
+		.await
+		.unwrap();
+}
+
 struct IndeterminateStore {
 	bytes: Rc<std::cell::RefCell<Option<Vec<u8>>>>,
 	writes: usize,
@@ -72,19 +85,17 @@ async fn indeterminate_replacement_fences_use_and_preserves_previous_until_readb
 				}),
 				rows: Vec::new(),
 				staged: Vec::new(),
-				unwitnessed: Vec::new(),
-				next_token: 0,
 				storage_unknown: false,
 			})));
 			let directory = DocumentText::from("ocapn://directory.id");
 			let scope = DocumentText::from("network");
 			let first = DocumentText::from("first-revision");
 			let second = DocumentText::from("second-revision");
-			let token = custody
+			custody
 				.stage(directory.clone(), scope.clone(), answers("first"), Some(first.clone()))
 				.await
 				.unwrap();
-			custody.settle(&directory, &scope, token).await.unwrap();
+			adopt(&custody, &directory, &scope, Some(&first)).await;
 			assert!(matches!(
 				custody
 					.stage(
@@ -112,8 +123,6 @@ async fn indeterminate_replacement_fences_use_and_preserves_previous_until_readb
 					.await,
 				Err(Error::Uncertain(_))
 			));
-			assert!(custody.settle(&directory, &scope, token).await.is_err());
-			assert!(custody.discard(&directory, &scope, token).await.is_err());
 			assert_eq!(*disk.borrow(), unknown, "uncertain custody must not write again");
 			let recovered = if witnessed { second } else { first };
 			custody
@@ -146,16 +155,12 @@ async fn staging_is_case_folded_and_a_refused_replacement_restores_custody() {
 	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("Libera");
-	let token = custody
-		.stage(
-			directory.clone(),
-			scope.clone(),
-			answers("first"),
-			Some(DocumentText::from("first-revision")),
-		)
+	let first = DocumentText::from("first-revision");
+	custody
+		.stage(directory.clone(), scope.clone(), answers("first"), Some(first.clone()))
 		.await
 		.unwrap();
-	custody.settle(&directory, &scope, token).await.unwrap();
+	adopt(&custody, &directory, &scope, Some(&first)).await;
 	assert_eq!(
 		custody
 			.answers(&directory, &DocumentText::from("libera"))
@@ -169,12 +174,12 @@ async fn staging_is_case_folded_and_a_refused_replacement_restores_custody() {
 		Some("first")
 	);
 
-	let token = custody
+	custody
 		.stage(directory.clone(), scope.clone(), Answers::default(), None)
 		.await
 		.unwrap();
 	assert!(custody.answers(&directory, &scope).await.unwrap().is_none());
-	custody.discard(&directory, &scope, token).await.unwrap();
+	adopt(&custody, &directory, &scope, Some(&first)).await;
 	assert_eq!(
 		custody
 			.answers(&directory, &scope)
@@ -195,11 +200,11 @@ async fn recovery_chooses_the_credentials_named_by_the_recovered_checkpoint() {
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let first = DocumentText::from("first-revision");
-	let token = custody
+	custody
 		.stage(directory.clone(), scope.clone(), answers("first"), Some(first.clone()))
 		.await
 		.unwrap();
-	custody.settle(&directory, &scope, token).await.unwrap();
+	adopt(&custody, &directory, &scope, Some(&first)).await;
 	let second = DocumentText::from("second-revision");
 	custody
 		.stage(
@@ -259,7 +264,7 @@ async fn recovery_resolves_a_pending_removal_from_checkpoint_presence() {
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let revision = DocumentText::from("first-revision");
-	let token = custody
+	custody
 		.stage(
 			directory.clone(),
 			scope.clone(),
@@ -268,7 +273,7 @@ async fn recovery_resolves_a_pending_removal_from_checkpoint_presence() {
 		)
 		.await
 		.unwrap();
-	custody.settle(&directory, &scope, token).await.unwrap();
+	adopt(&custody, &directory, &scope, Some(&revision)).await;
 	custody
 		.stage(directory.clone(), scope.clone(), Answers::default(), None)
 		.await
@@ -290,11 +295,10 @@ async fn recovery_resolves_a_pending_removal_from_checkpoint_presence() {
 		Some("first")
 	);
 
-	let removal = custody
+	custody
 		.stage(directory.clone(), scope.clone(), Answers::default(), None)
 		.await
 		.unwrap();
-	assert!(removal > token);
 	custody.recover(&[]).await.unwrap();
 	assert!(custody.answers(&directory, &scope).await.unwrap().is_none());
 }
@@ -304,16 +308,12 @@ async fn invalid_stage_does_not_disturb_existing_custody() {
 	let custody = BridgeSecrets::open(VolatileDocument::default()).await.unwrap();
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
-	let token = custody
-		.stage(
-			directory.clone(),
-			scope.clone(),
-			answers("first"),
-			Some(DocumentText::from("first-revision")),
-		)
+	let first = DocumentText::from("first-revision");
+	custody
+		.stage(directory.clone(), scope.clone(), answers("first"), Some(first.clone()))
 		.await
 		.unwrap();
-	custody.settle(&directory, &scope, token).await.unwrap();
+	adopt(&custody, &directory, &scope, Some(&first)).await;
 	assert!(
 		custody
 			.stage(directory.clone(), scope.clone(), answers("invalid"), None)
@@ -344,22 +344,18 @@ async fn failed_finalization_is_recovered_before_the_next_submission() {
 		}),
 		rows: Vec::new(),
 		staged: Vec::new(),
-		unwitnessed: Vec::new(),
-		next_token: 0,
 		storage_unknown: false,
 	})));
 	let directory = DocumentText::from("ocapn://directory.id");
 	let scope = DocumentText::from("network");
 	let first = DocumentText::from("first-revision");
-	let token = custody
+	custody
 		.stage(directory.clone(), scope.clone(), answers("first"), Some(first.clone()))
 		.await
 		.unwrap();
-	assert!(custody.settle(&directory, &scope, token).await.is_err());
-	custody
-		.recover(&[(directory.clone(), scope.clone(), Some(first))])
-		.await
-		.unwrap();
+	let first = [(directory.clone(), scope.clone(), Some(first))];
+	assert!(custody.recover(&first).await.is_err());
+	custody.recover(&first).await.unwrap();
 	let second = DocumentText::from("second-revision");
 	custody
 		.stage(directory, scope, answers("second"), Some(second))

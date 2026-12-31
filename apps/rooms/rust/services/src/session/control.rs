@@ -12,7 +12,7 @@ mod request;
 mod worker;
 pub use accesses::rights;
 pub use failure::{CONFLICT, Failure};
-use feed::{Application, Feed};
+use feed::Feed;
 use futures_util::future::Either;
 use rooms_application::content::session::workspace::Conversation;
 use rooms_application::{content::session::custody, failure::Retry};
@@ -90,7 +90,7 @@ impl RequestBody {
 	}
 }
 
-async fn snapshot(app: &Application) -> Result<Value, Failure> {
+async fn snapshot(app: &super::Local) -> Result<Value, Failure> {
 	let s = app.workspace.snapshot().await.map_err(peer_failure)?;
 	Ok(json!({"ok": true, "revision": s.revision.to_string(), "workspace": s.intent}))
 }

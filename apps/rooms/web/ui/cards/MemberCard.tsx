@@ -14,6 +14,7 @@
 // about names rather than about whose card this is.
 
 import { directoryName } from "../state/rooms/directory_name.ts";
+import { readerGrant, readerGrants } from "../state/rooms/reader_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
 import { memo, Suspense, useMemo, useRef } from "react";
 import { memberAway, memberCardPart, memberHereNow, memberOffline } from "../../../lib/text/conversation.ts";
@@ -88,16 +89,10 @@ export const MemberCard = memo(function MemberCard() {
 		if (about === null) return null;
 		const conv = about.conv === null ? null : convs.get(about.conv) ?? null;
 		const dir = conv === null ? null : dirs.get(conv.dir) ?? null;
-		// The reader's own card comes from the foot, which is not on a room, so
-		// its directory is the one that named them: the page's own where it has,
-		// and the first that granted a name otherwise. The same answer the foot
-		// itself draws, so the card and the lockup that opened it agree.
-		const grants = [...dirs.values()]
-			.filter((held) => held.saidNick !== "")
-			.map((held) => ({ id: held.id, nick: held.saidNick, where: directoryName(held.id, homeDirectory) }));
-		const home = [...dirs.values()].find((held) => held.id === homeDirectory && held.saidNick !== "") ??
-			[...dirs.values()].find((held) => held.saidNick !== "") ?? null;
-		const on = dir ?? home;
+		// The reader's own card opens from the foot, which is not on a room, so
+		// its directory is the one that names them there.
+		const granted = readerGrants(dirs);
+		const on = dir ?? readerGrant(granted, homeDirectory);
 		const standing = members.get(about.name) ?? { online: false, away: "" };
 		const identity = memberIdentity(about.name, standing, conv?.type === "room" ? conv.bridge : undefined);
 		const you = about.conv === null || (dir !== null && dir.saidNick !== "" && about.name === dir.saidNick);
@@ -117,7 +112,11 @@ export const MemberCard = memo(function MemberCard() {
 			room: conv === null || conv.type !== "room" ? null : conv.id,
 			dir: on,
 			dirName: on === null ? "" : directoryName(on.id, homeDirectory),
-			grants,
+			grants: granted.map((held) => ({
+				id: held.id,
+				nick: held.saidNick,
+				where: directoryName(held.id, homeDirectory),
+			})),
 			reachable: on !== null && on.dmablePeers.has(about.name.toLowerCase()),
 			pageStanding,
 		};

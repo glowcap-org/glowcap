@@ -5,8 +5,8 @@
 // raises and a name cannot, from the directory conversation's title: the same
 // pattern a room's title uses. That title's close mark leaves the directory
 // rather than putting the view away, and asks here when that loses something.
-// Settings // keeps this page's locators and opens that same conversation for the directory
-// that served the page.
+// Settings keeps this page's locators and opens that same conversation for the
+// directory that served the page.
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";

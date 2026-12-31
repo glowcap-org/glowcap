@@ -201,9 +201,9 @@ fn connection_row<C: Copy + Ord, R: Clone>(network: &Network, leases: Vec<&Bridg
 		facts: {
 			#[expect(
 				clippy::expect_used,
-				reason = "the pushes above number at most four, the list's bound"
+				reason = "the facts above number at most five, within the list's bound"
 			)]
-			List::new(facts).expect("four facts")
+			List::new(facts).expect("at most five facts")
 		},
 		status: network_status(network.status),
 		problem: text(&shown(&network.problem, MAX_FORM_SAID)),

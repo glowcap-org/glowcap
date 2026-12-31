@@ -333,16 +333,30 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		self.exchanges
 			.drop(id, Some("an operator released this signaling exchange".into()))
 	}
-	/// A watcher whose delivery failed is dropped only once its connection is
-	/// known to be gone. The adapter decides that and calls `connection_closed`.
 	pub fn offer_signaling(&mut self, connection: C, inbox: R) -> Result<Option<Release<C, R>>, Refusal> {
 		self.registry.offer_signaling(connection, inbox)
+	}
+	/// Resolve recipient work from the proved registration, before mutation.
+	pub fn signaling_recipient(&self, connection: C, designator: &str) -> Result<C, Refusal> {
+		self.signaling_target(connection, designator)
+			.map(|(_, (target, _))| target)
 	}
 	/// Start an exchange toward the member registered at `designator`. The
 	/// exchange id is minted here. The adapter delivers `offer` to the target
 	/// and, once that delivery is accepted, tells the originator `accepted`.
-	/// Resolve recipient work from the proved registration, before mutation.
-	pub fn signaling_recipient(&self, connection: C, designator: &str) -> Result<C, Refusal> {
+	pub fn signal_offer(
+		&mut self,
+		connection: C,
+		designator: &str,
+		reply: R,
+		now: u64,
+	) -> Result<signaling::Offered<C, R>, Refusal> {
+		let (target_key, target) = self.signaling_target(connection, designator)?;
+		let from = self.registry.host_key_of(connection).map(Into::into);
+		Ok(self.exchanges.offer((connection, from), reply, target_key, target, now))
+	}
+	/// The inbox `designator` offered, for a caller that holds a name here.
+	fn signaling_target(&self, connection: C, designator: &str) -> Result<(String, (C, R)), Refusal> {
 		if self.registry.nick_of(connection).is_none() {
 			return Err(Refusal::coded(
 				FailureCode::NotRegistered,
@@ -351,28 +365,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		}
 		self.registry
 			.signaling_target(designator)
-			.map(|(_, (target, _))| target)
 			.ok_or_else(|| Refusal::coded(FailureCode::PeerOffline, "no signaling inbox for that designator"))
-	}
-	pub fn signal_offer(
-		&mut self,
-		connection: C,
-		designator: &str,
-		reply: R,
-		now: u64,
-	) -> Result<signaling::Offered<C, R>, Refusal> {
-		if self.registry.nick_of(connection).is_none() {
-			return Err(Refusal::coded(
-				FailureCode::NotRegistered,
-				"signalOffer needs a registered name",
-			));
-		}
-		let (target_key, target) = self
-			.registry
-			.signaling_target(designator)
-			.ok_or_else(|| Refusal::coded(FailureCode::PeerOffline, "no signaling inbox for that designator"))?;
-		let from = self.registry.host_key_of(connection).map(Into::into);
-		Ok(self.exchanges.offer((connection, from), reply, target_key, target, now))
 	}
 	pub fn signal_answer(&self, connection: C, id: &str) -> Result<Option<Route<C, R>>, Refusal> {
 		self.exchanges

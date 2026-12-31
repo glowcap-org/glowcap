@@ -1,6 +1,7 @@
 //! Socket lifetime lends a wait. The adapter retains the exact acquisition and
 //! its actual receiver. Retrying cannot fetch capabilities or choose intent again.
 use super::{Failure, peer_failure};
+use crate::session::Local;
 use rooms_application::content::session::{custody, records, workspace};
 use rooms_glowcap::client::{
 	Deadline,
@@ -81,7 +82,7 @@ impl Pending {
 #[derive(Default)]
 pub(super) struct Acquisitions(Mutex<BTreeMap<String, Pending>>);
 impl Acquisitions {
-	pub async fn submit(&self, app: &super::Application, id: &str, request: Request) -> Result<(), Failure> {
+	pub async fn submit(&self, app: &Local, id: &str, request: Request) -> Result<(), Failure> {
 		let app = app.clone();
 		self.admit(id, request, move |request| async move { request.run(&app).await })
 			.await
@@ -231,7 +232,7 @@ impl Request {
 			.saturating_add(vector(releases))
 			.saturating_add(other)
 	}
-	async fn run(self, app: &super::Application) -> Answered {
+	async fn run(self, app: &Local) -> Answered {
 		match self {
 			Self::ReleaseResult {
 				operation,
@@ -246,13 +247,7 @@ impl Request {
 	/// is free and the operation is settled. A release the session answers
 	/// running is asked again for as long as the attached view asks
 	/// (`released_within`). One still running then is not final.
-	async fn released(
-		app: &super::Application,
-		operation: &str,
-		command_base: u64,
-		name: &str,
-		args: &[String],
-	) -> Answered {
+	async fn released(app: &Local, operation: &str, command_base: u64, name: &str, args: &[String]) -> Answered {
 		let command = match app.workspace.prepare_command(operation, command_base, name, args).await {
 			Ok(command) => command,
 			Err(error) => return Answered::Final(Err(peer_failure(error))),
@@ -267,7 +262,7 @@ impl Request {
 			Err(error) => Answered::Final(Err(peer_failure(error))),
 		}
 	}
-	async fn submit(self, app: &super::Application) -> Result<(), Failure> {
+	async fn submit(self, app: &Local) -> Result<(), Failure> {
 		let mut submission: Submission<()> = match self {
 			Self::PublicRoom { base, selection } => app
 				.workspace

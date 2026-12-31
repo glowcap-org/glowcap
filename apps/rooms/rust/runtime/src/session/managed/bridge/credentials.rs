@@ -44,7 +44,6 @@ impl Credentials {
 				nonce.map(|nonce| nonce.encode().into()),
 			)
 			.await
-			.map(|_| ())
 			.map_err(error)
 	}
 	pub(super) async fn answers(&self, id: SafeInteger, nonce: &Hex<16>) -> Result<rooms_application::bridge::Answers> {
