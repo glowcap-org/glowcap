@@ -22,7 +22,8 @@ use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gate {
 	Always,
-	/// The room is listed and its public name offers entry.
+	/// The room is listed and its public name offers entry, or it is empty
+	/// and waits for the people who were in it.
 	Public,
 	/// A managed room's public entrance, retired by a policy change.
 	Managed {
@@ -95,10 +96,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	pub fn offered(&self, entrance: &Entrance, authority: &Authority) -> bool {
 		match &entrance.gate {
 			Gate::Always => true,
-			Gate::Public => self
-				.rooms
-				.get(&entrance.room)
-				.is_some_and(|room| offers(room.policy, entrance.kind)),
+			Gate::Public => match self.rooms.get(&entrance.room) {
+				Some(room) => offers(room.policy, entrance.kind),
+				None => entrance.durable.is_some() && self.vacant.until(&entrance.room).is_some(),
+			},
 			// A generation counts one registration's changes and starts
 			// again when a forgotten room is registered again, so the
 			// entrance must also be what the room offers the public now.
@@ -331,8 +332,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		})
 	}
 
-	/// `enter`: a live listed room, or a managed or durable name this server
-	/// answers for.
+	/// `enter`: a live listed room, a managed or durable name this server
+	/// answers for, or a public room that waits for whoever returns.
 	pub fn enter(&self, name: &str, authority: &Authority) -> Result<Entrance, Refusal> {
 		if name.is_empty() {
 			return Err(Refusal::plain("enter needs one room name"));
@@ -374,6 +375,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		if authority.room_link_active(name) && authority.managed_room(name).is_none() {
 			return Ok(self.durable_entrance(name, MembershipKind::Participant, authority));
+		}
+		let waiting = RoomKey::public(name);
+		if self.vacant.until(&waiting).is_some() {
+			return Ok(Entrance {
+				room: waiting,
+				durable: Some(name.into()),
+				kind: Self::public_kind(authority.recorded(name).1),
+				gate: Gate::Public,
+			});
 		}
 		Err(Refusal::coded(
 			FailureCode::NoSuchRoom,

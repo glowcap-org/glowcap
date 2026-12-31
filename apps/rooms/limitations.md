@@ -185,7 +185,9 @@ moderators.
   and <!-- value rust/application/src/server/rooms/vacancy.rs PRIVATE_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a private one.
   Until then no other room can take a public room's name.
 - A shared session that stays connected keeps your seat while your browser is
-  closed. After the server restarts, everyone has that long to come back.
+  closed.
+- A restarted server doesn’t know who was in a room. Every room it kept stays
+  that long after the restart, even if everyone comes back and then leaves.
 - An entry link grants no management.
 - If every copy of the manager is lost, the directory operator has to recover
   one. Passing the manager on gives the other holder management too, and you

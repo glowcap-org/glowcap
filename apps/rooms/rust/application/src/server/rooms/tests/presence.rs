@@ -54,7 +54,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
 	world.join(1, &entrance, "Alice");
 	let bob = world.join(2, &entrance, "Bob").membership;
-	let left = world.rooms.leave(&entrance.room, bob).unwrap();
+	let left = world.rooms.retire_membership(&entrance.room, bob);
 	assert!(matches!(notices(&left, 1)[0], Notice::Leave { nick, .. } if nick == "Bob"));
 	assert!(world.rooms.rooms[&entrance.room].dropped.offline().next().is_none());
 	world.join(2, &entrance, "Bob");
@@ -69,7 +69,7 @@ fn explicit_leave_is_gone_and_a_return_replaces_offline_spelling() {
 		world.rooms.connection_closed(2, 0).tells.is_empty(),
 		"a stale disconnect cannot mark the successor offline"
 	);
-	world.rooms.leave(&entrance.room, returned.membership).unwrap();
+	world.rooms.retire_membership(&entrance.room, returned.membership);
 	let arrival = world.join(4, &entrance, "Carol");
 	assert!(
 		!notices(&arrival.effects, 4)

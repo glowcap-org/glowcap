@@ -61,13 +61,13 @@ fn the_last_seat_given_up_ends_the_room_at_once_unless_another_is_held() {
 	let alice = world.enter(1, &entrance, "Alice");
 	world.enter(2, &entrance, "Bob");
 	world.rooms.connection_closed(2, 1000);
-	world.rooms.leave(&room, alice).unwrap();
+	world.rooms.retire_membership(&room, alice);
 	assert_eq!(world.left(&room, 2000), Some(HELD - 1000), "Bob can still come back");
 	let entrance = world.reopen(3, &room);
 	let bob = world.enter(3, &entrance, "Bob");
 	let again = world.enter(1, &entrance, "Alice");
-	world.rooms.leave(&room, bob).unwrap();
-	world.rooms.leave(&room, again).unwrap();
+	world.rooms.retire_membership(&room, bob);
+	world.rooms.retire_membership(&room, again);
 	let late = 1000 + HELD;
 	assert_eq!(world.left(&room, late), Some(0));
 }
@@ -82,7 +82,7 @@ fn a_watcher_who_joins_again_leaves_other_watchers_their_seats() {
 	world.enter(2, &entrance, "");
 	world.rooms.connection_closed(1, 1000);
 	let again = world.enter(2, &entrance, "");
-	world.rooms.leave(&room, again).unwrap();
+	world.rooms.retire_membership(&room, again);
 	assert_eq!(world.left(&room, 1000), Some(HELD));
 }
 
@@ -144,7 +144,7 @@ fn whoever_returns_first_hears_who_is_still_offline() {
 		(notices(&alice.effects, 3).iter())
 			.any(|notice| matches!(notice, Notice::OfflineRoster(names) if names.as_ref() == ["Bob"]))
 	);
-	world.rooms.leave(&room, alice.membership).unwrap();
+	world.rooms.retire_membership(&room, alice.membership);
 	assert_eq!(world.left(&room, 1000), Some(HELD), "Bob can still come back");
 }
 
@@ -157,7 +157,7 @@ fn stepping_out_holds_the_seat_as_a_lost_connection_does() {
 	let effects = world.rooms.step_out(&entrance.room, alice, 7);
 	assert!(matches!(notices(&effects, 2)[0], Notice::Offline { count: 1, .. }));
 	let bob = world.rooms.rooms[&entrance.room].members[0].key;
-	world.rooms.leave(&entrance.room, bob).unwrap();
+	world.rooms.retire_membership(&entrance.room, bob);
 	assert_eq!(world.left(&entrance.room, 7), Some(HELD));
 }
 
@@ -170,7 +170,7 @@ fn a_member_who_returns_and_then_leaves_holds_nothing() {
 	world.rooms.connection_closed(1, 1000);
 	let entrance = world.reopen(2, &room);
 	let alice = world.enter(2, &entrance, "alice");
-	world.rooms.leave(&room, alice).unwrap();
+	world.rooms.retire_membership(&room, alice);
 	assert_eq!(world.left(&room, 2000), Some(0));
 }
 
@@ -187,8 +187,8 @@ fn a_watcher_who_returns_and_then_leaves_holds_nothing() {
 	world.rooms.connection_closed(2, 2000);
 	let watching = world.enter(4, &entrance, "");
 	let alice = world.rooms.rooms[&room].members[0].key;
-	world.rooms.leave(&room, alice).unwrap();
-	world.rooms.leave(&room, watching).unwrap();
+	world.rooms.retire_membership(&room, alice);
+	world.rooms.retire_membership(&room, watching);
 	assert_eq!(
 		world.left(&room, 2000),
 		Some(HELD),
@@ -196,7 +196,7 @@ fn a_watcher_who_returns_and_then_leaves_holds_nothing() {
 	);
 	let entrance = world.reopen(5, &room);
 	let watching = world.enter(5, &entrance, "");
-	world.rooms.leave(&room, watching).unwrap();
+	world.rooms.retire_membership(&room, watching);
 	assert_eq!(world.left(&room, 2000), Some(0));
 }
 
@@ -213,8 +213,8 @@ fn a_member_who_steps_out_to_change_name_is_not_also_offline() {
 		(notices(&renamed.effects, 2).iter()).any(|notice| matches!(notice, Notice::Forgotten(old) if old == "Alice"))
 	);
 	assert!(world.rooms.rooms[&room].dropped.offline().next().is_none());
-	world.rooms.leave(&room, bob).unwrap();
-	world.rooms.leave(&room, renamed.membership).unwrap();
+	world.rooms.retire_membership(&room, bob);
+	world.rooms.retire_membership(&room, renamed.membership);
 	assert_eq!(world.left(&room, 8), Some(0), "the name left behind holds no seat");
 }
 
@@ -287,8 +287,9 @@ fn an_empty_public_room_keeps_its_name_for_whoever_returns() {
 	assert!(taken(&world, None), "a bridge or another server's room");
 	assert!(taken(&world, Some(&den)), "a managed room taking the name");
 	assert!(!taken(&world, Some(&entrance.room)));
-	let again = world.open(2, "Garden", RoomPolicy::Open);
+	let again = world.rooms.enter("garden", &world.authority).unwrap();
 	assert_eq!(again.room, entrance.room);
+	world.enter(2, &again, "Bob");
 	assert!(!taken(&world, Some(&entrance.room)));
 	let twice = (world.rooms).open(3, open("Garden", RoomPolicy::Open), fresh(77), &world.authority, 0);
 	assert!(twice.is_err(), "a live room is already open");

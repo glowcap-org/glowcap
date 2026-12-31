@@ -460,13 +460,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		Ok(effects)
 	}
 
-	pub fn leave(&mut self, room: &RoomKey, membership: MembershipKey) -> Result<Effects<C, R>, Refusal> {
-		seated(&self.rooms, room, membership)?;
-		Ok(self.leave_member(room, membership, None, Departure::Left))
-	}
-	/// Internal lifetime retirement selects an exact minted seat. An absent
-	/// seat is already retired. Neither a reused nickname nor another room's
-	/// generation can inherit this key. Ordinary `leave` still checks admission.
+	/// A member leaves for good. An absent seat is already retired, and neither
+	/// a reused nickname nor another room's generation can inherit this key.
 	pub fn retire_membership(&mut self, room: &RoomKey, membership: MembershipKey) -> Effects<C, R> {
 		if seated(&self.rooms, room, membership).is_err() {
 			return Effects::default();

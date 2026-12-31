@@ -114,7 +114,7 @@ fn a_dormant_durable_room_keeps_its_mark_without_a_retained_row() {
 		if let Some(index) = &world.rooms.history {
 			assert_eq!(index.rooms(), 0, "line numbering does not occupy a retention slot");
 		}
-		world.rooms.leave(&entrance.room, alice).unwrap();
+		world.rooms.retire_membership(&entrance.room, alice);
 		assert!(!world.rooms.rooms.contains_key(&entrance.room));
 		let alice = world.join(1, &entrance, "Alice").membership;
 		let new = world.rooms.post(&entrance.room, alice, "next", 5).unwrap().1;

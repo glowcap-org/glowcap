@@ -63,7 +63,7 @@ fn exact_retirement_is_idempotent_and_cannot_remove_a_successor_seat() {
 	let stale = world.rooms.retire_membership(&entrance.room, first);
 	assert!(stale.presence.is_empty() && stale.releases.is_empty() && stale.events.is_empty());
 	assert!(world.rooms.membership_kind(&next.room, successor).is_ok());
-	assert!(world.rooms.leave(&next.room, first).is_err());
+	assert!(world.rooms.retire_membership(&next.room, first).presence.is_empty());
 }
 
 #[test]
@@ -240,7 +240,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 	// so the adapter states it on the live trace.
 	assert_eq!(seated.effects.presence, vec![2]);
 	let bob = seated.membership;
-	let effects = world.rooms.leave(&entrance.room, bob).unwrap();
+	let effects = world.rooms.retire_membership(&entrance.room, bob);
 	assert_eq!(effects.presence, vec![2]);
 	assert!(effects.releases.contains(&Release {
 		connection: 2,
@@ -255,7 +255,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 		}
 	));
 	assert_eq!(
-		world.rooms.leave(&entrance.room, bob).unwrap_err().code,
+		world.rooms.membership_kind(&entrance.room, bob).unwrap_err().code,
 		Some(FailureCode::NotRoomMember)
 	);
 	let effects = world.rooms.connection_closed(1, 0);
@@ -285,7 +285,7 @@ fn a_poster_who_left_still_edits_and_withdraws() {
 	let alice = world.join(1, &entrance, "Alice").membership;
 	world.join(2, &entrance, "Bob");
 	let (line, _) = world.rooms.post(&entrance.room, alice, "hello", 5).unwrap();
-	world.rooms.leave(&entrance.room, alice).unwrap();
+	world.rooms.retire_membership(&entrance.room, alice);
 	let args = [Value::Text("hi there".into())];
 	for (verb, args, kind) in [
 		("edit", args.as_slice(), ChangeKind::Edited),
