@@ -91,7 +91,9 @@ directory, and an exclusive lease on the state directory.
 
 The default bounds are <!-- value application/src/archive.rs MAX_RECORDS -->5,000<!-- /value --> records,
 <!-- value application/src/archive/disk.rs COMPACT_DELTA -->512<!-- /value --> extra log rows before
-compaction, and <!-- value application/src/archive/disk.rs MAX_FILE_BYTES bytes -->128 MiB<!-- /value --> per file. Parsing, indexing, and filesystem work run
+compaction, and <!-- value application/src/archive/disk.rs MAX_FILE_BYTES bytes -->128 MiB<!-- /value --> per file. When a new record does not fit,
+the file is rewritten without its oldest records, up to seven eighths of its
+limit, so the records after it append. Parsing, indexing, and filesystem work run
 on a blocking worker. Records cross that boundary shared, not copied.
 Session documents use the same lock, read, and atomic
 replacement owner with their own codec and filenames.

@@ -38,15 +38,11 @@ impl Store {
 			let written = storage::atomic::replace(&self.directory, disk::FILE, snapshot.chunks());
 			self.written(written)?;
 			let mut changes = blobs::Changes::new();
-			for entry in self
-				.index
-				.snapshot()
-				.filter(|entry| &entry.record.coordinates().source == source)
-			{
-				for (digest, delta) in blobs::Blobs::changes(Some(&entry.record), None) {
-					*changes.entry(digest).or_default() += delta;
-				}
-			}
+			let erased = self.index.snapshot().map(|entry| entry.record.as_ref());
+			blobs::Blobs::retire(
+				&mut changes,
+				erased.filter(|record| &record.coordinates().source == source),
+			);
 			self.index = retained;
 			self.bytes = snapshot.byte_len();
 			self.rows = self.index.len();

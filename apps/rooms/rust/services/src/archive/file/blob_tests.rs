@@ -7,7 +7,7 @@ use rooms_application::{
 	files::{CHUNK_BYTES, FileDescription},
 };
 use rooms_testing::scratch::Scratch;
-use std::{cell::RefCell, fs, time::Duration};
+use std::{cell::RefCell, fs, slice, time::Duration};
 pub(super) struct Bytes {
 	description: FileDescription,
 	bytes: Vec<u8>,
@@ -291,4 +291,41 @@ async fn metadata_never_invents_bytes_and_record_eviction_reclaims_attachments()
 	let current = Reader::attachment(&facet(), latest(&mut archive).await.as_ref(), 0).unwrap();
 	assert_eq!(archive.read_blob(current, 0, 4).await.unwrap(), b"next");
 	assert_eq!(archive.read(&Filter::default(), 0, 128).await.unwrap().next, 3);
+}
+#[tokio::test]
+async fn a_full_journal_lets_its_oldest_lines_and_their_files_go() {
+	let temp = Scratch::create("archive-rust");
+	let options = Options {
+		max_file_bytes: 8 * 1024,
+		..Default::default()
+	};
+	let mut archive = FileArchive::open(&temp, options).await.unwrap();
+	let filed = Bytes::new(b"first".to_vec());
+	archive
+		.put_with_files(line("filed", slice::from_ref(&filed)), slice::from_ref(&filed))
+		.await
+		.unwrap();
+	assert_eq!(archive.blob_usage().await.unwrap().retained_bytes, 5);
+	let mut rewrites = 0;
+	let mut held = fs::metadata(file(&temp)).unwrap().len();
+	for at in 2..=200 {
+		assert_eq!(archive.put(line(&format!("line-{at}"), &[])).await.unwrap(), at);
+		let bytes = fs::metadata(file(&temp)).unwrap().len();
+		rewrites += usize::from(bytes < held);
+		held = bytes;
+		assert!(bytes <= options.max_file_bytes as u64);
+	}
+	assert!((1..40).contains(&rewrites), "{rewrites} of 199 lines rewrote the file");
+	assert_eq!(archive.blob_usage().await.unwrap().retained_bytes, 0);
+	drop(archive);
+	let mut reopened = FileArchive::open(&temp, options).await.unwrap();
+	let page = reopened.read(&Filter::default(), 0, 128).await.unwrap();
+	let ids = |at: usize| page.records[at].record.coordinates().id.as_str().map(String::from);
+	assert_eq!(
+		ids(page.records.len() - 1).as_deref(),
+		Some("line-200"),
+		"the newest line stays"
+	);
+	assert_ne!(ids(0).as_deref(), Some("filed"), "the oldest line went");
+	assert_eq!(page.next, 200);
 }

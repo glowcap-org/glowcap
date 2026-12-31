@@ -206,6 +206,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- A Rooms session or bot whose message archive reaches its size limit now drops its oldest messages to make room. Before, it stopped recording new ones.
 - The Rooms message box now shows its whole reason when you cannot write, with its buttons at the bottom right. Before, it cut a long reason to two lines, and **Less** could stay beside a short one after you changed rooms.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
 - Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.

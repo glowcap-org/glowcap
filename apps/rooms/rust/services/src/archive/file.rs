@@ -284,7 +284,9 @@ impl Store {
 		let record = self.index.prepare_put(record);
 		self.commit_with_blobs(record)
 	}
-	fn commit_record(&mut self, record: Record) -> Result<u64, DiskFailure> {
+	/// Where `record` goes: at the end of the journal, or in a rewritten one
+	/// when the journal is full.
+	fn place(&mut self, record: Record) -> Result<Placement, DiskFailure> {
 		self.live()?;
 		let revision = SafeInteger::<true>::new(self.index.revision() + 1)
 			.ok_or_else(|| DiskFailure::Full("archive revision space exhausted".into()))?
@@ -292,40 +294,62 @@ impl Store {
 		if self.rows - self.index.len() >= self.options.compact_delta {
 			self.compact()?;
 		}
-		let bytes = disk::revision(revision, &record, self.options.max_file_bytes)?;
-		if bytes.len() > self.options.max_file_bytes - self.bytes {
-			self.compact()?;
-			if bytes.len() > self.options.max_file_bytes - self.bytes {
-				let mut proposed = Index::new(self.options.capacity)?;
-				proposed.restore(
-					self.index.revision(),
-					self.index
-						.snapshot()
-						.map(|e| Entry {
-							revision: e.revision,
-							record: e.record.clone(),
-						})
-						.collect(),
-				)?;
-				proposed.apply(revision, record)?;
-				let snapshot = disk::snapshot(&proposed, self.options.max_file_bytes)?;
+		let row = disk::revision(revision, &record, self.options.max_file_bytes)?;
+		if row.len() <= self.options.max_file_bytes - self.bytes {
+			return Ok(Placement::Append { revision, record, row });
+		}
+		let mut index = Index::new(self.options.capacity)?;
+		let entries = self.index.snapshot().map(|entry| Entry {
+			revision: entry.revision,
+			record: entry.record.clone(),
+		});
+		index.restore(self.index.revision(), entries.collect())?;
+		let replaced = index.apply(revision, record)?;
+		let (snapshot, mut retired) = disk::slide(&mut index, self.options.max_file_bytes)?;
+		retired.extend(replaced);
+		Ok(Placement::Rewrite {
+			index,
+			snapshot,
+			retired,
+		})
+	}
+	fn commit(&mut self, placement: Placement) -> Result<u64, DiskFailure> {
+		match placement {
+			Placement::Append { revision, record, row } => {
+				let written = storage::atomic::append(&self.directory, disk::FILE, &row);
+				self.written(written)?;
+				self.index
+					.apply(revision, record)
+					.map_err(|_| DiskFailure::Invalid("archive index refused a validated revision".into()))?;
+				self.bytes += row.len();
+				self.rows += 1;
+			}
+			Placement::Rewrite { index, snapshot, .. } => {
 				let written = storage::atomic::replace(&self.directory, disk::FILE, snapshot.chunks());
 				self.written(written)?;
-				self.index = proposed;
+				self.index = index;
 				self.bytes = snapshot.byte_len();
 				self.rows = self.index.len();
-				return Ok(revision);
 			}
 		}
-		let written = storage::atomic::append(&self.directory, disk::FILE, &bytes);
-		self.written(written)?;
-		self.index
-			.apply(revision, record)
-			.map_err(|_| DiskFailure::Invalid("archive index refused a validated revision".into()))?;
-		self.bytes += bytes.len();
-		self.rows += 1;
-		Ok(revision)
+		Ok(self.index.revision())
 	}
+}
+
+/// One record's prepared write, which nothing has committed yet.
+enum Placement {
+	Append {
+		revision: u64,
+		record: Record,
+		row: Vec<u8>,
+	},
+	/// The whole journal with the record in it, without the `retired` records
+	/// that made room.
+	Rewrite {
+		index: Index,
+		snapshot: disk::Snapshot,
+		retired: Vec<Arc<Record>>,
+	},
 }
 
 /// What one blocking disk job can fail with.
