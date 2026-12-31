@@ -5,8 +5,8 @@
 // put where a reader who meant to write is looking. Or a direct line has ended,
 // and it holds the reconnect (`direct_attempt.ts`).
 //
-// A join the reader did not start stands there only once its progress shows,
-// so a join that ends at once does not flash a press. One they pressed here
+// A join the reader did not start leaves the slot as it was until its progress
+// shows, so one that ends at once changes nothing. One they pressed here
 // stays where they pressed it until the join has run, and when it ends with
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
@@ -21,11 +21,11 @@ import { Button } from "../Button.tsx";
 import { type Conv, roomIssue, watcherRefused } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
-import { roomWay } from "../store/rooms.ts";
+import { useRoomPlace, useSessionPermission } from "../hooks.ts";
+import { type RoomPlace, type RoomWay, roomWay } from "../store/rooms.ts";
 import { ROOM_PRESS } from "../text.ts";
 import { useDirectAttempt } from "./direct_attempt.ts";
+import { useWriting, type Writing } from "./writing.ts";
 
 /** A join this composer's press asked for, keyed on its room, with why the room
  * was not joined when it was pressed, and whether the join has been seen under
@@ -56,10 +56,10 @@ export function followStartedJoin(
 	return issue === started.issue ? started : { ...started, issue };
 }
 
-/** Whether the press stands while a join may be under way: at once for one
- * this composer started, and for any other once its progress shows. */
-export function joinPressShown(joiningNow: boolean, progressShown: boolean, startedHere: boolean): boolean {
-	return !joiningNow || progressShown || startedHere;
+/** The way in offered from `place`. A watcher joins from here, choosing a name
+ * first if they have none. */
+function wayIn(place: RoomPlace | null): RoomWay | null {
+	return place == null ? null : place === "watching" ? "join" : roomWay(place);
 }
 
 /** The press that stands in the send's place, or null for the send. `field`
@@ -69,14 +69,12 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * gone to another conversation by then, or put a list over this one, hears it
  * as a notice naming the room.
  * `wait` counts down a wait that holds the join, which bars the press.
- * `closed` says there is nothing to write here: the reader may only read, the
- * directory is not connected, or the conversation is at a stop until they press,
- * or runs the join they pressed here. One on its way back by itself is not
- * closed. */
+ * `writing` is the look all of it follows. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	field: RefObject<HTMLElement | null>,
-): { press: ReactNode; why: string; wait: ReactNode; closed: boolean } {
+): { press: ReactNode; why: string; wait: ReactNode; writing: Writing } {
+	const writing = useWriting(conv);
 	const canInteract = useSessionPermission("interactWorkspace");
 	const browser = useRoomsBrowser();
 	const session = useRoomsSession();
@@ -86,16 +84,16 @@ export function useComposerReconnect(
 	const direct = useDirectAttempt(conv);
 	const room = conv?.type === "room" ? conv : null;
 	const place = useRoomPlace(conv);
-	const directoryAway = useRoomsState((state) =>
-		conv != null && state.dirs.get(conv.dir)?.session === "disconnected"
-	);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
-	// A watcher joins from here, choosing a name first if they have none.
-	const way = place == null ? null : place === "watching" ? "join" : roomWay(place);
-	const joiningNow = way === "joining";
-	const joiningProgress = useProgress(joiningNow, PRESENTATION.connection, conv?.key);
+	const joiningNow = place === "joining";
 	const startedHere = started != null && started.room === room?.key;
-	const joined = room != null && way == null;
+	const pressedHere = startedHere || (room != null && recovering.has(room.key));
+	const joined = room != null && wayIn(place) == null;
+	// A join pressed here shows at once. Any other keeps the last look until it
+	// has run long enough to be a wait.
+	const held = writing.held && !pressedHere;
+	const shownPlace = held ? writing.place : place;
+	const way = wayIn(shownPlace);
 	// A watcher's join can be refused while they go on watching.
 	const refused = room == null ? "" : watcherRefused(room);
 	const issue = room == null ? "" : refused || roomIssue(room);
@@ -129,11 +127,11 @@ export function useComposerReconnect(
 				{directReconnect}
 			</ComposerPress>
 		);
-		return { press, why: direct.why, wait: null, closed: true };
+		return { press, why: direct.why, wait: null, writing };
 	}
 	// A read-only session writes nowhere.
-	if (conv != null && !canInteract) return { press: null, why: "", wait: null, closed: true };
-	if (room != null && place === "unlinked") {
+	if (conv != null && !canInteract) return { press: null, why: "", wait: null, writing };
+	if (room != null && shownPlace === "unlinked") {
 		const press = (
 			<ComposerPress
 				id="roomReconnect"
@@ -144,15 +142,11 @@ export function useComposerReconnect(
 				{composerLink(roomBridgeName(room.bridge))}
 			</ComposerPress>
 		);
-		return { press, why: "", wait: null, closed: true };
+		return { press, why: "", wait: null, writing };
 	}
-	// A moderator can let this reader post, and nothing here asks for it.
-	if (place === "reads") return { press: null, why: "", wait: null, closed: true };
-	if (
-		room == null || way == null ||
-		!joinPressShown(joiningNow, joiningProgress, startedHere)
-	) {
-		return { press: null, why: "", wait: null, closed: directoryAway };
+	// A moderator can let a read-only reader post, and nothing here asks for it.
+	if (room == null || way == null || (held && way === "joining")) {
+		return { press: null, why: "", wait: null, writing };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
 	const waitsOnDirectory = way === "away";
@@ -164,7 +158,7 @@ export function useComposerReconnect(
 			browser.aboutConversation("capabilities");
 			return;
 		}
-		if (wait.holds()) return;
+		if (held || wait.holds()) return;
 		setRecovering((was) => new Set(was).add(room.key));
 		setRefusal(null);
 		setStarted({ room: room.key, issue, seen: false });
@@ -177,16 +171,15 @@ export function useComposerReconnect(
 			if (!here || !surface.current) browser.toast("failure", composerJoinRefused(room.id, refused));
 		});
 	};
-	const pressedHere = recovering.has(room.key) || startedHere;
 	const press = (
 		<ComposerPress
 			id="roomReconnect"
 			// The request is taken before the room's membership changes, so a
 			// join pressed here stays busy until the room joins. Waiting on a
 			// directory that is away is not in flight, so that press is disabled.
-			busy={!waitsOnDirectory && (pressedHere || joiningNow)}
+			busy={!held && !waitsOnDirectory && (pressedHere || joiningNow)}
 			disabled={waitsOnDirectory}
-			waiting={!restore && wait.seconds > 0}
+			waiting={held || (!restore && wait.seconds > 0)}
 			field={field}
 			onPress={recover}
 		>
@@ -197,7 +190,7 @@ export function useComposerReconnect(
 		press,
 		why: refusal?.room === room.key ? refusal.why : refused,
 		wait: restore ? null : wait.said,
-		closed: directoryAway || pressedHere || !joiningNow,
+		writing,
 	};
 }
 

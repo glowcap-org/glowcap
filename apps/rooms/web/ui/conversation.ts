@@ -276,7 +276,11 @@ export type RoomSeat = {
 /** Whether this tab is in a room. `setRoomMembership` moves it. */
 export type RoomMembership =
 	/** Rooms is going into it by itself, now or once its directory answers. */
-	| { readonly state: "joining" }
+	| {
+		readonly state: "joining";
+		/** The reader asked only to watch it. */
+		readonly watching?: boolean;
+	}
 	| {
 		readonly state: "joined";
 		readonly seat?: RoomSeat;

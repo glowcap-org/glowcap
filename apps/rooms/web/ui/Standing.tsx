@@ -74,7 +74,7 @@ export function StandingMenu(
 		card?: string | null;
 		/** Draw the standing as a fact without offering mutation. */
 		disabled: boolean;
-		/** The page has no room for this now. What was typed in it is kept. */
+		/** This has no place on the page now. What was typed in it is kept. */
 		undrawn?: boolean;
 		/** A change to this standing is still in flight where it is kept, so
 		 * the trigger is busy as it is while its own press runs. */
@@ -96,7 +96,7 @@ export function StandingMenu(
 ) {
 	const { open, setOpen, holder, trigger, layer } = useMenu();
 	const [reason, setReason] = useState("");
-	// Nothing opens by itself when the page has room for it again.
+	// Nothing opens by itself when it has its place again.
 	useLayoutEffect(() => {
 		if (undrawn) setOpen(false);
 	}, [undrawn, setOpen]);

@@ -99,7 +99,7 @@ export class ManagedProjection {
 		store.setRoomMembership(
 			this.#page.projection,
 			conversation.key,
-			asked ? { state: "joining" } : { state: "unavailable", issue },
+			asked ? { state: "joining", watching: row.reconnect === "watching" } : { state: "unavailable", issue },
 		);
 	}
 	#joinMembership(conversation: SessionConv): void {

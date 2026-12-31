@@ -125,17 +125,17 @@ async function opened(invited: boolean, workspace: Record<string, unknown> = {})
 		);
 	/** The composer's send slot as the page shows it now. */
 	const press = () => {
-		const slot: { press: ReactNode; closed: boolean } = { press: null, closed: false };
+		const slot = { press: null as ReactNode, tall: true };
 		function Slot() {
 			const join = useComposerReconnect(current(), { current: null });
 			slot.press = join.press;
-			slot.closed = join.closed;
+			slot.tall = join.writing.tall;
 			return h("div", null, join.press, join.wait);
 		}
 		const markup = render(h(Slot));
 		const shown = slot.press;
 		assert(isValidElement<{ onPress: () => void; busy: boolean }>(shown));
-		return { markup, props: shown.props, closed: slot.closed };
+		return { markup, props: shown.props, tall: slot.tall };
 	};
 	const settled = async (count: number) => {
 		for (let turn = 0; turn < 8 && retried.length < count; turn++) {
@@ -173,8 +173,8 @@ Deno.test("Retry joining after an unknown join outcome retries that room's join"
 		assertEquals(opening.current().membership.state, "unavailable");
 		assertEquals(roomIssue(opening.current()), failureSaid(JOIN_UNCERTAIN));
 		assert(failureSaid(JOIN_UNCERTAIN).includes(composerRetryJoining), "the failure names the press");
-		const { markup, props, closed } = opening.press();
-		assert(closed, "the message box folds for a join its reader has to press");
+		const { markup, props, tall } = opening.press();
+		assert(!tall, "the message box folds for a join its reader has to press");
 		assert(markup.includes(composerRetryJoining), markup);
 		assertEquals(props.busy, false, "a join that waits for the person is not under way");
 		props.onPress();

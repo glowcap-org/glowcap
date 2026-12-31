@@ -149,11 +149,8 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 });
 
 Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
-	const { ComposerPress, followStartedJoin, joinPressShown } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { ComposerPress, followStartedJoin } = await import("../web/ui/panes/ComposerReconnect.tsx");
 	const { composerJoining } = await import("../lib/text/controls.ts");
-	// A join this composer did not start waits for its progress to show.
-	assert(!joinPressShown(true, false, false), "a join started elsewhere does not flash a press");
-	assert(joinPressShown(true, false, true), "a join pressed here keeps its press");
 	// The press is held until its join is seen to run and to end.
 	const pressed = { room: "#general", issue: "ended", seen: false };
 	assertEquals(followStartedJoin(pressed, "#general", false, false, "ended"), pressed);

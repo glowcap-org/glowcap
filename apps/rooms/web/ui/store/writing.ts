@@ -24,19 +24,43 @@ export function peerReplaced(state: Pick<State, "dirs">, conv: DmConv): boolean 
 	return now != null && now.registrationId !== conv.peerRegistrationId;
 }
 
-/** Whether a line written in `conv` can go now: a message to a room or a
- * person, or a command to a directory. */
-export function mayWrite(
+/** Where writing in a conversation stands.
+ * - `open`: a line can go now, to a room or a person, or as a directory command.
+ * - `closed`: none can until something changes, such as a press.
+ * - `between`: Rooms is on its way to one of those by itself. */
+export type WritingPhase = "open" | "closed" | "between";
+
+export function writingPhase(
 	state: Pick<State, "managedAccess" | "dirs" | "members" | "opening">,
 	conv: Conv,
-): boolean {
-	if (!sessionPermits(state, "interactWorkspace")) return false;
+): WritingPhase {
+	if (state.managedAccess.status === "outOfScope") return "between";
+	if (!sessionPermits(state, "interactWorkspace")) return "closed";
 	switch (conv.type) {
 		case "directory":
-			return true;
-		case "room":
-			return roomPlace(state, conv) === "posts";
+			return "open";
+		case "room": {
+			const place = roomPlace(state, conv);
+			return place === "posts" ? "open" : place === "joining" ? "between" : "closed";
+		}
 		case "dm":
-			return conv.line.state === "live" && !directOpening(state, conv) && !peerReplaced(state, conv);
+			if (directOpening(state, conv)) return "between";
+			if (peerReplaced(state, conv)) return "closed";
+			return conv.line.state === "live" ? "open" : conv.line.state === "introducing" ? "between" : "closed";
 	}
+}
+
+/** Whether a line written in `conv` can go now. */
+export function mayWrite(state: Parameters<typeof writingPhase>[0], conv: Conv): boolean {
+	return writingPhase(state, conv) === "open";
+}
+
+/** Whether `conv` is expected to take lines once Rooms is in it. A read-only
+ * seat never does, and a reader who only watches, or gave their name back, does
+ * not until they join. */
+export function headedToWrite(state: Pick<State, "dirs">, conv: Conv): boolean {
+	if (conv.type !== "room") return true;
+	const { membership } = conv;
+	return conv.membershipKind !== "observer" && !(membership.state === "joining" && membership.watching) &&
+		state.dirs.get(conv.dir)?.requestedNick !== "";
 }

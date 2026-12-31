@@ -118,6 +118,7 @@ export function setRoomMembership(projection: PageProjection, key: string, next:
 	const last = conv.membership;
 	if (
 		last.state === next.state &&
+		(last.state !== "joining" || next.state !== "joining" || last.watching === next.watching) &&
 		(last.state !== "unavailable" || next.state !== "unavailable" ||
 			(last.issue === next.issue && last.stopped === next.stopped)) &&
 		(last.state !== "joined" || next.state !== "joined" ||
