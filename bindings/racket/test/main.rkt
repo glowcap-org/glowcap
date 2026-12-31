@@ -44,7 +44,8 @@
          "scenarios/unloaded-driver.rkt"
          "scenarios/behavior-turns.rkt"
          "scenarios/verb-turns.rkt"
-         "scenarios/unread-close.rkt")
+         "scenarios/unread-close.rkt"
+         "scenarios/pressure-close.rkt")
 
 (close-test-runtimes!)
 (printf "racket test OK: the onion transport reached a fake Tor and reported its service\n")

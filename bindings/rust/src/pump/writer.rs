@@ -21,6 +21,8 @@ enum Phase {
 	Running,
 	/// A CLOSE arrived: drain what the core queued before it, then close.
 	Closing,
+	/// The final pressure abort was flushed; only TCP retirement remains.
+	Finishing,
 	Exited,
 }
 
@@ -30,7 +32,7 @@ pub(crate) struct Outbound {
 	// Holds a permit, so a request made before the writer parks is kept.
 	pub(super) wanted: Notify,
 	// Signaled after every pass and when the writer exits.
-	progress: Notify,
+	pub(super) progress: Notify,
 	// Signaled when a CLOSE arrives while the writer runs.
 	closing: Notify,
 	started: Cell<u64>,
@@ -124,7 +126,7 @@ pub(crate) async fn written(shared: &SessionShared, covering: u64) -> Result<()>
 		let progress = outbound.progress.notified();
 		tokio::pin!(progress);
 		progress.as_mut().enable();
-		if outbound.finished.get() >= covering {
+		if outbound.finished.get() >= covering || outbound.phase.get() == Phase::Finishing {
 			return Ok(());
 		}
 		if outbound.phase.get() == Phase::Exited {
@@ -188,10 +190,13 @@ pub(crate) fn close_after_flush(shared: &Rc<SessionShared>) -> Result<()> {
 	match outbound.phase.get() {
 		Phase::Running => {
 			outbound.phase.set(Phase::Closing);
+			// Arm it at CLOSE delivery even if the final flush completes
+			// before the deadline future has its first poll.
+			let _ = outbound.close_time_left();
 			outbound.closing.notify_one();
 		}
 		Phase::Exited => shared.close_transport(),
-		Phase::Idle | Phase::Closing => {}
+		Phase::Idle | Phase::Closing | Phase::Finishing => {}
 	}
 	Ok(())
 }
@@ -253,6 +258,16 @@ async fn write_loop(shared: Rc<SessionShared>, channel: &crate::session_shared::
 				break;
 			}
 			Ok(()) if closing => {
+				if super::pressure_close::wanted(&shared, channel) {
+					// A reader already handling refused input may await another
+					// flush. The successful final pass covers it; retirement
+					// must never wait on a reader waiting on this same writer.
+					outbound.phase.set(Phase::Finishing);
+					outbound.progress.notify_waiters();
+					if let Err(error) = super::pressure_close::finish(&shared, channel).await {
+						shared.fail_write(error);
+					}
+				}
 				shared.close_transport();
 				break;
 			}

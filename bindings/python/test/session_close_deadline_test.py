@@ -13,6 +13,7 @@ from glowcap._errors import GlowcapError
 from glowcap._host import progress as _progress
 from glowcap._session import Session
 from held_channel import accept, dial, held_pair, retire, turns
+from tcp_pressure_close import exercise_pressure_close, exercise_session_pressure_close
 
 
 class _UnreadChannel:
@@ -69,6 +70,16 @@ async def _settle() -> None:
 
 
 class SessionCloseDeadlineTest(unittest.TestCase):
+    def test_tcp_pressure_close_hands_off_its_reader_and_preserves_ordinary_close(self) -> None:
+        for case in ("unread", "armed", "abort", "ordinary"):
+            with self.subTest(case=case):
+                asyncio.run(exercise_pressure_close(case))
+
+    def test_core_pressure_disposition_alone_selects_tcp_drain(self) -> None:
+        for pressure in (False, True):
+            with self.subTest(pressure=pressure):
+                asyncio.run(exercise_session_pressure_close(pressure))
+
     def test_a_channel_without_an_abort_cannot_hold_a_close(self) -> None:
         async def run(close_session: bool) -> None:
             host = Host()

@@ -21,6 +21,16 @@ const HostSession = host_mod.HostSession;
 pub const CondemnError = foundation.error_sets.Of(engine.Peer.commitAbortOutbound) ||
     actors.IngressCancellationError;
 
+/// Only a committed frame can ask the transport to end writes first.
+/// Keep this fact through a FLUSH handed out ahead of CLOSE.
+fn sendAbort(session: *HostSession, kind: model.AbortKind, message: []const u8) !void {
+    const peer = session.served.port.peer;
+    if (peer.sessionIsClosed()) return;
+    errdefer peer.closeSession();
+    try peer.commitAbortOutbound(.{ .kind = kind, .message = message });
+    session.wire.pressure_abort = kind == .resource_exhausted;
+}
+
 /// Condemn a session the Host is done with: mark it terminating so every later
 /// verb refuses `SessionCondemned`, queue its typed abort (`kind` names which
 /// contract it broke) unless its Peer already closed, and retire its
@@ -32,21 +42,13 @@ pub fn condemn(self: *Host, session: *HostSession, kind: model.AbortKind, messag
     host_close.markSessionTerminating(self, session, session.served.closeReason(message));
     const hold = self.callback_latch.hold();
     defer hold.release();
-    // Encode the terminal frame and close the Peer in one operation. If encode
-    // fails, close explicitly: authority retirement cannot depend on whether
-    // the partner receives the diagnostic. A closed Peer already sent, or was
-    // refused, its last word, so no abort follows.
-    const peer = session.served.port.peer;
+    // Frames ahead of the abort keep their place even if encoding it fails.
+    if (kind == .graceful_shutdown and !session.served.port.peer.sessionIsClosed())
+        ended.mark(session, .finished);
     var first_error: ?CondemnError = null;
-    if (!peer.sessionIsClosed()) {
-        // The frames ahead of the abort keep their place whether or not it
-        // joins them, so the finish owes them either way.
-        if (kind == .graceful_shutdown) ended.mark(session, .finished);
-        peer.commitAbortOutbound(.{ .kind = kind, .message = message }) catch |err| {
-            peer.closeSession();
-            first_error = err;
-        };
-    }
+    sendAbort(session, kind, message) catch |err| {
+        first_error = err;
+    };
     retireAuthority(self, session, session.served.closeReason(message)) catch |err| if (first_error == null) {
         first_error = err;
     };
@@ -185,14 +187,7 @@ fn holdsCause(peer: *const engine.Peer, err: anyerror) bool {
 /// beside it.
 pub fn condemnDeferred(self: *Host, session: *HostSession, kind: model.AbortKind, message: []const u8, cause: anyerror) void {
     if (!failSession(session, cause)) return;
-    const peer = session.served.port.peer;
-    if (!peer.sessionIsClosed()) peer.commitAbortOutbound(.{
-        .kind = kind,
-        .message = message,
-    }) catch |err| {
-        peer.closeSession();
-        peer.recordSecondaryFailure(err);
-    };
+    sendAbort(session, kind, message) catch |err| session.served.port.peer.recordSecondaryFailure(err);
     host_close.startSessionCancellation(self, session);
 }
 

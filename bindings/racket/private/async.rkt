@@ -8,7 +8,8 @@
 ;; and buffers a partial frame in the session itself. This module knows
 ;; nothing about the host.
 
-(require "claim.rkt"
+(require racket/tcp
+         "claim.rkt"
          "constants.rkt"
          "turn.rkt")
 
@@ -41,6 +42,10 @@
 ;; `abort!` drops unwritten bytes, and it ends a write or close parked on them.
 ;; A transport that declares none ends its parked write in `close!`.
 (struct abortable-transport async-transport (abort!))
+
+;; A native TCP channel whose pressure close can end writes independently.
+;; The Session gives discard-input! its existing reader claim first.
+(struct terminal-tcp-transport abortable-transport (finish-writes! discard-input!))
 
 ;; The per-session pump state `session` builds on: the transport carrying
 ;; the bytes, the single-reader gate (`reader` is the claim of the thread
@@ -108,12 +113,24 @@
   (define (close-ports!)
     (call-waiting 'close (lambda () (close-output-port out)))
     (close-input-port in))
+  (define tcp? (and (tcp-port? in) (tcp-port? out)))
+  (define (abort!)
+    (cond [connection (custodian-shutdown-all connection)]
+          [tcp? (tcp-abandon-port out) (tcp-abandon-port in)]))
+  (define (close!)
+    ;; A live custodian stays registered with its parent. Ports without a
+    ;; private custodian have no additional owner to retire on ordinary close.
+    (dynamic-wind void close-ports!
+                  (lambda () (when connection (custodian-shutdown-all connection)))))
   (cond
-    [connection
-     (define (abort!) (custodian-shutdown-all connection))
-     ;; A live custodian stays registered with its parent, so an ordinary
-     ;; close shuts it down too.
-     (abortable-transport write-frame! flush! read-some!
-                          (lambda () (dynamic-wind void close-ports! abort!))
-                          abort!)]
+    [tcp?
+     (define (finish-writes!) (call-waiting 'close (lambda () (close-output-port out))))
+     (define (discard-input!)
+       (define buf (make-bytes BINDING-STREAM-READ-CHUNK-BYTES))
+       (let loop ()
+         (park 'session-close in)
+         (unless (eof-object? (read-bytes-avail! buf in)) (loop))))
+     (terminal-tcp-transport write-frame! flush! read-some! close! abort!
+                             finish-writes! discard-input!)]
+    [connection (abortable-transport write-frame! flush! read-some! close! abort!)]
     [else (async-transport write-frame! flush! read-some! close-ports!)]))

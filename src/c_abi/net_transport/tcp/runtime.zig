@@ -257,6 +257,7 @@ fn streamTransport(profile: *ProviderProfile) c.GlowcapStreamTransport {
         .try_read = providerTryRead,
         .try_write = providerTryWrite,
         .conn_close = providerConnClose,
+        .finish_writes = providerFinishWrites,
         .conn_take_failure = null,
     };
 }
@@ -564,6 +565,10 @@ fn providerTryWrite(_: ?*anyopaque, conn_raw: ?*anyopaque, bytes: ?[*]const u8, 
     const conn = rawConn(conn_raw);
     const source = (bytes orelse return c.transport_provider.failNullBuffer(failure))[0..len];
     return c.transport_provider.tryOutcome(failure, net.socket.sendNonblocking(conn.connection.readinessFd(), source));
+}
+
+fn providerFinishWrites(_: ?*anyopaque, conn_raw: ?*anyopaque) callconv(.c) u32 {
+    return @intFromBool(net.socket.finishWrites(rawConn(conn_raw).connection.readinessFd()));
 }
 
 fn providerConnClose(

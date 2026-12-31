@@ -101,6 +101,7 @@ enum Wire {
 }
 
 pub(crate) struct ChannelWire {
+	pub(crate) pressure_shutdown: bool,
 	pub(crate) reader: RefCell<Option<crate::channel::Reader>>,
 	pub(crate) writer: tokio::sync::Mutex<Option<crate::channel::Writer>>,
 	close: RefCell<Option<Box<dyn crate::ChannelClose>>>,
@@ -174,11 +175,17 @@ impl SessionShared {
 		host: Rc<HostShared>,
 		channel: crate::Channel,
 	) -> Rc<SessionShared> {
-		let crate::Channel { reader, writer, close } = channel;
+		let crate::Channel {
+			reader,
+			writer,
+			close,
+			pressure_shutdown,
+		} = channel;
 		Self::register(
 			ptr,
 			host,
 			Wire::Channel(Rc::new(ChannelWire {
+				pressure_shutdown,
 				reader: RefCell::new(Some(reader)),
 				writer: tokio::sync::Mutex::new(Some(writer)),
 				close: RefCell::new(close),

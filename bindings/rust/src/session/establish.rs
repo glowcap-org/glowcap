@@ -104,7 +104,11 @@ impl Session {
 				return Err(crate::retain_cleanup_failure(primary, cleanup));
 			}
 		};
-		let session = Session::owning(SessionShared::new_channel(ptr, host, channel));
+		let session = Session::owning(SessionShared::new_channel(
+			ptr,
+			host,
+			channel.for_transport(&locator.transport),
+		));
 		if let Some(attempt) = attempt
 			&& let Err(primary) = session.shared.host.track_dial_session(attempt, &session.shared)
 		{
@@ -162,7 +166,11 @@ impl Session {
 			}
 		};
 		let verified_channel_key = transport.verified_channel_key;
-		let session = Session::owning(SessionShared::new_channel(ptr, host, channel));
+		let session = Session::owning(SessionShared::new_channel(
+			ptr,
+			host,
+			channel.for_transport(transport.transport),
+		));
 		session.establish(handshake_timeout, verified_channel_key, false).await
 	}
 

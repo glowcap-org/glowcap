@@ -9,6 +9,7 @@ sources:
   - resource: /src/driver/core/host/memory/frames.zig
   - resource: /src/driver/core/host/memory/waits.zig
   - resource: /src/net/machine_memory.zig
+  - resource: /src/net/completion_resident/teardown.zig
   - resource: /src/loam/core/size.zig
   - resource: /src/loam/core/schedule.zig
   - resource: /src/c_abi/loam/supplied_size.zig
@@ -159,6 +160,19 @@ will empty.
 
 ### After a disconnect
 
+When the Host ends a session to reclaim memory, it tries to tell the
+partner why. A TCP socket closed with unread input can reset the stream
+before the partner sees that last frame. After sending the abort, the
+TCP transport ends writes and discards incoming bytes until the partner
+ends its stream or the original close deadline expires. An ordinary
+close skips this wait.
+
+If you own the TCP stream in a C application, finish writing the frames
+queued before `CLOSE`. After a successful flush, ask
+`glowcap_host_session_pressure_abort_flushed` whether to drain. Keep
+one reader on that stream and discard the bytes it receives. The driver
+does this for you when your stream provider supplies `finish_writes`.
+
 A partner can reconnect and fetch an object again while the Host
 still lacks room for all its calls. The new session faces the same
 limits. If the Host holds a frame, let it retry when memory frees up.
@@ -228,6 +242,26 @@ observed. The server count can be higher because it runs for three
 seconds after the clients stop. The peak column includes memory outside
 the Host, so leave room for the rest of your process and measure it under
 your own workload.
+
+### What builds up in a browser?
+
+In Chromium, two Rooms Hosts exchanged a burst of 64 calls of 4 KiB
+each. The receiver ran at its lowest accepted memory limit. Giving small
+sessions a floor let all 64 calls finish without raising that limit.
+
+The adapter can hold up to 1 MiB or 256 messages per connection,
+whichever comes first. Sampling the queue after each arrival in a
+separate run gave these peaks.
+
+| Transport | Most bytes queued | Most messages queued |
+| --- | ---: | ---: |
+| RTCDataChannel | 272,664 | 63 |
+| Keyed relay | 272,979 | 126 |
+| Noise relay | 270,965 | 63 |
+
+The keyed relay used twice as many queue entries for nearly the same
+number of bytes. Measure both under sustained traffic before choosing
+a limit. The browser and the rest of the page use additional memory.
 
 ## The allocator under a limit
 

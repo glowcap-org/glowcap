@@ -362,8 +362,11 @@ const Exec = struct {
 
     pub fn close(self: Exec, peer_handle: engine.PeerHandle) !void {
         const wire = self.runtime.wires.get(peer_handle) orelse return;
-        if (!wire.closed and self.effect_mode == .operational)
-            writeOutbound(self.runtime, wire) catch |err| Internal.closeWire(self.runtime, wire, err);
+        if (!wire.closed and self.effect_mode == .operational) {
+            writeOutbound(self.runtime, wire) catch |err| return Internal.closeWire(self.runtime, wire, err);
+            wire.drain_after_abort = !wire.closed and !wire.link.write_failed and
+                wire.link.pending == null and wire.session.pressureAbortFlushed();
+        }
         // The close reports the failure the session ended for, or what a
         // window that refused the last frames lost of a finish.
         Internal.closeWire(self.runtime, wire, null);

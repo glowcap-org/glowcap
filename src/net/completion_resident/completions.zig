@@ -48,7 +48,7 @@ pub fn Machine(comptime Self: type) type {
         /// a park. A verb that frees the receive slot ends with the re-arm
         /// held here, so the submit it needs rides the park's.
         pub fn armRecv(self: *Self, id: usize, conn: *Conn) void {
-            if (conn.close != .open or conn.recv != .idle) return;
+            if (!conn.receiving() or conn.recv != .idle) return;
             self.recv_queue.append(self.allocator, id) catch {
                 // The queue is the only allocation on this path; a refusal
                 // arms this receive alone rather than losing it.
@@ -199,7 +199,7 @@ pub fn Machine(comptime Self: type) type {
         fn startQueuedRecvs(self: *Self) void {
             for (self.recv_queue.items) |id| {
                 const conn = self.conns.getPtr(id) orelse continue;
-                if (conn.close != .open or conn.recv != .queued) continue;
+                if (!conn.receiving() or conn.recv != .queued) continue;
                 conn.recv = .idle;
                 startRecv(self, id, conn);
             }
@@ -325,13 +325,13 @@ pub fn Machine(comptime Self: type) type {
                         return;
                     };
                     conn.inflight -= 1;
-                    if (conn.close != .open) {
+                    if (!conn.receiving()) {
                         if (comp.result < 0 and comp.failure_origin == .terminal_io and comp.borrowed.failureChain() != null) {
-                            if (conn.close == .draining and conn.send == .armed) {
+                            if (conn.draining() and conn.send == .armed) {
                                 conn.recv = .{ .draining_failure = comp };
                                 return;
                             }
-                            if (conn.failures.write == .failed and (conn.close == .draining or conn.close_wait != .none))
+                            if (conn.failures.write == .failed and (conn.draining() or conn.close_wait != .none))
                                 Failures.refineLatch(self, id, conn, comp);
                         }
                         conn.recv = .idle;

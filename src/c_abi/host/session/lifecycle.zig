@@ -261,6 +261,14 @@ pub fn glowcap_host_session_is_open(raw: ?*GlowcapHostSession) callconv(.c) i32 
     return if (session.wireLive()) 1 else 0;
 }
 
+/// Query only after the writer has delivered the whole closing batch.
+pub fn glowcap_host_session_pressure_abort_flushed(raw: ?*GlowcapHostSession) callconv(.c) i32 {
+    shared.lastErrorClear();
+    const session = sessionFrom(raw) orelse return 0;
+    if (instance.readerRefusal(session.host) != null) return 0;
+    return @intFromBool(session.pressureAbortFlushed());
+}
+
 /// Read the complete profile this session settled with its partner. All three
 /// outputs are required and written together. Before the keyed handshake opens,
 /// no settled profile exists and the call returns `GLOWCAP_ERR_WOULD_BLOCK`.

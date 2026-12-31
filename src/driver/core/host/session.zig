@@ -95,6 +95,8 @@ pub const HostSession = struct {
         /// Its next frame was held as new work. Offer it again when the
         /// limit stops refusing or the session is under its floor.
         front_held: bool = false,
+        /// Only a successfully queued pressure abort asks a stream to drain.
+        pressure_abort: bool = false,
         /// This wait must revisit receive storage before choosing a session.
         check_buffers: bool = false,
     },
@@ -190,6 +192,10 @@ pub const HostSession = struct {
         /// `finishSessionOpen`.
         open_pending: bool = false,
     };
+
+    pub fn pressureAbortFlushed(self: *const HostSession) bool {
+        return self.wire.pressure_abort and !self.served.hasOutbound();
+    }
 
     pub fn lifecyclePhase(self: *const HostSession) LifecyclePhase {
         return self.control.phase;

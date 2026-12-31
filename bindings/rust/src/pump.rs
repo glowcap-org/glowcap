@@ -19,6 +19,7 @@ use crate::session_shared::{SessionShared, io_err};
 use crate::sys::host as ffi;
 use crate::{AbortDomain, AbortInfo, Error, Result, sys};
 
+pub(crate) mod pressure_close;
 pub(crate) mod writer;
 
 /// Drive a freshly opened connection's keyed handshake to an open session.
@@ -34,13 +35,14 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: boo
 	shared.host.drive().await;
 	handshake_live(shared, retained_dial)?;
 	let channel = shared.pump()?;
-	let Some(mut reader) = channel.reader.borrow_mut().take() else {
+	let Some(reader) = channel.reader.borrow_mut().take() else {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
 			"the connection's read half is already taken".to_string(),
 		));
 	};
-	let result = async {
+	let mut reader = pressure_close::ReaderLease::new(reader, channel);
+	async {
 		while !shared.handshake_open() {
 			handshake_live(shared, retained_dial)?;
 			let (end, error) = match reader.read().await {
@@ -60,11 +62,7 @@ pub(crate) async fn run_handshake(shared: &Rc<SessionShared>, retained_dial: boo
 		}
 		handshake_live(shared, retained_dial)
 	}
-	.await;
-	if !channel.retiring.get() && !shared.released.get() {
-		*channel.reader.borrow_mut() = Some(reader);
-	}
-	result
+	.await
 }
 
 #[cfg(any(test, feature = "async"))]
@@ -98,12 +96,13 @@ pub(crate) fn handshake_live(shared: &SessionShared, retained_dial: bool) -> Res
 /// error ends the loop at once. The teardown below breaks the vows.
 pub(crate) async fn serve_loop(shared: Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
-	let Some(mut reader) = channel.reader.borrow_mut().take() else {
+	let Some(reader) = channel.reader.borrow_mut().take() else {
 		return Err(Error::with_detail(
 			sys::ERR_INTERNAL,
 			"the connection's read half is already taken".to_string(),
 		));
 	};
+	let mut reader = pressure_close::ReaderLease::new(reader, channel);
 	let outcome: Result<()> = async {
 		resume_feed(&shared).await?;
 		loop {
@@ -219,7 +218,7 @@ async fn resume_feed(shared: &Rc<SessionShared>) -> Result<()> {
 async fn give_input(shared: &Rc<SessionShared>, call: impl Fn(*mut ffi::GlowcapHostSession) -> i32) -> Result<()> {
 	let channel = shared.pump()?;
 	loop {
-		if shared.released.get() || channel.retiring.get() {
+		if shared.released.get() || channel.retiring.get() || shared.close_delivered() {
 			return Ok(());
 		}
 		let rc = call(shared.ptr.get());
@@ -274,7 +273,11 @@ pub(crate) async fn feed_refused(shared: &Rc<SessionShared>, refused: Error) -> 
 		let late = "the session's last frames were not written before the close deadline";
 		shared.fail_write(shared.missed_close_deadline(late));
 	}
-	shared.close_transport();
+	// A delivered CLOSE leaves its final write and physical close to the
+	// writer, including the pressure abort's bounded read retirement.
+	if !shared.close_delivered() {
+		shared.close_transport();
+	}
 	// Route the broken calls' FAIL completions before `serve` returns.
 	shared.host.drive().await;
 	shared.terminal_result()

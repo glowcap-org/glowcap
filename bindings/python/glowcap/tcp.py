@@ -118,10 +118,20 @@ class _TcpByteChannel:
     def __init__(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self._reader = reader
         self._writer = writer
+        self._reading = False
+        self._read_finished: asyncio.Future[None] | None = None
+        self._discarding = False
 
     async def read(self) -> bytes | None:
-        chunk = await self._reader.read(BINDING_STREAM_READ_CHUNK_BYTES)
-        return chunk or None
+        self._reading = True
+        try:
+            chunk = await self._reader.read(BINDING_STREAM_READ_CHUNK_BYTES)
+            return None if self._discarding else chunk or None
+        finally:
+            self._reading = False
+            finished = self._read_finished
+            if finished is not None and not finished.done():
+                finished.set_result(None)
 
     async def write(self, data: bytes) -> None:
         self._writer.write(data)
@@ -130,12 +140,39 @@ class _TcpByteChannel:
     def close(self) -> None:
         self._writer.close()
 
+    def _close_after_abort(self) -> None:
+        """Hand the existing reader to the terminal coordinator after FIN.
+
+        Only Session's successfully flushed pressure abort selects this path.
+        Its original close deadline still owns aborting a partner without EOF.
+        """
+        if self._writer.is_closing():
+            return
+        self._discarding = True
+        if self._reading:
+            self._read_finished = asyncio.get_running_loop().create_future()
+        try:
+            self._writer.write_eof()
+        except BaseException:
+            self._writer.close()
+            raise
+
     def abort(self) -> None:
         """Drop the stream with whatever it still buffers. A close waits for
         the partner to read those bytes, and this ends that wait."""
         self._writer.transport.abort()
 
     async def wait_closed(self) -> None:
+        if self._discarding:
+            try:
+                # The pump can already be inside read(). It returns no protocol
+                # input and relinquishes the StreamReader before we use it.
+                if self._read_finished is not None:
+                    await self._read_finished
+                while await self._reader.read(BINDING_STREAM_READ_CHUNK_BYTES):
+                    pass
+            finally:
+                self._writer.close()
         await self._writer.wait_closed()
 
 

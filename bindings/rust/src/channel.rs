@@ -42,12 +42,27 @@ pub struct Channel {
 	pub(crate) reader: Reader,
 	pub(crate) writer: Writer,
 	pub(crate) close: Option<Box<dyn ChannelClose>>,
+	pub(crate) pressure_shutdown: bool,
 }
 
 impl Channel {
+	/// Only plain TCP-family byte streams have TCP's write-half shutdown.
+	/// Channels with a protocol close owner retain their own retirement path.
+	pub(crate) fn for_transport(mut self, transport: &str) -> Self {
+		self.pressure_shutdown = self.close.is_none()
+			&& matches!(
+				transport,
+				crate::TRANSPORT_TCP | crate::TRANSPORT_KEYED_TCP | crate::TRANSPORT_NOISE_TCP
+			)
+			&& matches!(self.writer, Writer::Stream(_));
+		self
+	}
+
 	/// Stop this unadmitted channel and observe physical resource retirement.
 	pub async fn close(self) -> io::Result<()> {
-		let Self { reader, writer, close } = self;
+		let Self {
+			reader, writer, close, ..
+		} = self;
 		drop((reader, writer));
 		if let Some(mut close) = close {
 			catch_io_panic("channel close", poll_fn(|cx| close.poll_close(cx))).await?;
@@ -65,6 +80,7 @@ impl Channel {
 			},
 			writer: Writer::Stream(Box::new(writer)),
 			close: None,
+			pressure_shutdown: false,
 		}
 	}
 
@@ -85,6 +101,7 @@ impl Channel {
 			},
 			writer: Writer::Stream(Box::new(writer)),
 			close: Some(Box::new(close)),
+			pressure_shutdown: false,
 		}
 	}
 
@@ -102,6 +119,7 @@ impl Channel {
 			},
 			writer: Writer::Packets(Box::new(writer)),
 			close: Some(Box::new(close)),
+			pressure_shutdown: false,
 		}
 	}
 
@@ -120,6 +138,7 @@ impl Channel {
 			},
 			writer: Writer::Stream(Box::new(writer)),
 			close: Some(Box::new(close)),
+			pressure_shutdown: false,
 		}
 	}
 }
@@ -164,6 +183,13 @@ pub(crate) enum Writer {
 }
 
 impl Writer {
+	pub(crate) async fn finish_writes(&mut self) -> io::Result<()> {
+		match self {
+			Self::Stream(sink) => catch_io_panic("channel write shutdown", sink.shutdown()).await,
+			Self::Packets(_) => Ok(()),
+		}
+	}
+
 	pub(crate) async fn write(&mut self, prefix: &[u8], body: &[u8]) -> io::Result<()> {
 		catch_io_panic("channel write", async {
 			match self {

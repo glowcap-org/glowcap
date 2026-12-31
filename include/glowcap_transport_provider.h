@@ -231,6 +231,7 @@ typedef intptr_t (*GlowcapStreamTryReadFn)(void *ctx, void *conn, uint8_t *out, 
 typedef intptr_t (*GlowcapStreamTryWriteFn)(void *ctx, void *conn, const uint8_t *bytes, size_t len, GlowcapProviderFailure *out_failure);
 typedef int32_t (*GlowcapStreamConnCloseFn)(void *ctx, void *conn, GlowcapProviderFailure *out_failure);
 typedef void (*GlowcapStreamConnTakeFailureFn)(void *ctx, void *conn, GlowcapProviderFailure *out_failure);
+typedef uint32_t (*GlowcapStreamFinishWritesFn)(void *ctx, void *conn);
 typedef uint8_t (*GlowcapTransportProviderSameConfigurationFn)(void *ctx, void *other_ctx);
 typedef int32_t (*GlowcapTransportRetainFn)(void *ctx, GlowcapProviderFailure *out_failure);
 typedef int32_t (*GlowcapTransportReleaseFn)(void *ctx, GlowcapProviderFailure *out_failure);
@@ -302,6 +303,8 @@ typedef struct GlowcapStreamTransport {
     GlowcapStreamConnCloseFn conn_close;
     /* Optional. Claim an independently retained connection failure. */
     GlowcapStreamConnTakeFailureFn conn_take_failure;
+    /* Optional. After the last send, end writes without blocking or consuming conn. Return 1 to read until EOF or the close deadline, 0 to close now. */
+    GlowcapStreamFinishWritesFn finish_writes;
 } GlowcapStreamTransport;
 typedef struct GlowcapTransportProviderEntry {
     /* Copied semantic profile. */

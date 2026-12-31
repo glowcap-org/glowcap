@@ -142,6 +142,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
         try std.testing.expect(opened.pair.b.sessionClosed());
         try std.testing.expectEqualStrings("OutOfMemory", opened.pair.b.lastAbort().?.error_name);
         // Its partner is told why, in the last frame it is sent.
+        try std.testing.expect(!opened.pair.b.pressureAbortFlushed());
         var told = false;
         while (try opened.pair.b.takeOutbound()) |taken| {
             var frame = taken;
@@ -149,6 +150,7 @@ test "a Host whose memory stays held ends the flooded session and no other" {
             told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
         }
         try std.testing.expect(told);
+        try std.testing.expect(opened.pair.b.pressureAbortFlushed());
         while (try server.nextAction()) |_| {}
         try std.testing.expect(limit.allocated() < held);
 
@@ -319,6 +321,7 @@ test "a call whose rows never fit ends the session that holds the most when the 
         try std.testing.expect(!opened.pair.b.sessionOpen());
         try std.testing.expectEqual(@as(u64, 1), server.memoryStanding().counts.sessions_ended);
         // Its partner is told why, in the last frame it is sent.
+        try std.testing.expect(!opened.pair.b.pressureAbortFlushed());
         var told = false;
         while (try opened.pair.b.takeOutbound()) |taken| {
             var frame = taken;
@@ -326,6 +329,7 @@ test "a call whose rows never fit ends the session that holds the most when the 
             told = std.mem.find(u8, frame.bytes(), "session ended to give memory back") != null;
         }
         try std.testing.expect(told);
+        try std.testing.expect(opened.pair.b.pressureAbortFlushed());
         while (try server.nextAction()) |_| {}
         try server.setMemoryLimits(fixture.roomy);
     }

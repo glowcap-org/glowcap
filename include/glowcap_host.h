@@ -807,6 +807,11 @@ int32_t glowcap_host_session_lifecycle_state(GlowcapHostSession *session, uint32
 int32_t glowcap_host_session_release(GlowcapHostSession *session);
 /* Nonzero while the session is open: its keyed handshake has completed and nothing, its own Host included, has ended it. */
 int32_t glowcap_host_session_is_open(GlowcapHostSession *session);
+/* After CLOSE and a successful final write, one if the Host queued a resource
+   abort and the adapter took all frames. On TCP, end writes and discard input
+   until EOF or the original close deadline. Zero otherwise. This does not
+   confirm delivery to the partner. */
+int32_t glowcap_host_session_pressure_abort_flushed(GlowcapHostSession *session);
 /* Read the complete profile this session settled with its partner into the three required GLOWCAP_CAPTP_*, GLOWCAP_CODEC_*, and GLOWCAP_FEATURE_* outputs. Before the keyed handshake opens this returns GLOWCAP_ERR_WOULD_BLOCK; after the CapTP session becomes terminal it returns GLOWCAP_ERR_CLOSED. Failure leaves all outputs untouched. */
 int32_t glowcap_host_session_profile(GlowcapHostSession *session, uint32_t *out_captp_version, uint32_t *out_codec, uint32_t *out_features);
 /* Borrow the exact netlayer symbol this session was opened through. Both outputs are required and remain valid until session release. This is local connection metadata, not the partner's signed locator claim. */

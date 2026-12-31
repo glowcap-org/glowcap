@@ -559,6 +559,7 @@ pub const glowcap_host_session_close_progress = session_lifecycle.glowcap_host_s
 pub const glowcap_host_session_lifecycle_state = session_lifecycle.glowcap_host_session_lifecycle_state;
 pub const glowcap_host_session_release = session_lifecycle.glowcap_host_session_release;
 pub const glowcap_host_session_is_open = session_lifecycle.glowcap_host_session_is_open;
+pub const glowcap_host_session_pressure_abort_flushed = session_lifecycle.glowcap_host_session_pressure_abort_flushed;
 pub const glowcap_host_session_profile = session_lifecycle.glowcap_host_session_profile;
 pub const glowcap_host_session_transport_name = session_lifecycle.glowcap_host_session_transport_name;
 pub const glowcap_host_session_trace_id = session_lifecycle.glowcap_host_session_trace_id;

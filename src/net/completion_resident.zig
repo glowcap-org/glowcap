@@ -157,7 +157,10 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             /// outstanding read can still complete and lend a shared failure
             /// to that send. The runtime can no longer read from this row.
             /// A closing row waits for the backend to retire its operations.
-            close: enum { open, draining, closing } = .open,
+            /// After a terminal frame, discarding keeps just the receive
+            /// side alive until EOF or the runtime's close deadline.
+            close: enum { open, draining, sending_abort, discarding, closing } = .open,
+
             /// Completions the backend still owes this row.
             inflight: u8 = 0,
             /// A refused close took this row's armed operations with the
@@ -173,6 +176,14 @@ pub fn Resident(comptime Backend: type, comptime Policy: type) type {
             /// backend reported the handle quiet and the next `awaited`
             /// `conn_close` returns its result.
             close_wait: enum { none, awaited, claimable } = .none,
+
+            pub fn draining(self: *const Conn) bool {
+                return self.close == .draining or self.close == .sending_abort;
+            }
+
+            pub fn receiving(self: *const Conn) bool {
+                return self.close == .open or self.close == .discarding;
+            }
         };
 
         /// Held per open connection, beside the map's key and metadata.

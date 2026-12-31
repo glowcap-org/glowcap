@@ -61,6 +61,11 @@
 //!     whatever its sign: the loop records a negative one as the connection's
 //!     close failure and never retries it.
 //!   * `shutdownFd(self, fd)`: shut a connection down ahead of its close.
+//!   * Optional `finishWrites(self, fd) bool`: end a TCP connection's
+//!     write direction after its last send, preserving the existing receive.
+//!     True means SHUT_WR succeeded. False means unsupported or refused, with
+//!     ownership and armed operations unchanged. Transport adapters reject
+//!     their logical handles rather than shutting down an underlying carrier.
 //!   * `wireFraming(self, fd)`: whether recv completions are arbitrary
 //!     byte-stream chunks or complete message packets for this connection.
 //!   * `recycleBorrowed(self, completion)`: release the exact receive buffer or

@@ -6,6 +6,7 @@
 
 (require ffi/unsafe/atomic
          "../constants.rkt"
+         "../ffi-host.rkt"
          "../errors.rkt"
          (only-in "../turn.rkt" park)
          "../atomic.rkt"
@@ -18,9 +19,22 @@
          "verdict.rkt")
 
 (provide arm-session-close-deadline!
+         pressure-close-after-flush?
          report-before-close!
          close-session-transport!
          loop-owner-failed!)
+
+;; Only a successful final closing pass asks this query. Diagnostics do not
+;; establish whether a terminal frame was committed and flushed.
+(define (pressure-close-after-flush? c)
+  (with-handlers ([raised-failure?
+                   (lambda (error) (record-session-wire-consequence! c error) #f)])
+    (call-with-host/allow-released
+     (session-host c)
+     (lambda ()
+       (and (not (session-released? c))
+            (not (unbox (host-released? (session-host c))))
+            (= 1 (glowcap_host_session_pressure_abort_flushed (session-ptr c))))))))
 
 ;; How long a closing session waits for its partner to read. Every close takes the
 ;; library's bound, and a test sets a shorter one.
@@ -93,7 +107,7 @@
 ;; closing thread holds `transport-close-claim` until the close has returned. A
 ;; killed closer gives it up to the next caller, which the armed deadline becomes
 ;; if nobody else comes.
-(define (close-session-transport! c)
+(define (close-session-transport! c #:after-abort? [after-abort? #f])
   (set-box! (session-closing-state c) #t)
   (outbound-stop! (session-outbound c))
   (arm-session-close-deadline! c)
@@ -102,13 +116,40 @@
     (when (take-claim! claim)
       (with-handlers ([raised-failure?
                        (lambda (error) (record-session-wire-consequence! c error))])
-        ((async-transport-close! (async-connection-transport (session-async c)))))
+        (define tr (async-connection-transport (session-async c)))
+        (dynamic-wind
+         void
+         (lambda ()
+           (when (and after-abort? (terminal-tcp-transport? tr))
+             (drain-pressure-input! c tr)))
+         (lambda () ((async-transport-close! tr)))))
       ;; Only the closer posts, so a kill must not separate the two.
       (call-as-atomic
        (lambda ()
          (finish-claim! claim)
          (define wait (unbox (session-close-deadline c)))
          (when wait (semaphore-post (close-wait-done wait))))))))
+
+;; Stop future protocol readers, wake the current one and take that same
+;; claim before discarding. The armed deadline aborts the TCP custodian and
+;; wakes a closer still waiting for the claim, so no new timeout is started.
+(define (drain-pressure-input! c tr)
+  (define ac (session-async c))
+  (call-as-atomic (lambda () (set-box! (session-read-ended? c) #t)))
+  (host-bump-progress! (session-host c))
+  ((terminal-tcp-transport-finish-writes! tr))
+  (define reader (async-connection-reader ac))
+  (define done (semaphore-peek-evt (close-wait-done (unbox (session-close-deadline c)))))
+  (let loop ()
+    (unless (session-deadline-missed? c)
+      (define gate (take-or-watch-claim! reader))
+      (cond
+        [(evt? gate) (park 'session-close gate done) (loop)]
+        [else
+         (dynamic-wind void
+                       (lambda () (unless (session-deadline-missed? c)
+                                    ((terminal-tcp-transport-discard-input! tr))))
+                       (lambda () (reopen-claim! reader)))]))))
 
 ;; Retire a loop-backed shell after its loop can no longer project events.
 ;; Driver release owns the C allocation; this only completes Racket waiters.

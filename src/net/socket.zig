@@ -22,6 +22,7 @@ pub const ip4FromTarget = socket_tcp.ip4FromTarget;
 pub const SockaddrIn = socket_tcp.SockaddrIn;
 pub const sockaddrIn4 = socket_tcp.sockaddrIn4;
 pub const loopbackIp4 = socket_tcp.loopbackIp4;
+pub const finishWrites = socket_tcp.finishSocketWrites;
 pub const openSocket = socket_tcp.openSocket;
 pub const openListener = socket_tcp.openListener;
 pub const openListenerReuseAddr = socket_tcp.openListenerReuseAddr;

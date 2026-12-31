@@ -149,7 +149,9 @@ listening, and events through one transport-independent ABI.
   It includes runtime buffers allocated through the Host and excludes kernel socket buffers.
   Near the limit the Host returns spare stream buffers and holds new calls while still reading earlier releases
   and answers. A per-session floor lets small calls through. After a final retry, the Host weighs memory held,
-  stalled output and the work a close would interrupt. Rooms services accept a byte limit at startup
+  stalled output and the work a close would interrupt. The TCP transport drains input after sending
+  a pressure abort, within the existing close deadline.
+- **Rooms memory.** Services accept a byte limit at startup
   with [`--memory-ceiling`](limits.md#the-memory-number).
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval

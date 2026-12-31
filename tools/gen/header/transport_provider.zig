@@ -92,6 +92,7 @@ const Spec = struct {
             .{ cp.GlowcapStreamTryWriteFn, "GlowcapStreamTryWriteFn" },
             .{ cp.GlowcapStreamConnCloseFn, "GlowcapStreamConnCloseFn" },
             .{ cp.GlowcapStreamConnTakeFailureFn, "GlowcapStreamConnTakeFailureFn" },
+            .{ cp.GlowcapStreamFinishWritesFn, "GlowcapStreamFinishWritesFn" },
             .{ cp.GlowcapTransportProviderSameConfigurationFn, "GlowcapTransportProviderSameConfigurationFn" },
         }) |entry| if (T == entry[0]) return entry[1];
         return null;
@@ -254,6 +255,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\typedef intptr_t (*GlowcapStreamTryWriteFn)(void *ctx, void *conn, const uint8_t *bytes, size_t len, GlowcapProviderFailure *out_failure);
         \\typedef int32_t (*GlowcapStreamConnCloseFn)(void *ctx, void *conn, GlowcapProviderFailure *out_failure);
         \\typedef void (*GlowcapStreamConnTakeFailureFn)(void *ctx, void *conn, GlowcapProviderFailure *out_failure);
+        \\typedef uint32_t (*GlowcapStreamFinishWritesFn)(void *ctx, void *conn);
         \\typedef uint8_t (*GlowcapTransportProviderSameConfigurationFn)(void *ctx, void *other_ctx);
         \\typedef int32_t (*GlowcapTransportRetainFn)(void *ctx, GlowcapProviderFailure *out_failure);
         \\typedef int32_t (*GlowcapTransportReleaseFn)(void *ctx, GlowcapProviderFailure *out_failure);
@@ -280,6 +282,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         "On GLOWCAP_ERR_WOULD_BLOCK, leave outputs untouched and wait for readiness.",                                                                                  "Close listener.",
         "Read: 1..cap bytes, 0 at EOF, -1, or GLOWCAP_TRANSPORT_WOULD_BLOCK. On -1 optionally write the complete out_failure. Only its result is initialized to zero.", "Write: 1..len bytes consumed, -1, or GLOWCAP_TRANSPORT_WOULD_BLOCK. On -1 optionally write the complete out_failure as for try_read.",
         "Close connection.",                                                                                                                                            "Optional. Claim an independently retained connection failure.",
+        "Optional. After the last send, end writes without blocking or consuming conn. Return 1 to read until EOF or the close deadline, 0 to close now.",
     }, &.{
         "",                                    "",                                           "",
         "GlowcapStreamStartConnectFn",         "GlowcapStreamFinishConnectFn",               "GlowcapStreamCancelConnectFn",
@@ -287,7 +290,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         "GlowcapStreamListenerWaitFn",         "GlowcapStreamListenerReadinessFdFn",         "GlowcapTransportListenerLocatorFn",
         "GlowcapTransportListenerAdvertiseFn", "GlowcapTransportListenerRestorationStateFn", "GlowcapStreamAcceptFn",
         "GlowcapStreamListenerCloseFn",        "GlowcapStreamTryReadFn",                     "GlowcapStreamTryWriteFn",
-        "GlowcapStreamConnCloseFn",            "GlowcapStreamConnTakeFailureFn",
+        "GlowcapStreamConnCloseFn",            "GlowcapStreamConnTakeFailureFn",             "GlowcapStreamFinishWritesFn",
     });
     try E.emitStruct(&b, gpa, cp.GlowcapTransportProviderEntry, "GlowcapTransportProviderEntry", &.{
         "Copied semantic profile.",                                                            "GLOWCAP_TRANSPORT_EXEC_*.",

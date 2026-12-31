@@ -288,6 +288,12 @@ pub fn CompletionBackend(comptime Inner: type) type {
             if (self.connection(fd)) |c| self.inner.shutdownFd(c.inner_fd) else self.inner.shutdownFd(fd);
         }
 
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (Namespace.ownsFd(fd) or Listener.owns(self, fd)) return false;
+            if (@hasDecl(Inner, "finishWrites")) return self.inner.finishWrites(fd);
+            return false;
+        }
+
         pub fn submitClose(self: *Self, user_data: u64, fd: Fd) !void {
             if (Listener.owns(self, fd)) return Listener.submitClose(self, user_data, fd);
             if (Identity.idFromFd(fd)) |id| {

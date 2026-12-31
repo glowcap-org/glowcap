@@ -115,6 +115,42 @@ test "memory pressure offers a retained call before closing ahead of its wire re
     try rig.expectAnswersInOrder();
 }
 
+test "only a flushed memory abort asks for a drain, bounded by the carrier deadline" {
+    for ([_]bool{ false, true }) |can_write| {
+        const Host = driver.core.Host;
+        const cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+        var limits = try Host.memoryLimitsUnder(1 << 30, cap);
+        var memory = try glowcap.foundation.pressure.Allocator.init(std.testing.allocator, limits);
+        const rig = try Rig.build(std.testing.allocator, .{
+            .fetches = 1,
+            .memory = &memory,
+            .clock_step_ns = 0,
+            .close_pends = true,
+            .abortable = true,
+        });
+        defer rig.destroy();
+        const core = rig.runtime.core;
+        rig.resident.write_open = can_write;
+        limits.soft = 1;
+        try core.setMemoryLimits(limits);
+        try core.setMemoryPatience(1);
+        rig.resident.offer(rig.packets.items);
+        for (0..3) |_| _ = try rig.step();
+        try std.testing.expectEqual(1, core.memoryStanding().sessions_held);
+        rig.clock.advanceMs(1);
+        for (0..4) |_| _ = try rig.stepQuiet();
+        try std.testing.expectEqual(1, core.memoryStanding().counts.sessions_ended);
+        const mode = rig.resident.close_mode orelse return error.MissingCarrierClose;
+        try std.testing.expect(if (can_write) mode == .after_abort else mode == .awaited);
+        rig.clock.advanceMs(driver.transport_close_ms - 1);
+        _ = try rig.stepQuiet();
+        try std.testing.expectEqual(0, rig.resident.abort_calls);
+        rig.clock.advanceMs(1);
+        _ = try rig.stepQuiet();
+        try std.testing.expectEqual(1, rig.resident.abort_calls);
+    }
+}
+
 test "readiness cannot postpone a refused loan's memory retry" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;

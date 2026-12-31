@@ -7,10 +7,12 @@ const carrier_failure = @import("../carrier_failure.zig");
 /// re-asks until the outcome is `complete` or `failed`, so a resident may keep
 /// the provider's handle open and publish `ev_closed` when a later call can
 /// claim the result. `no_wait` names no waiting caller. The resident may
-/// consume the result itself or leave it to the runtime's diagnostic sink. The mode says nothing
-/// about pacing. Either call may answer `pending` while admitted bytes drain,
-/// and the caller asks again after the resident's next record.
-pub const CloseMode = enum { no_wait, awaited };
+/// consume the result itself or leave it to the runtime's diagnostic sink.
+/// A close may answer `pending` while admitted bytes drain. The caller asks
+/// again after the resident's next record.
+/// `after_abort` is an awaited close of a terminal frame. A stream that
+/// supports ending writes may discard input to EOF under the same deadline.
+pub const CloseMode = enum { no_wait, awaited, after_abort };
 
 /// One teardown attempt. `pending` means the resident retained the subject and
 /// will publish its existing readiness identity when a later call can claim

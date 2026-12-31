@@ -494,9 +494,9 @@ class _LifecycleMixin:
             self._close_join.reschedule(asyncio.get_running_loop().time())
         self._outbound.cancel()
 
-    def close_transport(self) -> None:
+    def close_transport(self, *, after_flush: bool = False) -> None:
         """Retire this session's transport and FFI handle exactly once."""
-        if self._host._schedule_cleanup(self.close_transport):
+        if self._host._schedule_cleanup(lambda: self.close_transport(after_flush=after_flush)):
             return
         self._host._assert_owner()
         self._closing = True
@@ -504,8 +504,16 @@ class _LifecycleMixin:
         self.arm_close_deadline()
         if not self._transport_close_started:
             self._transport_close_started = True
+            close = self._transport.close
             try:
-                self._transport.close()
+                after_abort = getattr(self._transport, "_close_after_abort", None)
+                if after_flush and after_abort is not None and self._ptr is not None and not self._released:
+                    if _host.glowcap_host_session_pressure_abort_flushed(self._ptr) == 1:
+                        close = after_abort
+            except BaseException as error:
+                self.record_wire_failure(error)
+            try:
+                close()
             except BaseException as error:
                 self.record_wire_failure(error)
         if self._released or self._release_pending:

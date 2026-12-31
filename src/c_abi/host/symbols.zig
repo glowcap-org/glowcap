@@ -102,6 +102,7 @@ pub const symbols = [_]Symbol{
     },
     .{ .name = "glowcap_host_session_release" },
     .{ .name = "glowcap_host_session_is_open" },
+    .{ .name = "glowcap_host_session_pressure_abort_flushed" },
     .{ .name = "glowcap_host_session_profile", .out_params = &.{ 1, 2, 3 } },
     .{ .name = "glowcap_host_session_transport_name", .out_params = &.{ 1, 2 } },
     .{ .name = "glowcap_host_session_trace_id", .out_params = &.{1} },

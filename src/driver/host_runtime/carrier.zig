@@ -400,7 +400,8 @@ pub fn progressWireCarrierClose(self: *HostRuntime, wire: *Wire) void {
 /// While it is pending the carrier stays open.
 fn requestCarrierClose(self: *HostRuntime, wire: *Wire) void {
     const rl = &wire.link;
-    settleCarrierClose(self, wire, self.residents.items[rl.index].resident.connCloseOutcome(rl.conn, closeMode(wire)));
+    const mode = if (wire.drain_after_abort and !wire.detached) .after_abort else closeMode(wire);
+    settleCarrierClose(self, wire, self.residents.items[rl.index].resident.connCloseOutcome(rl.conn, mode));
 }
 
 /// End a carrier whose requested close is pending past its deadline. A

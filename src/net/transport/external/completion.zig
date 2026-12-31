@@ -309,6 +309,17 @@ pub fn CompletionBackend(comptime Platform: type) type {
             if (!Namespace.ownsFd(fd)) self.platform.shutdownFd(fd);
         }
 
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (Namespace.ownsFd(fd)) {
+                const entry = self.conns.getPtr(fd) orelse return false;
+                if (entry.closing or entry.phase != .open) return false;
+                const finish = entry.provider.vtable.finish_writes orelse return false;
+                return finish(entry.provider.ctx, entry.phase.open);
+            }
+            if (@hasDecl(Platform, "finishWrites")) return self.platform.finishWrites(fd);
+            return false;
+        }
+
         /// The completion `result` of an awaited close: the row is quiet and
         /// its provider close waits for `claimClose`.
         pub const close_claimable: i32 = 1;

@@ -56,6 +56,7 @@ pub const StreamProvider = struct {
         .cancel_connect = cancelConnect,
         .try_read = tryRead,
         .try_write = tryWrite,
+        .finish_writes = finishWrites,
         .conn_take_failure = connTakeFailure,
         .conn_close = .{ .reporting = connClose },
     };
@@ -408,6 +409,19 @@ pub const StreamProvider = struct {
             return error.ProviderContract;
         };
         return failure.classification;
+    }
+
+    fn finishWrites(ctx: *anyopaque, conn: *anyopaque) bool {
+        const self = of(ctx);
+        const finish = self.table.finish_writes orelse return false;
+        switch (finish(self.table.ctx, conn)) {
+            0 => return false,
+            1 => return true,
+            else => {
+                self.sink.violation(self.sink.ctx, "stream finish_writes returned an invalid disposition");
+                return false;
+            },
+        }
     }
 
     fn connTakeFailure(ctx: *anyopaque, conn: *anyopaque) ?net.carrier_failure.Report {

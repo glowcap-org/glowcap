@@ -100,7 +100,7 @@
   ;; and runs in this construction context instead of that reader's.
   (define writer
     (make-outbound (lambda () (write-session-outbound! c))
-                   (lambda (result) (finish-session-close! c result))
+                   (lambda (result flushed?) (finish-session-close! c result #:after-flush? flushed?))
                    (lambda () (host-bump-progress! m))))
   (define c (session ac v m ptr
                      writer
@@ -219,11 +219,16 @@
 ;; Execute the terminal effect selected by the core. This is deliberately
 ;; separate from `session-close!`: action dispatch closes the transport and
 ;; releases projection state, but never chooses close policy.
-(define (finish-session-close! c result)
+(define (finish-session-close! c result #:after-flush? [after-flush? #f])
+  (define tr (async-connection-transport (session-async c)))
+  ;; This query belongs only to the last successful closing flush, while
+  ;; the Host lock proves the handle is still live. Diagnostics select nothing.
+  (define after-abort?
+    (and after-flush? (terminal-tcp-transport? tr) (pressure-close-after-flush? c)))
   (define close-error (session-close-code-error result))
   (when close-error (record-session-wire-failure! c close-error))
   (report-before-close! c)
-  (close-session-transport! c)
+  (close-session-transport! c #:after-abort? after-abort?)
   (with-handlers ([raised-failure?
                    (lambda (error) (record-session-wire-consequence! c error))])
     (abandon-session! c)))

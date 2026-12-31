@@ -468,6 +468,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             Lifecycle.closeFd(self, fd);
         }
 
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (fd == Registration.listen_fd or idFromFd(fd) != null) return false;
+            if (@hasDecl(Platform, "finishWrites")) return self.platform.finishWrites(fd);
+            return false;
+        }
+
         pub fn shutdownFd(self: *Self, fd: Fd) void {
             // The registration's close retires its legs; there is no socket.
             if (fd == Registration.listen_fd) return;

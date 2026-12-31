@@ -300,6 +300,12 @@ pub fn CompletionBackend(comptime Platform: type) type {
             if (!Namespace.ownsFd(fd)) self.platform.shutdownFd(fd);
         }
 
+        pub fn finishWrites(self: *Self, fd: Fd) bool {
+            if (Namespace.ownsFd(fd)) return false;
+            if (@hasDecl(Platform, "finishWrites")) return self.platform.finishWrites(fd);
+            return false;
+        }
+
         pub fn submitClose(self: *Self, user_data: u64, fd: Fd) !void {
             if (!Namespace.ownsFd(fd)) return self.platform.submitClose(user_data, fd);
             // Pending operations already own their seats; reserve the close's.

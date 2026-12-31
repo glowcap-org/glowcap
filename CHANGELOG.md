@@ -95,6 +95,7 @@ Releases before 0.1.10 are in the
 
 ### Changed
 
+- Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.
 - In Zig, use `session.transportName()` in place of `session.transport` to read the netlayer that opened a `HostSession`. The name and dial target share one allocation.
 - Zig callers set a running Host's wait with `try host.setMemoryPatience(ms)` and its floor with `try host.setMemorySessionFloor(bytes)`. Both follow the same thread and callback rules as changing the memory limit.
 - Zig storage adapters now pass a `Committed` receipt to `Batch.resolve`. Include the size from the recovery snapshot when the engine measures it. Use `Account.standing()` to report the add threshold in total bytes, including space borrowed by collection. A recovered commit can start collection just like an ordinary commit.
