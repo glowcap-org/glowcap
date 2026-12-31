@@ -19,7 +19,7 @@ import { type ReactNode, Suspense, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
-import { arriving, kept, prefetch } from "../browser/lazy.ts";
+import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";

@@ -1,6 +1,5 @@
-// Opens Rooms in this tab. Read `start` for the order things happen in: load
-// the Rust application, find out which session to open, open it, show the app.
-// Each step is a file in `app/start/`.
+// Opens Rooms in this tab. Read `start` for the order things happen in. Each
+// step is a file in `app/start/`.
 //
 // `page.html` has been showing its opening screen since the first parse. The
 // first thing drawn here takes that screen down, and a step that fails before
@@ -10,7 +9,7 @@ import { addressOfActive, navigateTo } from "./app/navigate.ts";
 import { createRoomsBrowserController } from "./app/browser_actions.ts";
 import { finishBrowserDataDeletion, reloadWhenAnotherTabDeletes } from "./app/browser_data.ts";
 import { loadRooms } from "./app/start/load_rooms.ts";
-import { takeSessionOffer } from "./app/start/session_offer.ts";
+import { takeSessionOffer } from "./app/start/take_session_offer.ts";
 import { answerServerOffer } from "./app/start/server_offer.tsx";
 import { createSessionStart } from "./app/start/session.ts";
 import { showSetup } from "./app/start/setup.tsx";

@@ -36,7 +36,7 @@ import { Button } from "../controls/Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
-import { arriving, type Kept, kept, prefetch } from "../browser/lazy.ts";
+import { arriving, type Kept, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";

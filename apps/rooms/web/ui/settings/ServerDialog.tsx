@@ -4,7 +4,7 @@
 // and what saving leads to, and the form is the one the card holds in place.
 
 import { type ReactNode, Suspense } from "react";
-import { arriving } from "../browser/lazy.ts";
+import { arriving } from "../behavior/lazy.ts";
 import { loadServerChoice } from "./loads.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";

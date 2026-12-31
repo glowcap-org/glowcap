@@ -1,8 +1,8 @@
-// The end of the opening screen.
+// The opening screen: when it comes down, and when it goes back up to cover a
+// reload.
 //
-// page.html puts a screen up on the first parse, because a page that draws
-// itself has nothing to show until its script has run. Taking that screen down
-// is all this module does, and the only interesting part is when.
+// page.html puts it up on the first parse, because a page that draws itself has
+// nothing to show until its script has run.
 //
 // The bundle starting to run is the wrong moment. It is a moment the reader
 // cannot tell apart from arrival, and yet nothing they came for is there yet:

@@ -3,7 +3,7 @@ import { Suspense, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { arriving, kept } from "../browser/lazy.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import type { Conv } from "../rooms/conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationColumnContext } from "../panes/conversation_column.ts";

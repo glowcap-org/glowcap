@@ -2,7 +2,7 @@
 // deployment stands, once that is known. Either link to the directory opens it.
 import { deploymentLead } from "../../../lib/text/ops.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { kept, useArrived } from "../browser/lazy.ts";
+import { kept, useArrived } from "../behavior/lazy.ts";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { OpsDoor } from "./Subpage.tsx";
 

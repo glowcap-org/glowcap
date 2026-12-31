@@ -38,7 +38,7 @@ import { roomPreset } from "../rooms/room_policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
 import { loadOpsPage } from "../ops/loads.ts";
-import { useArrived } from "../browser/lazy.ts";
+import { useArrived } from "../behavior/lazy.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../rooms/Standing.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";

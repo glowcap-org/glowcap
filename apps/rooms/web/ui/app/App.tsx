@@ -10,6 +10,7 @@ import { bindRoomsRouting, RoomsRouter } from "./routes.tsx";
 import type { RoomsSessionController } from "../controller/session.ts";
 import type { UnsavedForms } from "../behavior/unsaved_forms.ts";
 
+// Handed on from here so the routes download with the app.
 export { bindRoomsRouting };
 
 export function App(

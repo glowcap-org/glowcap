@@ -93,7 +93,7 @@ hooks and limits every folder uses. Everything else belongs to a folder.
 | `store/` | What the page shows, held in one place, and what this browser saves of it |
 | `rooms/` | Rooms, directories, members and joining, apart from any one screen |
 | `content/` | What a message holds: text, files, links and emoji |
-| `behavior/` | Focus, motion, scrolling, waiting and form answers, shared by every screen |
+| `behavior/` | Focus, motion, scrolling, waiting, late loading and form answers, shared by every screen |
 | `controls/` | The shared buttons, fields and list parts |
 | `styles/` | Every stylesheet. `page.css` imports the others, and the build serves them beside the page |
 | `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `settings/`, `ops/` | One part of the screen each |

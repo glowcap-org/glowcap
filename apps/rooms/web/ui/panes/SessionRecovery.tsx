@@ -23,7 +23,7 @@ import {
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRecoveryActs } from "./recovery_acts.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
-import { arriving, kept, prefetch } from "../browser/lazy.ts";
+import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
 

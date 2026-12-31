@@ -1,5 +1,5 @@
 // The parts of Operations that more than one place loads late.
-import { kept } from "../browser/lazy.ts";
+import { kept } from "../behavior/lazy.ts";
 
 export const loadOpsPage = kept(() => import("./OpsPage.tsx"));
 

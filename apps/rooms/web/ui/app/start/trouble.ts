@@ -1,4 +1,5 @@
-// Where a failure while Rooms opens is said.
+// Where the page keeps a failure nobody asked about, for as long as it is open,
+// and where it says why Rooms did not open.
 import { failureView, LocalRefusal, refusalText, renderFailure } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { sessionDidNotOpen } from "../../../../lib/text/session.ts";

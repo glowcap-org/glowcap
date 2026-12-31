@@ -4,7 +4,7 @@
 
 import { Suspense } from "react";
 import { nameAskTitle } from "../../../lib/text/join.ts";
-import { arriving, kept } from "../browser/lazy.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useRoomsState } from "../hooks.ts";

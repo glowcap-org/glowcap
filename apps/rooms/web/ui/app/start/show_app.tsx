@@ -3,7 +3,7 @@
 import { managedSessionText as managedText } from "../../../../lib/text/managed_session.ts";
 import { ModalProvider } from "../../behavior/modal.ts";
 import { pagePath } from "../../browser/base_path.ts";
-import { prefetch } from "../../browser/lazy.ts";
+import { prefetch } from "../../behavior/lazy.ts";
 import { noteBootPhase } from "../../browser/opening_note.ts";
 import type { RoomsBrowserController } from "../../controller/browser.ts";
 import type { RoomsSessionController } from "../../controller/session.ts";

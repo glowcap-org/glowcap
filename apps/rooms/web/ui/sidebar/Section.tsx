@@ -7,7 +7,7 @@
 
 import { type ReactNode, useRef } from "react";
 import { AddButton, type AddField, NamePanel } from "./NamePanel.tsx";
-import { kept, useArrived } from "../browser/lazy.ts";
+import { kept, useArrived } from "../behavior/lazy.ts";
 
 /** How the sidebar's rows make room. The lists work without it, so it comes once
  * they are drawn. */

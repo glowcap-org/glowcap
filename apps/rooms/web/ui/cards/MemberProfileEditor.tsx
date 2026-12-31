@@ -5,7 +5,7 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import type { MemberProfile, ProfileKind } from "../../../lib/room/presence.ts";
 import { memberProfileText } from "../../../lib/text/member_card.ts";
 import { Button } from "../controls/Button.tsx";
-import { arriving, kept } from "../browser/lazy.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
 

@@ -12,7 +12,7 @@ import { memo, Suspense, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
-import { arriving, kept } from "../browser/lazy.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import { DeferredSurface, LoadingSurface } from "../controls/Loading.tsx";
 import { SettingsHead } from "../settings/SettingsHead.tsx";
 import { Button } from "../controls/Button.tsx";

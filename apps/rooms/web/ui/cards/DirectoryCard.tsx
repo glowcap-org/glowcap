@@ -13,7 +13,7 @@ import { useShallow } from "zustand/react/shallow";
 import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { arriving, kept } from "../browser/lazy.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import { directoryCardPart } from "../../../lib/text/conversation.ts";
 import { directoryName } from "../content/text.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";

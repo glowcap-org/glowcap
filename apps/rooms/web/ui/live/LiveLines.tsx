@@ -5,7 +5,7 @@
 import { memo, Suspense } from "react";
 import type { LineLink } from "../../../lib/archive/record.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
-import { arriving } from "../browser/lazy.ts";
+import { arriving } from "../behavior/lazy.ts";
 import { loadLiveLine } from "./loads.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { drawsCard } from "./drawn.ts";

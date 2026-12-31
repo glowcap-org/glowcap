@@ -36,7 +36,7 @@ import { ErrorDetail } from "../panes/ErrorDetail.tsx";
 import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../controls/Toast.tsx";
 import { dirWhere } from "../content/text.ts";
-import { arriving } from "../browser/lazy.ts";
+import { arriving } from "../behavior/lazy.ts";
 import { loadOpsPage } from "../ops/loads.ts";
 import { LoadingSurface, OneWait } from "../controls/Loading.tsx";
 import { JoinFormProvider } from "../rooms/join_form.tsx";

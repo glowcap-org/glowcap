@@ -1,6 +1,6 @@
 // The code that draws an opened view's record, which loads apart from the card
 // it fills.
-import { kept } from "../browser/lazy.ts";
+import { kept } from "../behavior/lazy.ts";
 import { useEffect, useState } from "react";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import type { Opened } from "../session/managed/following.ts";
