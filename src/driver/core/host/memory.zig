@@ -287,9 +287,9 @@ pub fn yieldBeforeClose(host: *Host, comptime take: bool) bool {
     return false;
 }
 
-/// A successful last offer can leave the Host above soft with nobody
-/// still waiting. Start at the first session offered, then wrap. The
-/// cursor can be stale, so only a complete miss can rule out selection.
+/// A read can succeed between the clock and the drain, even without
+/// a final FLUSH. Start at the first session offered, then wrap. The
+/// cursor is a hint. Only a complete miss rules out selection.
 fn stillDue(host: *const Host) bool {
     var ranges = host.sessions.valueRanges(host.memory_state.turn -| 1);
     for (&ranges) |*sessions| {
@@ -302,46 +302,28 @@ fn stillDue(host: *const Host) bool {
     return false;
 }
 
-/// End one session when a session's input stayed
-/// refused (`progressMemory`) and the limit still refuses. The measure is taken
-/// here and nowhere else, one pass over each session's tables, so no
-/// allocation pays for it. The session ends as one that ran out of memory:
-/// the Host tries to send a resource-exhausted abort from the room kept
-/// for work that frees memory. Its embedder reads the cause. It retires
-/// here, outside that room and ahead of the sessions the pump would serve
-/// first, so its CLOSE never waits behind work that is short of memory.
-/// What it held comes back as its embedder releases it, so no other session
-/// is ended before that release, and every session's wait starts over.
-/// Top-level, at an action drain.
+/// At most one close can be outstanding. Check for a surviving wait
+/// before weighing any holdings. Ranking needs the original marks,
+/// including output samples and work on otherwise quiet sessions.
 fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     const state = &host.memory_state;
-    const rank = state.recovery != .closing and (state.wait != .offered or stillDue(host));
-    var selection = if (rank)
-        holdings.Selection.init(limit.refusal(), host.opts.memory_session_floor_bytes, state.recovery)
+    const winner = if (state.recovery != .closing and stillDue(host))
+        holdings.select(host, limit.refusal())
     else
-        holdings.Selection{};
-    // The wait that ran out ended if the last offer read its input.
-    var still_waits = false;
-    // Input refused during that wait keeps its place in the next one.
+        null;
+
+    // Retire this interval even when the last retry succeeded. A
+    // refusal that began during it keeps its place in the next one.
     var later_waits = false;
-    // Ranking needs every holding, even a quiet session's. Keep
-    // bitmap probes out of that walk. Cleanup needs only marked slots.
-    if (rank) {
-        var sessions = host.sessions.valueIterator();
-        while (sessions.next()) |session| selection.consider(session.*);
-    }
     var all = host.sessions.valueIterator();
     var marked = all.marked(state.observed());
     while (marked.next()) |session| {
-        const s = session.*;
-        const expired = waits.restart(s);
-        still_waits = still_waits or expired;
-        later_waits = later_waits or !s.room.wait.isIdle();
+        waits.restart(session.*);
+        later_waits = later_waits or !session.*.room.wait.isIdle();
     }
     state.wait = if (later_waits) .pending else .idle;
-    if (!still_waits) return;
-    const winner = selection.winner() orelse return;
-    const session = winner.session;
+    const selected = winner orelse return;
+    const session = selected.session;
     state.recovery = .{ .closing = session };
     state.counts.sessions_ended +%= 1;
     // Selection is final and this action drain owns the input. Give
@@ -356,7 +338,7 @@ fn endSessionIfDue(host: *Host, limit: *Allocator) void {
     }
     // The session that asked for rows may be the one ended. Any other asks
     // again at its next offer.
-    if (winner.waited) limit.forgetUnmet();
+    if (selected.waited) limit.forgetUnmet();
     if (session.lifecyclePhase() == .cancel_pending) host_pump.finishCancellation(host, session);
 }
 

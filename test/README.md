@@ -540,8 +540,9 @@ in order. A release needs no room for a reply.
 The [wait laws](driver/memory_wait_laws/LAWS.bend) cover the retry order.
 The [final decision](driver/memory_wait_laws/FINAL.bend) depends on which
 waits survive that retry. If the last one clears, nobody closes on that
-deadline. Zig checks that when the last writer succeeds, the Host still
-finds a reader waiting in an earlier slot.
+deadline. Zig replays a read buffer arriving between expiry and the next
+action, both alone and with other input still waiting. If the last writer
+succeeds, the Host must still find a reader waiting in an earlier slot.
 
 The [history laws](driver/memory_wait_laws/HISTORY.bend) follow every
 finite sequence of callbacks, clock readings, drains and releases over

@@ -37,6 +37,19 @@ def clear(count: Nat) -> List<&2, Bool>:
 def retry(wait: W.Wait, event: W.Happening, before: Nat, after: Nat, queue: List<&2, W.Queued>, winner: R.Candidate) -> Bool:
   finish(clear(before), W.due(W.step(wait, event)) <> clear(after), queue, False{}, winner)
 
+# A transport can get its read buffer between the patience clock and
+# the action drain. No frame has been read yet. Both other causes count.
+law making_a_read_buffer_leaves_only_due_input_and_output:
+  for +input: W.Mark
+  for +reads: W.Mark
+  for +writes: W.Mark
+  for +before: Nat
+  for +after: Nat
+  for +queue: List<&2, W.Queued>
+  for +winner: R.Candidate
+  {retry(W.Waits{input, reads, writes}, W.Ended{W.Reads{}}, before, after, queue, winner) ==
+   decide(W.either(W.out(input), W.out(writes)), W.drain(W.EndOffered{}, False{}, queue), False{}, winner) : Bool}
+
 law a_successful_last_read_without_due_output_spares_every_session:
   for +input: W.Mark
   for +reads: W.Mark

@@ -106,18 +106,26 @@ pub const Recovery = union(enum) {
     }
 };
 
-/// Rank before the Host retires the waits and sampled output.
-/// One measurement per session, three candidates, no second search.
-pub const Selection = struct {
-    needed: u64 = 0,
-    reserve: u64 = 0,
-    gap_limit: u64 = 0,
-    weigh_output: bool = false,
+/// A quiet session can hold the most memory. Weigh every live session
+/// once, without allocating a candidate list or sorting the table.
+pub fn select(host: *const Host, refusal: Refusal) ?Candidate {
+    if (refusal.bytes == 0) return null;
+    var selection = Selection.init(refusal, host.opts.memory_session_floor_bytes, host.memory_state.recovery);
+    var sessions = host.sessions.valueIterator();
+    while (sessions.next()) |session| selection.consider(session.*);
+    return selection.winner();
+}
+
+const Selection = struct {
+    needed: u64,
+    reserve: u64,
+    gap_limit: u64,
+    weigh_output: bool,
     largest: Largest = .{},
     retained: Largest = .{},
     quiet: Largest = .{},
 
-    pub fn init(refusal: Refusal, floor: u32, recovery: Recovery) Selection {
+    fn init(refusal: Refusal, floor: u32, recovery: Recovery) Selection {
         // On a quick return to pressure, a smaller close must cost less
         // than the room already won back during this wait. Increasing the
         // soft limit alone cannot buy that preference.
@@ -134,8 +142,7 @@ pub const Selection = struct {
         };
     }
 
-    pub fn consider(self: *Selection, session: *HostSession) void {
-        if (self.needed == 0) return;
+    fn consider(self: *Selection, session: *HostSession) void {
         const held = sessionHeldBytes(session);
         self.largest.consider(session, held);
         if (self.gap_limit == 0) return;
@@ -153,7 +160,7 @@ pub const Selection = struct {
         self.quiet.consider(session, held);
     }
 
-    pub fn winner(self: *const Selection) ?Candidate {
+    fn winner(self: *const Selection) ?Candidate {
         const largest = self.largest.candidate orelse return null;
         if (!largest.session.canServeInput()) return null;
         if (self.retained.bytes > self.largest.bytes) return self.retained.candidate;

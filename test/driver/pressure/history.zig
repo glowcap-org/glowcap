@@ -169,20 +169,23 @@ fn drive(limit: *glowcap.foundation.pressure.Allocator, input: []const u8) !void
         now += patience;
         try equal(1, host.progressMemory(now - 1));
         try equal(0, host.progressMemory(now));
-        var due = waiting;
         if (writes != 0) {
             try deliver(&host, slots, writes, &turn);
             try equal(ended, host.memoryStanding().counts.sessions_ended);
             now += row[1];
             try equal(retry, host.progressMemory(now));
-            const made: Mask = @truncate(row[1]);
-            const sent: Mask = @truncate(row[1] >> 4);
-            due = inputs | (reads & ~made) | (writes & ~sent);
-            for (slots, 0..) |slot, i| if (slot) |s| {
-                if (bit(i) & reads & made != 0) s.bufferMade(.read_buffer);
-                if (bit(i) & writes & sent != 0) s.bufferMade(.write_buffer);
-            };
-            try checkWalk(&host, slots, due | late);
+        }
+        // A transport can make a read buffer before the next action,
+        // including when no writer was offered a final flush.
+        const made: Mask = if (writes != 0 or row[3] & 2 != 0) @truncate(row[1]) else 0;
+        const sent: Mask = @truncate(row[1] >> 4);
+        const due = inputs | (reads & ~made) | (writes & ~sent);
+        for (slots, 0..) |slot, i| if (slot) |s| {
+            if (bit(i) & reads & made != 0) s.bufferMade(.read_buffer);
+            if (bit(i) & writes & sent != 0) s.bufferMade(.write_buffer);
+        };
+        try checkWalk(&host, slots, due | late);
+        if (writes != 0) {
             try drain(&host);
             try equal(ended, host.memoryStanding().counts.sessions_ended);
             now += retry;

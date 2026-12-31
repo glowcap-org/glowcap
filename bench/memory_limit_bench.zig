@@ -10,7 +10,7 @@
 //! refuses one, and print how many fit, the bytes each holds, and the limit
 //! that many sessions need.
 //! `--pressure` isolates one expiry at increasing session counts. It
-//! measures a read expiry, then a successful and a blocked writer retry.
+//! measures recovered and blocked reads and writes, then a mixed batch.
 //! Two heap rows follow. The first allocates and frees a session's worth of
 //! blocks on `std.heap.smp_allocator` and on the heap, with no Host around
 //! them. The second leaves one small block in every pool and then asks for
@@ -208,7 +208,7 @@ fn measureHeld(io: std.Io, gpa: std.mem.Allocator, count: usize, comptime mode: 
     return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(count));
 }
 
-const SessionCase = enum { fit, pressure, retried, blocked, mixed };
+const SessionCase = enum { fit, pressure, read_retried, retried, blocked, mixed };
 
 /// Open handshaken sessions on a Host under `limit` until it refuses one.
 /// Each partner is its own uncounted Host, as a remote machine would be.
@@ -278,17 +278,22 @@ fn measurePressure(io: std.Io, host: *Host, used: u64, sessions: usize, mode: Se
     try host.setMemoryPatience(10);
     var iter = host.sessions.valueIterator();
     const first = iter.next().?.*;
-    if (mode != .pressure) {
+    if (mode != .pressure and mode != .read_retried) {
         var last = first;
         while (iter.next()) |session| last = session.*;
         return measureWriter(io, host, last, sessions, mode);
     }
     first.bufferRefused(.read_buffer);
-    profile.begin();
+    if (mode == .pressure) profile.begin();
     const start = nowNs(io);
     if (host.progressMemory(0) != 10) return error.NotMeasuring;
     const armed = nowNs(io);
     if (host.progressMemory(10) != 0) return error.NotDue;
+    // A transport can get its buffer between the clock and the drain.
+    if (mode == .read_retried) {
+        first.bufferMade(.read_buffer);
+        return measureDecision(io, host, sessions, mode);
+    }
     const due = nowNs(io);
     const action = try host.nextAction();
     const decided = nowNs(io);
@@ -328,12 +333,16 @@ fn measureWriter(io: std.Io, host: *Host, last: *glowcap.driver.core.HostSession
     if (host.progressMemory(10) != retry) return error.NotWriting;
     if (mode == .retried) last.bufferMade(.write_buffer);
     if (host.progressMemory(10 + retry) != 0) return error.NotDue;
+    return measureDecision(io, host, sessions, mode);
+}
+
+fn measureDecision(io: std.Io, host: *Host, sessions: usize, mode: SessionCase) !void {
     profile.begin();
     const start = nowNs(io);
     const action = try host.nextAction();
     const elapsed = nowNs(io) - start;
     profile.end(@tagName(mode));
-    const close = mode != .retried;
+    const close = mode == .blocked or mode == .mixed;
     if ((action != null) != close or host.memoryStanding().counts.sessions_ended != @intFromBool(close))
         return error.WrongDecision;
     std.debug.print("memory_limit {s} sessions={d} first_action_ns={d}\n", .{ @tagName(mode), sessions, elapsed });
@@ -366,7 +375,7 @@ pub fn main(init: std.process.Init) !void {
         for (sizes) |n| {
             // A successful retry used to touch every Peer. Sharing that
             // Host would warm the very tables the next case measures.
-            for ([_]SessionCase{ .pressure, .retried, .blocked, .mixed }) |mode|
+            for ([_]SessionCase{ .pressure, .read_retried, .retried, .blocked, .mixed }) |mode|
                 try measureSessions(io, gpa, @max(1 << 30, @as(u64, n) * 8192), n, mode);
         }
         return;

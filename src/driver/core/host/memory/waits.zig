@@ -246,19 +246,10 @@ pub fn stopWait(session: *HostSession) void {
     finishSample(session, session.room.after(.stopped));
 }
 
-/// Finish the expired causes and keep any that began during this
-/// interval. The caller needs both facts when they overlap.
-pub fn restart(session: *HostSession) bool {
-    const wait = session.room.wait;
-    if (wait.isIdle() or !session.canServeInput()) {
-        stopWait(session);
-        return false;
-    }
-    // Restart only clears expired marks. A change means at least one
-    // expired, even if a later refusal is still waiting.
-    const remaining = session.room.after(.restarted);
-    finishSample(session, remaining);
-    return wait != remaining.wait;
+/// Keep only refusals that began during the interval.
+pub fn restart(session: *HostSession) void {
+    if (session.room.wait.isIdle() or !session.canServeInput()) return stopWait(session);
+    finishSample(session, session.room.after(.restarted));
 }
 
 fn finishSample(session: *HostSession, remaining: Room) void {
