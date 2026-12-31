@@ -104,11 +104,16 @@ test "memory pressure gives back only a drained stream buffer before starting a 
         const idle = session.feed_tail.buf.len;
         try std.testing.expect(idle > 0 and !session.feed_tail.isActive());
 
-        // No other memory returns. The spare capacity alone suffices.
+        // No other memory returns after a previous close. Reclaiming
+        // this buffer must itself start the quiet interval.
+        rig.server.memory_state.recovery = .unrelieved;
         const before = limit.allocated();
         try rig.server.setMemoryLimits(fixture.refusingFrom(before));
         session.bufferRefused(.read_buffer);
-        try std.testing.expectEqual(-1, rig.server.progressMemory(glowcap.driver.core.transport_close_ms));
+        const now = glowcap.driver.core.transport_close_ms;
+        try std.testing.expectEqual(-1, rig.server.progressMemory(now));
+        try std.testing.expect(rig.server.memory_state.recovery == .clear_since);
+        try std.testing.expectEqual(now, rig.server.memory_state.recovery.clear_since);
         try std.testing.expectEqual(before - idle, limit.allocated());
         try std.testing.expect(!limit.refusesNew() and session.room.wait.isIdle());
         try std.testing.expect(session.sessionOpen());

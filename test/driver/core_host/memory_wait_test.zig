@@ -462,6 +462,7 @@ test "a session's wait takes the steps of the wait laws" {
         try std.testing.expectEqual(input, wait.mark(.input));
         try std.testing.expectEqual(read_buffer, wait.mark(.read_buffer));
         try std.testing.expectEqual(write_buffer, wait.mark(.write_buffer));
+        try std.testing.expectEqual(input == .through or read_buffer == .through, wait.inputDue());
         try std.testing.expectEqual(input == .through or read_buffer == .through or write_buffer == .through, wait.isDue());
         try std.testing.expectEqual(input == .none and read_buffer == .none and write_buffer == .none, wait.isIdle());
         for (events) |event| {

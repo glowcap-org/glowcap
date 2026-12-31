@@ -78,6 +78,43 @@ test "a chunk memory refused is fed again once, in order, after the retry interv
     for (holds) |count| try std.testing.expect(count != 0);
 }
 
+test "memory pressure offers a retained call before closing ahead of its wire retry" {
+    const allocator = std.testing.allocator;
+    const Host = driver.core.Host;
+    const frame_cap = (@FieldType(Host.Options, "limits"){}).max_frame_bytes;
+    var limits = try Host.memoryLimitsUnder(1 << 30, frame_cap);
+    var memory = try glowcap.foundation.pressure.Allocator.init(allocator, limits);
+    const rig = try Rig.build(allocator, .{ .fetches = 1, .memory = &memory, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const core = rig.runtime.core;
+    // Delay an actual queued FLUSH until the last offer. The retained
+    // call fits its floor only after the resident takes this frame.
+    _ = try core.fetch(rig.session, "treasure");
+    const flush = (try core.takeAction()) orelse return error.MissingWriterFlush;
+    try std.testing.expect(flush == .flush);
+    rig.resident.write_open = false;
+    const patience = driver.memory_retry_ms / 2;
+    try core.setMemoryPatience(patience);
+    limits.soft = 1;
+    try core.setMemoryLimits(limits);
+    rig.resident.offer(rig.packets.items);
+    for (0..3) |_| _ = try rig.step();
+    try std.testing.expect(rig.wire().memory_retry_due_ms != null);
+    try std.testing.expectEqual(1, core.memoryStanding().sessions_held);
+
+    const served = &rig.session.served;
+    const used = served.port.heldBytes() + served.port.peer.heldBytes();
+    try std.testing.expect(rig.session.transport_held_bytes > 0);
+    try core.setMemorySessionFloor(@intCast(used));
+    rig.resident.write_open = true;
+    try core.reserveActions(1);
+    core.actions.pushReserved(flush);
+    rig.clock.advanceMs(patience);
+    for (0..4) |_| _ = try rig.stepQuiet();
+    try std.testing.expectEqual(0, core.memoryStanding().counts.sessions_ended);
+    try rig.expectAnswersInOrder();
+}
+
 test "readiness cannot postpone a refused loan's memory retry" {
     const allocator = std.testing.allocator;
     const Host = driver.core.Host;
@@ -501,6 +538,10 @@ test "a runtime forgets a refusal no session waits on, so the next step takes ne
     // One request larger than the limit is refused, and its caller has gone.
     try std.testing.expectError(error.OutOfMemory, memory.allocator().alloc(u8, 2 << 30));
     try std.testing.expect(rig.runtime.core.memoryStanding().refusing);
+    rig.runtime.core.memory_state.recovery = .unrelieved;
+    try std.testing.expectEqual(-1, rig.runtime.core.progressMemory(rig.clock.peekMs()));
+    try std.testing.expect(rig.runtime.core.memory_state.recovery == .clear_since);
+    try std.testing.expectError(error.OutOfMemory, memory.allocator().alloc(u8, 2 << 30));
     _ = try rig.stepQuiet();
     try std.testing.expect(!rig.runtime.core.memoryStanding().refusing);
 }

@@ -83,7 +83,11 @@ pub const Wait = packed struct(u6) {
         return self == idle;
     }
 
+    pub fn inputDue(self: Wait) bool {
+        return self.input == .through or self.read_buffer == .through;
+    }
+
     pub fn isDue(self: Wait) bool {
-        return self.input == .through or self.read_buffer == .through or self.write_buffer == .through;
+        return self.inputDue() or self.write_buffer == .through;
     }
 };

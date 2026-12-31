@@ -215,7 +215,8 @@ pub fn holdForRoom(session: *host_mod.HostSession) void {
 /// out it visits the sessions to mark waits and sample output.
 pub fn progressMemory(host: *Host, now_ms: i64) i64 {
     const state = &host.memory_state;
-    if (state.recovery != .ready and state.recovery != .closing)
+    // Resolve a previous quiet interval before choosing what to sample.
+    if (state.recovery == .clear_since)
         state.recovery.observe(now_ms, host.opts.memory_patience_ms, refusing(host) != null);
     const offer_ms = offerWaitMs(host, now_ms);
     const end_ms = endWaitMs(host, now_ms);
@@ -224,6 +225,10 @@ pub fn progressMemory(host: *Host, now_ms: i64) i64 {
     if (state.wait == .idle and state.held == 0) {
         if (host.memory) |memory| memory.forgetUnmet();
     }
+    // Trimming buffers or forgetting an abandoned request can itself
+    // restore room on the last reading before the next refusal.
+    if (state.recovery == .returning or state.recovery == .unrelieved)
+        state.recovery.observe(now_ms, host.opts.memory_patience_ms, refusing(host) != null);
     if (offer_ms < 0 or end_ms < 0) return @max(offer_ms, end_ms);
     return @min(offer_ms, end_ms);
 }
@@ -352,6 +357,13 @@ fn decisionDueMs(host: *const Host) ?i64 {
         .writing => |since| since +| vocab.memory_retry_ms,
         else => null,
     };
+}
+
+/// A driver retaining refused input outside the Host owes its last
+/// retry at this boundary, before the clock authorizes selection.
+pub fn memoryDecisionDue(host: *const Host, now_ms: i64) bool {
+    const due = decisionDueMs(host) orelse return false;
+    return now_ms >= due and refusing(host) != null;
 }
 
 /// Prepare the next action. A batch-oriented embedder can take all its
