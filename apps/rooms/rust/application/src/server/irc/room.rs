@@ -489,11 +489,11 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			};
 			let Some(from) = display_nick(&nick) else {
 				// No Rooms member can hold this name, so the room says who spoke.
-				let nick: String = nick
+				let said: String = format!("{}{nick}: {text}", seat::PREFIX)
 					.chars()
 					.map(|c| if is_control_or_direction(c) { ' ' } else { c })
 					.collect();
-				self.tell_all(&mut effects, Notice::room(format!("{}{nick}: {text}", seat::PREFIX)));
+				self.tell_all(&mut effects, Notice::room(said));
 				return Ok(effects);
 			};
 			let line = self.reserve_line()?;

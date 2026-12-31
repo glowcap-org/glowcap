@@ -265,10 +265,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			uploads: self.uploads.values().filter(|upload| upload.room == room.key).count(),
 		})
 	}
-	/// A public room's live entry by its publication id.
-	pub fn public_entry(&self, entry_id: &str) -> Option<&RoomKey> {
-		self.by_entry.get(entry_id)
-	}
 	/// Any live room by the exact id of its generation, listed or not.
 	pub fn room_by_entry(&self, entry_id: &str) -> Option<&RoomKey> {
 		self.rooms

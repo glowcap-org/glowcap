@@ -192,17 +192,6 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		}
 		effects
 	}
-	pub fn offer_inbox(
-		&mut self,
-		connection: C,
-		for_nick: &str,
-		for_id: &str,
-		opening: &str,
-		offered: R,
-	) -> Result<Effects<C, R>, Refusal> {
-		let offer = self.prepare_inbox(connection, for_nick, for_id, opening)?;
-		self.complete_inbox(offer, offered)
-	}
 	pub fn prepare_inbox(&self, connection: C, peer: &str, id: &str, opening: &str) -> Result<InboxOffer<C>, Refusal> {
 		self.registry.prepare_inbox(connection, peer, id, opening)
 	}
@@ -292,7 +281,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		rooms: impl Iterator<Item = crate::directory::RoomInfo>,
 	) -> Result<(discovery::Snapshot, Option<Release<C, R>>), Refusal> {
 		let replaced = self.watchers.push(connection, observer, shape)?;
-		let snapshot = discovery::snapshot(&self.registry, rooms, shape);
+		let snapshot = discovery::snapshot(&self.registry, rooms);
 		Ok((snapshot, replaced.map(|capability| Release { connection, capability })))
 	}
 	/// Cancel exactly this connection's observer. A delayed cancellation of a
@@ -307,12 +296,8 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 	}
 	/// The baseline `watch` answers: the listed rooms the server hosts and
 	/// the members registered here, under one row ceiling.
-	pub fn snapshot(
-		&self,
-		shape: Shape,
-		rooms: impl Iterator<Item = crate::directory::RoomInfo>,
-	) -> discovery::Snapshot {
-		discovery::snapshot(&self.registry, rooms, shape)
+	pub fn snapshot(&self, rooms: impl Iterator<Item = crate::directory::RoomInfo>) -> discovery::Snapshot {
+		discovery::snapshot(&self.registry, rooms)
 	}
 	/// Every watcher, with the shape each asked for.
 	pub fn watchers(&self) -> impl Iterator<Item = (C, &R, Shape)> {

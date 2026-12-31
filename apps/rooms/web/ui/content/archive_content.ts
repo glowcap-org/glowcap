@@ -87,24 +87,9 @@ export function archivedAttachmentViews(
 	}));
 }
 
-/** Whether a drawn line's attachments and an archive record's agree. The one
- * comparison both archive reconciliations (attached session and shared
- * account) run before paying a custody replacement. */
-export function archivedAttachmentsMatch(
-	item: Extract<Item, { kind: "chat" }>,
-	record: ArchiveLine,
-): boolean {
-	const current = item.attachments ?? [];
-	return current.length === record.attachments.length && record.attachments.every((attachment, index) => {
-		const existing = current[index];
-		return existing != null && existing.name === attachment.name && existing.mime === attachment.mime &&
-			existing.size === attachment.size && (existing.width ?? 0) === attachment.width &&
-			(existing.height ?? 0) === attachment.height && existing.archiveDigest === (attachment.blob ?? undefined);
-	});
-}
-
-/** Learn archive content identity without replacing live transfer or display
- * custody. A known conflicting digest is a real replacement. A lost view has
+/** What a drawn line's files learn from an archive record of the same files,
+ * or null when the record has other ones. They keep their transfer and what is
+ * on screen, and learn only the digests they were missing. A known conflicting digest is a real replacement. A lost view has
  * no custody to preserve and must likewise be rematerialized if durable bytes
  * later appear. */
 export function adoptableArchiveDigests(

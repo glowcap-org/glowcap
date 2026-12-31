@@ -38,7 +38,7 @@
          (struct-out room-info) (struct-out room-page)
          room-next/timeout
          room-subscribe room-say room-leave in-room room-next room-ended
-         (struct-out message) (struct-out presence))
+         (struct-out message) (struct-out presence) flattened)
 
 ;; Dial a transport-neutral rooms locator: an `ocapn://` URI goes over iroh, a
 ;; bare `host:port` over TCP. The room's wire is identical either way. Only how a

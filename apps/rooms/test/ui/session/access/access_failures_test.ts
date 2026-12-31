@@ -4,6 +4,7 @@ import { closed, everyReached, noCeilings } from "../../../support/attached_link
 import "../../../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
 import { described, reached } from "../../../../web/ui/session/access/held_control.ts";
+import { madeControl } from "../../../../web/ui/session/access/share_state.ts";
 import { deferred, viewer } from "../../../support/viewer.ts";
 import { drawnWith } from "../../../support/session_markup.ts";
 import { settle } from "../../../support/wait.ts";
@@ -79,7 +80,7 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
 		const first = await f.management.goOnIssue();
 		assertEquals([first.phase, first.reason], ["committed", ""]);
-		const made = f.management.issued;
+		const made = madeControl(f.management.issue);
 		assert(made != null && made.state.kind !== "reached", "the new access is held unreached");
 		assert(made.state.failure === diagnostic, "its row says the actual read failure");
 		fails = false;
@@ -88,7 +89,7 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		});
 		const recovered = await f.management.goOnIssue();
 		assertEquals([recovered.phase, recovered.reason], ["committed", ""]);
-		assertEquals(f.management.issued?.state.kind, "reached", "asking again holds it");
+		assertEquals(madeControl(f.management.issue)?.state.kind, "reached", "asking again holds it");
 	} finally {
 		await f.session.close();
 	}

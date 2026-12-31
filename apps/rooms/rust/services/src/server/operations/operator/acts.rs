@@ -76,14 +76,6 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 				Err(gone("that room generation is no longer present"))
 			}
 		}
-		Act::RemoveForeign(id) => {
-			if state.foreign.by_id(&id).is_none() {
-				return Err(gone("that room generation is no longer present"));
-			}
-			super::super::peering::forget(state, &id);
-			state.changed();
-			Ok(())
-		}
 		Act::EndMembership { room, membership } => {
 			let now = state.now();
 			let effects = state.rooms.end_membership(&room, membership, MEMBERSHIP_ENDED, now);

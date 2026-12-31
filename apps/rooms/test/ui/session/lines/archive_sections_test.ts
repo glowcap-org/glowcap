@@ -159,6 +159,32 @@ Deno.test("shared archive rereads refresh file metadata without borrowing byte a
 	}
 });
 
+Deno.test("a shared account names the bytes of a file already on screen without replacing it", () => {
+	const tab = new RoomsTab();
+	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);
+	if (conv == null) throw new Error("the conversation was not restored");
+	const digest = "a".repeat(64);
+	const line = shared("file", 1, "caption", {
+		attachments: [{ name: "cat.png", mime: "image/png", size: 1, width: 1, height: 1, blob: digest }],
+	});
+	const file = () => {
+		const item = state.historyOf(tab.store, conv.key).find((item) => item.kind === "chat");
+		if (item?.kind !== "chat" || item.attachments == null) throw new Error("the file is missing");
+		return item.attachments[0];
+	};
+	try {
+		reconcileSharedArchive(tab, conv.key, [line], "alice", null);
+		const { id } = file();
+		const live = { archiveDigest: undefined, lost: false, error: undefined, url: "blob:cat" };
+		state.updateAttachments(tab.store, conv.key, new Map([[id, live]]));
+		reconcileSharedArchive(tab, conv.key, [line], "alice", null);
+		const { url, lost, archiveDigest } = file();
+		assertEquals([file().id, url, lost, archiveDigest], [id, "blob:cat", false, digest]);
+	} finally {
+		state.forgetConv(tab.store, conv.key);
+	}
+});
+
 Deno.test("shared sections keep exact identity and chronology as rows and standing change", () => {
 	const tab = new RoomsTab();
 	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);

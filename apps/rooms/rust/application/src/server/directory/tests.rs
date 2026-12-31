@@ -10,6 +10,21 @@ use alloc::{format, vec};
 
 type Dir = Directory<u32, &'static str>;
 
+impl<C: Copy + Ord, R: Clone> Directory<C, R> {
+	/// Both halves of an offer, with nothing between them.
+	fn offer_inbox(
+		&mut self,
+		connection: C,
+		for_nick: &str,
+		for_id: &str,
+		opening: &str,
+		offered: R,
+	) -> Result<Effects<C, R>, Refusal> {
+		let offer = self.prepare_inbox(connection, for_nick, for_id, opening)?;
+		self.complete_inbox(offer, offered)
+	}
+}
+
 fn id(n: u32) -> Id {
 	Id::parse(&format!("{n:08x}-0000-4000-8000-000000000000")).expect("a v4 uuid")
 }
@@ -476,7 +491,7 @@ fn watchers_and_snapshot_rows_are_bounded() {
 	for n in 0..(MAX_ROWS + extra) as u32 {
 		registered(&mut dir, 1000 + n, &format!("m{n}"), "inbox");
 	}
-	let snapshot = dir.snapshot(Shape::Baseline, core::iter::empty());
+	let snapshot = dir.snapshot(core::iter::empty());
 	assert_eq!(snapshot.peers.len(), MAX_ROWS);
 	assert_eq!(snapshot.omitted, extra as u64);
 }
