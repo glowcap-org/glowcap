@@ -50,7 +50,7 @@
 ;; Take the next frame the core queued on `c` as a list of its byte vectors, or
 ;; return #f when the queue is empty. An event means that the library had no memory to seal
 ;; the frame and still holds it, which is the one failed take that ends nothing, and it is
-;; ready when the Host's retry timer says to take it again. The host
+;; ready on a new FLUSH or the Host's retry tick. The host
 ;; returns canonical outer framing for clear sessions and an empty prefix for wire-ready
 ;; sealed payloads. Only the session's writer calls this, holding the host lock
 ;; (`take_outbound` is a host verb), and it writes the frame after the lock releases.
@@ -67,7 +67,8 @@
        (cond
          [(read-last-abort c) (failed-take #f)]
          [(= rc ERR-INTERNAL)
-          (call-as-atomic (lambda () (retry-take-later! (session-host c))))]
+          (call-as-atomic
+           (lambda () (outbound-retry-evt (session-outbound c) (retry-take-later! (session-host c)))))]
          [else (failed-take (and (misused-call? rc) error))]))]
     [else
      (set-box! (session-frame-in-hand? c) #t)

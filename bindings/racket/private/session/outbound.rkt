@@ -12,6 +12,7 @@
 
 (provide make-outbound
          outbound-request!
+         outbound-retry-evt
          outbound-written-state
          outbound-settled?
          outbound-close-after-flush!
@@ -26,7 +27,7 @@
 ;; `parameterization` is the session's construction context, so a writer started
 ;; from inside a drain never inherits that caller's parameters.
 (struct outbound (pass! finish! progress! parameterization
-                  wake
+                  wake [retry #:mutable]
                   [phase #:mutable] [stopped? #:mutable] stopped
                   [requested #:mutable] [started #:mutable] [finished #:mutable]
                   [close-result #:mutable]))
@@ -37,7 +38,7 @@
 ;; after each pass and on exit.
 (define (make-outbound pass! finish! progress!)
   (outbound pass! finish! progress! (current-parameterization)
-            (make-semaphore 0)
+            (make-semaphore 0) #f
             'idle #f (make-semaphore 0) 0 0 0 #f))
 
 ;; Wake the writer, starting it on first use. Returns before any byte is
@@ -48,11 +49,24 @@
   (call-as-atomic
    (lambda ()
      (start! w)
-     (semaphore-post (outbound-wake w))
+     (wake! w)
      (set-outbound-requested! w (+ (outbound-started w) 1))
      (outbound-requested w))))
 
+;; Observe only requests made after the refusal. The wake semaphore
+;; still belongs to the next pass, even when this pass is waiting.
+;; The caller holds the Host lock and is in atomic mode.
+(define (outbound-retry-evt w tick)
+  (unless (outbound-retry w) (set-outbound-retry! w (make-semaphore 0)))
+  (choice-evt tick (outbound-retry w)))
+
 ;; The caller is in atomic mode.
+(define (wake! w)
+  (when (outbound-retry w)
+    (semaphore-post (outbound-retry w))
+    (set-outbound-retry! w #f))
+  (semaphore-post (outbound-wake w)))
+
 (define (start! w)
   (when (eq? (outbound-phase w) 'idle)
     (set-outbound-phase! w 'running)
@@ -92,7 +106,7 @@
    (lambda ()
      (set-outbound-close-result! w result)
      (start! w)
-     (semaphore-post (outbound-wake w))
+     (wake! w)
      (cond
        [(eq? (outbound-phase w) 'exited) #t]
        [else (set-outbound-phase! w 'closing) #f]))))

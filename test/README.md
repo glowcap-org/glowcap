@@ -152,6 +152,14 @@ the result after any number of busy observations, including shutdown,
 durable cancellation and expiry as the lease becomes available.
 [Session laws](rooms/bot_workspace_laws/SESSION.bend)
 
+### Binding memory waits
+
+The [clock laws](bindings/memory_wait_laws/LAWS.bend) bound the delay a
+binding requests after the Host gives it a deadline. A stopped event loop
+can still dispatch the timer late. The same book checks the
+[writer](../bindings/proofs/memory_wait/WRITER.bend) when a FLUSH arrives
+between a refused take and the retry tick.
+
 ### Binding secondary failures
 
 Cleanup preserves the primary error and retains the earliest eligible

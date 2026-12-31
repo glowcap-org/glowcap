@@ -557,7 +557,18 @@ async def _a_take_without_memory_is_made_again() -> None:
                 notes = await asyncio.wait_for(dialed.fetch("notes"), 3)
                 await turns()
                 refusals = 1
-                await dialed.tell(notes, "last", [])
+                with patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000):
+                    await dialed.tell(notes, "last", [])
+                    await turns()
+                    assert refusals == 0 and dialed.writing
+                    tick = client._retry_timer
+                    assert tick is not None
+                    with patch.object(client, "signal_close_activity") as broadcast:
+                        covering = dialed.request_flush()
+                        broadcast.assert_not_called()
+                    await asyncio.wait_for(dialed.written(covering), 2)
+                    assert client._retry_timer is tick
+                    assert not client._waiting_writers
                 # The session lives, and a call behind the kept frame is served.
                 await asyncio.wait_for(dialed.fetch("notes"), 3)
                 assert refusals == 0, refusals

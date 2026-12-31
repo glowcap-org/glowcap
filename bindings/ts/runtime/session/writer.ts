@@ -27,6 +27,7 @@ export class Outbound {
 	#phase: Phase = "idle";
 	#wanted = false;
 	#wake: (() => void) | null = null;
+	#tick: Promise<void> | null = null;
 	#stopped = false;
 	#started = 0;
 	#finished = 0;
@@ -101,6 +102,21 @@ export class Outbound {
 	stop(): void {
 		this.#stopped = true;
 		this.#signal();
+	}
+
+	/** Only a new request can advance this take. A request already
+	 * counted toward the next pass cannot keep retrying a refused frame.
+	 * Subscribe once per tick even if many requests arrive before it. */
+	retryTake(tick: Promise<void>): Promise<void> {
+		if (this.#tick !== tick) {
+			this.#tick = tick;
+			void tick.then(() => {
+				if (this.#tick !== tick) return;
+				this.#tick = null;
+				if (this.#started !== this.#finished) this.#signal();
+			});
+		}
+		return new Promise<void>((resolve) => this.#wake = resolve);
 	}
 
 	#signal(): void {

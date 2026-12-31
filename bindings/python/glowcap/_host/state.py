@@ -62,6 +62,7 @@ class HostState(Protocol):
     _memory_timer: MemoryTimer | None
     _retry_timer: asyncio.TimerHandle | None
     _retry_ticks: int
+    _waiting_writers: set[asyncio.Future[None]]
     _drain_progress: asyncio.Event
     _session_writers: set[asyncio.Task[Any]]
     _close_activity: asyncio.Event

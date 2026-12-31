@@ -343,11 +343,26 @@ class _ProgressMixin(HostMixinBase):
         for another."""
         self._retry_timer = None
         self._drain_paused = False
-        self._retry_ticks += 1
-        self._drain_progress.set()
+        self._wake_retries()
         self.drain_gc()
         if self._drain_failing:
             self.schedule_kick()
+
+    def _wake_retries(self) -> None:
+        self._retry_ticks += 1
+        self._drain_progress.set()
+        for wake in self._waiting_writers:
+            if not wake.done():
+                wake.set_result(None)
+
+    async def wait_for_take(self, wake: asyncio.Future[None]) -> None:
+        """The writer may also settle its own wait on FLUSH, CLOSE or stop."""
+        self._arm_retry_timer()
+        self._waiting_writers.add(wake)
+        try:
+            await wake
+        finally:
+            self._waiting_writers.discard(wake)
 
     async def wait_for_retry(self, over: Callable[[], bool]) -> None:
         """Wait for the one timer's next tick, or until ``over``, which a release
@@ -373,8 +388,7 @@ class _ProgressMixin(HostMixinBase):
             self._retry_timer.cancel()
             self._retry_timer = None
         self._drain_failing = self._drain_paused = False
-        self._retry_ticks += 1
-        self._drain_progress.set()
+        self._wake_retries()
 
     async def drain_for(self, session: Session) -> None:
         """Drain until no action waits, for a session that cannot go on before

@@ -16,7 +16,7 @@
          (only-in "../../private/pump.rkt" feed-bytes! handle-transport-loss!)
          (only-in "../../private/session/establish.rkt" establish-accepted-session)
          (only-in "../../private/session/outbound.rkt"
-                  outbound-close-delivered? outbound-written-state)
+                  outbound-close-delivered? outbound-request! outbound-written-state)
          (only-in "../../private/session/state.rkt" session-outbound session-ptr session-released?
                   session-wire-failure)
          "support.rkt")
@@ -317,7 +317,12 @@
     (thread (lambda () (unfailing (session-send-promise c silent 'wait)))))
   (sync-idle!)
   (expect (= (length (takes)) 1) (format "a frame was taken again early: ~s" (takes)))
-  (expect (unbox (host-retry-tick (rig-exporter r))) "a refused take waits on a clock of its own")
+  (define tick (unbox (host-retry-tick (rig-exporter r))))
+  (expect tick "a refused take waits on a clock of its own")
+  (outbound-request! (session-outbound c))
+  (sync-idle!)
+  (expect (= (length (takes)) 2) "a fresh FLUSH buys exactly one take")
+  (expect (eq? tick (unbox (host-retry-tick (rig-exporter r)))) "FLUSH kept the same retry tick")
   (define closed (within 5 "a close over a refused take" (lambda () (handle-transport-loss! c))))
   (set-box! host-take-outbound library-take)
   (sync-idle!)

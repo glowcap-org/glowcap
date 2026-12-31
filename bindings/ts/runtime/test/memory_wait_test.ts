@@ -1,14 +1,22 @@
 // When this binding gives a Host the time, so the Host can measure how long
 // input has stayed refused for memory.
-import { DESIGNATOR_SCHEME_KEY, HOST_ACTION_FLUSH, HOST_ACTION_RESUME, HOST_MEMORY_RETRY_MS, OK } from "@glowcap/abi";
+import {
+	DESIGNATOR_SCHEME_KEY,
+	HOST_ACTION_FLUSH,
+	HOST_ACTION_RESUME,
+	HOST_MEMORY_RETRY_MS,
+	INTERNAL,
+	OK,
+} from "@glowcap/abi";
 import { GlowcapError } from "../errors.ts";
 import { Host, machineMemoryShare } from "../host.ts";
 import type { Ptr } from "../internal/ffi/runtime.ts";
 import { L } from "../internal/layout.ts";
 import { bareLocator } from "../locator.ts";
 import { Session } from "../session.ts";
+import { SessionEnd } from "../session/end.ts";
 import { assert, assertDeepEquals, assertEquals } from "../../test/assert.ts";
-import { BusyHost } from "../../test/ending_rig.ts";
+import { BusyHost, outcome, withSealedPair } from "../../test/ending_rig.ts";
 import { replacing } from "../../test/host_calls.ts";
 import { channelPair, within, withVirtualClock } from "../../test/channel_pair.ts";
 
@@ -142,6 +150,35 @@ Deno.test("shortening a memory wait advances the Host deadline without advancing
 	assertEquals(host.takeFailures().length, 0);
 });
 
+Deno.test("the first of a failed write and retirement settles the wait", async () => {
+	for (const releaseFirst of [false, true]) {
+		const end = new SessionEnd();
+		const write = Promise.withResolvers<void>();
+		const waiting = outcome(end.until(write.promise));
+		const failure = new Error("write failed");
+		if (releaseFirst) end.finish();
+		write.reject(failure);
+		end.finish();
+		const result = await waiting;
+		if (releaseFirst) assertEquals(result.status, "fulfilled");
+		else assert(result.status === "rejected" && result.reason === failure, "retirement hid the write failure");
+	}
+});
+
+Deno.test("an idle reading cancels a pending memory alarm", async () => {
+	const host = new Host();
+	const { givenMs, calls } = memoryClock(100n, -1n);
+	await withVirtualClock(async () => {
+		await replacing(calls, async () => {
+			host.measureMemoryWait();
+			host.measureMemoryWait();
+			await pause(101);
+			assertEquals(givenMs.length, 2);
+			await host.close();
+		});
+	});
+});
+
 Deno.test("an expired memory deadline leaves a failed drain to its retry", async () => {
 	const host = new BusyHost();
 	host.failingPops = 1;
@@ -214,4 +251,41 @@ Deno.test("the writer clock starts between batches even when the next drain is b
 			await host.close();
 		}
 	}
+});
+
+Deno.test("a take with no memory for a sealed hello is made again", async () => {
+	await withVirtualClock(async () => {
+		await withSealedPair(true, async ({ dialed, accepted, refused }) => {
+			assertDeepEquals(refused, [INTERNAL]);
+			accepted.host.publish("name", () => null);
+			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
+			await within(dialed.fetch("name"), 2_000, "a call on the opened session");
+			assertEquals(dialed.host.takeFailures().length, 0);
+			await dialed.close();
+			await within(Promise.all(served), 2_000, "serve");
+		});
+	});
+});
+
+Deno.test("a take with no memory for a sealed frame is made again, and the session stays", async () => {
+	await withVirtualClock(async () => {
+		await withSealedPair(false, async ({ dialed, accepted, refused, starve }) => {
+			accepted.host.publish("name", () => null);
+			const served = [outcome(dialed.serve()), outcome(accepted.serve())];
+			await within(dialed.fetch("name"), 2_000, "a call before the take is starved");
+			const blocked = starve();
+			const start = performance.now();
+			const asking = dialed.fetch("name");
+			await within(blocked, 2_000, "the refused take");
+			const tick = dialed.host.retryTick();
+			dialed.requestFlush();
+			await within(asking, 2_000, "the call the kept frame carried");
+			assert(performance.now() - start < HOST_MEMORY_RETRY_MS, "FLUSH waited for the retry tick");
+			assert(dialed.host.retryTick() === tick, "FLUSH replaced the shared retry tick");
+			assertDeepEquals(refused, [INTERNAL]);
+			assertEquals(dialed.host.takeFailures().length, 0);
+			await dialed.close();
+			await within(Promise.all(served), 2_000, "serve");
+		});
+	});
 });

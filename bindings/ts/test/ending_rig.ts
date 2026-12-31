@@ -1,12 +1,13 @@
 // An open session pair over an in-memory channel, with the partner's reads,
 // writes, and end of stream under the test's control.
-import { DESIGNATOR_SCHEME_ADDRESS, INTERNAL } from "@glowcap/abi";
-import type { ContextAllocator } from "../runtime/context.ts";
+import { DESIGNATOR_SCHEME_ADDRESS, DESIGNATOR_SCHEME_KEY, INTERNAL, WOULD_BLOCK } from "@glowcap/abi";
+import { Context, type ContextAllocator } from "../runtime/context.ts";
 import { Host } from "../runtime/host.ts";
 import { bareLocator } from "../runtime/locator.ts";
 import type { Ptr } from "../runtime/internal/ffi/runtime.ts";
 import { type Channel, Session } from "../runtime/session.ts";
 import { Ref } from "../runtime/value.ts";
+import { real, replacing } from "./host_calls.ts";
 import { alignedBlock } from "./aligned_block.ts";
 import { assert } from "./assert.ts";
 import { channelPair, type PairedChannel, within } from "./channel_pair.ts";
@@ -247,4 +248,69 @@ export class StarvingAllocator implements ContextAllocator {
 	}
 
 	free(): void {}
+}
+
+/** Open a sealed session whose dialing Host has no memory for the next take
+ * once `starve` is called, and give `check` both sides. */
+export async function withSealedPair(
+	starvesHello: boolean,
+	check: (pair: {
+		readonly dialed: Session;
+		readonly accepted: Session;
+		readonly refused: number[];
+		starve(): Promise<void>;
+	}) => Promise<void>,
+): Promise<void> {
+	const allocator = new StarvingAllocator();
+	using context = Context.withAllocator(allocator);
+	const dialer = new Host(undefined, { context });
+	const accepter = new Host();
+	const refused: number[] = [];
+	const blocked = Promise.withResolvers<void>();
+	let armed = starvesHello;
+	let target: Ptr | null = null;
+	const starvingTake = (session: Ptr, ...rest: unknown[]) => {
+		target ??= session;
+		allocator.starving = armed && session === target;
+		const result = real.glowcap_host_session_take_packet(session, ...rest);
+		if (allocator.starving && result !== WOULD_BLOCK) {
+			refused.push(result);
+			blocked.resolve();
+			armed = false;
+		}
+		allocator.starving = false;
+		return result;
+	};
+	try {
+		await replacing({ glowcap_host_session_take_packet: starvingTake }, async () => {
+			// No handshake budget: a virtual clock would spend it before the retry.
+			const designator = accepter.sealedDesignator();
+			accepter.setAdvertisedLocator(bareLocator("noise-tcp", designator));
+			dialer.setAdvertisedLocator(bareLocator("noise-tcp", dialer.sealedDesignator()));
+			const [dialSide, acceptSide] = channelPair(1 << 16);
+			const [dialed, accepted] = await Promise.all([
+				Session.establishDialedLocator(dialer, bareLocator("noise-tcp", designator), dialSide, null, null),
+				Session.establishAccepted(accepter, {
+					transport: "noise-tcp",
+					designatorScheme: DESIGNATOR_SCHEME_KEY,
+					serverDesignator: designator,
+					channel: acceptSide,
+					verifiedChannelKey: null,
+				}, null),
+			]);
+			await check({
+				dialed,
+				accepted,
+				refused,
+				starve() {
+					armed = true;
+					return blocked.promise;
+				},
+			});
+		});
+	} finally {
+		// best-effort: the test already asserted each session's own outcome.
+		await dialer.close().catch(() => {});
+		await accepter.close().catch(() => {});
+	}
 }

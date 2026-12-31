@@ -208,13 +208,14 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         self._action_drains: set[asyncio.Task] = set()
         # The scheduled drain that has not started, which later kicks share.
         self._waiting_drain: asyncio.Task[None] | None = None
-        # The Host's own deadline is independent of the retry tick. Only
-        # the retry timer may resume a failed drain or wake an I/O retry.
+        # The Host's own deadline is independent of the retry tick. A FLUSH
+        # can wake one writer without resuming a failed drain.
         self._drain_failing = False
         self._drain_paused = False
         self._memory_timer: MemoryTimer | None = None
         self._retry_timer: asyncio.TimerHandle | None = None
         self._retry_ticks = 0
+        self._waiting_writers: set[asyncio.Future[None]] = set()
         self._drain_progress = asyncio.Event()
         # Each session's writer task. A CLOSE leaves the transport close to its
         # writer, so Host release waits for every writer to exit. Live inbound
