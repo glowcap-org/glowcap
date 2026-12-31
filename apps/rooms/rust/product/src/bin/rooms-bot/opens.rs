@@ -61,6 +61,7 @@ use super::{
 		receipt::{self, Receipt, Running},
 	},
 	error::Error,
+	identity,
 	ledger::TurnId,
 	rooms::{Base, ConversationId, Holder, OpenSettled, Rooms, RoomsError},
 	store::Store,
@@ -78,7 +79,7 @@ mod look;
 mod note;
 pub use look::Waiting;
 use look::{Subject, Verdict, failed};
-use note::{Custody, Name, Notes, State, minted};
+use note::{Custody, Name, Notes, State};
 
 /// The most opens the serving access holds at once, live, given up, or
 /// unsettled. Each can hold one of the session's receipt places until it
@@ -113,7 +114,7 @@ pub struct Open {
 /// lease, so two verbs at once never both see room that only one fits, and a
 /// note past [`MAX_OPENS`] is refused before anything is written.
 pub fn note(root: &Path, operation: &str, open: &Open) -> Result<(), Error> {
-	if !minted(operation) {
+	if !identity::is_action_id(operation) {
 		return Err(Error::Usage(format!("operation {operation} is not one the bot made")));
 	}
 	let _counting = match OPENS.counting(root) {
@@ -173,7 +174,7 @@ fn pending_to(root: &Path, live: &[String], peer: &str, except: &str) -> Option<
 
 /// The open noted under `operation`, or none once it settled.
 pub fn noted(root: &Path, operation: &str) -> Result<Option<Open>, Error> {
-	if !minted(operation) {
+	if !identity::is_action_id(operation) {
 		return Ok(None);
 	}
 	OPENS.read(root, operation, State::Live)

@@ -2,6 +2,7 @@
 //! pending open is looked at again with no turn to prompt it until it
 //! settles, and a note that cannot be read is left unsettled and counted while
 //! the bot goes on serving.
+use super::operations::{bot_operation, operation};
 use super::rig::{Rig, eventually};
 use super::words;
 use serde_json::json;
@@ -19,8 +20,8 @@ fn a_pending_open_settles_without_a_turn_and_an_unreadable_note_is_left_unsettle
 		"conversation": "c",
 		"turn": 9999,
 	});
-	std::fs::write(opens.join(format!("{:032x}.json", 1)), note.to_string()).unwrap();
-	std::fs::write(opens.join(format!("{:032x}.json", 2)), "{").unwrap();
+	std::fs::write(opens.join(format!("{}.json", operation(1))), note.to_string()).unwrap();
+	std::fs::write(opens.join(format!("{}.json", operation(2))), "{").unwrap();
 	std::fs::write(rig.rooms.join("open-answers"), "pending\npending\nopened\n").unwrap();
 	let bot = rig.serve(json!({}), None);
 	eventually("the pending open to settle", || {
@@ -35,20 +36,27 @@ fn a_pending_open_settles_without_a_turn_and_an_unreadable_note_is_left_unsettle
 		.unwrap()
 		.map(|entry| entry.unwrap().file_name().into_string().unwrap())
 		.collect();
-	assert_eq!(left, [format!("{:032x}.json.unsettled", 2)]);
+	assert_eq!(left, [format!("{}.json.unsettled", operation(2))]);
 	assert!(bot.stop().success());
 }
 
-/// The bot remembers the IDs of an older version's claims before removing
-/// them and can still settle their receipts at the next start. An older ID
-/// with no claim can belong to someone else sharing the access.
+/// The bot removes an earlier start's claims and still settles their receipts,
+/// at that start and the next. An action another holder of the access issued
+/// is left alone.
 #[test]
-fn legacy_claims_still_settle_across_restart_and_an_unclaimed_legacy_id_stays_held() {
+fn claims_settle_across_a_restart_and_an_action_another_holder_issued_stays_held() {
 	let rig = Rig::new("bot-actions");
 	assert!(rig.serve(json!({}), None).stop().success());
 	let held = rig.dir.join("turn-actions");
 	std::fs::create_dir_all(&held).unwrap();
-	let operation = |index: u32| format!("{index:032x}");
+	// The first two are this bot's. The third is another holder's.
+	let operation = |index| {
+		if index < 3 {
+			bot_operation(&rig, index)
+		} else {
+			operation(index)
+		}
+	};
 	for index in 1..=2 {
 		let claim = json!({"turn": 9999, "what": {"say": {"to": "here"}}, "outcome": null}).to_string();
 		std::fs::write(held.join(format!("{}.json", operation(index))), claim).unwrap();
@@ -59,7 +67,7 @@ fn legacy_claims_still_settle_across_restart_and_an_unclaimed_legacy_id_stays_he
 	// The session refuses the receipt back at this start and the next.
 	std::fs::write(rig.rooms.join("release-answers"), "refused\nrefused\n").unwrap();
 	let bot = rig.serve(json!({}), None);
-	let kept = |index: u32| {
+	let kept = |index| {
 		format!(
 			"{} committed, and what it returned is kept",
 			words::action(&operation(index))
@@ -70,7 +78,7 @@ fn legacy_claims_still_settle_across_restart_and_an_unclaimed_legacy_id_stays_he
 	});
 	assert!(
 		!rig.log().contains(&words::action(&operation(3))),
-		"an unclaimed legacy action was touched"
+		"another holder's action was touched"
 	);
 	assert_eq!(
 		std::fs::read_dir(&held).unwrap().count(),
@@ -111,7 +119,7 @@ fn a_failing_look_at_the_opens_stops_no_action_list_and_status_reports_it() {
 		"conversation": "c",
 		"turn": 9999,
 	});
-	std::fs::write(opens.join(format!("{:032x}.json", 2)), note.to_string()).unwrap();
+	std::fs::write(opens.join(format!("{}.json", operation(2))), note.to_string()).unwrap();
 	std::fs::write(rig.rooms.join("open-answers"), "pending\n").unwrap();
 	let bot = rig.serve(json!({}), None);
 	eventually("the open to be looked at", || {
@@ -124,7 +132,7 @@ fn a_failing_look_at_the_opens_stops_no_action_list_and_status_reports_it() {
 	eventually("status to report the failed look", || {
 		(rig.status()["status"]["last_error"]["during"] == "saving").then_some(())
 	});
-	let operation = format!("{:032x}", 1);
+	let operation = bot_operation(&rig, 1);
 	let claims = rig.dir.join("turn-actions");
 	std::fs::create_dir_all(&claims).unwrap();
 	std::fs::write(

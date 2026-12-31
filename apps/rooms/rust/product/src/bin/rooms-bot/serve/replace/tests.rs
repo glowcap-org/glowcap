@@ -60,7 +60,7 @@ async fn last_look_keeps_the_note(label: &str, turn_open: bool) -> bool {
 			},
 		)
 		.unwrap();
-	let operation = format!("{:032x}", 1);
+	let operation = crate::identity::new_action(store.root()).unwrap();
 	let open = opens::Open {
 		base: Base(3),
 		introduction: Introduction {
@@ -109,9 +109,10 @@ async fn settled_within(
 	crate::identity::seed(&store).unwrap();
 	let ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	prepare(&session, &store);
+	let running = crate::identity::new_action(store.root()).unwrap();
 	crate::opens::action::note(
 		store.root(),
-		&format!("{:032x}", 7),
+		&running,
 		&crate::opens::action::Action::new(
 			crate::ledger::TurnId(1),
 			crate::opens::action::What::Say {
@@ -120,12 +121,22 @@ async fn settled_within(
 		),
 	)
 	.unwrap();
-	std::fs::write(session.join("held-actions"), format!("{:032x}\n", 7)).unwrap();
+	std::fs::write(session.join("held-actions"), format!("{running}\n")).unwrap();
 	std::fs::write(session.join("held-answers"), format!("{list}\n")).unwrap();
 	std::fs::write(session.join("action-answers"), "pending\n").unwrap();
 	let (_stop, shutdown) = watch::channel(false);
 	let settled = settle_old_access(&rooms, &store, ledger, &shutdown, Instant::now() + limit).await;
 	(scratch, store, settled)
+}
+
+/// An open's note names its operation, whichever bot issued it.
+const OPENING: &str =
+	"00000000000000000000000000000008-0000000000000000000000000000000000000000000000000000000000000008";
+
+/// The actions the stand-in session still holds.
+fn held_actions(scratch: &Scratch) -> Vec<String> {
+	let held = std::fs::read_to_string(scratch.join("session/held-actions")).unwrap();
+	held.lines().map(str::to_owned).collect()
 }
 
 fn replaced_actions(store: &Store) -> Vec<String> {
@@ -144,13 +155,9 @@ async fn a_last_list_that_fails_refuses_the_replacement_and_records_nothing() {
 		Ok(_) => panic!("a replacement went on without the old access's list"),
 	}
 	assert_eq!(replaced_actions(&store), Vec::<String>::new());
-	let (_scratch, store, settled) = settled_with_one_running_action("bot-replace-listed", "ok").await;
+	let (scratch, store, settled) = settled_with_one_running_action("bot-replace-listed", "ok").await;
 	settled.unwrap();
-	assert_eq!(replaced_actions(&store), vec![format!("{:032x}", 7)]);
-	assert!(
-		!store.root().join("legacy-action-ids.json").exists(),
-		"the last list migrated a surviving claim"
-	);
+	assert_eq!(replaced_actions(&store), held_actions(&scratch));
 }
 
 /// A list the session refuses for good refuses the replacement too, and
@@ -176,7 +183,6 @@ async fn a_last_list_the_session_refuses_refuses_the_replacement_for_good() {
 async fn an_old_access_is_held_to_one_answer_for_its_opens_and_its_actions() {
 	for (answer, note_goes, unlisted) in [("revoked", true, None), ("denied", false, Some(Unlisted::Denied))] {
 		let label = format!("bot-replace-list-{answer}");
-		let operation = format!("{:032x}", 8);
 		let prepare = |session: &std::path::Path, store: &Store| {
 			let open = opens::Open {
 				base: Base(3),
@@ -188,13 +194,13 @@ async fn an_old_access_is_held_to_one_answer_for_its_opens_and_its_actions() {
 				conversation: ConversationId::new("c1"),
 				turn: TurnId(1),
 			};
-			opens::note(store.root(), &format!("{:032x}", 8), &open).unwrap();
+			opens::note(store.root(), OPENING, &open).unwrap();
 			std::fs::write(session.join("open-answers"), format!("{answer}\n")).unwrap();
 		};
 		let (_scratch, store, settled) = settled_within(&label, answer, Duration::from_secs(10), prepare).await;
 		let settled = settled.unwrap();
 		assert_eq!(
-			opens::noted(store.root(), &operation).unwrap().is_none(),
+			opens::noted(store.root(), OPENING).unwrap().is_none(),
 			note_goes,
 			"{answer}"
 		);
@@ -230,17 +236,17 @@ async fn a_last_list_runs_after_the_limit_ran_out() {
 			conversation: ConversationId::new("c1"),
 			turn: TurnId(1),
 		};
-		opens::note(store.root(), &format!("{:032x}", 8), &open).unwrap();
+		opens::note(store.root(), OPENING, &open).unwrap();
 		std::fs::write(session.join("holder-answers"), "unreachable\n").unwrap();
 	};
-	let (_scratch, store, settled) = settled_within("bot-replace-list-late", "ok", Duration::ZERO, unanswered).await;
+	let (scratch, store, settled) = settled_within("bot-replace-list-late", "ok", Duration::ZERO, unanswered).await;
 	settled.unwrap();
 	let log = store_log(&store);
 	assert!(
 		log.contains("ran out of time before the session said which receipts are its own"),
 		"{log}"
 	);
-	assert_eq!(replaced_actions(&store), vec![format!("{:032x}", 7)]);
+	assert_eq!(replaced_actions(&store), held_actions(&scratch));
 }
 
 /// A paused old access cannot list, and the bot leaves a pause to its
@@ -283,5 +289,5 @@ async fn a_paused_old_access_lets_the_replacement_go_on_and_records_it_unlisted(
 	next.record_unlisted(&store, None).unwrap();
 	let next = Ledger::load(&store).unwrap().unwrap();
 	assert_eq!(next.unlisted(), None);
-	assert_eq!(next.replaced_actions(), [format!("{:032x}", 7)]);
+	assert_eq!(next.replaced_actions(), held_actions(&scratch));
 }

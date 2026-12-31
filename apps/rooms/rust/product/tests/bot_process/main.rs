@@ -56,6 +56,7 @@ mod leaks;
 mod lease;
 mod mcp;
 mod opens;
+mod operations;
 mod operator;
 mod provenance;
 mod rig;

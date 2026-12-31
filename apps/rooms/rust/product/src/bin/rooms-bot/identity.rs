@@ -81,17 +81,15 @@ pub fn new_action(root: &Path) -> Result<String, Error> {
 	action_key(root)?.mint()
 }
 
-pub fn legacy_id(id: &str) -> bool {
-	id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-pub fn signed_id(id: &str) -> bool {
+/// Whether `id` has the form of an action ID. Only [`ActionKey::owns`] says
+/// which bot issued it.
+pub fn is_action_id(id: &str) -> bool {
 	signed_parts(id).is_some()
 }
 
 fn signed_parts(id: &str) -> Option<(ActionNonce<'_>, Hex<32>)> {
 	let (nonce, tag) = id.split_once('-')?;
-	if !legacy_id(nonce) || nonce.bytes().any(|b| b.is_ascii_uppercase()) {
+	if nonce.len() != 32 || !nonce.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
 		return None;
 	}
 	use serde::Deserialize;

@@ -12,8 +12,8 @@ use crate::{
 };
 use rooms_testing::scratch::Scratch;
 
-fn legacy_id(index: usize) -> String {
-	format!("{index:032x}")
+fn id(index: usize) -> String {
+	format!("{index:032x}-{index:064x}")
 }
 
 fn issued<const N: usize>(store: &Store) -> [String; N] {
@@ -29,15 +29,15 @@ fn turn(id: u64) -> Action {
 fn an_action_past_the_sessions_receipt_places_is_refused_before_it_is_claimed() {
 	let scratch = Scratch::create("bot-actions-bound");
 	for index in 0..MAX_EFFECTS {
-		note(&scratch, &legacy_id(index), &turn(0)).unwrap();
+		note(&scratch, &id(index), &turn(0)).unwrap();
 	}
-	let past = legacy_id(MAX_EFFECTS);
+	let past = id(MAX_EFFECTS);
 	let Err(Error::Usage(refused)) = note(&scratch, &past, &turn(0)) else {
 		panic!("a claim past the bound was written");
 	};
 	assert!(refused.contains("actions are still settling"), "{refused}");
 	assert!(claimed(&scratch, &past, TurnId(0)).unwrap().is_none());
-	forget(&scratch, &legacy_id(2)).unwrap();
+	forget(&scratch, &id(2)).unwrap();
 	note(&scratch, &past, &turn(0)).unwrap();
 	assert!(claimed(&scratch, &past, TurnId(0)).unwrap().is_some());
 	assert!(
@@ -77,7 +77,7 @@ fn a_claim_belongs_to_its_verb_only_while_that_verb_runs() {
 	};
 	assert_eq!(holder(&ended), Holder::Nobody);
 	assert!(matches!(holder(&turn_of(1, None)), Holder::Unjudged(_)));
-	let (live, gone) = (legacy_id(1), legacy_id(2));
+	let (live, gone) = (id(1), id(2));
 	note(&scratch, &live, &turn(4)).unwrap();
 	note(&scratch, &gone, &turn_of(4, Some(ended_verb()))).unwrap();
 	assert_eq!(cut_set(&scratch), BTreeSet::from([gone]));
@@ -503,7 +503,7 @@ async fn only_actions_issued_by_this_bot_are_settled() {
 		let [wrong_bot] = issued(&other);
 		let foreign = [
 			format!("membership-{}:2", "e".repeat(32)),
-			format!("{:032x}", 3),
+			id(3),
 			wrong_bot,
 			changed_nonce,
 		];

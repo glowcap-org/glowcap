@@ -201,6 +201,7 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
+- **Breaking:** a Rooms bot no longer settles actions and direct openings it recorded before 0.1.9, or continues a room thread it opened without a publication key. Run the bot on 0.1.9 until `bot status` shows no unsettled work before you upgrade. It starts a new thread in those rooms the next time it posts, and you can delete `legacy-action-ids.json` from its directory.
 - **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those. `driver.core.Served.drainEvents` is removed as well. Call `driveFed`, which serves the same events.
 - **Breaking (Rust):** replace `driver.add_provider(endpoint.transport_provider()?)?` and `endpoint.relinquish_to_provider().await?` with `endpoint.install(&driver).await?`. Installation consumes the iroh endpoint so only one driver can read its events.
 - **Breaking:** the Rust binding no longer exports `webrtc::Netlayer`. A program that built one by hand and dropped it before its driver loop left the library calling into freed memory. Use `webrtc::provider` or `webrtc::listen`, which keep the netlayer for as long as the loop needs it.
