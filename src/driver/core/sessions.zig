@@ -521,7 +521,7 @@ fn mintShell(self: *Host, peer: *engine.Peer, peer_handle: engine.PeerHandle, sp
         .transport = identity[0..transport.len],
         .identity_len = identity_len,
         .flow = .{ .dialed = spec == .dialed },
-        .wire_framing = profile.wire_framing,
+        .wire = .{ .framing = profile.wire_framing },
     };
     // A refused mint frees the shell, so its seed is wiped first, as
     // `freeSessionShell` wipes a retired one.

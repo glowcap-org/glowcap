@@ -4,6 +4,7 @@ const std = @import("std");
 const syrup = @import("syrup");
 const syntax = syrup.RecordSyntax;
 
+pub const checksum = @import("checksum.zig").checksum;
 pub const StoreId = enum(u128) { _ };
 pub const ObjectId = struct {
     store: StoreId,
@@ -135,7 +136,7 @@ pub const Record = struct {
         const result = try allocator.alloc(u8, length + 4);
         errdefer allocator.free(result);
         try syrup.render.renderRecordInto(result[0..length], write, .{self});
-        std.mem.writeInt(u32, result[length..][0..4], std.hash.Crc32.hash(result[0..length]), .big);
+        std.mem.writeInt(u32, result[length..][0..4], checksum(result[0..length]), .big);
         return result;
     }
 
@@ -186,7 +187,7 @@ pub const View = struct {
         if (bytes.len > limits.max_record_bytes) return error.RecordTooLarge;
         if (bytes.len < 4) return error.Corrupt;
         const body = bytes[0 .. bytes.len - 4];
-        if (std.hash.Crc32.hash(body) != std.mem.readInt(u32, bytes[bytes.len - 4 ..][0..4], .big)) return error.Corrupt;
+        if (checksum(body) != std.mem.readInt(u32, bytes[bytes.len - 4 ..][0..4], .big)) return error.Corrupt;
         return parse(body, limits, schemas) catch |err| switch (err) {
             error.UnsupportedSchema => error.UnsupportedSchema,
             error.RecordTooLarge => error.RecordTooLarge,

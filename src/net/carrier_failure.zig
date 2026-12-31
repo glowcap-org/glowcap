@@ -37,6 +37,9 @@ pub const Failure = struct {
 pub const Report = struct {
     chain: foundation.FailureChain,
     phase: ?Phase = null,
+    /// The resident observed a failed write. Its readiness event can
+    /// still be queued, and the carrier need not name a phase.
+    lost_send: bool = false,
     detail: Detail = .{},
 
     pub fn init(cause: anyerror) Report {

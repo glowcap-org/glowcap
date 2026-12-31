@@ -234,41 +234,32 @@ pub const Allocator = struct {
     }
 
     fn resize(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) bool {
-        const self: *Allocator = @ptrCast(@alignCast(context));
-        const old = self.cost(memory.len, alignment);
-        const new = self.cost(new_len, alignment);
-        if (new <= old) {
-            if (!self.child.rawResize(memory, alignment, new_len, return_address)) return false;
-            self.limiter.release(old - new);
-            return true;
-        }
-        const growth = new - old;
-        if (!self.take(growth)) return false;
-        if (self.child.rawResize(memory, alignment, new_len, return_address)) {
-            self.met(new);
-            return true;
-        }
-        self.limiter.release(growth);
-        return false;
+        return change(.in_place, context, memory, alignment, new_len, return_address) != null;
     }
 
     fn remap(context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) ?[*]u8 {
+        return change(.may_move, context, memory, alignment, new_len, return_address);
+    }
+
+    // Reserve growth before asking the child. A refusal leaves the old
+    // block and its charge intact, including for a refused shrink.
+    fn change(comptime mode: enum { in_place, may_move }, context: *anyopaque, memory: []u8, alignment: Alignment, new_len: usize, return_address: usize) ?[*]u8 {
         const self: *Allocator = @ptrCast(@alignCast(context));
         const old = self.cost(memory.len, alignment);
         const new = self.cost(new_len, alignment);
-        if (new <= old) {
-            const moved = self.child.rawRemap(memory, alignment, new_len, return_address) orelse return null;
-            self.limiter.release(old - new);
-            return moved;
-        }
-        const growth = new - old;
-        if (!self.take(growth)) return null;
-        const moved = self.child.rawRemap(memory, alignment, new_len, return_address) orelse {
-            self.limiter.release(growth);
-            return null;
+        if (new > old and !self.take(new - old)) return null;
+        const result: ?[*]u8 = switch (mode) {
+            .in_place => if (self.child.rawResize(memory, alignment, new_len, return_address)) memory.ptr else null,
+            .may_move => self.child.rawRemap(memory, alignment, new_len, return_address),
         };
-        self.met(new);
-        return moved;
+        if (result == null) {
+            if (new > old) self.limiter.release(new - old);
+        } else if (new > old) {
+            self.met(new);
+        } else {
+            self.limiter.release(old - new);
+        }
+        return result;
     }
 
     fn free(context: *anyopaque, memory: []u8, alignment: Alignment, return_address: usize) void {

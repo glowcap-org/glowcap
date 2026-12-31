@@ -428,11 +428,7 @@ pub const Store = struct {
                 }
                 self.discard();
             },
-            .committed => |committed| {
-                try self.install(committed.metadata);
-                self.size = committed.size orelse self.size;
-                self.near_full = if (committed.size) |size| size.nearFull() else false;
-            },
+            .committed => |committed| try self.install(committed),
         }
     }
 
@@ -446,7 +442,7 @@ pub const Store = struct {
     pub fn resolve(self: *Store, ticket: transaction.Ticket, resolution: transaction.Resolution) !void {
         try self.match(ticket, .uncertain);
         switch (resolution) {
-            .committed => |meta| try self.install(meta),
+            .committed => |committed| try self.install(committed),
             .unchanged => self.discard(),
         }
     }
@@ -483,13 +479,15 @@ pub const Store = struct {
         };
     }
 
-    fn install(self: *Store, meta: transaction.Metadata) !void {
+    fn install(self: *Store, committed: transaction.Committed) !void {
+        const meta = committed.metadata;
         self.phase = .uncertain;
         self.state_generation +%= 1;
-        const resolution = try self.batch().resolve(meta);
-        if (resolution != .committed) return error.RecoveryRequired;
+        if (!try self.ticket.?.confirmed(&meta)) return error.RecoveryRequired;
         self.cache.install(self.metadata, meta, self.batch(), self.collection_work != null);
         self.metadata = meta;
+        self.size = committed.size;
+        self.near_full = if (committed.size) |size| size.nearFull() else false;
         self.restart_collection = false;
         if (self.collection_work) |work| self.collector.?.acknowledge(work.roots.len) else self.could_orphan +%= 1;
         if (self.retain_committed) for (self.changes[0..self.count]) |*change| {

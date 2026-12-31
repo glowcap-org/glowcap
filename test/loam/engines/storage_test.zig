@@ -71,6 +71,41 @@ test "loam engine bootstrap survives opening before any resource commit" {
     try std.testing.expectEqual(@as(u64, 0), db.metadata.objects);
 }
 
+test "loam engine admits one writer beside readers in either order and preserves the recovery fence" {
+    var tmp = try fixture.Temp.init();
+    defer tmp.deinit();
+    var db = try fixture.open(tmp.path, .create, f.id);
+    defer db.close() catch unreachable;
+    for ([_]bool{ false, true }) |read_first| {
+        for ([_]bool{ false, true }) |end_read_first| {
+            var reader = if (read_first) try db.beginRead() else null;
+            defer if (reader) |*r| r.end();
+            var writer = try db.beginWrite();
+            defer writer.abort();
+            if (!read_first) reader = try db.beginRead();
+            try std.testing.expectError(error.Busy, db.beginWrite());
+            try std.testing.expectError(error.Busy, db.admission.beginMaintenance());
+            if (end_read_first) {
+                reader.?.end();
+                reader = null;
+                try std.testing.expectError(error.Busy, db.beginWrite());
+            }
+            db.admission.fence();
+            writer.abort();
+            try std.testing.expectError(error.ReopenRequired, db.beginWrite());
+            try std.testing.expectError(error.ReopenRequired, db.beginRead());
+            if (reader) |*r| {
+                try std.testing.expectError(error.Busy, db.admission.beginRecovery());
+                r.end();
+                reader = null;
+            }
+            try std.testing.expect(try db.admission.beginRecovery());
+            db.admission.recovered();
+            db.admission.endMaintenance();
+        }
+    }
+}
+
 test "loam engine passes the storage engine suite" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
@@ -277,7 +312,7 @@ test "loam engine commit handles preserve their terminal outcome" {
         if (aborted) {
             try std.testing.expect(recovered == .unchanged);
         } else {
-            try std.testing.expectEqualDeep(outcome.committed.metadata, recovered.committed);
+            try std.testing.expectEqualDeep(outcome.committed.metadata, recovered.committed.metadata);
         }
     }
 }
@@ -297,8 +332,21 @@ test "loam engine holds a store to its disk only while the disk has less room th
     defer db.close() catch unreachable;
     // The disk under the test directory has room for the fixture's size.
     try std.testing.expect(!db.disk.bound);
-    const given = db.sizeAccount().limits;
-    const room = db.lock.room();
+    const given = db.size.limits;
+    try std.testing.expectEqual(null, try db.lock.fileBytes("absent"));
+    try std.testing.expectError(error.StorageFailure, db.lock.fileBytes("."));
+    const room = try db.lock.room();
+    {
+        // A failed measurement leaves the writer available for retry.
+        const directory = db.lock.directory;
+        db.lock.directory = -1;
+        defer db.lock.directory = directory;
+        try std.testing.expectError(error.StorageFailure, db.lock.room());
+        try std.testing.expectError(error.StorageFailure, db.lock.fileBytes("absent"));
+        try std.testing.expectError(error.StorageFailure, db.beginWrite());
+    }
+    var probe = try db.beginWrite();
+    probe.abort();
     if (room < 1 << 43) {
         // A size the disk cannot hold: the next write takes the disk's.
         const page = 64 * 1024;
@@ -306,12 +354,12 @@ test "loam engine holds a store to its disk only while the disk has less room th
         var write = try db.beginWrite();
         write.abort();
         try std.testing.expect(db.disk.bound);
-        try std.testing.expect(db.sizeAccount().limits.limit <= room + (try db.leastCapacity()));
+        try std.testing.expect(db.size.limits.limit <= room + (try db.leastCapacity()));
         try db.resize(try db.leastCapacity());
         write = try db.beginWrite();
         write.abort();
         try std.testing.expect(!db.disk.bound);
-        try std.testing.expect(db.sizeAccount().limits.limit <= given.limit);
+        try std.testing.expect(db.size.limits.limit <= given.limit);
     }
     const Bound = @TypeOf(db.disk);
     var bound: Bound = .{};

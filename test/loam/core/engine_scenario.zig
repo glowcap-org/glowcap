@@ -24,15 +24,16 @@ pub fn exercise(comptime f: type, engine: anytype, metadata: f.core.Metadata, op
     try @import("names_scenario.zig").exercise(f, engine, try current(f, engine));
     try readsItsOwnWrites(engine);
     try consumesBorrowedInputs(engine);
-    try abortLeavesNothing(engine);
+    // Keep the engine's account for the single-threaded size scenarios.
+    const account = try abortLeavesNothing(f, engine, metadata);
     try commitIsFinal(f, engine);
     try finishedTransactionsAreClosed(f, engine);
     try iteratesInKeyOrderWithinPrefix(f, engine);
     try refusesStaleTicket(f, engine);
     try recoversAfterUnknownCommit(f, engine);
     if (options.capacity_bytes) |bytes| try refusesPastCapacity(f, engine, bytes);
-    try filledStoreStillFrees(f, engine);
-    try storeWithRoomCollectsManyRecords(f, engine);
+    try filledStoreStillFrees(f, engine, account);
+    try storeWithRoomCollectsManyRecords(f, engine, account);
     try admitsItsReaderCapacity(engine);
     try closeRefusesWhileBusy(engine);
 }
@@ -42,9 +43,8 @@ pub fn exercise(comptime f: type, engine: anytype, metadata: f.core.Metadata, op
 /// delete and a collection, and then takes adds again. The limits are set
 /// around what the engine holds, so the case is the same size on every
 /// engine and judged by each one's own measure.
-fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
+fn filledStoreStillFrees(comptime f: type, engine: anytype, account: *f.core.size.Account) !void {
     const core = f.core;
-    const account = engine.sizeAccount();
     const configured = account.limits;
     var store = try core.Store.init(std.testing.allocator, try current(f, engine), &f.schemas, f.limits);
     // best-effort: a failed case leaves the store busy, and the assertion is the report.
@@ -127,9 +127,8 @@ fn filledStoreStillFrees(comptime f: type, engine: anytype) !void {
 /// A collection writes a mark for each record it keeps. A store with room
 /// under its removal limit collects in that room, so the marks of many small
 /// records do not have to fit the collection's own room.
-fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype) !void {
+fn storeWithRoomCollectsManyRecords(comptime f: type, engine: anytype, account: *f.core.size.Account) !void {
     const core = f.core;
-    const account = engine.sizeAccount();
     const configured = account.limits;
     var store = try core.Store.init(std.testing.allocator, try current(f, engine), &f.schemas, f.limits);
     // best-effort: a failed case leaves the store busy, and the assertion is the report.
@@ -230,16 +229,21 @@ fn consumesBorrowedInputs(engine: anytype) !void {
     try std.testing.expect((try write.get("prefix")) == null);
 }
 
-fn abortLeavesNothing(engine: anytype) !void {
+fn abortLeavesNothing(comptime f: type, engine: anytype, metadata: f.core.Metadata) !*f.core.size.Account {
     var write = try engine.beginWrite();
     defer write.abort();
     try write.put("a1", "gone");
+    const account = write.sizeAccount();
+    const before = account.*;
+    _ = try account.prepare(.{ .store = metadata.store, .incarnation = metadata.incarnation, .revision = metadata.revision, .sequence = 1 }, .adds, try write.usedBytes(), false);
     write.abort();
+    try std.testing.expectEqualDeep(before, account.*);
     write.abort();
     try expectError(error.Closed, write.commit());
     var read = try engine.beginRead();
     defer read.end();
     try std.testing.expect((try read.get("a1")) == null);
+    return account;
 }
 
 fn commitIsFinal(comptime f: type, engine: anytype) !void {
@@ -351,7 +355,14 @@ fn recoversAfterUnknownCommit(comptime f: type, engine: anytype) !void {
     _ = try (try store.beginWrite(ticket)).apply(&write);
     try expectEqual(core.backend.Commit.committed, try write.commit());
     try store.completeWrite(ticket, .unknown);
-    try store.resolve(ticket, try core.backend.recover(engine, try store.recoveryBatch()));
+    try store.resolve(ticket, try engine.recover(try store.recoveryBatch()));
+    const committed = store.size orelse return error.MissingRecoveredSize;
+    {
+        var snapshot = try engine.beginWrite();
+        defer snapshot.abort();
+        try expectEqual(try snapshot.usedBytes(), committed.used);
+    }
+    try expectEqual(committed.nearFull(), store.near_full);
     try expectEqual(meta.objects + 1, store.metadata.objects);
 
     try store.begin();
@@ -362,8 +373,9 @@ fn recoversAfterUnknownCommit(comptime f: type, engine: anytype) !void {
     _ = try (try store.beginWrite(ticket)).apply(&abandoned);
     abandoned.abort();
     try store.completeWrite(ticket, .unknown);
-    try store.resolve(ticket, try core.backend.recover(engine, try store.recoveryBatch()));
+    try store.resolve(ticket, try engine.recover(try store.recoveryBatch()));
     try expectEqual(meta.objects + 1, store.metadata.objects);
+    try std.testing.expectEqualDeep(committed, store.size.?);
 }
 
 fn refusesPastCapacity(comptime f: type, engine: anytype, capacity_bytes: usize) !void {

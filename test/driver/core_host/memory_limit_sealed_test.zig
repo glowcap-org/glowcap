@@ -142,3 +142,38 @@ test "a sealed session at its hard limit holds a call and keeps the record behin
     }
     try expectEqual(0, limit.allocated());
 }
+
+test "under memory pressure a sealed resume needs no parking allocation for bytes already staged" {
+    const allocator = std.testing.allocator;
+    const seed_a: [32]u8 = @splat(0xb9);
+    const seed_b: [32]u8 = @splat(0xba);
+    var limit = try pressure.Allocator.init(allocator, roomy);
+    {
+        var a = sealed_pair.sealedHost(allocator, seed_a, 0xbb, Host.Options.init(.unchecked, frame_cap));
+        defer a.deinit();
+        var b = try Host.initLimited(&limit, seed_b, @splat(0xbc), Host.Options.init(.unchecked, frame_cap));
+        defer b.deinit();
+        const pair = try sealed_pair.openSealedPair(allocator, &a, seed_a, &b, seed_b, null, null);
+        _ = try a.fetch(pair.a, "nothing");
+        var record = (try pair.a.takeOutbound()) orelse return error.MissingRecord;
+        defer record.deinit();
+        const bytes = record.bytes();
+        const channel = pair.b.sealed.?;
+
+        try b.feedBytes(pair.b, bytes[0..1]);
+        try std.testing.expectEqualSlices(u8, bytes[0..1], channel.staged.bytes());
+        const held = limit.allocated();
+        // Fill even the reserve above the hard limit. A resume can still
+        // determine that it needs more bytes from the caller.
+        try limit.setLimits(.{ .soft = held - 1, .hard = held, .limit = held });
+        try pair.b.resumeFeed();
+        try expectEqual(held, limit.allocated());
+        try std.testing.expectEqualSlices(u8, bytes[0..1], channel.staged.bytes());
+
+        try b.setMemoryLimits(roomy);
+        try b.feedBytes(pair.b, bytes[1..]);
+        try std.testing.expect(!channel.hasStagedInbound());
+        try std.testing.expect(pair.b.served.queuedOutboundBytes() != 0);
+    }
+    try expectEqual(0, limit.allocated());
+}

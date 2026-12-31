@@ -4,9 +4,6 @@
 //! returned when the block is freed. It grows and shrinks through the child,
 //! so a table that doubles leaves no hole behind it.
 
-const std = @import("std");
-
-const Alignment = std.mem.Alignment;
 const Heap = @import("heap.zig").Heap;
 const layout = @import("heap_layout.zig");
 
@@ -44,15 +41,16 @@ pub fn alloc(heap: *Heap, size: usize, aligned_to: usize) ?[*]u8 {
     const alignment = @max(unit, aligned_to);
     const offset = largeOffset(alignment);
     const len = largeLen(offset, size) orelse return null;
-    const asked: Alignment = .fromByteUnits(layout.child.alignmentFor(alignment) orelse return null);
-    if (!heap.makeRoom(len)) return null;
+    const asked = layout.poolAlignment(heap.child, alignment) orelse return null;
+    const charge = layout.child.charge(len);
+    if (!heap.makeRoom(charge)) return null;
     const memory = heap.child.rawAlloc(len, asked, @returnAddress()) orelse again: {
         // The child may have only what the heap's empty pools hold.
         if (heap.empty_bytes == 0) return null;
         heap.trim();
         break :again heap.child.rawAlloc(len, asked, @returnAddress()) orelse return null;
     };
-    heap.held += len;
+    heap.held += charge;
     heap.rose();
     const pool: *Pool = @ptrCast(@alignCast(memory));
     pool.* = .{ .next = null, .prev = null, .len = len, .tag = 0, .alignment = alignment };
@@ -78,10 +76,11 @@ pub fn resize(heap: *Heap, block: *Block, held: usize, size: usize, may_move: bo
     if (len == pool.len) return block.bytes();
     if (len > pool.len and !heap.makeRoom(len - pool.len)) return null;
     const old = pool.memory();
-    const alignment: Alignment = .fromByteUnits(layout.child.alignmentFor(pool.alignment).?);
+    const alignment = layout.poolAlignment(heap.child, pool.alignment).?;
     const moved: *Pool = if (may_move)
         @ptrCast(@alignCast(heap.child.rawRemap(old, alignment, len, @returnAddress()) orelse return null))
     else if (heap.child.rawResize(old, alignment, len, @returnAddress())) pool else return null;
+    // The same child header is present on both sides of the resize.
     heap.held = heap.held - old.len + len;
     moved.len = len;
     moved.tag = heap.tagOf(moved);

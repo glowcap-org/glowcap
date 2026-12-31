@@ -103,8 +103,8 @@ const Behind = struct {
     /// Kept by an earlier frame of the same call. It is no use of the
     /// Host's yet, so no frame is held as new work for it.
     kept: usize = 0,
-    /// Kept for this frame once it is sorted, so it must fit with it.
-    keeps: usize = 0,
+    /// Check placement only after keepRoom reserves a separate suffix.
+    reserves: bool = false,
 };
 
 /// Sort one frame under the limit and allocate nothing (`recvUnderLimit`
@@ -121,14 +121,11 @@ fn sortUnderLimit(session: *const HostSession, frame: foundation.FrameView, star
         .answer => true,
         .request => started,
     };
-    const needs = frame.bytes.len +| behind.keeps;
-    if (begun) {
-        const gives = frees orelse return .serve;
-        if (!host_memory.servingFits(memory, cap, needs, gives)) return error.OutOfMemory;
-    } else if (!host_memory.underFloor(session) or !host_memory.servingFits(memory, cap, needs, frees orelse 0)) {
-        return .held;
-    }
-    return .serve;
+    if (!begun and !host_memory.underFloor(session)) return .held;
+    if (behind.reserves or (begun and frees == null)) return .serve;
+    if (host_memory.servingFits(memory, cap, frame.bytes.len, frees orelse 0)) return .serve;
+    if (begun) return error.OutOfMemory;
+    return .held;
 }
 
 /// Apply a frame the limit sorted as one to read.
@@ -139,7 +136,7 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
     // A frame was read, so no input of this session waits for memory. A
     // frame refused behind it is marked by its own refusal.
     session.room.wait = session.room.wait.after(.frame_read);
-    session.room.awaits_room = false;
+    session.room.input = false;
 }
 
 /// Whether the next frame of the stream was held as new work and the limit
@@ -149,7 +146,7 @@ fn applySorted(session: *HostSession, frame: foundation.FrameView, sorted: Sorte
 /// soon as it fits under the hard limit.
 /// A closed session's frames are refused by the ordinary path.
 pub fn frontStaysHeld(session: *const HostSession) bool {
-    if (!session.room.front_held or session.served.port.peer.sessionIsClosed() or host_memory.underFloor(session)) return false;
+    if (!session.wire.front_held or session.served.port.peer.sessionIsClosed() or host_memory.underFloor(session)) return false;
     const memory = host_memory.refusing(session.host) orelse return false;
     const limits = memory.limitsNow() orelse return false;
     return !roomForNew(session, memory, limits, 0);
@@ -167,7 +164,7 @@ fn roomForNew(session: *const HostSession, memory: *const foundation.pressure.Al
 /// kept none of its bytes. A refusal that kept nothing recorded nothing, so
 /// the caller may feed anything next.
 pub fn forgetBorrowedFront(session: *HostSession) void {
-    if (!session.feed_tail.isActive()) session.room.front_held = false;
+    if (!session.feed_tail.isActive()) session.wire.front_held = false;
 }
 
 /// Whether `bytes` are the front of one frame that is not whole yet.
@@ -246,12 +243,10 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
     switch (completed) {
         .waiting => {
             // No whole frame is kept, so none is held.
-            session.room.front_held = false;
-            if (room) session.room.front_started = true;
+            session.wire.front_held = false;
+            if (room) session.wire.front_started = true;
         },
         .frame => |frame| {
-            const held = tail.bytes();
-            const offset = @intFromPtr(frame.body.ptr) -% @intFromPtr(held.ptr);
             const behind = bytes.len - frame.used;
             const keeps = needsRoomBehind(session, behind);
             // The frame's own allocation is the one refusal here that leaves
@@ -261,23 +256,29 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // room is kept for the bytes behind the frame. A Host that
             // refuses new work keeps none of the tail's capacity otherwise.
             const frees = if (keeps) 0 else tail.buf.len -| tailRetain(session);
-            const sorted = sortBody(session, frame.body, session.room.front_started or room, frees, .{ .keeps = if (keeps) behind else 0 }) catch |err| {
+            const sorted = sortBody(session, frame.body, session.wire.front_started or room, frees, .{ .reserves = keeps }) catch |err| {
                 tail.truncate(mark);
                 return err;
             };
+            // A larger suffix gets its own buffer. Moving the live prefix
+            // would invalidate frame.body and a failed admission could
+            // leave a few prefix bytes pinning the entire reservation.
+            var spare: foundation.Spill = .{};
             {
-                // A refusal here gives back the room it kept.
                 errdefer {
                     tail.truncate(mark);
-                    if (keeps) tail.releaseUnused(gpa);
+                    spare.deinit(gpa);
                 }
-                if (keeps) try keepRoom(gpa, session, sorted.verdict, behind);
-                // Growing the tail moves a body that lies in it.
-                const body = if (offset < held.len) tail.bytes()[offset..][0..frame.body.len] else frame.body;
-                try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
+                if (keeps) try keepRoom(gpa, session, sorted.verdict, frame.body.len, behind, &spare);
+                try applySorted(session, .{ .bytes = frame.body, .shape = sorted.shape }, sorted.verdict);
             }
-            tail.consume(gpa, tail.len, if (keeps) behind else tailRetain(session));
-            session.room.front_started = false;
+            if (spare.buf.len != 0) {
+                tail.deinit(gpa);
+                tail.* = spare;
+            } else {
+                tail.consume(gpa, tail.len, if (keeps) tail.buf.len else tailRetain(session));
+            }
+            session.wire.front_started = false;
             try driveCommitted(session);
             return feedBorrowed(gpa, session, bytes[frame.used..], was_open, true, if (keeps) 0 else tail.buf.len);
         },
@@ -291,7 +292,7 @@ pub fn feedStreamChunk(gpa: std.mem.Allocator, session: *HostSession, bytes: []c
             // was before these bytes were kept behind it.
             const parsed = try parseOuterStreamPrefix(session, tail.bytes(), was_open, false, room, null);
             tail.consume(gpa, parsed.consumed, steady_feed_tail_bytes);
-            session.room.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
+            session.wire.front_started = room and (parsed.cut or isCutFrame(session, tail.bytes()));
             if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
         },
     }
@@ -320,7 +321,7 @@ fn feedBorrowed(gpa: std.mem.Allocator, session: *HostSession, bytes: []const u8
         if (!committed and parsed.consumed == 0) return err;
         return error.StreamTailOutOfMemory;
     };
-    session.room.front_started = cut and room;
+    session.wire.front_started = cut and room;
     // Room kept for a longer suffix than the one that stayed goes back.
     if (kept_room) tail.releaseUnused(gpa);
     if (parsed.needs_resume) host_pump.scheduleFeedResume(session.host, session);
@@ -353,10 +354,15 @@ fn needsRoomBehind(session: *const HostSession, behind: usize) bool {
 /// sorted and before it is applied, a refusal takes nothing and the caller
 /// feeds the same bytes again. Behind a frame that gives memory back the
 /// room comes from above the hard limit, so a release is read at any level.
-fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, behind: usize) std.mem.Allocator.Error!void {
+fn keepRoom(gpa: std.mem.Allocator, session: *HostSession, sorted: Sorted, body_len: usize, behind: usize, reserve: *foundation.Spill) std.mem.Allocator.Error!void {
     const freeing: foundation.pressure.Allocator.Freeing = if (sorted == .gives_room_back) host_memory.freeingWhileRefusing(session.host) else .none;
     defer freeing.end();
-    try session.feed_tail.ensureUnusedCapacityPrecise(gpa, behind);
+    if (behind > session.feed_tail.buf.len) try reserve.ensureUnusedCapacityPrecise(gpa, behind);
+    // The suffix has its own pool rounding and may have taken the only
+    // place that fit the copy. Check both remaining blocks before dispatch.
+    if (sorted == .gives_room_back) return;
+    const cap = session.served.port.peer.limits().max_frame_bytes;
+    if (!host_memory.servingFits(session.host.memory.?, cap, body_len, 0)) return error.OutOfMemory;
 }
 
 /// Delimit and dispatch complete outer Syrup byte strings from `bytes`. Each
@@ -406,9 +412,9 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
     // Lent bytes give nothing back.
     const sorted = try sortBody(session, body, started, 0, .{
         .kept = session.feed_tail.buf.len -| lent.idle_capacity,
-        .keeps = if (keeps) behind else 0,
+        .reserves = keeps,
     });
-    if (keeps) try keepRoom(lent.gpa, session, sorted.verdict, behind);
+    if (keeps) try keepRoom(lent.gpa, session, sorted.verdict, body.len, behind, &session.feed_tail);
     try applySorted(session, .{ .bytes = body, .shape = sorted.shape }, sorted.verdict);
     return driveCommitted(session);
 }
@@ -420,10 +426,10 @@ fn dispatchBody(session: *HostSession, body: []const u8, started: bool, lender: 
 fn sortBody(session: *HostSession, body: []const u8, started: bool, frees: ?usize, behind: Behind) !struct { shape: foundation.FrameShape, verdict: Sorted } {
     const peer = session.served.port.peer;
     const shape = engine.frameShape(peer.inboundCodec()) orelse return refuse(peer, error.MalformedFrame);
-    session.room.front_held = false;
+    session.wire.front_held = false;
     const verdict = try sortUnderLimit(session, .{ .bytes = body, .shape = shape }, started, frees, behind);
     if (verdict == .held) {
-        session.room.front_held = true;
+        session.wire.front_held = true;
         return error.OutOfMemory;
     }
     return .{ .shape = shape, .verdict = verdict };

@@ -186,6 +186,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_new(&metadata, metadata.len, &schemas, schemas.len, &limits, &store));
     defer std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_release(store)) catch unreachable;
     const owner = try c.embedding.store(store);
+    try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_report_size(store, 100, 1 << 20));
     try owner.value.begin();
     const object = try owner.value.allocateId();
     try owner.value.putCopying(.{ .id = object, .revision = 0, .schema = 7, .payload = "retained", .edges = &.{} }, null);
@@ -201,6 +202,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try kv.commit();
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED, c.glowcap_loam_store_finish(store, 0, 2));
     try std.testing.expectEqual(.uncertain, owner.value.phase);
+    try std.testing.expectEqual(100, owner.size.standing().?.used);
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 1, Kv.callback, &kv));
     // An aborted recovery must release its tentative plan, keep the original
     // barrier, and permit a subsequent exact read of the committed receipt.
@@ -208,6 +210,9 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_plan(store, 1, Kv.callback, &kv));
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 1, 0));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
+    const committed = owner.size.standing().?.used;
+    try std.testing.expect(committed > 100);
+    try std.testing.expectEqual(committed, owner.value.size.?.used);
     try std.testing.expect(c.glowcap_loam_store_finish(store, 1, 0) != shared.GLOWCAP_OK);
     try owner.value.begin();
     const refused = try owner.value.allocateId();
@@ -217,6 +222,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 1));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
     try std.testing.expectEqual(.idle, owner.value.phase);
+    try std.testing.expectEqual(committed, owner.size.standing().?.used);
     // A write the database aborted for lack of room retires the same way,
     // and recovery, which writes nothing, cannot report it.
     try owner.value.begin();
@@ -229,6 +235,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 0, 3));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
     try std.testing.expectEqual(.idle, owner.value.phase);
+    try std.testing.expectEqual(committed, owner.size.standing().?.used);
 
     // A recovery that found nothing committed is not a write's result:
     // finishing it as a write is refused and leaves it for its own finish.
@@ -243,6 +250,7 @@ test "portable Loam startup suspends without installation and recovers exact ter
     try std.testing.expectEqual(c.GLOWCAP_LOAM_ERR_UNCHANGED, c.glowcap_loam_store_finish(store, 1, 0));
     try std.testing.expectEqual(@as(u64, 1), owner.value.metadata.revision);
     try std.testing.expectEqual(.idle, owner.value.phase);
+    try std.testing.expectEqual(committed, owner.size.standing().?.used);
 }
 
 test "portable Loam holds storage the embedding supplies to the size it reports" {
@@ -348,6 +356,8 @@ test "portable Loam startup preserves emissions across reads and refuses callbac
     try std.testing.expect(kv.reentries != 0);
     try std.testing.expect(kv.independent_thread_checked);
     try std.testing.expectEqual(@as(usize, 4), kv.writes.items.len);
+    // Even a first report cannot replace the basis of a planned write.
+    try std.testing.expectEqual(shared.GLOWCAP_ERR_WOULD_BLOCK, c.glowcap_loam_store_report_size(store, 0, 1 << 20));
     try std.testing.expectEqual(@as(u64, 0), owner.value.metadata.revision);
     try kv.commit();
     try std.testing.expectEqual(shared.GLOWCAP_OK, c.glowcap_loam_store_finish(store, 0, 0));

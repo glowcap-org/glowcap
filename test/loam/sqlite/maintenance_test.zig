@@ -48,7 +48,7 @@ test "loam SQLite engine refuses a write past its capacity and accepts it after 
     try db.resize(try db.leastCapacity());
     try db.resize(3 * mebibyte);
     try std.testing.expectEqual(3 * mebibyte, (try db.inspect()).capacity_bytes);
-    try std.testing.expect(db.sizeAccount().standing().limits.limit <= 3 * mebibyte);
+    try std.testing.expect(db.size.standing().limits.limit <= 3 * mebibyte);
 }
 
 test "loam SQLite engine compacts in place, shrinking the file and keeping every row" {

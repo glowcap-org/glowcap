@@ -195,7 +195,7 @@ fn finishAtEndOfStream(self: *HostRuntime, wire: *Wire) FeedOutcome {
     const revisited = wire.attended or wire.link.resident_closed;
     // A frame the Host had no memory to give its wire form is still owed,
     // and waits for room within the time the close has.
-    if (revisited and wire.link.pending == null and (open and session.owesDrive() or session.room.awaits_room)) {
+    if (revisited and wire.link.pending == null and (open and session.owesDrive() or session.room.held())) {
         carrier.armEndOfStreamDeadline(self, wire);
         wire.link.read_deferred = true;
         Internal.listHeldInput(self, wire);

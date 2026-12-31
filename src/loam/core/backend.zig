@@ -9,8 +9,12 @@
 //! `recover`. All four derive from any engine once, so an engine implements no
 //! record logic of its own. A write transaction also reports `usedBytes`, the
 //! bytes the store would hold if it committed now, and the engine keeps the
-//! `size.Account` that `sizeAccount` returns. Opening an engine takes arguments the engine owns
-//! and is outside the contract. Returned rows borrow the transaction until its
+//! `size.Account` its write transaction returns from `sizeAccount`. A commit
+//! settles the prepared charge before releasing the writer. On refusal or
+//! abort it settles false. On an unknown outcome it leaves the charge with
+//! the fenced engine until recovery verifies the ticket and the receipt.
+//!
+//! Opening an engine is outside this contract. Rows borrow the transaction until its
 //! next operation or end. The next operation may consume those slices as inputs
 //! before retiring them.
 const std = @import("std");
@@ -26,6 +30,23 @@ const size = @import("size.zig");
 /// A refused put or remove applied nothing and ends the transaction the
 /// same way, so a later commit can never apply part of a batch.
 pub const Commit = enum { committed, unknown };
+
+/// Durable engines keep an uncertain writer's charge until recovery.
+pub const WriteState = union(enum) {
+    active,
+    finished: Commit,
+    aborted,
+
+    pub fn finish(self: *WriteState, account: *size.Account, next: WriteState) void {
+        std.debug.assert(self.* == .active);
+        switch (next) {
+            .active => unreachable,
+            .aborted => account.settle(false),
+            .finished => |outcome| if (outcome == .committed) account.settle(true),
+        }
+        self.* = next;
+    }
+};
 
 /// Every error a backend can put into a result: what the engines map their
 /// own codes to, and what the derived operations and the core's batch and
@@ -93,7 +114,7 @@ pub fn failure(err: anytype) Failure {
 pub const min_capacity_bytes: usize = 1024 * 1024;
 
 const read_operations = [_][]const u8{ "get", "next", "end" };
-const write_operations = [_][]const u8{ "get", "next", "put", "remove", "usedBytes", "commit", "abort" };
+const write_operations = [_][]const u8{ "get", "next", "put", "remove", "usedBytes", "sizeAccount", "commit", "abort" };
 const backend_operations = [_][]const u8{ "read", "commit", "lookup", "recover" };
 
 /// The first operation `Engine` lacks, phrased for a compile error, or null.
@@ -101,7 +122,6 @@ pub fn missingOperation(comptime Engine: type) ?[]const u8 {
     if (!@hasDecl(Engine, "beginRead")) return "engine lacks beginRead";
     if (!@hasDecl(Engine, "beginWrite")) return "engine lacks beginWrite";
     if (!@hasDecl(Engine, "readerCapacity")) return "engine lacks readerCapacity";
-    if (!@hasDecl(Engine, "sizeAccount")) return "engine lacks sizeAccount";
     if (!@hasDecl(Engine, "ReadTransaction")) return "engine lacks ReadTransaction";
     if (!@hasDecl(Engine, "WriteTransaction")) return "engine lacks WriteTransaction";
     inline for (read_operations) |name| {
@@ -171,33 +191,22 @@ pub fn read(engine: anytype, request: residency.Read) residency.ReadResult {
 /// commit.
 pub fn commit(engine: anytype, batch: transaction.Batch) transaction.Outcome {
     var txn = engine.beginWrite() catch |err| return .{ .unchanged = failure(err) };
-    return commitWithin(engine.sizeAccount(), &txn, batch) catch |err| .{ .unchanged = failure(err) };
+    return commitWithin(&txn, batch) catch |err| .{ .unchanged = failure(err) };
 }
 
-/// Every refusal has ended `txn`. The account is written only while the
-/// transaction is open, because the engine admits another thread's work as
-/// soon as it ends. So a commit the engine refuses, like an uncertain one,
-/// leaves the count the batch would bring, and the next transaction's
-/// measure corrects it.
-fn commitWithin(account: *size.Account, txn: anytype, batch: transaction.Batch) !transaction.Outcome {
+/// The engine settles a prepared charge under the writer lock, before
+/// releasing the transaction. On an unknown outcome recovery owns it.
+fn commitWithin(txn: anytype, batch: transaction.Batch) !transaction.Outcome {
     errdefer txn.abort();
+    const account: *size.Account = txn.sizeAccount();
     const held = try txn.usedBytes();
     account.observe(held);
     const applied = try batch.applySized(txn);
-    const standing = try admitApplied(account, applied.kind, applied.next, try txn.usedBytes());
+    const standing = try account.prepare(batch.ticket, applied.kind, try txn.usedBytes(), applied.next.collection.phase == .idle);
     return switch (try txn.commit()) {
         .committed => .{ .committed = .{ .metadata = applied.next, .size = standing } },
         .unknown => .unknown,
     };
-}
-
-/// Count an applied batch of `kind` that leaves the store `next` and
-/// `measured` bytes, and answer where that leaves the store. A refusal
-/// counts nothing.
-pub fn admitApplied(account: *size.Account, kind: size.Kind, next: transaction.Metadata, measured: u64) error{StorageCapacity}!size.Standing {
-    try account.admit(kind, measured);
-    if (kind == .collects and next.collection.phase == .idle) account.endCollection();
-    return account.standing();
 }
 
 pub fn lookup(engine: anytype, request: names.Lookup) names.Result {
@@ -206,9 +215,17 @@ pub fn lookup(engine: anytype, request: names.Lookup) names.Result {
     return request.read(&txn) catch |err| .{ .failed = failure(err) };
 }
 
-/// The original commit worker must be joined before resolving absence.
-pub fn recover(engine: anytype, batch: transaction.Batch) !transaction.Resolution {
-    var txn = try engine.beginRead();
-    defer txn.end();
-    return batch.resolve(try metadata(&txn));
+/// Read the receipt and size from the same snapshot, after the original
+/// worker has stopped. A proposed write's size cannot establish what landed.
+pub fn recover(batch: transaction.Batch, txn: anytype, standing: ?size.Standing) !transaction.Resolution {
+    return batch.resolve(.{ .metadata = try metadata(txn), .size = standing });
+}
+
+/// Both the receipt and the engine's fresh byte count become authoritative
+/// only after the durability barrier succeeds.
+pub fn settleRecovery(account: *size.Account, result: transaction.Resolution, measured: u64) transaction.Resolution {
+    account.settle(result == .committed);
+    if (result == .unchanged) return .unchanged;
+    account.observe(measured);
+    return .{ .committed = .{ .metadata = result.committed.metadata, .size = account.standing() } };
 }

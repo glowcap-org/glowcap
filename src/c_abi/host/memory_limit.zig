@@ -59,12 +59,7 @@ pub fn glowcap_host_machine_memory_share(percent: u32, out_bytes: ?*u64) callcon
 pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    if (instance.readerRefusal(&inst.core)) |code| return code;
-    if (patience_ms == 0) {
-        shared.setLastError("host: memory patience of zero milliseconds is refused", .{});
-        return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
-    }
-    inst.core.opts.memory_patience_ms = patience_ms;
+    inst.core.setMemoryPatience(patience_ms) catch |err| return host_error.errToCode(err);
     return shared.GLOWCAP_OK;
 }
 
@@ -73,8 +68,7 @@ pub fn glowcap_host_set_memory_patience(host: ?*c.GlowcapHost, patience_ms: u32)
 pub fn glowcap_host_set_memory_session_floor(host: ?*c.GlowcapHost, floor_bytes: u32) callconv(.c) i32 {
     shared.lastErrorClear();
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
-    if (instance.readerRefusal(&inst.core)) |code| return code;
-    inst.core.setMemorySessionFloor(floor_bytes);
+    inst.core.setMemorySessionFloor(floor_bytes) catch |err| return host_error.errToCode(err);
     return shared.GLOWCAP_OK;
 }
 
@@ -92,7 +86,7 @@ pub fn glowcap_host_memory_progress(host: ?*c.GlowcapHost, now_ms: i64, out_wait
 }
 
 /// Read where this Host stands against its memory limit: whether it refuses
-/// new work, how many sessions have input waiting for memory, and how many
+/// new work, how many sessions are waiting for memory, and how many
 /// sessions it has refused and ended for memory since it began.
 pub fn glowcap_host_memory_standing(host: ?*c.GlowcapHost, out_refusing: ?*u32, out_sessions_held: ?*u32, out_sessions_refused: ?*u64, out_sessions_ended: ?*u64) callconv(.c) i32 {
     shared.lastErrorClear();

@@ -6,7 +6,7 @@ const std = @import("std");
 
 /// The alignment every block has, and the unit of every block size.
 pub const unit: usize = 16;
-/// The alignment of a pool of small blocks, and with `child_slack` its size.
+/// The alignment and charge of a pool of small blocks.
 pub const pool_unit: usize = 64 * 1024;
 /// How the allocator under the heap rounds what a pool asks of it.
 pub const Child = enum {
@@ -19,6 +19,12 @@ pub const Child = enum {
 
     pub fn slack(self: Child) usize {
         return if (self == .doubled_pages) unit else 0;
+    }
+
+    /// The full pages behind a pool. Only the raw allocator sees the
+    /// shorter request that leaves room for the child's own header.
+    pub fn charge(self: Child, requested: usize) usize {
+        return requested + self.slack();
     }
 
     /// The alignment to ask this child for so that a pool starts at a
@@ -37,8 +43,15 @@ pub const child: Child = if (builtin.target.cpu.arch.isWasm()) .doubled_pages el
 pub const child_slack: usize = child.slack();
 /// The size of a pool of small blocks, and the least pool.
 pub const pool_len: usize = pool_unit - child_slack;
-/// What the child is asked to align a pool of small blocks to.
-pub const pool_alignment: std.mem.Alignment = .fromByteUnits(child.alignmentFor(pool_unit).?);
+
+/// Pool sizes follow the target budget. Only Zig's wasm allocator promises
+/// page alignment for a shorter, unit-aligned request. Other allocators on
+/// that target, including fixed buffers, need the full alignment.
+pub fn poolAlignment(allocator: std.mem.Allocator, alignment: usize) ?std.mem.Alignment {
+    const policy: Child = if (builtin.target.cpu.arch.isWasm() and allocator.vtable == std.heap.wasm_allocator.vtable) .doubled_pages else .pages;
+    return .fromByteUnits(policy.alignmentFor(alignment) orelse return null);
+}
+
 /// Freed blocks below this size are kept unjoined, listed by size.
 pub const kept_limit: usize = 4096;
 /// Sizes below this have one class for each `unit`.
@@ -195,9 +208,7 @@ pub fn largeOffset(alignment: usize) usize {
     return std.mem.alignForward(usize, Pool.header + Block.header, alignment);
 }
 
-/// The pool size that holds a large block of `size` bytes at `offset`: what
-/// the allocator under the heap takes from the system for it, so the heap
-/// counts every byte it holds.
+/// The request length for a large block. Use `child.charge` for its cost.
 pub fn largeLen(offset: usize, size: usize) ?usize {
     return largeLenUnder(child, std.heap.pageSize(), offset, size);
 }
@@ -240,7 +251,7 @@ pub fn cost(len: usize, alignment: std.mem.Alignment) usize {
     const size = sizeFor(len) orelse return len;
     const aligned_to = alignment.toByteUnits();
     if (smallReach(size, aligned_to) != null) return size + Block.header;
-    return largeLen(largeOffset(@max(unit, aligned_to)), size) orelse len;
+    return child.charge(largeLen(largeOffset(@max(unit, aligned_to)), size) orelse return len);
 }
 
 pub fn sizeFor(len: usize) ?usize {

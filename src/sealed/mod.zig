@@ -341,6 +341,12 @@ pub const SealedChannel = struct {
         self.plain_used = 0;
     }
 
+    /// The most staging space parking a suffix of this input can need.
+    /// Replaying the channel's own bytes never parks a borrowed suffix.
+    pub fn parkingBytes(self: *const SealedChannel, incoming: usize) usize {
+        return if (incoming == 0) 0 else self.staged.len +| incoming;
+    }
+
     /// Retain an unread borrowed suffix across an upper-layer pause. This is a
     /// deliberate ownership transfer for byte-fed hosts. Completion adapters
     /// retain the transport's receive-buffer borrow instead. Normal split-unit

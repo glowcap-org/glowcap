@@ -340,7 +340,7 @@ test "loam live reference unknown outcome retains reservation through commit or 
         call.deinit();
         try std.testing.expectError(error.Busy, fixture.attached.destroy());
         try std.testing.expect(fixture.scope.entries[0].phase == .reserved);
-        const resolution = try (try fixture.attached.recoveryBatch()).resolve(fixture.data.backend.metadata);
+        const resolution = try (try fixture.attached.recoveryBatch()).resolve(.{ .metadata = fixture.data.backend.metadata });
         try fixture.attached.resolve(batch.ticket, resolution);
         // Installation happens at known commit, before observer settlement.
         try std.testing.expectEqual(@as(u32, if (applied) 1 else 0), fixture.scope.by_recipe.count());
@@ -462,7 +462,7 @@ test "loam live reference hosted startup fences admission through exact unknown 
         if (applied) try std.testing.expect(fixture.data.backend.commit(batch) == .committed);
         try fixture.attached.completeWrite(batch.ticket, .unknown);
         try std.testing.expectError(error.Busy, fixture.attached.destroy());
-        const resolution = try (try fixture.attached.recoveryBatch()).resolve(fixture.data.backend.metadata);
+        const resolution = try (try fixture.attached.recoveryBatch()).resolve(.{ .metadata = fixture.data.backend.metadata });
         try fixture.attached.resolve(batch.ticket, resolution);
         try std.testing.expect(fixture.scope.epoch == null);
         try fixture.drain();

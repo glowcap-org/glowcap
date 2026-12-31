@@ -10,23 +10,24 @@ pub const Held = struct {
     directory: c_int,
     lock: c_int,
 
-    /// The bytes the directory's filesystem can still take. An engine holds
-    /// its store to its file plus this, so a store larger than its disk
-    /// refuses an add before a commit meets a full disk. A filesystem that
-    /// does not say what room it has holds no store: the answer is the
-    /// most a size can be.
-    pub fn room(self: *const Held) usize {
-        var bytes: u64 = 0;
-        if (loam_owner_lock_room(self.directory, &bytes) != 0) return std.math.maxInt(usize);
+    /// Free bytes available to this writer. A filesystem with no block
+    /// count leaves the engine's configured limit in force. A failed
+    /// measurement stops admission before the transaction starts.
+    pub fn room(self: *const Held) error{StorageFailure}!usize {
+        var bytes: u64 = undefined;
+        if (loam_owner_lock_room(self.directory, &bytes) != 0) return error.StorageFailure;
         return @intCast(@min(bytes, std.math.maxInt(usize)));
     }
 
-    /// The bytes the file `name` in the directory has on its disk, or zero
-    /// for a file that is not there.
-    pub fn fileBytes(self: *const Held, name: [*:0]const u8) usize {
-        var bytes: u64 = 0;
-        if (loam_owner_lock_file_bytes(self.directory, name, &bytes) != 0) return 0;
-        return @intCast(@min(bytes, std.math.maxInt(usize)));
+    /// Only a file that does not exist returns null. A missing log is
+    /// normal, but a missing database can no longer back a commit.
+    pub fn fileBytes(self: *const Held, name: [*:0]const u8) error{StorageFailure}!?usize {
+        var bytes: u64 = undefined;
+        return switch (loam_owner_lock_file_bytes(self.directory, name, &bytes)) {
+            0 => @intCast(@min(bytes, std.math.maxInt(usize))),
+            1 => null,
+            else => error.StorageFailure,
+        };
     }
 
     /// Release the lock and close both descriptors. A refused unlock is

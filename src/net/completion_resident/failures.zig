@@ -132,7 +132,8 @@ pub fn claim(self: anytype, id: usize, conn: anytype) ?Report {
         }
         if (exact != null) pending.latch = .reported;
     }
-    const result = report orelse return null;
+    var result = report orelse return null;
+    result.lost_send = pending.write == .failed;
     conn.failure_causes = .{ null, null };
     pending.* = .{
         .latch = if (pending.latch == .unseen) .unseen else .reported,

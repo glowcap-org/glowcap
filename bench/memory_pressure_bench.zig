@@ -239,8 +239,8 @@ fn listen(io: std.Io, memory: *Allocator, settings: Settings) !*driver.Server {
     defer server.runtime.leaveDriver();
     const host = server.runtime.core;
     try host.setMemoryLimit(bytes);
-    host.opts.memory_patience_ms = settings.patience_ms;
-    host.opts.memory_session_floor_bytes = settings.floor_bytes;
+    try host.setMemoryPatience(settings.patience_ms);
+    try host.setMemorySessionFloor(settings.floor_bytes);
     try server.publish("sink", Sink, .{});
     return server;
 }

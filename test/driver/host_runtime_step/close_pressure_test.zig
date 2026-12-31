@@ -436,6 +436,8 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     defer abort.deinit(std.testing.allocator);
     try rig.partnerAborts(&abort);
     rig.resident.offer(&.{ rig.resident.inbound[0], abort.items });
+    rig.resident.read_result = -1;
+    rig.resident.held_failure = .init(error.ConnectionResetByPeer);
     rig.resident.write_fails = true;
     rig.resident.write_open = true;
     _ = try rig.step();
@@ -448,6 +450,88 @@ test "a wire whose write fails reads its partner's abort before it closes" {
     // The partner said why it ended, so the write it never read is no
     // failure of this close.
     try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+}
+
+test "under memory pressure an abort read before the close deadline stays clean when a retained drain delays close" {
+    const allocator = std.testing.allocator;
+    const rig = try Rig.build(allocator, .{ .fetches = 60, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const wire = try rig.holdBehindRefusedWrite();
+    rig.resident.held_failure = .init(error.ConnectionResetByPeer);
+    rig.resident.write_fails = true;
+    rig.resident.write_open = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+
+    // Keep the runtime's action drain parked past the carrier deadline.
+    const deadline = wire.carrier_close_deadline_ms orelse return error.MissingCloseDeadline;
+    rig.runtime.core.memory_retry_due_ms = deadline + driver.memory_retry_ms;
+    var abort: std.ArrayList(u8) = .empty;
+    defer abort.deinit(allocator);
+    try rig.partnerAborts(&abort);
+    const reads = [_][]const u8{abort.items};
+    rig.resident.offer(&reads);
+    for (0..max_rounds) |_| {
+        _ = try rig.step();
+        if (rig.session.served.partnerAbort() != null) break;
+    }
+    try std.testing.expect(rig.session.served.partnerAbort() != null);
+    try std.testing.expect(!wire.closed);
+
+    rig.clock.advanceMs(driver.transport_close_ms);
+    try stepUntilClosed(rig);
+    try std.testing.expect(wire.carrierClosed());
+    try std.testing.expectEqual(@as(?anyerror, null), rig.observed.close_failure);
+}
+
+test "a partner abort supersedes only a lost send regardless of readiness order" {
+    const Case = struct {
+        phase: ?glowcap.net.carrier_failure.Phase = null,
+        send: bool = false,
+        suppressed: bool = false,
+        cleanup: bool = false,
+    };
+    for ([_]Case{
+        .{ .send = true, .suppressed = true },
+        .{ .phase = .transmit, .suppressed = true },
+        .{ .phase = .receive },
+        .{ .phase = .receive, .send = true },
+        .{ .phase = .shutdown },
+        .{ .send = true, .cleanup = true },
+        .{},
+    }) |case| {
+        const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0 });
+        defer rig.destroy();
+        var abort: std.ArrayList(u8) = .empty;
+        defer abort.deinit(std.testing.allocator);
+        try rig.partnerAborts(&abort);
+        const reads = [_][]const u8{abort.items};
+        rig.resident.offer(&reads);
+        // The same error can come from either direction. The send's
+        // readiness record may still be waiting in the next batch.
+        var report: glowcap.net.carrier_failure.Report = .init(error.BrokenPipe);
+        report.phase = case.phase;
+        report.lost_send = case.send;
+        if (case.cleanup) report.chain.note(error.CleanupFailed);
+        rig.resident.held_failure = report;
+        try stepUntilClosed(rig);
+        try std.testing.expect(rig.session.served.partnerAbort() != null);
+        try std.testing.expectEqual(@as(?anyerror, if (case.suppressed) null else error.BrokenPipe), rig.observed.close_failure);
+    }
+}
+
+test "a physical send lost after the last output arms the close deadline" {
+    const rig = try Rig.build(std.testing.allocator, .{ .fetches = 0, .clock_step_ns = 0 });
+    defer rig.destroy();
+    const wire = rig.wire();
+    try std.testing.expect(wire.link.pending == null and wire.carrier_close_deadline_ms == null);
+    rig.resident.held_failure = .init(error.BrokenPipe);
+    rig.resident.send_failed = true;
+    _ = try rig.step();
+    try std.testing.expect(wire.link.write_failed and !wire.closed);
+    rig.clock.advanceMs(driver.transport_close_ms);
+    try stepUntilClosed(rig);
+    try std.testing.expectEqual(@as(?anyerror, error.BrokenPipe), rig.observed.close_failure);
 }
 
 test "a wire whose write fails closes at its partner's stream end" {

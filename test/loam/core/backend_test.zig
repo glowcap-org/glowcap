@@ -19,7 +19,6 @@ test "loam engine check names the first absent operation" {
         pub fn beginRead() void {}
         pub fn beginWrite() void {}
         pub fn readerCapacity() void {}
-        pub fn sizeAccount() void {}
     };
     try std.testing.expectEqualStrings("write transaction lacks remove", core.backend.missingOperation(Whole).?);
     try std.testing.expectEqualStrings("engine lacks beginRead", core.backend.missingOperation(struct {}).?);
@@ -85,9 +84,10 @@ test "loam recovery classifies real tickets at the revision boundaries" {
             .revision = case.revision,
             .objects = 3,
         };
-        const result = batch.resolve(current);
+        const receipt: core.Committed = .{ .metadata = current };
+        const result = batch.resolve(receipt);
         switch (case.expected) {
-            .committed => try std.testing.expectEqualDeep(core.Resolution{ .committed = current }, try result),
+            .committed => try std.testing.expectEqualDeep(core.Resolution{ .committed = receipt }, try result),
             .unchanged => try std.testing.expectEqual(core.Resolution.unchanged, try result),
             .stale => try std.testing.expectError(error.StaleWriter, result),
             .refused => try std.testing.expectError(error.RecoveryRequired, result),

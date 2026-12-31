@@ -46,3 +46,30 @@ def L.the_pages_free_or_about_to_be_never_fall(share, more, freed_before, extra)
 
 def L.the_pages_held_back_start_as_two_shares(share, rest):
   within(Nat.add(share, share), rest)
+
+def L.a_delete_never_spends_pages_the_collector_still_holds(borrowed, room, proposed):
+  match borrowed:
+    case 1n+b: L.a_delete_never_spends_pages_the_collector_still_holds(b, room, proposed)
+    case 0n:
+      match room proposed:
+        case 0n _: {==}
+        case 1n+r 0n: {==}
+        case 1n+r 1n+p: L.a_delete_never_spends_pages_the_collector_still_holds(0n, r, p)
+
+def L.a_delete_can_use_its_whole_share_when_it_fits(borrowed, proposed, extra):
+  match borrowed:
+    case 1n+b: L.a_delete_can_use_its_whole_share_when_it_fits(b, proposed, extra)
+    case 0n:
+      match proposed:
+        case 0n:
+          match extra:
+            case 0n: {==}
+            case 1n+_: {==}
+        case 1n+p:
+          %L.a_delete_can_use_its_whole_share_when_it_fits(0n, p, extra) : {1n+Nat.min(Nat.add(p, extra), p) == 1n+_ : Nat}
+          {==}
+
+def L.reported_refusal_agrees_with_admission_during_collection(borrowed, soft, kept):
+  match borrowed:
+    case 0n: {==}
+    case 1n+rest: L.reported_refusal_agrees_with_admission_during_collection(rest, soft, kept)

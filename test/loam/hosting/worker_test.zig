@@ -156,9 +156,17 @@ test "loam worker recovery excludes ordinary work in both directions" {
     const recovery = (try worker.next(fixture.attached, .when_uncertain)).?;
     try std.testing.expect(recovery.request == .recover);
     try std.testing.expectError(error.Busy, worker.next(fixture.attached, .when_uncertain));
-    try Worker.run(recovery, &fixture.data.backend);
+    // The recovered receipt must use the size at recovery. With the
+    // store now near full, this commit must also start collection.
+    const engine = &fixture.data.backend;
+    const capacity = engine.size.limits.limit;
+    try engine.resize(engine.leastCapacity());
+    try Worker.run(recovery, engine);
     try worker.complete(recovery, fixture.attached);
     try worker.release(recovery);
+    try std.testing.expect(fixture.data.store.near_full and fixture.attached.holdsSchedule());
+    try std.testing.expectEqual(engine.stored, fixture.data.store.size.?.used);
+    try engine.resize(@intCast(capacity));
     try driveUntilQuiet(&fixture, &worker);
     try std.testing.expectEqual(@as(?i64, 4), capture.value);
 }

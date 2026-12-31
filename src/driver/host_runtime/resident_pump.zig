@@ -193,7 +193,9 @@ fn handleResidentEvent(
         Internal.progressWireCarrierClose(self, wire);
         return 0;
     }
-    if (event.events & er.ev_writable != 0) {
+    if (event.events & er.ev_write_failed != 0) {
+        carrier.closeWireForFailedWrite(self, wire, error.ConnectionLost);
+    } else if (event.events & er.ev_writable != 0) {
         Internal.writeOutbound(self, wire) catch |err| carrier.closeWireForFailedWrite(self, wire, err);
         if (wire.closed) return 0;
     }
@@ -287,10 +289,17 @@ fn startAcceptedConn(
 pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     if (open_verdicts.closeExpiredRedeemHandshake(self, wire)) return 0;
     const rl = &wire.link;
+    defer Internal.listHeldInput(self, wire);
+    // A new readiness record may still refer to the chunk we could not
+    // take. Keep its retry, including when this record reports stream end.
+    if (held_input.waitsForMemory(self, wire)) {
+        if (rl.resident_closed) carrier.armEndOfStreamDeadline(self, wire);
+        rl.read_deferred = true;
+        return 0;
+    }
     const resident = self.residents.items[rl.index].resident;
     var total: usize = 0;
     rl.read_deferred = false;
-    defer Internal.listHeldInput(self, wire);
     if (resident.vtable.borrowed_read) |borrowed| {
         while (true) {
             if (holdRead(self, wire)) return total;
@@ -324,7 +333,7 @@ pub fn readAndFeed(self: *HostRuntime, wire: *Wire) !usize {
     while (true) {
         if (holdRead(self, wire)) return total;
         if (!try reserveScratch(self, wire)) return total;
-        const framing = wire.session.wire_framing;
+        const framing = wire.session.wire.framing;
         const scratch = self.resident_read_scratch[Wire.Link.chunkOffset(framing)..][0..self.resident_read_bytes];
         const got = resident.tryRead(rl.conn, scratch);
         if (got == net.multiplexed_resident.would_block) return wouldBlock(wire, total);
@@ -449,9 +458,7 @@ fn feedChunk(self: *HostRuntime, wire: *Wire, chunk: []const u8) !Fed {
             return .held;
         };
         wire.session.bufferMade(.read_buffer);
-        return .taken;
-    }
-    self.core.feedTransportPacket(wire.session, chunk) catch |err| {
+    } else self.core.feedTransportPacket(wire.session, chunk) catch |err| {
         if (held_input.holdForMemory(self, wire, err)) return .held;
         try Internal.closeWireForRefusedFeed(self, wire, err);
         return net.classifyApplyError(err);

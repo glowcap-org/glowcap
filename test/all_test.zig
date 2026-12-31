@@ -26,6 +26,7 @@ comptime {
     // Shared support runs its own tests whichever layers compile.
     _ = @import("support/failing_once.zig");
     _ = @import("support/poison.zig");
+    if (wanted(.loam) or selection.memcheck) _ = @import("loam/core/checksum_test.zig");
     if (wanted(.loam)) {
         _ = @import("loam/core/store_test.zig");
         _ = @import("loam/core/backend_test.zig");
@@ -123,6 +124,7 @@ comptime {
         _ = @import("foundation/id_test.zig");
         _ = @import("foundation/id_issuer_test.zig");
         _ = @import("foundation/pressure/allocator_test.zig");
+        _ = @import("foundation/pressure/heap_large_test.zig");
         _ = @import("foundation/pressure/heap_pair_test.zig");
         _ = @import("foundation/pressure/heap_test.zig");
         _ = @import("foundation/pressure/limiter_cases_test.zig");

@@ -180,8 +180,10 @@ between, and after owner settlement across both profiles and codecs.
 
 When a commit advances the revision, its stamp identifies one ticket by
 store, incarnation, revision, and sequence. Bend proves uniqueness and the
-classification of matching, unchanged, stale, and exhausted tickets. Zig
-exercises the concrete metadata and revision boundaries.
+classification of matching, unchanged, stale, and exhausted tickets.
+The same book follows the byte count and the collection loan through
+recovery. Only the original writer's receipt can settle a pending charge.
+Zig checks the metadata, revision boundaries and transaction outcomes.
 [Recovery law](loam/core/recovery_laws/LAWS.bend)
 
 ### Loam resource scope
@@ -220,17 +222,16 @@ a detached settlement after position reuse.
 
 ### Loam collection schedule
 
-A store's scheduled collection is due from a few facts about the store.
-Bend proves that a refused smallest step waits for a commit, that a step
-failed for another cause waits for the store to move, that a commit ends
-every wait, that a full store with every record in use does not trace again,
-and that a refused step is halved to a smaller step that is never zero. Zig
-walks one schedule through every short history of commits, refusals and
-step outcomes. A second file is for which attachment runs the schedule. Bend
-proves that the attachment an embedder asked stops what it asked for, that
-no other attachment's stop or close ends it, and that a stopped attachment
-starts no collection for a store near full.
-[Schedule laws](loam/core/schedule_laws/LAWS.bend)
+A full store with only live records should not trace them on every commit.
+The [schedule laws](loam/core/schedule_laws/LAWS.bend) cover when to try
+again and how much work to do. A refused step gets smaller until it reaches
+one. A refusal there waits for a commit. Zig exercises the scheduler over
+short histories of commits, refusals and completed steps.
+
+Only the attachment that asked for collection can stop it. If a step is
+still running, its attachment holds the schedule until the store is idle.
+A retry after a handoff must fit the new budget, even when the previous
+collector tried a larger step.
 
 ### Loam pages held back
 
@@ -240,7 +241,11 @@ batch writes no more than a share of them, the next batch always finds a
 share free, and that the pages free or about to be never fall. Zig runs the
 size account against an engine that returns pages that late, and holds one
 LMDB delete under a share.
-[Held-back laws](loam/core/held_back_laws/LAWS.bend)
+
+The [held-back laws](loam/core/held_back_laws/LAWS.bend) also cover a
+disk that fills while a collection is running. A delete can still use its
+share when it fits. Pages the collector has borrowed count against the
+space left on disk.
 
 ### Loam reference window
 
@@ -275,26 +280,21 @@ ordinary reuse and the final two generations.
 
 ### Pressure limiter
 
-Bend proves the single rules the limiter is built from. New work is refused
-exactly when kept bytes have come up to the soft limit, so refusing ends
-with the first byte given back below it. A request of at least one byte
-fits exactly when it stays within its room, and one no larger than its room
-stops waiting at the room less its bytes. New work no larger than the band
-fits from anywhere below the soft limit.
+New work stops at the soft limit. An owner can also set a lower ceiling
+on an individual request. The [pressure laws](foundation/pressure/limiter_laws/LAWS.bend)
+cover both ceilings and how far the count must fall before a request fits.
+When a store changes its limits or recounts, its kept bytes and the pages
+on loan to collection each have to fit their own allowance.
 
-The Zig test owns how those rules join. It walks every state small marks
-can reach, from every count a limiter can open on, and holds each answer,
-each count, the room asked of spare bytes, and each kind's own room to
-rules written apart from the limiter. From every state it also changes to
-every other set of small marks. A sweep holds the limiter to a model that counts in a wider
-integer, with every mark, count and request at either end of the range.
-[Pressure laws](foundation/pressure/limiter_laws/LAWS.bend)
+Zig walks every state reachable with small limits. A separate sweep checks
+both ends of the integer range against a wider counter. It compares the
+answer and all the counts after each request, including refused changes.
 
-The pressure allocator joins a limiter to an allocator. Its test holds the count
-to what is allocated through a random run of allocations, resizes and frees,
-and the Host test opens a session under every hard limit from too small to
-roomy and finds no limit passed and no byte leaked. It also holds the least
-room a Host accepts between its limits to a frame of the cap read in pieces.
+The [allocator laws](foundation/pressure/allocator_laws/LAWS.bend) cover
+what stays charged when a child cannot supply a block or grow it. Zig
+forces the child to fail both in-place and moving resizes, then checks
+the original bytes and the charge. The Host tests open a session across
+a range of hard limits and check the count after teardown.
 
 ### Pressure heap
 
@@ -496,7 +496,9 @@ ends no other, that a frame read ends the waits for input and its buffer and
 leaves output waiting, and that a cause which stays refused runs out
 whatever else happens to its session. It proves that no wait runs out within
 one patience, that ending a session leaves no wait due, and that held input
-always has a time to be offered again. Zig holds every step of the Host's
+always has a time to be offered again. The [session selection laws](driver/memory_wait_laws/LARGEST.bend)
+check that each comparison preserves the largest byte count, including
+a closing session whose memory has yet to come back. Zig holds every step of the Host's
 wait to the laws, drives a sealed frame through a refused buffer, and checks
 that a runtime never reports memory work due that its next step cannot run.
 [Memory wait laws](driver/memory_wait_laws/LAWS.bend)

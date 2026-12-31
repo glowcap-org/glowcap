@@ -27,7 +27,7 @@ pub const DialShape = enum { unsupported, host_port, peer_id, signaling, rendezv
 /// How a transport presents CapTP frames to the host once the channel exists.
 /// Byte streams need ADR-0012's outer Syrup byte-string envelope. Transports
 /// that preserve message boundaries carry one bare codec frame per message.
-pub const WireFraming = enum { byte_stream, message };
+pub const WireFraming = enum(u1) { byte_stream, message };
 
 pub const Metadata = struct {
     symbol: []const u8,

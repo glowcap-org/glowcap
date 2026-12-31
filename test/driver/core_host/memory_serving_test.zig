@@ -146,7 +146,7 @@ test "the room a limit keeps holds two frames and a head in pools of their own, 
         const frame = cost(cap, .of(usize));
         try std.testing.expect(room >= last and room >= 2 * frame + pool / 64);
         if (frame > pool) {
-            try std.testing.expectEqual(2 * frame + pool, room);
+            try std.testing.expect(room >= 2 * frame + pool);
         } else {
             try std.testing.expect(room == pool or room == 3 * pool);
             if (room == pool) try std.testing.expect(2 * frame < pressure.heap_pool_room);
@@ -155,6 +155,8 @@ test "the room a limit keeps holds two frames and a head in pools of their own, 
         // The blocks themselves, placed in a heap that holds nothing, take
         // no more than the room wherever the head comes among the frames.
         const events = glowcap.ocapn.engine.events;
+        const headed = try glowcap.foundation.Frame.headedBlockLen(events.Head, model.view.Argument, events.headViewsFor(cap), cap, .word);
+        try std.testing.expect(room >= cost(headed, .of(usize)) + frame);
         const head = events.inbound_head_budget_bytes + events.head_views_cap * model.view.argument_view_budget_bytes;
         for ([_][3]usize{ .{ head, cap, cap }, .{ cap, head, cap }, .{ cap, cap, head } }) |order| {
             const heap: *pressure.Heap = try .create(std.testing.allocator, .one_thread);

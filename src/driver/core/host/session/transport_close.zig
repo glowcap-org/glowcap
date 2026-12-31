@@ -119,7 +119,7 @@ pub fn endCutsFrame(session: *const HostSession, unfed: []const u8) bool {
 
 fn streamEnd(session: *const HostSession, unfed: []const u8, comptime scope: enum { first, all }) foundation.stream_framing.StreamEnd {
     if (closing(session)) return .{};
-    if (session.wire_framing != .byte_stream) return .{ .ready = unfed.len != 0 };
+    if (session.wire.framing != .byte_stream) return .{ .ready = unfed.len != 0 };
     if (session.sealed) |channel| {
         if (unfed.len != 0 or channel.canMoveInbound()) return .{ .ready = true };
         if (channel.hasStagedInbound()) return .{ .cut = true };

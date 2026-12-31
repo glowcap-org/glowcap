@@ -35,7 +35,6 @@ pub const Lmdb = struct {
     environment_open: bool = true,
     metadata: core.Metadata,
     admission: custody.Admission = .{},
-    writer_idle: std.atomic.Value(bool) = .init(true),
 
     pub const Options = struct {
         map_bytes: usize = 256 * 1024 * 1024,
@@ -207,7 +206,10 @@ pub const Lmdb = struct {
     /// the pages a delete needs to run, and no less than the smallest a
     /// store opens with. Compacting lowers it.
     pub fn leastCapacity(self: *Lmdb) !usize {
-        return leastFor(try self.inspect());
+        try self.admission.beginMaintenance();
+        defer self.admission.endMaintenance();
+        const stat = try self.statistics();
+        return @max(leastFor(stat), self.size.collectionFloor(reserve_pages * stat.page_bytes, stat.page_bytes));
     }
 
     fn leastFor(stat: Statistics) usize {
@@ -264,10 +266,6 @@ pub const Lmdb = struct {
         return core.backend.commit(self, batch);
     }
 
-    pub fn sizeAccount(self: *Lmdb) *core.size.Account {
-        return &self.size;
-    }
-
     pub fn lookup(self: *Lmdb, request: core.NameLookup) core.NameResult {
         return core.backend.lookup(self, request);
     }
@@ -279,6 +277,7 @@ pub const Lmdb = struct {
     pub fn recover(self: *Lmdb, batch: core.Batch) !core.Resolution {
         const fenced = try self.admission.beginRecovery();
         defer self.admission.endMaintenance();
+        try self.size.checkTicket(batch.ticket);
         if (fenced) {
             if (self.environment_open) {
                 c.mdb_env_close(self.env);
@@ -297,10 +296,12 @@ pub const Lmdb = struct {
         // A failed sync can leave a complete receipt only in the OS cache.
         // Flush it successfully before upgrading observation to durability.
         try check(c.mdb_env_sync(self.env, 1));
-        const resolution = try batch.resolve(try core.backend.metadata(&kv));
+        const measured = c.loam_lmdb_held_bytes(txn.?);
+        const resolution = try core.backend.recover(batch, &kv, null);
         self.dbi = dbi;
+        const settled = core.backend.settleRecovery(&self.size, resolution, measured);
         self.admission.recovered();
-        return resolution;
+        return settled;
     }
 
     /// The read transactions open at once, one per reader table slot. One
@@ -322,11 +323,8 @@ pub const Lmdb = struct {
     /// same worker. A concurrent writer is refused as Busy, never queued
     /// inside LMDB where it could pass an uncertain completion's fence.
     pub fn beginWrite(self: *Lmdb) !WriteTransaction {
-        try self.admission.retain();
-        errdefer self.admission.release();
-        if (!self.writer_idle.swap(false, .acq_rel)) return error.Busy;
-        errdefer self.writer_idle.store(true, .release);
-        try self.admission.checkOpen();
+        try self.admission.retainWriter();
+        errdefer self.admission.releaseWriter();
         var txn: ?*c.Txn = null;
         try self.followDisk();
         try check(c.mdb_txn_begin(self.env, null, 0, &txn));
@@ -351,9 +349,9 @@ pub const Lmdb = struct {
     /// or null when the disk leaves the store's limits as they are.
     fn holdToDisk(env: *c.Env, lock: *const custody.owner_lock.Held, disk: *custody.DiskBound, given: usize) !?struct { capacity: usize, page_bytes: usize } {
         const stat = try statisticsOf(env);
-        const on_disk = lock.fileBytes(file_name);
+        const on_disk = try lock.fileBytes(file_name) orelse return error.StorageFailure;
         const file_bytes = @max(stat.high_water_bytes, on_disk - on_disk % stat.page_bytes);
-        const held = disk.capacity(given, file_bytes, lock.room(), stat.page_bytes) orelse return null;
+        const held = disk.capacity(given, file_bytes, try lock.room(), stat.page_bytes) orelse return null;
         c.loam_lmdb_hold_pages(env, held.bytes / stat.page_bytes);
         disk.taken(held);
         return .{ .capacity = held.bytes, .page_bytes = stat.page_bytes };
@@ -380,7 +378,7 @@ pub const Lmdb = struct {
     pub const WriteTransaction = struct {
         owner: *Lmdb,
         kv: Kv,
-        state: union(enum) { active, finished: core.backend.Commit, aborted } = .active,
+        state: core.backend.WriteState = .active,
 
         pub fn get(self: *WriteTransaction, key: []const u8) !?[]const u8 {
             if (self.state != .active) return error.Closed;
@@ -416,19 +414,19 @@ pub const Lmdb = struct {
             // mdb_txn_commit frees the transaction on every path.
             const rc = c.mdb_txn_commit(self.kv.txn);
             if (rc != 0) if (commitRefusal(rc)) |err| {
-                self.state = .aborted;
-                self.owner.writer_idle.store(true, .release);
-                self.owner.admission.release();
+                self.finish(.aborted);
                 return err;
             };
             const state: core.backend.Commit = if (rc == 0) .committed else .unknown;
             // LMDB does not fence every post-metadata failure (notably the
             // macOS F_FULLFSYNC path). Admission is our responsibility.
             if (state == .unknown) self.owner.admission.fence();
-            self.state = .{ .finished = state };
-            self.owner.writer_idle.store(true, .release);
-            self.owner.admission.release();
+            self.finish(.{ .finished = state });
             return state;
+        }
+
+        pub fn sizeAccount(self: *WriteTransaction) *core.size.Account {
+            return &self.owner.size;
         }
 
         /// The bytes of every page the next transaction could not reuse
@@ -446,9 +444,12 @@ pub const Lmdb = struct {
         pub fn abort(self: *WriteTransaction) void {
             if (self.state != .active) return;
             c.mdb_txn_abort(self.kv.txn);
-            self.state = .aborted;
-            self.owner.writer_idle.store(true, .release);
-            self.owner.admission.release();
+            self.finish(.aborted);
+        }
+
+        fn finish(self: *WriteTransaction, state: core.backend.WriteState) void {
+            self.state.finish(self.sizeAccount(), state);
+            self.owner.admission.releaseWriter();
         }
 
         /// `result`, with a refusal ending the transaction first.

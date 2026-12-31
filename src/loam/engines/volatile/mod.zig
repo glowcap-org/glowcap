@@ -46,10 +46,6 @@ pub const Volatile = struct {
         return @intCast(self.stored);
     }
 
-    pub fn sizeAccount(self: *Volatile) *core.size.Account {
-        return &self.size;
-    }
-
     /// Change the size limit. Limits out of order refuse
     /// `error.InvalidLimits`, a `removal` below what the rows hold refuses
     /// `error.CapacityBelowUse`, and a collection that has borrowed more
@@ -57,18 +53,20 @@ pub const Volatile = struct {
     /// nothing.
     pub fn setLimits(self: *Volatile, limits: Limits) error{ InvalidLimits, CapacityBelowUse, Busy }!void {
         if (limits.removal < self.stored) return error.CapacityBelowUse;
-        self.size.observe(self.stored);
-        try self.size.resize(limits);
+        var next = self.size;
+        next.observe(self.stored);
+        try next.resize(limits);
+        self.size = next;
     }
 
-    /// The least size `resize` takes now: the smallest whose removal limit
-    /// holds the rows.
+    /// The smallest size that holds the rows and any collection loan.
     pub fn leastCapacity(self: *const Volatile) usize {
-        // A removal limit is fifteen sixteenths of a size, rounded up, so
-        // the first size that holds the rows is at most two bytes past this.
-        var least = self.stored +| self.stored / 15;
-        while (Limits.under(least).removal < self.stored) least += 1;
-        return @intCast(least);
+        // Each complete group of 15 usable bytes needs one byte of
+        // collection reserve before the next group starts.
+        const used = self.storedBytes();
+        var current = self.size;
+        current.observe(used);
+        return @max(used +| (used -| 1) / 15, current.collectionFloor(0, 1));
     }
 
     /// Set the most the store holds, larger or smaller: `setLimits` with
@@ -110,7 +108,10 @@ pub const Volatile = struct {
     }
 
     pub fn recover(self: *Volatile, batch: core.Batch) !core.Resolution {
-        return core.backend.recover(self, batch);
+        var txn = try self.beginRead();
+        defer txn.end();
+        const resolution = try core.backend.recover(batch, &txn, null);
+        return core.backend.settleRecovery(&self.size, resolution, self.stored);
     }
 
     /// Read transactions are counted only by the engine's users, so any
@@ -158,17 +159,37 @@ pub const Volatile = struct {
         store: *Volatile,
         entries: std.ArrayList(Entry) = .empty,
         state: State = .active,
+        measured: ?Measure = null,
         const State = enum { active, committed, aborted };
+
+        const Measure = struct { bytes: u64, inserts: u32 = 0 };
+
+        pub fn sizeAccount(self: *WriteTransaction) *core.size.Account {
+            return &self.store.size;
+        }
 
         /// The bytes the rows would hold if this transaction committed now.
         pub fn usedBytes(self: *WriteTransaction) !u64 {
             if (self.state != .active) return error.Closed;
-            var used = self.store.stored;
+            if (self.entries.items.len == 0) return self.store.stored;
+            return (try self.measure()).bytes;
+        }
+
+        // Admission and commit see the same overlay until append changes
+        // it. Reserve map slots only for keys that are actually new.
+        fn measure(self: *WriteTransaction) !Measure {
+            if (self.measured) |held| return held;
+            var held: Measure = .{ .bytes = self.store.stored };
             for (self.entries.items) |entry| {
-                if (self.store.rows.get(entry.key)) |old| used -= entry.key.length + old.len;
-                if (entry.value) |bytes| used = try std.math.add(u64, used, entry.key.length + bytes.len);
+                if (self.store.rows.get(entry.key)) |old| {
+                    held.bytes -= entry.key.length + old.len;
+                } else if (entry.value != null) {
+                    held.inserts = try std.math.add(u32, held.inserts, 1);
+                }
+                if (entry.value) |bytes| held.bytes = try std.math.add(u64, held.bytes, entry.key.length + bytes.len);
             }
-            return used;
+            self.measured = held;
+            return held;
         }
 
         pub fn get(self: *WriteTransaction, key: []const u8) !?[]const u8 {
@@ -199,6 +220,7 @@ pub const Volatile = struct {
         }
 
         fn append(self: *WriteTransaction, key: []const u8, value: ?[]u8) !void {
+            self.measured = null;
             const k = try storageKey(key);
             for (self.entries.items) |*entry| if (std.meta.eql(entry.key, k)) {
                 if (entry.value) |old| self.store.allocator.free(old);
@@ -219,14 +241,14 @@ pub const Volatile = struct {
             errdefer self.finish(.aborted);
             const store = self.store;
             const meta = try core.Metadata.decode((try self.get(core.metadata_key)) orelse return error.Corrupt);
-            const after = try self.usedBytes();
+            const after = try self.measure();
             // The rows have no size of their own to run out of, so growth
             // past the limit nothing passes is refused here for every
             // caller.
-            if (after > store.size.limits.limit and after > store.stored) return error.StorageCapacity;
-            try store.rows.ensureUnusedCapacity(store.allocator, @intCast(self.entries.items.len));
-            store.stored = after;
-            for (self.entries.items) |*entry| {
+            if (after.bytes > store.size.limits.limit and after.bytes > store.stored) return error.StorageCapacity;
+            try store.rows.ensureUnusedCapacity(store.allocator, after.inserts);
+            store.stored = after.bytes;
+            for (self.entries.items) |entry| {
                 if (entry.value) |value| {
                     const result = store.rows.getOrPutAssumeCapacity(entry.key);
                     if (result.found_existing) {
@@ -236,7 +258,6 @@ pub const Volatile = struct {
                 } else {
                     if (store.rows.fetchRemove(entry.key)) |removed| store.allocator.free(removed.value);
                 }
-                entry.value = null;
             }
             store.metadata = meta;
             self.finish(.committed);
@@ -250,11 +271,12 @@ pub const Volatile = struct {
         }
 
         fn finish(self: *WriteTransaction, state: State) void {
-            for (self.entries.items) |entry| {
+            if (state == .aborted) for (self.entries.items) |entry| {
                 if (entry.value) |bytes| self.store.allocator.free(bytes);
-            }
+            };
             self.entries.deinit(self.store.allocator);
             self.entries = .empty;
+            self.store.size.settle(state == .committed);
             self.state = state;
             std.debug.assert(self.store.admission == .writer);
             self.store.admission = .{ .readers = 0 };

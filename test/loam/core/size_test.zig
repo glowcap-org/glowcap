@@ -69,6 +69,20 @@ test "each kind still has room after the kind before it has taken all it can" {
     try account.admit(.adds, limits.soft);
 }
 
+test "a store reports refusal exactly when a zero-growth add cannot start, including collection loans" {
+    for (0..limits.limit + 1) |kept| {
+        for (0..collection_room + 1) |debt| {
+            var account = try holding(kept);
+            try account.admit(.collects, kept + debt);
+            const at = account.standing();
+            const refused = if (account.admit(.adds, at.used)) |_| false else |err| switch (err) {
+                error.StorageCapacity => true,
+            };
+            try std.testing.expectEqual(refused, at.addsRefused());
+        }
+    }
+}
+
 test "a collection uses the room free below the soft limit before its own, and leaves every other kind its room" {
     var account = try holding(0);
     try account.admit(.adds, limits.soft - 5);
@@ -241,20 +255,30 @@ test "a store at the bytes its engine holds back always has room for the next de
     }
 }
 
-test "a disk that shrinks under a running collection holds the store at once" {
-    var account = try holding(limits.soft - 1);
-    try account.admit(.collects, limits.soft - 1 + collection_room);
-    try std.testing.expectEqual(collection_room, account.limiter.collecting);
-    const used = account.used();
-    // The disk now holds the store and one byte more.
-    const disk: size.Limits = .under(used + 1);
-    try account.follow(disk, used + 1);
-    try std.testing.expectEqual(disk, account.limits);
-    try std.testing.expectError(error.StorageCapacity, account.admit(.adds, used + 1));
-    try std.testing.expectError(error.StorageCapacity, account.admit(.collects, used + 2));
-    try std.testing.expect(account.limiter.marks.capacity <= used + 1);
-    account.endCollection();
-    try std.testing.expectEqual(used, account.used());
+test "a disk that shrinks under a running collection never lends the same pages twice" {
+    for (0..collection_room + 1) |borrowed| {
+        const used = limits.soft - 1 + borrowed;
+        for (0..collection_room + 1) |extra| {
+            const wall = used + extra;
+            for ([_]u64{ 0, 4, 16, 32 }) |reserve| {
+                var account = try holding(limits.soft - 1);
+                try account.admit(.collects, used);
+                const disk = size.Limits.underReserving(wall, reserve);
+                try account.follow(disk, wall);
+                try std.testing.expectEqual(disk, account.limits);
+                try std.testing.expectEqual(borrowed, account.limiter.collecting);
+                for (std.enums.values(size.Kind)) |kind| {
+                    try std.testing.expectError(error.StorageCapacity, account.admit(kind, wall + 1));
+                    try std.testing.expectEqual(used, account.used());
+                }
+                // The delete can still use a full share or whatever is left.
+                const share = @min(extra, disk.held_back / size.Account.held_back_share);
+                try account.admit(.shrinks, used + share);
+                account.endCollection();
+                try std.testing.expectEqual(used + share, account.used());
+            }
+        }
+    }
 }
 
 test "a resize waits for a collection that has borrowed more than the new limits give one" {
@@ -302,5 +326,112 @@ test "a store at its least size always has room for the next delete" {
         try account.admit(.shrinks, held + most);
         account.observe(account.used() - freed_before);
         freed_before = most;
+    }
+}
+
+test "a volatile store reports the first size that fits and a refused resize changes nothing" {
+    const Volatile = @import("glowcap").loam.Volatile;
+    var engine = try Volatile.init(std.testing.allocator, @import("fixture.zig").id, 8192);
+    defer engine.deinit();
+    _ = try engine.open();
+    // Each direct transaction changes the measure before the account sees
+    // it. A refused resize must not publish even that pending change.
+    const payload: [32]u8 = @splat(0);
+    for (0..payload.len) |len| {
+        var txn = try engine.beginWrite();
+        try txn.put("row", payload[0..len]);
+        _ = try txn.commit();
+        const original = engine.size;
+        try std.testing.expectError(error.InvalidLimits, engine.setLimits(.{ .soft = 6000, .hard = 5000, .removal = 7000, .limit = 8192 }));
+        try std.testing.expectEqualDeep(original, engine.size);
+
+        // Cross two full rounding periods. Check admission itself in both
+        // directions, independently of the inverse formula.
+        const least = engine.leastCapacity();
+        try std.testing.expectError(error.CapacityBelowUse, engine.resize(least - 1));
+        try engine.resize(least);
+        try std.testing.expectEqual(engine.storedBytes(), engine.size.used());
+        try engine.resize(8192);
+    }
+}
+
+test "a volatile overwrite or removal needs no new map slot at commit" {
+    var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
+    var engine = try @import("glowcap").loam.Volatile.init(failing.allocator(), @import("fixture.zig").id, 8192);
+    defer engine.deinit();
+    _ = try engine.open();
+    // Exercise the same transitions across the map's growth boundaries.
+    for (1..33) |n| {
+        const key = [_]u8{ 'a', @intCast(n) };
+        var add = try engine.beginWrite();
+        try add.put(&key, "one");
+        _ = try add.commit();
+        var edit = try engine.beginWrite();
+        const before = try edit.usedBytes();
+        try edit.remove(&key);
+        try std.testing.expectEqual(before - key.len - 3, try edit.usedBytes());
+        try edit.put(&key, "two");
+        try std.testing.expectEqual(before, try edit.usedBytes());
+        if (n > 1) try edit.remove("missing");
+        failing.fail_index = failing.alloc_index;
+        _ = try edit.commit();
+        failing.fail_index = std.math.maxInt(usize);
+        try std.testing.expectEqual(before, engine.storedBytes());
+    }
+}
+
+test "lifting removal marks near the word limit preserves the collection loan" {
+    const top = std.math.maxInt(u64);
+    for (1..17) |loan| {
+        var account = try size.Account.init(.{ .soft = 8, .hard = 16, .removal = top - loan, .limit = top });
+        account.observe(7);
+        try account.admit(.collects, 7 + loan);
+        account.observe(32 + loan);
+        try std.testing.expectEqual(loan, account.limiter.collecting);
+        try std.testing.expectEqual(32 + loan, account.used());
+        try std.testing.expectEqual(top, account.limiter.marks.capacity);
+    }
+}
+
+test "a prepared final collection returns its loan only when the write lands" {
+    const ticket: @import("fixture.zig").core.Ticket = .{ .store = @fromBackingInt(1), .incarnation = 1, .revision = 1, .sequence = 2 };
+    for (0..collection_room + 1) |loan| {
+        var account = try holding(limits.soft - 1);
+        const used = limits.soft - 1 + loan;
+        try account.admit(.collects, used);
+        const before = account;
+        for ([_]bool{ false, true }) |committed| {
+            const receipt = try account.prepare(ticket, .collects, used - 1, true);
+            var stale = ticket;
+            stale.sequence -= 1;
+            try std.testing.expectError(error.StaleCompletion, account.checkTicket(stale));
+            try account.checkTicket(ticket);
+            try std.testing.expectEqual(receipt, account.proposed());
+            try std.testing.expectEqual(before.standing(), account.standing());
+            try std.testing.expectError(error.Busy, account.resize(limits));
+            account.settle(committed);
+            if (!committed) {
+                try std.testing.expectEqualDeep(before, account);
+            } else {
+                try std.testing.expectEqual(receipt, account.standing());
+                try std.testing.expectEqual(0, account.limiter.collecting);
+            }
+        }
+    }
+}
+
+test "the collection floor is the first page count whose reserve covers the loan" {
+    for (1..65) |loan| {
+        var account = try size.Account.init(.under(1024));
+        try account.admit(.collects, account.limits.soft - 1 + loan);
+        for ([_]usize{ 0, 8, 32, 1024 }) |reserve| {
+            for ([_]usize{ 1, 16, 64 }) |page| {
+                const floor = account.collectionFloor(reserve, page);
+                try std.testing.expectEqual(0, floor % page);
+                try account.takes(.underReserving(floor, reserve));
+                const below = size.Limits.underReserving(floor - page, reserve);
+                try std.testing.expect(below.limit - below.removal < loan);
+            }
+        }
     }
 }

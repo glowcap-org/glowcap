@@ -55,9 +55,26 @@ def L.growth_is_due(committed, refused, running, pressed, orphan):
             case False{}: {==}
         case False{}: {==}
 
-def L.the_smallest_step_waits_for_a_commit(odd): {==}
+def L.the_smallest_step_waits_for_a_commit(odd, work): {==}
 
-def L.a_larger_step_is_halved_and_tried_at_once(rest, odd): {==}
+law room_for_the_half:
+  for +half: Nat
+  for +extra: Nat
+  {Nat.min(Nat.add(half, extra), half) == half : Nat}
+
+def room_for_the_half(half, extra):
+  match half:
+    case 0n:
+      match extra:
+        case 0n: {==}
+        case 1n+_: {==}
+    case 1n+n:
+      %room_for_the_half(n, extra) : {1n+Nat.min(Nat.add(n, extra), n) == 1n+_ : Nat}
+      {==}
+
+def L.a_larger_step_is_halved_and_tried_at_once(rest, odd, extra):
+  Equal.cong(Nat, L.Retry, n => L.Next{1n+n, L.Nothing{}}, Nat.min(Nat.add(rest, extra), rest), rest,
+    room_for_the_half(rest, extra))
 
 law zero_is_a_lower_bound:
   for +n: Nat
@@ -118,3 +135,10 @@ def the_lesser_is_at_most_the_first(a, b):
 def L.the_count_of_cycles_is_held_to_its_most(fruitless, most): the_lesser_is_at_most_the_first(most, 1n+fruitless)
 
 def L.the_wait_doubles(): {==}
+
+def L.a_handoff_to_one_step_still_retries(rest, odd): {==}
+
+def L.a_retry_fits_the_new_budget(half, odd, work):
+  match half:
+    case 0n: zero_is_a_lower_bound(work)
+    case 1n+rest: the_lesser_is_at_most_the_first(work, rest)

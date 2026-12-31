@@ -83,7 +83,7 @@ const unit = layout.unit;
 
 pub const Heap = struct {
     /// The empty pools a heap keeps whatever it has in use.
-    pub const keep_least: usize = 16 * pool_len;
+    pub const keep_least: usize = 16 * pool_unit;
     /// The frees of a small block after which the heap's recent peak falls
     /// by a pool.
     pub const peak_frees: usize = 4096;
@@ -223,12 +223,12 @@ pub const Heap = struct {
         const size = sizeFor(len) orelse return false;
         if (layout.smallReach(size, unit)) |reach| {
             if (size < kept_limit and self.kept.bins[size / unit] != null) return true;
-            if (self.free_blocks.find(reach) != null or self.empty_bytes != 0 or pool_len <= self.ceiling -| self.held) return true;
+            if (self.free_blocks.find(reach) != null or self.empty_bytes != 0 or pool_unit <= self.ceiling -| self.held) return true;
             self.join(std.math.maxInt(usize));
             return self.free_blocks.find(reach) != null;
         }
         const pool_bytes = largeLen(largeOffset(unit), size) orelse return false;
-        return pool_bytes <= (self.ceiling -| self.held) + self.empty_bytes;
+        return layout.child.charge(pool_bytes) <= self.ceiling -| (self.held - self.empty_bytes);
     }
 
     /// Whether an allocation of `first` bytes and then one of `second`
@@ -237,7 +237,8 @@ pub const Heap = struct {
     pub fn placesBoth(held: std.mem.Allocator, first: usize, second: usize) bool {
         if (held.vtable != &vtable) return true;
         const trial = held.rawAlloc(first, .of(usize), @returnAddress()) orelse return false;
-        defer held.rawFree(trial[0..first], .of(usize), @returnAddress());
+        const self: *Heap = @ptrCast(@alignCast(held.ptr));
+        defer self.freeBlock(Block.from(trial), first, .probe);
         return places(held, second);
     }
 
@@ -279,7 +280,7 @@ pub const Heap = struct {
             const given_back = Block.lent_bit | Block.free_bit;
             if (returned_block.tagged() & (given_back | Block.kept_bit) != given_back) corrupt();
             returned_block.tagged_size &= ~given_back;
-            self.freeBlock(returned_block, null);
+            self.freeBlock(returned_block, null, .release);
         }
     }
 
@@ -296,7 +297,7 @@ pub const Heap = struct {
     /// its recent peak and `keep_least`, or any while it is over its
     /// ceiling.
     fn shed(self: *Heap) void {
-        while (self.held > self.ceiling or self.held > self.peak + keep_least) {
+        while (self.held > self.ceiling or self.held > self.peak +| keep_least) {
             if (!self.returnEmpty()) return;
         }
     }
@@ -313,7 +314,7 @@ pub const Heap = struct {
     fn returnEmpty(self: *Heap) bool {
         const pool = self.takeEmpty() orelse return false;
         self.strip(pool);
-        self.empty_bytes -= pool_len;
+        self.empty_bytes -= pool_unit;
         self.returnSmall(self.unlink(pool));
         return true;
     }
@@ -354,7 +355,7 @@ pub const Heap = struct {
     fn use(self: *Heap, block: *Block) void {
         const pool = poolOf(block);
         if (pool.live == 0) {
-            self.empty_bytes -= pool_len;
+            self.empty_bytes -= pool_unit;
             self.peak = @max(self.peak, self.held - self.empty_bytes);
         }
         pool.live += 1;
@@ -373,26 +374,25 @@ pub const Heap = struct {
         var left = most;
         while (left != 0) : (left -= 1) {
             const block = self.kept.pick() orelse return;
-            self.kept.unkeep(block);
             self.free_blocks.release(block);
         }
     }
 
     /// Free a small block of `pool` that passed `smallPool`. A pool whose
     /// last block in use is freed is empty.
-    fn freeSmall(self: *Heap, pool: *Pool, block: *Block) void {
+    inline fn freeSmall(self: *Heap, pool: *Pool, block: *Block, cache: bool) void {
         if (pool.live == 0) corrupt();
         pool.live -= 1;
-        if (block.tagged_size < kept_limit) self.kept.keep(block) else self.free_blocks.release(block);
+        if (cache and block.tagged_size < kept_limit) self.kept.keep(block) else self.free_blocks.release(block);
         if (pool.live == 0) {
-            self.empty_bytes += pool_len;
+            self.empty_bytes += pool_unit;
             self.listEmpty(pool);
             if (self.held > self.ceiling) self.shed();
         }
         self.frees += 1;
         if (self.frees < peak_frees) return;
         self.frees = 0;
-        self.peak = @max(self.peak -| pool_len, self.held - self.empty_bytes);
+        self.peak = @max(self.peak -| pool_unit, self.held - self.empty_bytes);
         self.shed();
     }
 
@@ -452,7 +452,7 @@ pub const Heap = struct {
             }
             if (live != held_pool.live) return false;
             if (live == 0 and held_pool.listed != 1) return false;
-            if (live == 0) empty_bytes += pool_len;
+            if (live == 0) empty_bytes += pool_unit;
             if (block.before != before or @intFromPtr(block) + Block.header != @intFromPtr(held_pool) + pool_len) return false;
         }
         return free_blocks == listed and empty_bytes == self.empty_bytes;
@@ -468,9 +468,13 @@ pub const Heap = struct {
 
     /// Free a block its holder gave back, of `len` bytes when the holder
     /// said, after the checks `smallPool` and the large pool's make.
-    fn freeBlock(self: *Heap, block: *Block, len: ?usize) void {
+    fn freeBlock(self: *Heap, block: *Block, len: ?usize, comptime mode: enum { release, probe }) void {
         if (block.isLarge()) return self.returnPool(self.unlink(large.poolOf(self, block, len) orelse corrupt()));
-        self.freeSmall(self.smallPool(block, len) orelse corrupt(), block);
+        const pool = self.smallPool(block, len) orelse corrupt();
+        // An unsplittable tail can put a trial block in a larger cache
+        // bin. Leave it searchable or the first real allocation may take
+        // the only block that could serve the second.
+        self.freeSmall(pool, block, mode == .release or block.size() == sizeFor(len.?).?);
     }
 
     /// The pool of a small block in use, or null when the block is not one
@@ -517,10 +521,10 @@ pub const Heap = struct {
             self.strip(emptied);
             break :had emptied;
         } else taken: {
-            if (pool_len > self.ceiling -| self.held) return false;
-            const memory = self.child.rawAlloc(pool_len, layout.pool_alignment, @returnAddress()) orelse return false;
-            self.held += pool_len;
-            self.empty_bytes += pool_len;
+            if (pool_unit > self.ceiling -| self.held) return false;
+            const memory = self.child.rawAlloc(pool_len, layout.poolAlignment(self.child, pool_unit).?, @returnAddress()) orelse return false;
+            self.held += pool_unit;
+            self.empty_bytes += pool_unit;
             const fresh: *Pool = @ptrCast(@alignCast(memory));
             fresh.* = .{ .next = null, .prev = null, .len = pool_len, .tag = 0, .alignment = pool_unit };
             self.link(fresh);
@@ -539,16 +543,16 @@ pub const Heap = struct {
     /// child.
     fn returnSmall(self: *Heap, pool: *Pool) void {
         pool.tag = 0;
-        self.held -= pool_len;
+        self.held -= pool_unit;
         const memory: [*]u8 = @ptrCast(pool);
-        self.child.rawFree(memory[0..pool_len], layout.pool_alignment, @returnAddress());
+        self.child.rawFree(memory[0..pool_len], layout.poolAlignment(self.child, pool_unit).?, @returnAddress());
     }
 
     fn returnPool(self: *Heap, pool: *Pool) void {
         const memory = pool.memory();
-        const alignment: Alignment = .fromByteUnits(layout.child.alignmentFor(pool.alignment).?);
+        const alignment = layout.poolAlignment(self.child, pool.alignment).?;
         pool.tag = 0;
-        self.held -= memory.len;
+        self.held -= layout.child.charge(memory.len);
         self.child.rawFree(memory, alignment, @returnAddress());
     }
 
@@ -557,8 +561,7 @@ pub const Heap = struct {
         const size = sizeFor(len) orelse return null;
         const aligned_to = alignment.toByteUnits();
         if (size < kept_limit and aligned_to <= unit) {
-            if (self.kept.bins[size / unit]) |kept_block| {
-                self.kept.unkeep(kept_block);
+            if (self.kept.take(size)) |kept_block| {
                 self.use(kept_block);
                 return kept_block.bytes();
             }
@@ -639,6 +642,6 @@ pub const Heap = struct {
     fn free(context: *anyopaque, memory: []u8, _: Alignment, _: usize) void {
         const self: *Heap = @ptrCast(@alignCast(context));
         const block = Block.from(memory.ptr);
-        self.freeBlock(block, memory.len);
+        self.freeBlock(block, memory.len, .release);
     }
 };

@@ -4,6 +4,7 @@
 //! no disk.
 const std = @import("std");
 const glowcap = @import("glowcap");
+const profile = @import("support/profile.zig");
 const nowNs = @import("support/clock.zig").nowNs;
 const core = glowcap.loam.core;
 
@@ -59,18 +60,22 @@ pub fn measure(io: std.Io, gpa: std.mem.Allocator, count: usize) !Cost {
     var roomy: Fixture = undefined;
     try roomy.init(gpa, 16 * count * payload_bytes + (1 << 20));
     defer roomy.deinit();
+    profile.begin();
     var start = nowNs(io);
     for (0..count) |_| if (!try roomy.add()) return error.RoomyStoreRefused;
     const room_ns = @as(f64, @floatFromInt(nowNs(io) - start)) / @as(f64, @floatFromInt(count));
+    profile.end("commit_room");
 
     var full: Fixture = undefined;
     try full.init(gpa, 1 << 20);
     defer full.deinit();
     while (try full.add()) {}
     const refused_before = full.store.refused_for_room;
+    profile.begin();
     start = nowNs(io);
     for (0..count) |_| if (try full.add()) return error.FullStoreTookAnAdd;
     const refused_ns = @as(f64, @floatFromInt(nowNs(io) - start)) / @as(f64, @floatFromInt(count));
+    profile.end("commit_refused");
     if (full.store.refused_for_room - refused_before != count) return error.RefusalsNotCounted;
     return .{ .room_ns = room_ns, .refused_ns = refused_ns };
 }

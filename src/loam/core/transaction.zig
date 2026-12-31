@@ -51,13 +51,13 @@ pub const Metadata = struct {
         std.mem.writeInt(u128, bytes[store_offset..][0..@sizeOf(u128)], @backingInt(self.store), .big);
         inline for (scalars, 0..) |name, i| std.mem.writeInt(u64, bytes[scalars_offset + i * @sizeOf(u64) ..][0..@sizeOf(u64)], @field(self, name), .big);
         bytes[collection_offset..checksum_offset].* = self.collection.encode();
-        std.mem.writeInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], std.hash.Crc32.hash(bytes[0..checksum_offset]), .big);
+        std.mem.writeInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], records.checksum(bytes[0..checksum_offset]), .big);
         return bytes;
     }
 
     pub fn decode(bytes: []const u8) !Metadata {
         if (bytes.len != encoded_size or !std.mem.eql(u8, bytes[0..magic.len], magic)) return error.Corrupt;
-        if (std.hash.Crc32.hash(bytes[0..checksum_offset]) != std.mem.readInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], .big)) return error.Corrupt;
+        if (records.checksum(bytes[0..checksum_offset]) != std.mem.readInt(u32, bytes[checksum_offset..][0..@sizeOf(u32)], .big)) return error.Corrupt;
         var result: Metadata = .{
             .store = @fromBackingInt(std.mem.readInt(u128, bytes[store_offset..][0..@sizeOf(u128)], .big)),
             .collection = try collection.Progress.decode(bytes[collection_offset..][0..collection.Progress.encoded_size]),
@@ -80,7 +80,22 @@ pub const Metadata = struct {
     }
 };
 
-pub const Ticket = struct { store: StoreId, incarnation: u64, sequence: u64, revision: u64 };
+pub const Ticket = struct {
+    store: StoreId,
+    incarnation: u64,
+    sequence: u64,
+    revision: u64,
+
+    /// Check a receipt before installing any part of it. An older sequence
+    /// at the starting revision is the only evidence of an unchanged store.
+    pub fn confirmed(self: Ticket, current: *const Metadata) !bool {
+        if (current.store != self.store or current.incarnation != self.incarnation) return error.StaleWriter;
+        if (current.revision == self.revision and current.last_sequence < self.sequence) return false;
+        const committed_revision = std.math.add(u64, self.revision, 1) catch return error.RecoveryRequired;
+        if (current.revision == committed_revision and current.last_sequence == self.sequence) return true;
+        return error.RecoveryRequired;
+    }
+};
 pub const Mutation = struct {
     id: ObjectId,
     /// Null requires absence. A revision requires exactly that existing row.
@@ -153,15 +168,11 @@ pub const Batch = struct {
         return id.order(candidate.id);
     }
 
-    pub fn resolve(self: Batch, current: Metadata) !Resolution {
-        if (current.store != self.ticket.store or current.incarnation != self.ticket.incarnation) return error.StaleWriter;
-        if (current.revision == self.ticket.revision and current.last_sequence < self.ticket.sequence) return .unchanged;
-        const committed_revision = std.math.add(u64, self.ticket.revision, 1) catch return error.RecoveryRequired;
-        if (current.revision == committed_revision and current.last_sequence == self.ticket.sequence) return .{ .committed = current };
-        return error.RecoveryRequired;
+    pub fn resolve(self: *const Batch, receipt: Committed) !Resolution {
+        return if (try self.ticket.confirmed(&receipt.metadata)) .{ .committed = receipt } else .unchanged;
     }
 };
-pub const Resolution = union(enum) { committed: Metadata, unchanged };
+pub const Resolution = union(enum) { committed: Committed, unchanged };
 pub const Outcome = union(enum) { committed: Committed, unchanged: anyerror, unknown };
 /// A commit the engine made.
 pub const Committed = struct {

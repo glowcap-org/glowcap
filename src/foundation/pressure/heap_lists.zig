@@ -49,20 +49,11 @@ pub const Free = struct {
             if (pool.first() != block) corrupt();
         }
         const links = block.links().*;
-        if (links.next) |next| {
-            if (next.links().prev != block) corrupt();
-            next.links().prev = links.prev;
-        }
-        if (links.prev) |prev| {
-            if (prev.links().next != block) corrupt();
-            prev.links().next = links.next;
-        } else {
-            if (self.lists[class.first][class.second] != block) corrupt();
-            self.lists[class.first][class.second] = links.next;
-            if (links.next == null) {
-                self.second_level[class.first] &= ~(@as(u32, 1) << class.second);
-                if (self.second_level[class.first] == 0) self.first_level &= ~(@as(u32, 1) << @intCast(class.first));
-            }
+        const head = &self.lists[class.first][class.second];
+        unlink(head, block, links.prev);
+        if (head.* == null) {
+            self.second_level[class.first] &= ~(@as(u32, 1) << class.second);
+            if (self.second_level[class.first] == 0) self.first_level &= ~(@as(u32, 1) << @intCast(class.first));
         }
         block.tagged_size &= ~Block.free_bit;
     }
@@ -130,12 +121,12 @@ pub const Kept = struct {
     /// Where `pick` looks first.
     from: usize = 0,
 
-    /// A kept block, of the size `pick` last took from while it has one.
+    /// Take a kept block, staying with the last size while it has one.
     pub fn pick(self: *Kept) ?*Block {
         if (self.count == 0) return null;
         while (self.sizes[self.from / 64] >> @intCast(self.from % 64) == 0) self.from = (self.from / 64 + 1) % self.sizes.len * 64;
         self.from += @ctz(self.sizes[self.from / 64] >> @intCast(self.from % 64));
-        return self.bins[self.from] orelse corrupt();
+        return self.take(self.from * unit) orelse corrupt();
     }
 
     /// Keep a freed block for the next allocation of its size.
@@ -150,26 +141,41 @@ pub const Kept = struct {
         self.count += 1;
     }
 
-    /// Take a kept block off its list, after checking that the list agrees.
+    /// Serve an exact size from the head. Check the requested size and both
+    /// links before changing the list, including when joining a kept block.
+    pub fn take(self: *Kept, size: usize) ?*Block {
+        const head = &self.bins[size / unit];
+        const block = head.* orelse return null;
+        if (block.tagged_size != size | Block.kept_bit or block.links().prev != null) corrupt();
+        self.detach(block, size, null);
+        return block;
+    }
+
+    /// Strip or grow across a kept block at any position in its list.
     pub fn unkeep(self: *Kept, block: *Block) void {
         const tagged = block.tagged_size;
         if (tagged & Block.flags != Block.kept_bit or tagged >= kept_limit) corrupt();
-        const links = block.links().*;
-        if (links.next) |next| {
-            if (next.links().prev != block) corrupt();
-            next.links().prev = links.prev;
-        }
-        if (links.prev) |prev| {
-            if (prev.links().next != block) corrupt();
-            prev.links().next = links.next;
-        } else {
-            const head = &self.bins[tagged / unit];
-            if (head.* != block) corrupt();
-            head.* = links.next;
-            const size = tagged & ~Block.kept_bit;
-            if (links.next == null) self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
-        }
-        block.tagged_size = tagged & ~Block.kept_bit;
+        self.detach(block, tagged & ~Block.kept_bit, block.links().prev);
+    }
+
+    inline fn detach(self: *Kept, block: *Block, size: usize, prev: ?*Block) void {
+        const head = &self.bins[size / unit];
+        unlink(head, block, prev);
+        if (head.* == null) self.sizes[size / unit / 64] &= ~(@as(u64, 1) << @intCast(size / unit % 64));
+        block.tagged_size = size;
         self.count -= 1;
     }
 };
+
+/// Check both neighbors before either write. For a pop the caller already
+/// knows the head and passes a constant null predecessor.
+inline fn unlink(head: *?*Block, block: *Block, prev: ?*Block) void {
+    const slot = if (prev) |before| &before.links().next else head;
+    if (slot.* != block) corrupt();
+    const next = block.links().next;
+    if (next) |after| {
+        if (after.links().prev != block) corrupt();
+        after.links().prev = prev;
+    }
+    slot.* = next;
+}

@@ -120,11 +120,18 @@ test "Host affinity compares the embedder's thread reader and refuses another th
 
     // Unclaimed, configuration is admitted from any thread and claims nothing.
     try host.setReleaseOnDrop(false);
+    try host.setMemoryPatience(123);
+    try std.testing.expectError(error.InvalidMemoryPatience, host.setMemoryPatience(0));
+    try host.setMemorySessionFloor(0);
     thread.id = 8;
     try host.claimOwner();
     thread.id = 7;
     try std.testing.expectError(error.WrongThread, host.claimOwner());
     try std.testing.expectError(error.WrongThread, host.setReleaseOnDrop(true));
+    try std.testing.expectError(error.WrongThread, host.setMemoryPatience(1));
+    try std.testing.expectError(error.WrongThread, host.setMemorySessionFloor(1));
+    try std.testing.expectEqual(123, host.opts.memory_patience_ms);
+    try std.testing.expectEqual(0, host.opts.memory_session_floor_bytes);
     try std.testing.expect(!host.releaseOnDrop());
 
     // A quiescent handoff lets the next thread claim it.

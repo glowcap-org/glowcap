@@ -62,6 +62,7 @@ pub const ExternalAdoptionResident = struct {
     departed: bool = false,
     write_attempts: usize = 0,
     write_fails: bool = false,
+    send_failed: bool = false,
     held_failure: ?net.carrier_failure.Report = null,
     close_failure: ?net.carrier_failure.Report = null,
     conn: usize = conn_id,
@@ -187,6 +188,10 @@ pub const ExternalAdoptionResident = struct {
             if ((self.inbound.len > 0 or self.signal_closed) and (!self.edge_reads or self.read_armed)) {
                 events |= net.multiplexed_resident.ev_readable;
                 self.read_armed = false;
+            }
+            if (self.send_failed) {
+                events |= net.multiplexed_resident.ev_write_failed;
+                self.send_failed = false;
             }
             if (self.want_write and self.write_open) {
                 events |= net.multiplexed_resident.ev_writable;

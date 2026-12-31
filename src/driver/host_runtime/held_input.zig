@@ -66,7 +66,7 @@ pub fn attendSession(self: *HostRuntime, session: *driver_core.HostSession) !voi
 fn replayParked(self: *HostRuntime, wire: *Wire) !void {
     const rl = &wire.link;
     if (rl.parked.items.len == 0) return;
-    switch (wire.session.wire_framing) {
+    switch (wire.session.wire.framing) {
         .byte_stream => {
             if (heldForPressure(self, wire) or wire.closed) return;
             self.core.feedBytes(wire.session, rl.parked.items) catch |err| switch (err) {
@@ -117,7 +117,7 @@ pub fn holdForMemory(self: *HostRuntime, wire: *Wire, err: anyerror) bool {
 }
 
 /// Whether `wire` waits for a memory retry that is not due.
-fn waitsForMemory(self: *const HostRuntime, wire: *const Wire) bool {
+pub fn waitsForMemory(self: *const HostRuntime, wire: *const Wire) bool {
     const due = wire.memory_retry_due_ms orelse return false;
     return self.nowMs() < due;
 }
@@ -347,7 +347,7 @@ fn movable(wire: *const Wire) bool {
 /// (`step.pendingDeadline`).
 fn awaitsMemoryRetry(self: *const HostRuntime, wire: *const Wire) bool {
     if (!wire.link.read_deferred or wire.link.parked.items.len != 0 or wire.session.owesInput()) return false;
-    if (wire.session.room.awaits_room) return true;
+    if (wire.session.room.held()) return true;
     return self.core.memory_retry_due_ms != null and !wire.session.served.hasOutbound() and wire.session.owesDrive();
 }
 

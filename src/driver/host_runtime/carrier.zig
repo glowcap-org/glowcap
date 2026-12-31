@@ -75,9 +75,14 @@ pub fn boundRetainedCloses(self: *HostRuntime) void {
 /// that memory held back (`boundRetainedCloses`). The cause is the write the
 /// wire lost, or else `error.CloseTimedOut`, behind any failure the
 /// transport itself holds, and output that did not leave is its consequence.
-/// The wait spent the time a close has, so a carrier that does not close at
-/// once is ended.
+/// A read that already committed the partner's abort supplied its verdict.
+/// In either case the carrier has spent its close time.
 fn expireOpenWire(self: *HostRuntime, wire: *Wire) void {
+    if (wire.session.served.partnerAbort() != null) {
+        closeWire(self, wire, null);
+        progressWireCarrierClose(self, wire);
+        return;
+    }
     var failure: OperationFailure = .fromError(lostWriteOr(wire, error.CloseTimedOut));
     if (takeWireFailure(self, wire)) |held| {
         failure = held;
@@ -239,15 +244,19 @@ pub fn closeWire(self: *HostRuntime, wire: *Wire, cause: ?anyerror) void {
 
 /// Close `wire` because a read of its transport failed with `err`. When the
 /// session ends clean all the same (`HostSession.transportVerdict`), the calls
-/// it was waiting on still break with the read's error, and the read's own
-/// report stays with the resident. A resident that could not send bytes it
-/// took reports that from its close (`settleCarrierClose`), and that failure
-/// is the session's.
+/// it was waiting on still break with the read's error. A partner abort
+/// settles only the write it did not read. Independent failures still
+/// reach the close, including any reported during carrier teardown.
 pub fn closeWireForFailedRead(self: *HostRuntime, wire: *Wire, err: anyerror) void {
     if (wire.closed) return;
     // A wire that lost a write closes for that, whatever its read met since.
     const verdict = closeVerdict(wire, if (lostWrite(wire)) .write_failed else .read_failed);
-    if (verdict.end == .clean) return endWire(self, wire, @errorName(err));
+    if (verdict.end == .clean) {
+        if (wire.session.served.partnerAbort() != null) {
+            if (takeWireFailure(self, wire)) |held| noteWireCloseFailure(wire, held);
+        }
+        return endWire(self, wire, @errorName(err));
+    }
     closeWireAs(self, wire, verdict, takeWireFailure(self, wire) orelse .fromError(lostWriteOr(wire, err)));
 }
 
@@ -319,6 +328,10 @@ fn closeVerdict(wire: *const Wire, how: driver_core.TransportEnd) driver_core.Ho
 fn takeWireFailure(self: *HostRuntime, wire: *Wire) ?OperationFailure {
     const rl = &wire.link;
     const report = self.residents.items[rl.index].resident.takeFailure(rl.conn) orelse return null;
+    // An abort explains a lost send, never a receive or cleanup failure.
+    // The carrier's phase takes precedence over a pending write signal.
+    const send = if (report.phase) |phase| phase == .transmit else report.lost_send or rl.write_failed;
+    if (send and report.chain.secondary_count == 0 and wire.session.served.partnerAbort() != null) return null;
     return OperationFailure.fromReport(report);
 }
 

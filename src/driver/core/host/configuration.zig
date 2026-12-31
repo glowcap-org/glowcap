@@ -142,7 +142,11 @@ pub const Options = struct {
             self.limits.max_retained_sent_answer_bytes == 0)
             return error.InvalidSessionLimit;
         if (self.outbound_high_water_bytes == 0) return error.InvalidOutboundHighWater;
-        if (self.memory_patience_ms == 0) return error.InvalidMemoryPatience;
+        try validateMemoryPatience(self.memory_patience_ms);
+    }
+
+    pub fn validateMemoryPatience(ms: u32) error{InvalidMemoryPatience}!void {
+        if (ms == 0) return error.InvalidMemoryPatience;
     }
 
     /// Admission cap shortcut (`limits.max_frame_bytes`).

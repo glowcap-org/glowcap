@@ -65,12 +65,12 @@ pub const Wire = struct {
     /// `Link.park`, with the session told what the wire now holds for it.
     pub fn park(wire: *Wire, allocator: std.mem.Allocator, chunk: []const u8) (std.mem.Allocator.Error || error{ConnectionLost})!void {
         defer wire.chargeInput();
-        return wire.link.park(allocator, wire.session.wire_framing, chunk);
+        return wire.link.park(allocator, wire.session.wire.framing, chunk);
     }
 
     /// `Link.adoptChunk`, with the session told what the wire now holds.
     pub fn adoptChunk(wire: *Wire, allocator: std.mem.Allocator, buffer: []u8, len: usize) void {
-        wire.link.adoptChunk(allocator, wire.session.wire_framing, buffer, len);
+        wire.link.adoptChunk(allocator, wire.session.wire.framing, buffer, len);
         wire.chargeInput();
     }
 

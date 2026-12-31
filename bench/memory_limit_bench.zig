@@ -13,13 +13,15 @@
 //! them. The second leaves one small block in every pool and then asks for
 //! blocks that need most of a pool, with no ceiling and under one, and
 //! prints the bytes asked for beside the bytes the heap held.
-//! `--gate` (run by `perf-check`) holds the limited call to
+//! `zig build profile-memory-limit` profiles the short run under Callgrind.
+//! `--gate` (run by `perf-check`) holds both limited calls to
 //! `gate_limited_ratio_ceiling` times the uncounted one and the held feed
 //! to `gate_held_ceiling_ns`, and the refused commit to
 //! `gate_store_refused_ratio_ceiling` times one with room. `--smoke` runs
 //! small counts.
 const std = @import("std");
 const glowcap = @import("glowcap");
+const profile = @import("support/profile.zig");
 const nowNs = @import("support/clock.zig").nowNs;
 const heap_cost = @import("heap_cost.zig");
 const store_limit = @import("store_limit.zig");
@@ -154,12 +156,14 @@ fn measureCall(io: std.Io, gpa: std.mem.Allocator, mode: Mode, count: usize) !f6
     try pair.open(gpa, mode);
     defer pair.close();
     var settled: Settled = .{};
+    profile.begin();
     const start = nowNs(io);
     for (0..count) |_| {
         try pair.partner.vowOn(try pair.call(), .{ .ctx = &settled, .func = Settled.record });
         try pair.shuttle();
     }
     const elapsed = nowNs(io) - start;
+    profile.end(@tagName(mode));
     if (settled.count != count) return error.Unsettled;
     return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(count));
 }
@@ -175,11 +179,13 @@ fn measureHeld(io: std.Io, gpa: std.mem.Allocator, count: usize) !f64 {
     _ = try pair.call();
     var frame = (try pair.served.takeOutbound()) orelse return error.NoCallFrame;
     defer frame.deinit();
+    profile.begin();
     const start = nowNs(io);
     for (0..count) |_| {
         if (pair.measured.feed(pair.session, frame.view())) |_| return error.CallNotHeld else |err| if (err != error.OutOfMemory) return err;
     }
     const elapsed = nowNs(io) - start;
+    profile.end("held_feed");
     if (!pair.measured.memoryStanding().refusing) return error.HostNotRefusing;
     return @as(f64, @floatFromInt(elapsed)) / @as(f64, @floatFromInt(count));
 }
@@ -187,13 +193,15 @@ fn measureHeld(io: std.Io, gpa: std.mem.Allocator, count: usize) !f64 {
 /// Open handshaken sessions on a Host under `limit` until it refuses one.
 /// Each partner is its own uncounted Host, as a remote machine would be.
 fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
-    var memory: Allocator = .counting(gpa);
+    const heap: *glowcap.foundation.pressure.Heap = try .create(gpa, .one_thread);
+    defer heap.destroy();
+    var memory: Allocator = .counting(heap.allocator());
     var unbounded = options();
     unbounded.max_sessions = null;
     var measured = try Host.initLimited(&memory, @splat(0x51), @splat(0x52), unbounded);
     defer measured.deinit();
     try measured.ensureAdvertisedLocator("tcp");
-    const empty = memory.allocated();
+    const empty = memory.inUse();
     try measured.setMemoryLimit(limit);
     var partners: std.ArrayList(*Host) = .empty;
     defer {
@@ -208,12 +216,13 @@ fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
         const index = partners.items.len;
         var seed: [32]u8 = @splat(0x61);
         std.mem.writeInt(u64, seed[0..8], index, .little);
+        try partners.ensureUnusedCapacity(gpa, 1);
         const partner = try gpa.create(Host);
         partner.* = Host.init(gpa, seed, seed, options()) catch |err| {
             gpa.destroy(partner);
             return err;
         };
-        try partners.append(gpa, partner);
+        partners.appendAssumeCapacity(partner);
         var designator: [32]u8 = undefined;
         const locator: model.PeerLocator = .{ .transport = "tcp", .designator = try std.mem.print(&designator, "10.{d}.{d}.{d}:7301", .{ index >> 16, (index >> 8) & 0xff, index & 0xff }), .hints = model.Hints.emptyFalse() };
         try partner.setAdvertisedLocator(locator);
@@ -231,9 +240,8 @@ fn measureSessions(gpa: std.mem.Allocator, limit: u64, most: usize) !void {
             break;
         };
     }
-    const open = measured.memoryStanding();
     const sessions = partners.items.len - @intFromBool(refused);
-    const each = if (sessions == 0) 0 else (open.allocated - empty) / sessions;
+    const each = if (sessions == 0) 0 else (memory.inUse() - empty) / sessions;
     const band = Host.memoryBandFor(measured.opts.limits.max_frame_bytes);
     std.debug.print("memory_limit sessions limit_mib={d} fit={d} refused={} bytes_each={d} empty_host_bytes={d} limit_for_500000_mib={d}\n", .{ limit >> 20, sessions, refused, each, empty, (empty + 500_000 * each + 2 * band) >> 20 });
 }
@@ -243,7 +251,7 @@ pub fn main(init: std.process.Init) !void {
     const gpa = std.heap.smp_allocator;
     var args = std.process.Args.Iterator.init(init.minimal.args);
     _ = args.next();
-    var smoke = false;
+    var smoke = profile.active();
     var gate = false;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) smoke = true;
@@ -266,7 +274,7 @@ pub fn main(init: std.process.Init) !void {
         const heap: *glowcap.foundation.pressure.Heap = try .create(gpa, .one_thread);
         defer heap.destroy();
         const blocks: usize = if (smoke) 512 else 25_000;
-        std.debug.print("heap churn_shared_ns={d:.1} churn_heap_ns={d:.1}\n", .{ try heap_cost.churn(io, gpa, gpa, blocks), try heap_cost.churn(io, gpa, heap.allocator(), blocks) });
+        std.debug.print("heap churn_shared_ns={d:.1} churn_heap_ns={d:.1}\n", .{ try heap_cost.churn(io, gpa, gpa, blocks, "churn_shared"), try heap_cost.churn(io, gpa, heap.allocator(), blocks, "churn_heap") });
         const fill: usize = if (smoke) 1 << 20 else 16 << 20;
         for ([_]?usize{ null, fill + fill / 8 }) |ceiling| {
             const squeezed = try heap_cost.squeeze(gpa, fill, ceiling);
@@ -276,10 +284,12 @@ pub fn main(init: std.process.Init) !void {
         for (limits) |limit| try measureSessions(gpa, limit, if (smoke) 64 else 200_000);
         return;
     }
-    const ratio = best[2] / best[0];
+    const uncounted = best[@backingInt(Mode.uncounted)];
+    const limited = best[@backingInt(Mode.limited)] / uncounted;
+    const heap_ratio = best[@backingInt(Mode.heap)] / uncounted;
     const store_ratio = store.refused_ns / store.room_ns;
     std.debug.print("perf_gate {s} store_limit refused_ratio={d:.2} ceiling={d:.2} (bench/store_limit.zig)\n", .{ if (store_ratio > gate_store_refused_ratio_ceiling) "FAIL" else "ok", store_ratio, gate_store_refused_ratio_ceiling });
-    const failed = ratio > gate_limited_ratio_ceiling or held > gate_held_ceiling_ns or store_ratio > gate_store_refused_ratio_ceiling;
-    std.debug.print("perf_gate {s} memory_limit ratio={d:.2} ceiling={d:.2} held_ns={d:.1} ceiling_ns={d:.1} (bench/memory_limit_bench.zig)\n", .{ if (failed) "FAIL" else "ok", ratio, gate_limited_ratio_ceiling, held, gate_held_ceiling_ns });
+    const failed = @max(limited, heap_ratio) > gate_limited_ratio_ceiling or held > gate_held_ceiling_ns or store_ratio > gate_store_refused_ratio_ceiling;
+    std.debug.print("perf_gate {s} memory_limit ratio={d:.2} heap_ratio={d:.2} ceiling={d:.2} held_ns={d:.1} ceiling_ns={d:.1} (bench/memory_limit_bench.zig)\n", .{ if (failed) "FAIL" else "ok", limited, heap_ratio, gate_limited_ratio_ceiling, held, gate_held_ceiling_ns });
     if (failed) std.process.exit(1);
 }

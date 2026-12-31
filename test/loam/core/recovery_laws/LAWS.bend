@@ -98,3 +98,52 @@ law exhausted_revision_cannot_confirm:
   for +sequence: Nat
   for +current: Stamp
   {confirms(Stamp{store, incarnation, ceiling, sequence}, current, ceiling) == False{} : Bool}
+
+# The store publishes a measure and its collection loan together. A
+# receipt still on disk can be valid for a different ticket.
+type Balance is Data:
+  Balance{used: Nat, borrowed: Nat}
+
+type Account is Data:
+  Pending{visible: Balance, proposed: Balance}
+  Settled{actual: Balance}
+
+def settle(owns: Bool, result: Recovery, before: Balance, after: Balance) -> Account:
+  match owns result:
+    case True{} Committed{}: Settled{after}
+    case True{} Unchanged{}: Settled{before}
+    case _ _: Pending{before, after}
+
+law another_ticket_cannot_settle:
+  for +result: Recovery
+  for +before: Balance
+  for +after: Balance
+  {settle(False{}, result, before, after) == Pending{before, after} : Account}
+
+law unresolved_read_keeps_both_balances:
+  for +before: Balance
+  for +after: Balance
+  {settle(True{}, RecoveryRequired{}, before, after) == Pending{before, after} : Account}
+
+law stale_writer_keeps_both_balances:
+  for +before: Balance
+  for +after: Balance
+  {settle(True{}, StaleWriter{}, before, after) == Pending{before, after} : Account}
+
+law a_failed_final_step_keeps_the_loan:
+  for +ticket: Stamp
+  for +current: Stamp
+  for +ceiling: Nat
+  for +before: Balance
+  for +used: Nat
+  for absent: {resolve(ticket, current, ceiling) == Unchanged{} : Recovery}
+  {settle(True{}, resolve(ticket, current, ceiling), before, Balance{used, 0n}) == Settled{before} : Account}
+
+law only_the_confirmed_measure_becomes_visible:
+  for +ticket: Stamp
+  for +current: Stamp
+  for +ceiling: Nat
+  for +before: Balance
+  for +after: Balance
+  for confirmed: {resolve(ticket, current, ceiling) == Committed{} : Recovery}
+  {settle(True{}, resolve(ticket, current, ceiling), before, after) == Settled{after} : Account}

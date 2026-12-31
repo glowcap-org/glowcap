@@ -48,7 +48,6 @@ pub const Sqlite = struct {
     reader_count: u32,
     /// Bit `i` set: reader `i` holds no transaction.
     idle_readers: std.atomic.Value(ReaderMask),
-    writer_idle: std.atomic.Value(bool) = .init(true),
     connections_open: bool = true,
     lock: custody.owner_lock.Held,
     metadata: core.Metadata,
@@ -127,10 +126,6 @@ pub const Sqlite = struct {
         return core.backend.commit(self, batch);
     }
 
-    pub fn sizeAccount(self: *Sqlite) *core.size.Account {
-        return &self.size;
-    }
-
     pub fn lookup(self: *Sqlite, request: core.NameLookup) core.NameResult {
         return core.backend.lookup(self, request);
     }
@@ -142,19 +137,22 @@ pub const Sqlite = struct {
     pub fn recover(self: *Sqlite, batch: core.Batch) !core.Resolution {
         const fenced = try self.admission.beginRecovery();
         defer self.admission.endMaintenance();
+        try self.size.checkTicket(batch.ticket);
         if (fenced) {
             try self.closeConnections();
             try self.openConnections(false);
         }
         try self.writer.beginTransaction();
         errdefer if (!self.writer.rollBack()) self.admission.fence();
-        const resolution = try batch.resolve(try core.backend.metadata(&self.writer));
+        const measured = try self.writer.usedPages() * page_bytes;
+        const resolution = try core.backend.recover(batch, &self.writer, null);
         if (!self.writer.rollBack()) return error.ReopenRequired;
         // Observation may come from a complete but unsynced WAL frame. A full
         // checkpoint flushes the WAL and database before reporting durability.
         if (try connection.readInt(self.writer.db, "PRAGMA wal_checkpoint(FULL)") != 0) return error.Busy;
+        const settled = core.backend.settleRecovery(&self.size, resolution, measured);
         self.admission.recovered();
-        return resolution;
+        return settled;
     }
 
     /// Open/configure connections without claiming or changing store metadata.
@@ -220,7 +218,10 @@ pub const Sqlite = struct {
     /// a delete or a collection needs to run, and no less than the smallest
     /// a store opens with. Compacting lowers it.
     pub fn leastCapacity(self: *Sqlite) !usize {
-        return leastFor(try self.inspect());
+        try self.admission.beginMaintenance();
+        defer self.admission.endMaintenance();
+        const stat = try self.statistics();
+        return @max(leastFor(stat), self.size.collectionFloor(reserve_pages * page_bytes, page_bytes));
     }
 
     fn leastFor(current: Statistics) usize {
@@ -300,13 +301,8 @@ pub const Sqlite = struct {
     /// Retains the engine and the one writer connection until `commit` or
     /// `abort`. A second concurrent writer is `error.Busy`, never a wait.
     pub fn beginWrite(self: *Sqlite) !WriteTransaction {
-        try self.admission.retain();
-        errdefer self.admission.release();
-        if (!self.writer_idle.swap(false, .acq_rel)) return error.Busy;
-        errdefer self.writer_idle.store(true, .release);
-        // The prior writer may have fenced after our retain but before it
-        // released this connection. Acquiring the slot must observe that fence.
-        try self.admission.checkOpen();
+        try self.admission.retainWriter();
+        errdefer self.admission.releaseWriter();
         try self.followDisk();
         try self.writer.beginTransaction();
         return .{ .owner = self, .room = self.write_room };
@@ -318,20 +314,20 @@ pub const Sqlite = struct {
     /// the file is measured on the disk and not by its page count. One
     /// `fstatvfs` and two `fstatat` a write.
     ///
-    /// A transaction is held to `writeRoom` too, and one that would write
-    /// more is refused before SQLite meets a full disk, whose outcome it
-    /// could not tell. When that room is under a whole log, the log is
-    /// restarted first so the bytes it has on the disk serve the write.
+    /// Charge the estimated log frames against `writeRoom`. A split can
+    /// dirty additional pages. A failed commit therefore still follows
+    /// the ordinary recovery path. When less than a whole log fits, try
+    /// to restart it first so its existing space can be reused.
     fn followDisk(self: *Sqlite) !void {
-        var free = self.lock.room();
-        const log = self.lock.fileBytes(log_name);
+        var free = try self.lock.room();
+        const log = try self.lock.fileBytes(log_name) orelse 0;
         var restarted = false;
         if (log != 0 and writeRoom(free, log, false) < log_bytes) {
             restarted = self.restartLog();
-            free = self.lock.room();
+            free = try self.lock.room();
         }
         self.write_room = writeRoom(free, log, restarted);
-        const on_disk = self.lock.fileBytes(file_name);
+        const on_disk = try self.lock.fileBytes(file_name) orelse return error.StorageFailure;
         const file_bytes = @max(on_disk - on_disk % page_bytes, page_bytes);
         const held = self.disk.capacity(self.capacity_limit_bytes, file_bytes, free -| log_bytes, page_bytes) orelse return;
         // SQLite refuses the statement that would grow the file past these
@@ -351,7 +347,11 @@ pub const Sqlite = struct {
     /// is written over from its start, so its bytes are room. One that was
     /// not is appended to, and its pages still owe the file their copy.
     pub fn writeRoom(free: usize, log: usize, restarted: bool) usize {
-        return if (restarted) (free +| log) / 2 else (free -| log) / 2;
+        // One 32-byte WAL header precedes the frames. A restart reuses
+        // the existing file from byte zero. An append keeps its header.
+        const header = 32;
+        const room = if (restarted) (free +| log) -| header else (free -| log) -| (header -| log);
+        return room / 2;
     }
 
     /// Copy the whole log to the file so the next write starts it over, and
@@ -386,8 +386,7 @@ pub const Sqlite = struct {
         owner: *Sqlite,
         /// The bytes this transaction may still write (`followDisk`).
         room: usize,
-        state: State = .active,
-        const State = union(enum) { active, finished: core.backend.Commit, aborted };
+        state: core.backend.WriteState = .active,
 
         /// A read the writer cannot answer ends the transaction too, because
         /// what it would have applied is no longer known.
@@ -451,6 +450,10 @@ pub const Sqlite = struct {
             return .unknown;
         }
 
+        pub fn sizeAccount(self: *WriteTransaction) *core.size.Account {
+            return &self.owner.size;
+        }
+
         /// The bytes of the pages in use if this transaction committed
         /// now. A page the transaction freed is reusable at once, so it
         /// does not count.
@@ -476,10 +479,9 @@ pub const Sqlite = struct {
             };
         }
 
-        fn finish(self: *WriteTransaction, state: State) void {
-            self.state = state;
-            self.owner.writer_idle.store(true, .release);
-            self.owner.admission.release();
+        fn finish(self: *WriteTransaction, state: core.backend.WriteState) void {
+            self.state.finish(self.sizeAccount(), state);
+            self.owner.admission.releaseWriter();
         }
     };
 

@@ -64,12 +64,12 @@ pub fn claim(identity: []const u8, mode: core.OpenMode, previous: ?[]const u8) !
 }
 pub fn plan(size: *owners.Store.Size, request: work.Request, evaluation: ?*core.Batch.Evaluation, kv: *Kv) !work.Result {
     return switch (request) {
-        .write => blk: {
+        .write => |batch| blk: {
             kv.written = &size.written;
             const next = try evaluation.?.advance(kv);
-            break :blk .{ .write = .{ .committed = .{ .metadata = next, .size = try size.admit(evaluation.?.kind(), next) } } };
+            break :blk .{ .write = .{ .committed = .{ .metadata = next, .size = try size.admit(batch.ticket, evaluation.?.kind(), next) } } };
         },
-        .recover => |batch| .{ .recover = try batch.resolve(try core.backend.metadata(kv)) },
+        .recover => |batch| .{ .recover = try core.backend.recover(batch, kv, size.proposed()) },
         .lookup => |lookup| .{ .lookup = try lookup.read(kv) },
         .read => |read| .{ .read = try core.backend.readRecord(kv, read) },
     };
@@ -93,7 +93,7 @@ pub fn startupPlan(owner: *owners.Store, recovery: bool, kv: *Kv) !void {
     if (owner.store_result != null) return error.Busy;
     if (recovery) {
         const batch = try owner.value.recoveryBatch();
-        owner.store_result = try batch.resolve(try core.backend.metadata(kv));
+        owner.store_result = try core.backend.recover(batch, kv, owner.size.proposed());
         return;
     }
     if (owner.store_batch) |batch| {
@@ -119,35 +119,38 @@ pub fn collectPlan(owner: *owners.Store, work_limit: usize, kv: *Kv) !void {
     try evaluate(owner, kv);
 }
 fn evaluate(owner: *owners.Store, kv: *Kv) !void {
+    if (owner.value.phase != .writing) return error.StaleCompletion;
     if (owner.store_evaluation == null) owner.store_evaluation = core.Batch.Evaluation.init(&owner.store_batch.?);
     kv.written = &owner.size.written;
     // Advance into a local first, because a suspended step must leave no result.
     const next = try owner.store_evaluation.?.advance(kv);
-    _ = try owner.size.admit(owner.store_evaluation.?.kind(), next);
-    owner.store_result = .{ .committed = next };
+    owner.store_result = .{ .committed = .{ .metadata = next, .size = try owner.size.admit(owner.store_batch.?.ticket, owner.store_evaluation.?.kind(), next) } };
 }
 pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
     if (owner.attachments != 0) return error.Busy;
     if (outcome > 3 or (recovery and outcome >= 2)) return error.InvalidArgument;
     if (recovery) {
+        if (owner.value.phase != .uncertain) return error.StaleCompletion;
         if (outcome != 0) {
             owner.store_result = null;
             return error.RecoveryRequired;
         }
         const result = owner.store_result orelse return error.WorkerNotRetired;
         try owner.value.resolve((try owner.value.recoveryBatch()).ticket, result);
+        owner.size.resolve(result == .committed);
         owner.store_batch = null;
         owner.store_evaluation = null;
         owner.store_result = null;
         if (result == .unchanged) return error.WriteNotCommitted;
     } else {
         const batch = owner.store_batch orelse return error.StaleCompletion;
-        const settled = owner.size.settle(outcome);
+        if (owner.value.phase != .writing) return error.StaleCompletion;
+        const settled = owner.size.outcomeFor(outcome);
         const result: core.Outcome = switch (settled) {
             // A recovery plan's result can sit here when the caller names the
             // wrong unit. It is not this write's, and it stays for its own finish.
             0 => switch (owner.store_result orelse return error.WorkerNotRetired) {
-                .committed => |metadata| .{ .committed = .{ .metadata = metadata, .size = owner.size.standing() } },
+                .committed => |committed| .{ .committed = committed },
                 .unchanged => return error.StaleCompletion,
             },
             1 => .{ .unchanged = error.WriteNotCommitted },
@@ -159,6 +162,7 @@ pub fn startupFinish(owner: *owners.Store, recovery: bool, outcome: u32) !void {
             owner.store_result = null;
             owner.store_evaluation = null;
         }
+        owner.size.finish(result);
         owner.value.completeWrite(batch.ticket, result) catch |err| {
             if (owner.value.phase != .uncertain) owner.store_batch = null;
             return err;

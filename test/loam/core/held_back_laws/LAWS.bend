@@ -72,3 +72,28 @@ law the_pages_held_back_start_as_two_shares:
   for +share: Nat
   for +rest: Nat
   {reaches(Nat.add(share, share), Nat.add(Nat.add(share, share), rest)) == True{} : Bool}
+
+# After a disk shrinks, a collection can still own pages from before
+# the change. The share sets a proposed ceiling for the other pages.
+def available(+wall: Nat, +borrowed: Nat, proposed: Nat) -> Nat:
+  Nat.min(left(borrowed, wall), proposed)
+
+law a_delete_never_spends_pages_the_collector_still_holds:
+  for +borrowed: Nat
+  for +room: Nat
+  for +proposed: Nat
+  {reaches(available(Nat.add(borrowed, room), borrowed, proposed), room) == True{} : Bool}
+
+law a_delete_can_use_its_whole_share_when_it_fits:
+  for +borrowed: Nat
+  for +proposed: Nat
+  for +extra: Nat
+  {available(Nat.add(borrowed, Nat.add(proposed, extra)), borrowed, proposed) == proposed : Nat}
+
+# The engine tests kept bytes. Callers compare total bytes against the
+# reported threshold, including the collector's loan on both sides.
+law reported_refusal_agrees_with_admission_during_collection:
+  for +borrowed: Nat
+  for +soft: Nat
+  for +kept: Nat
+  {Nat.is_le(Nat.add(borrowed, soft), Nat.add(borrowed, kept)) == Nat.is_le(soft, kept) : Bool}

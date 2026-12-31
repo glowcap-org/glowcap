@@ -115,9 +115,21 @@ test "a child allocator that fails leaves the count unchanged" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{});
     var limit = try Allocator.init(failing.allocator(), limits);
     const allocator = limit.allocator();
+    const block = try allocator.alloc(u8, 16);
+    defer allocator.free(block);
+    @memset(block, 0x5a);
     failing.fail_index = failing.alloc_index;
+    failing.resize_fail_index = failing.resize_index;
     try expectError(error.OutOfMemory, allocator.alloc(u8, 30));
-    try expectEqual(0, limit.allocated());
+    try expectEqual(block.len, limit.allocated());
+    for (1..limits.hard + 1) |len| {
+        if (len == block.len) continue;
+        try std.testing.expect(!allocator.resize(block, len));
+        try expectEqual(null, allocator.remap(block, len));
+        try expectEqual(block.len, limit.allocated());
+        try std.testing.expect(!limit.refusesNew());
+        try std.testing.expect(std.mem.allEqual(u8, block, 0x5a));
+    }
 }
 
 test "growing and shrinking in place are counted by their difference" {

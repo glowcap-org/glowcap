@@ -23,6 +23,9 @@ pub fn main(init: std.process.Init) !void {
         .{ .before = "\nmdb_txn_begin(MDB_env", .after = "\nloam_lmdb_begin(MDB_env" },
         .{ .before = "\nmdb_env_stat(MDB_env", .after = "\nloam_lmdb_stat(MDB_env" },
         .{ .before = "\nmdb_env_info(MDB_env", .after = "\nloam_lmdb_info(MDB_env" },
+        // A reader can begin while the writer sets its disk ceiling.
+        // Pair this check with the relaxed store in loam_lmdb_hold_pages.
+        .{ .before = "env->me_maxpg < txn->mt_next_pgno", .after = "__atomic_load_n(&env->me_maxpg, __ATOMIC_RELAXED) < txn->mt_next_pgno" },
         // Every byte loaded belongs to a requested page. No zero-filled tail.
         .{ .before = "#define MDB_RPAGE_CHUNK\t16", .after = "#define MDB_RPAGE_CHUNK\t1" },
         .{ .before = "env->me_map = mmap(addr, NUM_METAS * env->me_psize, prot, mmap_flags,\n\t\t\tenv->me_fd, 0);", .after = "env->me_map = loam_lmdb_load(env, NUM_METAS * env->me_psize, 0);" },

@@ -97,7 +97,7 @@ test "loam live epoch uncertain writes admit neither lifetime before exact recov
         try store.completeWrite(ticket, .unknown);
         try std.testing.expectError(error.EpochUnconfirmed, original.check(store, prior));
         try std.testing.expectError(error.EpochUnconfirmed, proposed.confirm(store, prior));
-        const resolution = try (try store.recoveryBatch()).resolve(fixture.backend.metadata);
+        const resolution = try (try store.recoveryBatch()).resolve(.{ .metadata = fixture.backend.metadata });
         try store.resolve(ticket, resolution);
         const current = try f.load(store, &fixture.backend, original.object);
         defer store.release(current) catch unreachable;

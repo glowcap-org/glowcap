@@ -1,5 +1,6 @@
 import Base
 import ./LAWS.bend as L
+import ./LARGEST_PROOF.bend as Largest
 
 def L.each_cause_is_stepped_by_itself(wait, cause, event):
   match wait cause:
