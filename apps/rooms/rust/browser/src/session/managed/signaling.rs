@@ -78,7 +78,7 @@ impl Owner {
 	}
 	pub async fn close(&self) -> Result<()> {
 		self.stop.send_replace(true);
-		super::super::connections::settled(&mut self.ended.clone()).await
+		super::super::retirement::settled(&mut self.ended.clone()).await
 	}
 }
 impl Drop for Owner {

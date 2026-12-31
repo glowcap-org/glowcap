@@ -155,16 +155,12 @@ pub fn claim(root: &Path, operation: &str, turn: super::ledger::TurnId) -> Resul
 }
 
 pub fn forget(root: &Path, conversation: &str) -> Result<(), Error> {
-	clear(root, |scope| scope.conversation() == conversation)
-}
-
-fn clear(root: &Path, remove: impl Fn(&Scope) -> bool) -> Result<(), Error> {
 	if !present(root) {
 		return Ok(());
 	}
 	edit(root, |posts| {
 		let before = posts.len();
-		posts.retain(|p| !remove(&p.scope));
+		posts.retain(|p| p.scope.conversation() != conversation);
 		((), posts.len() != before)
 	})
 }

@@ -8,7 +8,7 @@ use std::{
 use tokio::sync::Notify;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Event, IdbDatabase, IdbFactory, IdbOpenDbRequest, IdbTransaction, IdbTransactionMode};
-mod schema;
+pub(super) mod schema;
 type EventCallback = Closure<dyn FnMut(Event)>;
 
 #[derive(Clone)]

@@ -19,7 +19,7 @@ import {
 import { MEMBERSHIP_ENDED, NOTIFY, ROOM_AUTHORITY_CHANGED, ROOM_POLICY_CHANGED } from "../../protocol.ts";
 import { parseRoomPolicy } from "../../room/policy.ts";
 import type { RoomAuthorityChange } from "./links.ts";
-import { MAX_LINE, MAX_NICK } from "../../generated/application_data.ts";
+import { MAX_LINE } from "../../generated/application_data.ts";
 import { lineCost, nickRefusal } from "../../limits.ts";
 
 /** What a room's calls change for this client. A typing flag and a policy
@@ -86,7 +86,7 @@ export function roomInboxBehavior(session: CapabilityReleaser, receiver: RoomInb
 		const from = args[0];
 		const text = args[1];
 		if (
-			typeof from !== "string" || (from !== "room" && (from.length > MAX_NICK || nickRefusal(from) !== null)) ||
+			typeof from !== "string" || (from !== "room" && nickRefusal(from) !== null) ||
 			typeof text !== "string" || lineCost(text) > MAX_LINE
 		) {
 			releaseUnclaimedCapabilityArguments(

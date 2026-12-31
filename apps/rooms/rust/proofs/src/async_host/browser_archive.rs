@@ -39,10 +39,6 @@ impl Backend for Memory {
 			.read(filter, after, limit)
 			.map_err(|e| rooms_runtime::Error::invalid(e.to_string()))
 	}
-	async fn clear(&mut self) -> Result<(), rooms_runtime::Error> {
-		self.index.clear();
-		Ok(())
-	}
 	fn durable_shares(&self) -> bool {
 		true
 	}
@@ -106,6 +102,12 @@ pub async fn exercise(client: &Client<Platform>, accepted: &Session) {
 	if js_sys::Reflect::has(&js_sys::global(), &"indexedDB".into()).unwrap() {
 		let database = rooms_browser::storage::Database::open().await.unwrap();
 		exercise_backend(client, accepted, rooms_browser::storage::Archive::new(database.clone())).await;
+		let mut archive = rooms_browser::storage::Archive::new(database.clone());
+		archive
+			.clear_source(record().coordinates().source.clone())
+			.await
+			.unwrap();
+		assert!(archive.read(&Filter::default(), 0, 1).await.unwrap().records.is_empty());
 		database.close().await;
 	}
 
@@ -180,8 +182,6 @@ async fn exercise_backend<B: Backend + 'static>(client: &Client<Platform>, accep
 	let task = tokio::task::spawn_local(worker.run());
 	hosted.put(&record()).await.unwrap();
 	assert_eq!(hosted.read_all(&Filter::default()).await.unwrap().len(), 1);
-	archive.clear().await.unwrap();
-	assert!(hosted.read_all(&Filter::default()).await.unwrap().is_empty());
 	archive.close().await.unwrap();
 	task.await.unwrap();
 	drop(hosted);

@@ -76,13 +76,7 @@ impl Inner {
 	}
 }
 impl Publisher {
-	pub fn start<T: Transport>(
-		transport: T,
-		scope: String,
-		swiss: String,
-		on_status: Rc<dyn Fn(bool)>,
-		on_refused: Rc<dyn Fn(String)>,
-	) -> Self {
+	pub fn start<T: Transport>(transport: T, scope: String, swiss: String, on_refused: Rc<dyn Fn(String)>) -> Self {
 		let (dirty, changes) = watch::channel(());
 		let (finished, ended) = watch::channel(None);
 		let inner = Rc::new(Inner::idle(dirty, ended));
@@ -100,16 +94,7 @@ impl Publisher {
 		};
 		tokio::task::spawn_local(async move {
 			finished.send_replace(Some(
-				run(
-					transport,
-					inner,
-					Door { target, swiss },
-					on_status,
-					on_refused,
-					changes,
-					&finished,
-				)
-				.await,
+				run(transport, inner, Door { target, swiss }, on_refused, changes, &finished).await,
 			));
 		});
 		publisher
@@ -227,7 +212,6 @@ async fn run<T: Transport>(
 	transport: T,
 	inner: Rc<Inner>,
 	door: Door,
-	on_status: Rc<dyn Fn(bool)>,
 	on_refused: Rc<dyn Fn(String)>,
 	mut changes: watch::Receiver<()>,
 	finished: &watch::Sender<Option<Result<(), Error>>>,
@@ -246,7 +230,7 @@ async fn run<T: Transport>(
 					Vec::new()
 				} else {
 					let snapshot = announce(&inner);
-					set_connected(&inner, true, &on_status);
+					set_connected(&inner, true);
 					snapshot
 				};
 				for line in announced {
@@ -264,13 +248,8 @@ async fn run<T: Transport>(
 				while !failed && !inner.stopped.get() {
 					tokio::select! {
 						message = socket.next() => match message {
-							Ok(Input::Text(text)) => {
-								if ready(&text) {
-									set_connected(&inner, true, &on_status);
-								}
-							}
 							Ok(Input::Closed { code, reason }) => {
-								set_connected(&inner, false, &on_status);
+								set_connected(&inner, false);
 								if code == REFUSED {
 									let reason = if reason.is_empty() { "the endpoint refused this capability".into() } else { reason };
 									inner.stopped.set(true);
@@ -278,9 +257,9 @@ async fn run<T: Transport>(
 								}
 								break;
 							}
-							Ok(Input::Other) => {}
+							Ok(Input::Text(_) | Input::Other) => {}
 							Err(_) => {
-								set_connected(&inner, false, &on_status);
+								set_connected(&inner, false);
 								break;
 							}
 						},
@@ -292,7 +271,7 @@ async fn run<T: Transport>(
 						}
 					}
 				}
-				set_connected(&inner, false, &on_status);
+				set_connected(&inner, false);
 				// Do not open a replacement while physical retirement is unproven.
 				loop {
 					changes.borrow_and_update();
@@ -314,7 +293,7 @@ async fn run<T: Transport>(
 					}
 				}
 			}
-			Err(_) => set_connected(&inner, false, &on_status),
+			Err(_) => set_connected(&inner, false),
 		}
 		if inner.stopped.get() {
 			break;
@@ -420,7 +399,7 @@ fn ready(text: &str) -> bool {
 		&& value.get("kind") == Some(&serde_json::json!("trace.publish-ready"))
 }
 
-fn set_connected(inner: &Inner, connected: bool, on_status: &Rc<dyn Fn(bool)>) {
+fn set_connected(inner: &Inner, connected: bool) {
 	if inner.connected.get() == connected {
 		return;
 	}
@@ -429,7 +408,6 @@ fn set_connected(inner: &Inner, connected: bool, on_status: &Rc<dyn Fn(bool)>) {
 		inner.pending.borrow_mut().clear();
 		inner.pending_bytes.set(0);
 	}
-	on_status(connected);
 }
 
 /// The producer route. The capability is never part of it: `run` sends the

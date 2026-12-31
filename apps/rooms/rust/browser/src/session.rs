@@ -1,14 +1,14 @@
 //! One production managed workspace shares a continuously driven browser Host.
 //! IndexedDB owns session authority. Transports and file displays stay here.
 use rooms_runtime::Error as RuntimeError;
-mod connections;
+mod callback;
 mod directory_route;
 mod driver;
 mod file_display;
 mod managed;
-mod observation;
 mod peers;
 mod relay;
+mod retirement;
 mod uploads;
 mod view;
 use crate::{ice, platform::Platform, transport};
@@ -65,7 +65,11 @@ impl Environment {
 	fn serves(&self, link: &str) -> Result<bool> {
 		let own = self.runtime.host().designator()?;
 		let doors = rooms_glowcap::routes::capability_doors(link)?;
-		Ok(doors.is_some_and(|doors| doors.iter().any(|door| door.designator.starts_with(&own))))
+		Ok(doors.is_some_and(|doors| {
+			doors
+				.iter()
+				.any(|door| rooms_glowcap::routes::name_proves(&door.designator, &own))
+		}))
 	}
 	/// Enliven `uri`, a held capability's link, as a dial of the session that
 	/// serves it (`rooms_glowcap::client::dial_session`). `timed_out` names

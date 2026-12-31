@@ -109,7 +109,7 @@ pub struct Command<D> {
 	operation: String,
 	canonical: String,
 	arguments: Vec<Argument>,
-	_sources: Option<super::sources::LentSources<D>>,
+	sources: Option<super::sources::LentSources<D>>,
 }
 impl<D: Deadline> Workspace<D> {
 	pub fn new(client: Client<D>, reference: Ref) -> Self {
@@ -384,7 +384,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 			operation: operation.into(),
 			canonical,
 			arguments: args,
-			_sources: None,
+			sources: None,
 		})
 	}
 }
@@ -406,7 +406,7 @@ impl<D: Deadline> Command<D> {
 			.saturating_add(self.canonical.capacity())
 			.saturating_add(super::retained::vector(&self.arguments))
 			.saturating_add(
-				self._sources
+				self.sources
 					.as_ref()
 					.map_or(0, super::sources::LentSources::retained_bytes),
 			)
@@ -427,7 +427,7 @@ impl<D: Deadline> Command<D> {
 		observer::local(&self.canonical)
 	}
 	pub async fn submit(&self) -> Result<EffectStatus, Error> {
-		if let Some(sources) = &self._sources {
+		if let Some(sources) = &self.sources {
 			// Once delivery may start, the receiver's exact actor roots own the
 			// source pins. Abandoning this observer cannot expire admitted work.
 			sources.delivery_started();

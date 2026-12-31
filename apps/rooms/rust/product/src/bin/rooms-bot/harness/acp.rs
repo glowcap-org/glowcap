@@ -27,7 +27,6 @@ use std::{ffi::OsString, path::Path};
 pub(super) fn thread(
 	program: OsString,
 	args: Vec<OsString>,
-	answer_receipts: bool,
 	rooms: Option<super::mcp::Server>,
 	turn: &Turn<'_>,
 ) -> Invocation {
@@ -45,7 +44,7 @@ pub(super) fn thread(
 		model: turn.model.map(str::to_owned),
 		effort: turn.effort.map(str::to_owned),
 		permission: turn.permission,
-		answer_receipts,
+		answer_receipts: true,
 		check_in: turn.check_in,
 	};
 	let thread: Box<dyn Thread> = Box::new(v2::Client::new(setup));

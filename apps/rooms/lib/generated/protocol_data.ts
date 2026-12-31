@@ -88,6 +88,7 @@ export const READ = "read";
 export const DM = "dm";
 export const DIRECT_READY = "directReady";
 export const DIRECT_REQUESTED = "directRequested";
+export const MINT_INBOX_FOR = "mintInboxFor";
 export const REQUEST_DIRECT = "requestDirect";
 export const MEMBER_REGISTRATION = "memberRegistration";
 export const NOTIFY = "notify";

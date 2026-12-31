@@ -296,22 +296,22 @@ impl RoomsManagedControl {
 	}
 	#[wasm_bindgen(js_name = preparePause)]
 	pub fn prepare_pause(&self, expected: js_sys::JsString) -> js_sys::Promise {
-		self.lifecycle("pause", expected)
+		self.lifecycle(Edit::Pause, expected)
 	}
 	#[wasm_bindgen(js_name = prepareResume)]
 	pub fn prepare_resume(&self, expected: js_sys::JsString) -> js_sys::Promise {
-		self.lifecycle("resume", expected)
+		self.lifecycle(Edit::Resume, expected)
 	}
 	#[wasm_bindgen(js_name = prepareRevoke)]
 	pub fn prepare_revoke(&self, expected: js_sys::JsString) -> js_sys::Promise {
-		self.lifecycle("revoke", expected)
+		self.lifecycle(Edit::Revoke, expected)
 	}
 }
 impl RoomsManagedControl {
 	fn prepare_edit(&self, expected: u64, edit: Edit) -> js_sys::Promise {
 		let bytes = match &edit {
 			Edit::Label(label) => label.capacity(),
-			Edit::Policy(_) | Edit::Lifecycle(_) => 0,
+			Edit::Policy(_) | Edit::Pause | Edit::Resume | Edit::Revoke => 0,
 		};
 		let control = self.control.clone();
 		let driver = self.driver.clone();
@@ -319,10 +319,9 @@ impl RoomsManagedControl {
 			let request = match edit {
 				Edit::Policy(policy) => control.prepare_policy(expected, policy).await,
 				Edit::Label(label) => control.prepare_label(expected, &label).await,
-				Edit::Lifecycle("pause") => control.prepare_pause(expected).await,
-				Edit::Lifecycle("resume") => control.prepare_resume(expected).await,
-				Edit::Lifecycle("revoke") => control.prepare_revoke(expected).await,
-				Edit::Lifecycle(_) => unreachable!(),
+				Edit::Pause => control.prepare_pause(expected).await,
+				Edit::Resume => control.prepare_resume(expected).await,
+				Edit::Revoke => control.prepare_revoke(expected).await,
 			}
 			.map_err(RuntimeError::from)?;
 			let bytes = request.retained_bytes();
@@ -330,12 +329,12 @@ impl RoomsManagedControl {
 			Ok(RoomsManagedEdit { driver, request }.into())
 		})
 	}
-	fn lifecycle(&self, verb: &'static str, expected: js_sys::JsString) -> js_sys::Promise {
+	fn lifecycle(&self, edit: Edit, expected: js_sys::JsString) -> js_sys::Promise {
 		let expected = match scalar(expected, 20).and_then(|text| revision(&text)) {
 			Ok(value) => value,
 			Err(error) => return rejected(error),
 		};
-		self.prepare_edit(expected, Edit::Lifecycle(verb))
+		self.prepare_edit(expected, edit)
 	}
 }
 #[wasm_bindgen]
@@ -384,7 +383,9 @@ pub struct RoomsManagedEdit {
 enum Edit {
 	Policy(PolicyValue),
 	Label(String),
-	Lifecycle(&'static str),
+	Pause,
+	Resume,
+	Revoke,
 }
 #[wasm_bindgen]
 impl RoomsManagedEdit {

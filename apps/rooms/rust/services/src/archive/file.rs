@@ -137,9 +137,6 @@ impl Backend for FileArchive {
 	fn blob_access(&self) -> impl super::BlobAccess + use<> {
 		files::ReadAccess(self.store.clone())
 	}
-	async fn clear(&mut self) -> Result<(), Error> {
-		FileArchive::clear(self).await
-	}
 	fn durable_shares(&self) -> bool {
 		true
 	}

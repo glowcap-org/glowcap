@@ -267,7 +267,7 @@ pub fn notice<A: ArgumentView>(verb: &str, at: impl Fn(usize) -> Option<A>) -> R
 				id: Id::parse(id.text().unwrap_or(""))?,
 			}));
 		}
-		Some("mintInboxFor") => Kind::MintInboxFor,
+		Some(crate::protocol_data::MINT_INBOX_FOR) => Kind::MintInboxFor,
 		Some(crate::protocol_data::DIRECT_REQUESTED) => Kind::DirectRequested,
 		_ => return Ok(None),
 	};

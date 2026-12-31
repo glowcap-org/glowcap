@@ -172,12 +172,6 @@ impl Blobs {
 		}
 		usage
 	}
-	pub(super) fn erase(&mut self) -> Result<(), DiskFailure> {
-		for item in self.items.values_mut() {
-			item.references = 0;
-		}
-		self.cleanup()
-	}
 	pub(super) fn cleanup(&mut self) -> Result<(), DiskFailure> {
 		while let Some(path) = self.temporaries.first_key_value().map(|(path, _)| path.clone()) {
 			remove(&path).map_err(error)?;

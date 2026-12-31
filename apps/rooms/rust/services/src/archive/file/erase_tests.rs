@@ -66,7 +66,7 @@ async fn erase_keeps_cursors_and_shares_while_retiring_bytes_and_readers() {
 		0,
 	)
 	.unwrap();
-	archive.clear().await.unwrap();
+	archive.clear_source(&"source".into()).await.unwrap();
 	assert!(archive.read_blob(reader, 0, 7).await.is_err());
 	assert_eq!(archive.blob_usage().await.unwrap(), BlobUsage::default());
 	assert_eq!(archive.active_shares().await.unwrap(), vec![spec.clone()]);
@@ -89,7 +89,7 @@ async fn erase_keeps_cursors_and_shares_while_retiring_bytes_and_readers() {
 	);
 }
 #[tokio::test]
-async fn failed_byte_cleanup_does_not_restore_erased_records_and_clear_retries_it() {
+async fn failed_byte_cleanup_does_not_restore_erased_records_and_a_retry_finishes_it() {
 	let temp = Scratch::create("archive-rust");
 	let mut archive = FileArchive::open(&temp, Options::default()).await.unwrap();
 	let sources = [Bytes::new(b"private".to_vec())];
@@ -100,7 +100,7 @@ async fn failed_byte_cleanup_does_not_restore_erased_records_and_clear_retries_i
 	fs::write(&path, b"make child access fail").unwrap();
 	assert!(
 		archive
-			.clear()
+			.clear_source(&"source".into())
 			.await
 			.unwrap_err()
 			.to_string()
@@ -116,7 +116,7 @@ async fn failed_byte_cleanup_does_not_restore_erased_records_and_clear_retries_i
 	let committed = fs::read(file(&temp)).unwrap();
 	fs::remove_file(&path).unwrap();
 	fs::rename(&moved, &path).unwrap();
-	archive.clear().await.unwrap();
+	archive.clear_source(&"source".into()).await.unwrap();
 	assert_eq!(fs::read(file(&temp)).unwrap(), committed);
 	assert_eq!(archive.blob_usage().await.unwrap(), BlobUsage::default());
 }
@@ -132,7 +132,7 @@ async fn uncertain_erase_keeps_bytes_until_the_committed_journal_is_recovered() 
 	// The journal write's outcome was never observed, so the caller is told the
 	// state is unknown rather than that the erase failed.
 	assert!(matches!(
-		archive.clear().await.unwrap_err(),
+		archive.clear_source(&"source".into()).await.unwrap_err(),
 		rooms_runtime::Error::Uncertain(_)
 	));
 	assert_eq!(fs::read_dir(temp.join("blobs")).unwrap().count(), 1);

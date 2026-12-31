@@ -2,7 +2,7 @@
 use super::{
 	Env,
 	deliver::within,
-	feed::{DirectEnqueueError, HOSTING_DEADLINE, Slot},
+	feed::{DirectEnqueueError, HOSTING_DEADLINE},
 };
 use crate::rooms::{DirectCall, DirectWork, Handle, Rooms, Scope};
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -68,11 +68,7 @@ async fn decide<R: Rooms>(
 			watch: None,
 		})
 	};
-	let feed = env.feeds.borrow().values().find_map(|slot| match slot {
-		Slot::Feed(feed) if feed.feeds(handle) => Some(feed.clone()),
-		_ => None,
-	});
-	let Some(feed) = feed else {
+	let Some(feed) = env.feed_of(handle) else {
 		return answer(Settlement::Retired);
 	};
 	let verify = request.verb == Verb::Verify;

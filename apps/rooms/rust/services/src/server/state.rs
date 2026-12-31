@@ -268,6 +268,11 @@ impl State {
 	pub fn session(&self, connection: u64) -> Option<&Session> {
 		self.connections.get(&connection).map(|held| &held.session)
 	}
+	/// What draws a notice for this connection, from the files it already holds.
+	pub(super) fn minter(&self, connection: u64) -> Option<super::files::Minter<'_>> {
+		let held = self.connections.get(&connection)?;
+		Some(super::files::Minter::connected(self, &held.session, &held.files))
+	}
 	pub fn file_capabilities(&self, session: &Session) -> Option<&super::files::Capabilities> {
 		self.connections
 			.values()
@@ -509,10 +514,9 @@ impl State {
 	/// word on the inbox that goes back a moment later.
 	pub fn apply_rooms(&self, effects: rooms::Effects<u64, Ref>) {
 		for tell in effects.tells {
-			let Some(session) = self.connections.get(&tell.connection) else {
+			let Some(mut encoder) = self.minter(tell.connection) else {
 				continue;
 			};
-			let mut encoder = super::files::Minter::connected(self, &session.session, &session.files);
 			let verb = rooms::wire::verb(&tell.notice);
 			match rooms::wire::arguments(&tell.notice, &mut encoder) {
 				Ok(args) => {
@@ -624,7 +628,7 @@ impl State {
 pub(super) fn notice_args(notice: &MemberNotice) -> Vec<Argument> {
 	let (kind, nick, id) = match notice {
 		MemberNotice::Registered { nick, id } => (rooms_application::protocol_data::REGISTERED, nick, id),
-		MemberNotice::MintInboxFor { nick, id, .. } => ("mintInboxFor", nick, id),
+		MemberNotice::MintInboxFor { nick, id, .. } => (rooms_application::protocol_data::MINT_INBOX_FOR, nick, id),
 		MemberNotice::DirectRequested { nick, id } => (rooms_application::protocol_data::DIRECT_REQUESTED, nick, id),
 	};
 	let mut args = vec![kind.into(), nick.as_str().into(), id.as_str().into()];

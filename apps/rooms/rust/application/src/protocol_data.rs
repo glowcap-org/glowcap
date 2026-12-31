@@ -88,6 +88,7 @@ pub const READ: &str = "read";
 pub const DM: &str = "dm";
 pub const DIRECT_READY: &str = "directReady";
 pub const DIRECT_REQUESTED: &str = "directRequested";
+pub const MINT_INBOX_FOR: &str = "mintInboxFor";
 pub const REQUEST_DIRECT: &str = "requestDirect";
 pub const MEMBER_REGISTRATION: &str = "memberRegistration";
 pub const NOTIFY: &str = "notify";

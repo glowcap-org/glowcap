@@ -1,8 +1,8 @@
 //! The bound on what one turn's agent may do in Rooms. The bot opens a
 //! budget for a turn before its agent runs and closes it when the turn stops
-//! thinking. Each `say`, `send`, or new `command` the agent runs takes one of
-//! [`MAX_ACTIONS_PER_TURN`] places first, and a verb that finds no place, or
-//! no budget open, refuses before it reaches the session.
+//! thinking. Each verb that changes something, such as a line, a command, a
+//! join or a reminder, takes one of [`MAX_ACTIONS_PER_TURN`] places first, and
+//! a verb that finds no place, or no budget open, refuses before it acts.
 //!
 //! A budget is the directory `actions/<conversation>` in the bot directory,
 //! outside every agent's working directory. The bot creates both directories for its

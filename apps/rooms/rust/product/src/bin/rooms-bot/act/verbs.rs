@@ -261,8 +261,7 @@ async fn post<D>(
 		if scope.is_none() && conversation != turn.conversation {
 			let snapshot=live.view.snapshot().await.map_err(|cause|failure::call(&cause))?;
 			if snapshot.intent.conversations.as_slice().iter().any(|row|matches!(row,rooms_application::content::session::workspace::Conversation::Direct(dm) if dm.id.text().as_str()==Some(conversation.as_str()))) {
-				scope=Some(crate::rooms::Scope::held(&live.grant,&conversation,&snapshot)
-					.ok_or_else(||Error::Usage("the selected private posting route is no longer held".into()))?);
+				scope=Some(direct::held(&live,&snapshot,&conversation)?);
 			}
 		}
 		if let Some(scope)=scope {

@@ -10,13 +10,8 @@ pub(super) fn command_requirement(args: &[Argument], additional: &[Permission]) 
 	let values = values(args);
 	let request = Request::parse(&values).map_err(|error| loam::refusal(error.to_string()))?;
 	let required = requirements::command(request.route());
-	let mut permissions: Vec<_> = required.workspace.iter().map(|permission| permission.key()).collect();
-	for permission in required
-		.conditional
-		.iter()
-		.flat_map(|conditional| conditional.workspace())
-		.chain(additional)
-	{
+	let mut permissions: Vec<_> = required.iter().map(|permission| permission.key()).collect();
+	for permission in additional {
 		if !permissions.contains(&permission.key()) {
 			permissions.push(permission.key());
 		}

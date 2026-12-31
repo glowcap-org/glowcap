@@ -34,7 +34,7 @@ mod thread_drafts;
 pub use adoption::{Adoption, LineAdoption, LineReceipt, Refusal as AdoptionRefusal, adopt_line};
 pub use direct::{
 	DirectAdoption, DirectReach, DirectRefusal, FIRST_RECIPROCAL, MAX_TAKEN_OPENINGS, Openings, Reaching, StartDirect,
-	adopt_direct, direct_reach, introduced_to, open_direct, receive_direct, reciprocal_key, reopened_direct,
+	adopt_direct, direct_reach, open_direct, receive_direct, reciprocal_key, reopened_direct,
 };
 pub use inbox::InboxSelection;
 pub use nickname::RoomNickname;

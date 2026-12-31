@@ -82,7 +82,7 @@ impl RoomsManagedApplication {
 							Err(error) => data!({"ready":0,"failures":[],"sourceFailure":error.to_string(),"failure":crate::failure::project(&error).value()}),
 						};
 						if json(&output.to_string())
-							.and_then(|value| super::super::observation::call(&report, value))
+							.and_then(|value| super::super::callback::call(&report, value))
 							.is_err()
 						{
 							trouble.report("Rooms activity", &RuntimeError::platform_message("The activity listener refused its report"));

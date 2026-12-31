@@ -15,7 +15,6 @@ async fn scenario() {
 	let temp = Scratch::create("archive-rust");
 	let backend = FileArchive::open(&temp, Options::default()).await.unwrap();
 	let stored = backend.store.clone();
-	let clear_store = stored.clone();
 	let (locked, ready) = std::sync::mpsc::channel();
 	let (release, wait) = std::sync::mpsc::channel();
 	let disk = std::thread::spawn(move || {
@@ -73,39 +72,9 @@ async fn scenario() {
 	assert_eq!(archive.read_all(&Filter::default()).await.unwrap().len(), 1);
 	let final_revision = super::hosted_blob_tests::run(&archive, &client).await;
 	assert!(client.session().send(&reference, "clear", &[]).await.is_err());
-	let (held, ready) = std::sync::mpsc::channel();
-	let (release, wait) = std::sync::mpsc::channel();
-	let disk = std::thread::spawn(move || {
-		let _held = clear_store.lock().unwrap();
-		held.send(()).unwrap();
-		let _ = wait.recv();
-	});
-	ready.recv().unwrap();
-	assert!(
-		tokio::time::timeout(Duration::from_millis(10), owner.clear())
-			.await
-			.is_err()
-	);
-	assert_eq!(owner.usage().requests, 1);
-	let read = client.session().send(
-		&reference,
-		"read",
-		&[
-			wire::filter_row(&Filter::default()).unwrap(),
-			0_i64.into(),
-			128_i64.into(),
-		],
-	);
-	release.send(()).unwrap();
-	disk.join().unwrap();
-	let answer = read.await.unwrap();
-	let page =
-		rooms_application::archive::protocol::page(&rooms_glowcap::Value(&answer), &Filter::default(), 0, 128).unwrap();
-	assert!(page.records.is_empty());
-	assert_eq!(page.next, final_revision);
 	let report = owner.close().await.unwrap();
-	assert!(report.completed >= 12);
-	assert_eq!(report.reply_failures, 1);
+	assert!(report.completed >= 10);
+	assert_eq!(report.reply_failures, 0);
 	assert_eq!(worker.await.unwrap(), report);
 	drop((archive, reference, root, owner));
 	accepted.release(&publication).unwrap();
@@ -118,14 +87,6 @@ async fn scenario() {
 	host.close(PendingWork::Cancel).await.unwrap();
 	serving.await.unwrap().unwrap();
 	let mut restored = FileArchive::open(&temp, Options::default()).await.unwrap();
-	assert!(
-		restored
-			.read(&Filter::default(), 0, 128)
-			.await
-			.unwrap()
-			.records
-			.is_empty()
-	);
 	assert_eq!(
 		restored.read(&Filter::default(), 0, 128).await.unwrap().next,
 		final_revision

@@ -3,6 +3,9 @@
 use super::Error;
 use web_sys::{IdbDatabase, IdbIndexParameters, IdbObjectStoreParameters};
 pub(super) const VERSION: u32 = 1;
+pub const RECORDS: &str = "archive-records";
+pub const BLOBS: &str = "archive-blobs";
+pub const META: &str = "archive-meta";
 
 pub fn create(database: &IdbDatabase) -> Result<(), Error> {
 	if database.object_store_names().length() != 0 {
@@ -10,7 +13,7 @@ pub fn create(database: &IdbDatabase) -> Result<(), Error> {
 	}
 	let parameters = IdbObjectStoreParameters::new();
 	parameters.set_key_path(&"key".into());
-	let records = database.create_object_store_with_optional_parameters("archive-records", &parameters)?;
+	let records = database.create_object_store_with_optional_parameters(RECORDS, &parameters)?;
 	let index = IdbIndexParameters::new();
 	index.set_unique(true);
 	records.create_index_with_str_and_optional_parameters("revision", "revision", &index)?;
@@ -23,13 +26,13 @@ pub fn create(database: &IdbDatabase) -> Result<(), Error> {
 	let digest = IdbIndexParameters::new();
 	digest.set_multi_entry(true);
 	records.create_index_with_str_and_optional_parameters("digest", "digests", &digest)?;
-	database.create_object_store_with_optional_parameters("archive-blobs", &parameters)?;
-	database.create_object_store_with_optional_parameters("archive-meta", &parameters)?;
+	database.create_object_store_with_optional_parameters(BLOBS, &parameters)?;
+	database.create_object_store_with_optional_parameters(META, &parameters)?;
 	Ok(())
 }
 pub fn validate(database: &IdbDatabase) -> Result<(), Error> {
 	let names = database.object_store_names();
-	let expected = ["archive-records", "archive-blobs", "archive-meta"];
+	let expected = [RECORDS, BLOBS, META];
 	if database.version() != VERSION as f64 || names.length() != 3 || expected.iter().any(|name| !names.contains(name))
 	{
 		return Err(Error::Schema);
@@ -45,7 +48,7 @@ pub fn validate(database: &IdbDatabase) -> Result<(), Error> {
 			return Err(Error::Schema);
 		}
 	}
-	let records = transaction.object_store("archive-records")?;
+	let records = transaction.object_store(RECORDS)?;
 	if records.index_names().length() != 4 {
 		return Err(Error::Schema);
 	}

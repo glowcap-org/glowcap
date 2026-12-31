@@ -41,7 +41,7 @@ export function MemberBody({ view, presence }: {
 	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const leavePage = useLeavePage("everything");
-	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
+	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile[0]);
 	// A form being written stays up while the room is out of reach, and a save
 	// tried then says why it could not.
 	const [writing, setWriting] = useState(false);

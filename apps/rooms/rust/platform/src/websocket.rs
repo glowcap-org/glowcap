@@ -220,9 +220,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WsBytes<S> {
 				this.at += take;
 				return Poll::Ready(Ok(()));
 			}
-			if this.ended {
-				return Poll::Ready(Ok(()));
-			}
 			match Pin::new(&mut this.ws).poll_next(cx) {
 				Poll::Pending => return Poll::Pending,
 				Poll::Ready(Some(Ok(Message::Binary(bytes)))) => {

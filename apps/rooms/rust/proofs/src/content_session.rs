@@ -151,8 +151,6 @@ fn alloc_fields() -> Vec<u64> {
 }
 
 fn mappings() {
-	use requirements::{Conditional, Target};
-	assert_eq!(Conditional::ImportsAuthority.workspace(), &[ManageCustody]);
 	for route in command::Command::ALL
 		.iter()
 		.copied()
@@ -169,14 +167,14 @@ fn mappings() {
 		let requirement = requirements::command(route);
 		match route {
 			Route::Workspace(command::Command::ClearWorkspace) => {
-				assert_eq!(requirement.workspace, &[ReplaceWorkspace, ManageCustody]);
+				assert_eq!(requirement, &[ReplaceWorkspace, ManageCustody]);
 			}
 			Route::Workspace(command::Command::SetRoomProfile) => {
-				assert_eq!(requirement.workspace, &[ReplaceWorkspace]);
+				assert_eq!(requirement, &[ReplaceWorkspace]);
 			}
-			_ => assert!(requirement.workspace.contains(&InteractWorkspace)),
+			_ => assert!(requirement.contains(&InteractWorkspace)),
 		}
-		assert!(requirement.workspace.iter().all(|p| session::SUPPORTED.contains(p)));
+		assert!(requirement.iter().all(|p| session::SUPPORTED.contains(p)));
 	}
 	use rooms_application::room::profile::MemberKind;
 	for (kind, needed) in [
@@ -199,30 +197,12 @@ fn mappings() {
 		command::Command::DropRoomManager,
 	] {
 		assert_eq!(
-			requirements::command(Route::Workspace(command)).workspace,
+			requirements::command(Route::Workspace(command)),
 			&[InteractWorkspace, ManageCustody]
 		);
 	}
-	for command in [
-		command::Command::LeaveDirectory,
-		command::Command::LeaveConversation,
-		command::Command::CloseDirect,
-	] {
-		assert!(
-			requirements::command(Route::Workspace(command)).targets.is_empty(),
-			"local release cannot require working upstream authority"
-		);
-	}
 	assert_eq!(
-		requirements::command(Route::Effect(Effect::KickRoomMember)).targets,
-		&[Target::RoomModeration]
-	);
-	assert_eq!(
-		requirements::command(Route::Effect(Effect::RevokeManagedRoomAuthority)).targets,
-		&[Target::RoomRevoke]
-	);
-	assert_eq!(
-		requirements::command(Route::Effect(Effect::Operations)).workspace,
+		requirements::command(Route::Effect(Effect::Operations)),
 		&[InteractWorkspace, UseOperations]
 	);
 }

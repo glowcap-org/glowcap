@@ -57,7 +57,7 @@ impl<D: Deadline + Tasks + Clone + 'static> Workspace<D> {
 			operation: intent.operation.clone(),
 			canonical,
 			arguments,
-			_sources: Some(sources),
+			sources: Some(sources),
 		})
 	}
 }

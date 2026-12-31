@@ -14,11 +14,7 @@ fn apply(
 	wire.extend(args.iter().map(|value| Arg::Text((*value).into())));
 	let request = Request::parse(&wire).unwrap();
 	assert!(local::recognizes(request.route()));
-	assert!(
-		requirements::command(request.route())
-			.workspace
-			.contains(&ManageCustody)
-	);
+	assert!(requirements::command(request.route()).contains(&ManageCustody));
 	local::apply(&request, intent, fields)
 }
 fn encoded<K>(slot: u64, generation: u64) -> String {

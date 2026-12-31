@@ -50,6 +50,7 @@ mod inbox_publication;
 mod invitation_client;
 mod membership;
 mod operator_views;
+mod record_graph;
 mod registration_client;
 mod room;
 mod room_operation;
