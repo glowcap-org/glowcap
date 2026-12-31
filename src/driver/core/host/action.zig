@@ -165,9 +165,10 @@ pub fn freeStorage(allocator: std.mem.Allocator, action: HostAction) void {
 
 /// Pop the next embedder action, borrowed: the previous action's byte
 /// views are freed here, so a popped action is valid until the next call.
-/// Null when no action is pending. Top-level: refused under the callback
-/// latch, where the enclosing verb is still queueing and freeing the
-/// previous action would dangle views the embedder still holds.
+/// Before returning null, offer any held answer releases to the writer.
+/// If encoding runs out of memory, retry to drain any completed frames.
+/// Refused inside a callback because the caller may still hold byte views
+/// from the previous action.
 pub fn nextAction(self: *Host) HostError!?HostAction {
     try self.refuseReentry();
     if (self.retry_last_action) {
@@ -181,12 +182,19 @@ pub fn nextAction(self: *Host) HostError!?HostAction {
         self.last_action = null;
         freePayload(self, last);
     }
-    const action = try readyAction(self, .take) orelse return null;
+    const action = try readyAction(self, .take) orelse park: {
+        // Only an idle borrowed drain is a park. Give the next message
+        // every opportunity to carry these releases first (ADR-0060).
+        if (self.held_releases.count() == 0 or !try self.flushHeldReleases()) return null;
+        break :park try readyAction(self, .take) orelse return null;
+    };
     self.last_action = action;
     return action;
 }
 
-/// Whether another action drain can run now. Parked vows and outstanding
+/// Whether another turn can run now. Always drain before parking, even
+/// when this returns false. Answer releases wait for that final drain.
+/// Parked vows and outstanding
 /// network replies alone are not runnable work, and neither is work the
 /// embedding runtime gated behind its memory retry deadline
 /// (`Host.memory_retry_due_ms`): the runtime's wait wakes when that deadline
@@ -299,8 +307,9 @@ fn beginEffect(self: *Host, action: HostAction) bool {
 /// Pop the next embedder action, owned: the caller adopts the payload and frees
 /// it with `freeAction` or moves it into a durable owner first, which is how an
 /// embedder parks a completion with zero copies. Leaves the `nextAction` borrow
-/// untouched, so the two pops compose. Refused under the latch like
-/// `nextAction`.
+/// untouched, so the two pops compose. Like `peekAction`, this leaves
+/// deferred answer releases for the embedder to send at its next park
+/// with `flushHeldReleases`. Refused under the latch like `nextAction`.
 pub fn takeAction(self: *Host) HostError!?HostAction {
     try self.refuseReentry();
     if (self.retry_last_action) {

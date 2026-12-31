@@ -132,22 +132,25 @@ pub fn flushHeldReleases(self: *Host) !bool {
         const peer_handle = entry.handle;
         session.flow.releases_held = false;
         if (session.isTerminating()) continue;
+        // Each frame commits separately. Even when the next frame runs
+        // out of memory, the writer can drain the committed prefix.
+        defer if (session.served.hasOutbound()) {
+            notices.post(self, .flush, peer_handle);
+            flushed = true;
+        };
         // tolerant: a refusal for pressure keeps the row, and any other one is
         // the Peer's own failure, which its next visit retires.
         _ = session.served.port.peer.flushAnswerReleases() catch |err| {
             switch (err) {
                 error.OutOfMemory => {
                     holdReleases(self, session);
-                    return err;
+                    return error.OutOfMemory;
                 },
                 error.OutboundBackpressure => holdReleases(self, session),
                 // The peer projected this deferred failure and owns its abort.
                 else => markDirty(self, peer_handle),
             }
         };
-        if (!session.served.hasOutbound()) continue;
-        notices.post(self, .flush, peer_handle);
-        flushed = true;
     }
     return flushed;
 }

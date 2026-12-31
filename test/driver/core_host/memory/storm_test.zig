@@ -136,7 +136,7 @@ const Storm = struct {
         // Each embedder resumes a session's held input when it has
         // flushed that session's output.
         for ([_]*Host{ self.flood_host, self.quiet_host, self.server }) |host| {
-            while (try harness.popAction(host)) |action| {
+            while (try host.nextAction()) |action| {
                 moved = true;
                 if (action == .flush) if (host.sessionForPeer(action.flush)) |session| session.resumeAtDrain();
             }
@@ -173,6 +173,9 @@ fn fetchCounter(run: *Storm, host: *Host, dialed: *HostSession, accepted: *HostS
 
 fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allocator) !usize {
     const allocator = std.testing.allocator;
+    // The heap header, if present, belongs to the caller. Count every
+    // pool it acquires from this point against the Host's limit.
+    const overhead = peak.live;
     var prng: std.Random.DefaultPrng = .init(seed);
     const random = prng.random();
     const flood_seed: [32]u8 = @splat(0xe1);
@@ -224,7 +227,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
     const untrusted = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7403", &.{});
     var refused: usize = 0;
 
-    try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() + extra));
+    try server.setMemoryLimits(fixture.refusingFrom(limit.inUse() + extra));
     const limits = server.memory.?.limitsNow().?;
     peak.most = peak.live;
 
@@ -253,7 +256,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
         const before = quieter.answers.answered;
         _ = try run.round(random);
         if (server.memory.?.refusesNew()) served_under_pressure += quieter.answers.answered - before;
-        try std.testing.expect(peak.most <= limits.limit);
+        try std.testing.expect(peak.most <= overhead + limits.limit);
     }
 
     // With room again, everything sent is answered, in the order sent.
@@ -270,7 +273,7 @@ fn storm(seed: u64, sealed: bool, extra: u64, peak: *Peak, limit: *pressure.Allo
     return served_under_pressure;
 }
 
-fn storms(sealed: bool) !void {
+fn storms(sealed: bool, pooled: bool) !void {
     var served_under_pressure: usize = 0;
     var seed: u64 = 1;
     while (seed <= 24) : (seed += 1) {
@@ -283,12 +286,16 @@ fn storms(sealed: bool) !void {
             else => 128 * 1024,
         };
         var peak: Peak = .{ .child = std.testing.allocator };
-        var limit = try pressure.Allocator.init(peak.allocator(), fixture.roomy);
-        served_under_pressure += storm(seed, sealed, extra, &peak, &limit) catch |err| {
-            std.debug.print("\nstorm seed {d} sealed {} extra {d}: {s}\n", .{ seed, sealed, extra, @errorName(err) });
-            return err;
-        };
-        try std.testing.expectEqual(0, limit.allocated());
+        {
+            const heap = if (pooled) try pressure.Heap.create(peak.allocator(), .one_thread) else null;
+            defer if (heap) |h| h.destroy();
+            var limit = try pressure.Allocator.init(if (heap) |h| h.allocator() else peak.allocator(), fixture.roomy);
+            served_under_pressure += storm(seed, sealed, extra, &peak, &limit) catch |err| {
+                std.debug.print("\nstorm seed {d} sealed {} pooled {} extra {d}: {s}\n", .{ seed, sealed, pooled, extra, @errorName(err) });
+                return err;
+            };
+            try std.testing.expectEqual(0, limit.allocated());
+        }
         try std.testing.expectEqual(0, peak.live);
     }
     // A quiet partner under its floor was served while the Host refused.
@@ -296,9 +303,9 @@ fn storms(sealed: bool) !void {
 }
 
 test "under any memory limit a Host keeps its limit, its sessions and their order" {
-    try storms(false);
+    for ([_]bool{ false, true }) |pooled| try storms(false, pooled);
 }
 
 test "under any memory limit a Host keeps its limit, its sealed sessions and their order" {
-    try storms(true);
+    for ([_]bool{ false, true }) |pooled| try storms(true, pooled);
 }

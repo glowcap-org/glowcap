@@ -17,9 +17,14 @@
 //! `settled`/`failed` completion the embedder routes by vow id, so one drain
 //! hears every outcome. An in-process Zig consumer may instead register a
 //! borrowed one-shot listener with `vowOn`, which keeps that vow's settlement
-//! zero-copy and off the queue. `driver.HostRuntime` is one such embedder (its
-//! transport residents over this core, ADR-0018). The C ABI's
-//! `libglowcap_host` is another (byte-fed from a binding-owned loop).
+//! zero-copy and off the queue.
+//!
+//! Drain `nextAction` to null before waiting for input. The final flush
+//! lets the partner release answers even when you send nothing else.
+//! The C ABI's `libglowcap_host` uses this drain from a binding-owned loop.
+//! Loops that batch several turns with `takeAction`, including
+//! `driver.HostRuntime` (ADR-0018), call `flushHeldReleases` before
+//! waiting and drain the resulting actions themselves.
 //!
 //! One thread drives one host. The node tables, the CapTP session map, the vow
 //! map and the dial directory share that owner.

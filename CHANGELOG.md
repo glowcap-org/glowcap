@@ -256,6 +256,7 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Zig applications that drain `Host.nextAction()` before waiting for input now let the other peer release answers after the last call. If the Host runs out of memory partway through a batch, the next drain can still send the frames already queued.
 - TypeScript sessions preserve the original write error on later calls. A `tell()` that already queued its message can finish before the write fails. Use `serve()` or `close()` to observe that failure.
 - A Loam worker rejects a result sent to the wrong attachment even if the two stores issued identical tickets. A second attachment can no longer start work during recovery.
 - A failed poll leaves queued completions available for the next call. Cancelling a dial reports a failed close once. Relay and onion connections no longer retry a close that completed with an error, since the operating system can already have reused the descriptor.

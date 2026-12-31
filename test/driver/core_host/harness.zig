@@ -138,18 +138,10 @@ pub fn resumeAtFlush(host: *Host, session: *HostSession) !void {
 /// deterministic bytes (entropy is the embedder's job), flush notices are
 /// no-ops here (the shuttle polls every queue anyway), and dial requests park
 /// on `dials` for the test to execute explicitly.
-/// The embedder's drain: pop until the queue runs dry, then flush the held
-/// answer releases a park would send and pop whatever that queued.
-pub fn popAction(host: *Host) !?driver.core.HostAction {
-    if (try host.nextAction()) |action| return action;
-    if (!try host.flushHeldReleases()) return null;
-    return host.nextAction();
-}
-
 pub fn drainActions(allocator: std.mem.Allocator, hosts: []const *Host, dials: *std.ArrayList(ParkedDial)) !bool {
     var did_work = false;
     for (hosts) |host| {
-        while (try popAction(host)) |action| {
+        while (try host.nextAction()) |action| {
             // `nextAction` drives dirty Host work before returning an effect.
             // Consuming even a no-op test effect can therefore make fresh wire
             // output visible for the next shuttle round.

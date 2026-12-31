@@ -11,7 +11,6 @@
 const std = @import("std");
 const Broken = @import("foundation").break_cause.Broken;
 const shared = @import("c_abi_shared");
-const driver_core = @import("driver_core");
 const model = @import("model");
 const engine = @import("engine");
 const c = @import("mod.zig");
@@ -129,14 +128,6 @@ pub fn fetchAt(
     return shared.GLOWCAP_OK;
 }
 
-/// The embedder parks when this drain runs dry, so an empty queue is where
-/// the core's held answer releases leave: their flush is the last action.
-fn popAction(inst: *instance.Instance) !?driver_core.HostAction {
-    if (try inst.core.nextAction()) |action| return action;
-    if (!try inst.core.flushHeldReleases()) return null;
-    return inst.core.nextAction();
-}
-
 pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
     const inst = instance.instanceFrom(host) orelse return shared.GLOWCAP_ERR_NULL_POINTER;
     if (!instance.embedderOwnsDrive(inst, "next_action")) return shared.GLOWCAP_ERR_INVALID_ARGUMENT;
@@ -148,9 +139,9 @@ pub fn next(host: ?*c.GlowcapHost, out_action: ?*c.GlowcapHostAction) i32 {
     }
     // The core pop ends the preceding action's borrow even when it is
     // refused. The projection scratch is reset once the pop commits.
-    var popped = popAction(inst) catch |err| return host_error.errToCode(err);
+    var popped = inst.core.nextAction() catch |err| return host_error.errToCode(err);
     _ = inst.completion_scratch.reset(.{ .retain_with_limit = instance.steady_scratch_bytes });
-    while (popped) |action| : (popped = popAction(inst) catch |err| return host_error.errToCode(err)) {
+    while (popped) |action| : (popped = inst.core.nextAction() catch |err| return host_error.errToCode(err)) {
         switch (action) {
             .dial => |dial| {
                 slot.* = marshal.zero_action;
