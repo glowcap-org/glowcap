@@ -1,4 +1,5 @@
 //! Browser storage executes the same Zig plans under exclusive Web Lock custody.
+mod batch;
 mod origin;
 mod plan;
 mod room;
@@ -6,6 +7,7 @@ mod transaction;
 pub(crate) mod work;
 use super::{Attachment, Limits, Resource, Schema, Store, StoreInner, check, invalid};
 use crate::{Ref, Result, sys::loam as ffi};
+pub(super) use batch::{Batch, Batches};
 use js_sys::{Promise, Uint8Array};
 pub use origin::{BrowserStorageFence, BrowserStoreLock};
 pub use plan::StorageStatistics;
@@ -173,7 +175,11 @@ impl Store {
 	/// close owner alive. Successful return permits an immediate reopen.
 	pub async fn close(&mut self) -> Result<()> {
 		let inner = Rc::clone(&self.inner);
-		retained(async move { inner.backend.close(inner.store).await }).await
+		retained(async move {
+			let _batch = Batch::claim(&inner).await;
+			inner.backend.close(inner.store).await
+		})
+		.await
 	}
 	/// Inspect physical adapter work and copies independently of core residency.
 	pub fn storage_statistics(&self) -> StorageStatistics {
@@ -292,9 +298,7 @@ impl Store {
 					backend,
 					store: slot.get(),
 					pending_creation: Default::default(),
-					creation_outcome: Cell::new(None),
-					creation_active: Cell::new(false),
-					creation_changed: Default::default(),
+					batches: Batches::default(),
 				}),
 			})
 		})
@@ -307,10 +311,10 @@ impl Store {
 	/// nothing. An indeterminate IndexedDB outcome leaves the store needing the
 	/// same recovery as a creation.
 	pub async fn collect(&self, work_limit: usize) -> Result<bool> {
-		claim_store_batch(&self.inner).await;
-		let inner = Rc::clone(&self.inner);
+		let batch = Batch::claim(&self.inner).await;
+		self.inner.live()?;
 		retained(async move {
-			let _done = CreationDone(Rc::clone(&inner));
+			let inner = &batch.0;
 			let store = inner.store;
 			let terminal = inner
 				.backend
@@ -344,10 +348,11 @@ impl Store {
 		})
 		.await
 	}
+	/// Recover a creation after its original observer has gone away.
 	pub async fn recover_creation(&self) -> Result<Resource> {
-		while self.inner.creation_active.get() {
-			self.inner.creation_changed.notified().await;
-		}
+		let observer = self.inner.observe_creation()?;
+		let batch = Batch::claim(&self.inner).await;
+		self.inner.live()?;
 		let resource = self
 			.inner
 			.pending_creation
@@ -355,79 +360,20 @@ impl Store {
 			.as_ref()
 			.copied()
 			.ok_or_else(|| invalid("there is no retained creation result"))?;
-		let inner = Rc::clone(&self.inner);
-		let result = if let Some(outcome) = inner.creation_outcome.take() {
-			outcome
-		} else {
-			inner.creation_active.set(true);
-			retained(async move { startup(&inner, true).await }).await
+		let result = match self.inner.batches.outcome.take() {
+			Some(outcome) => outcome,
+			None => retained(batch.startup(true)).await,
 		};
-		if result.as_ref().is_ok()
+		if result.is_ok()
 			|| result
 				.as_ref()
 				.is_err_and(|error| error.code == ffi::GLOWCAP_LOAM_ERR_UNCHANGED)
 		{
-			self.inner.creation_outcome.set(None);
-			self.inner.pending_creation.borrow_mut().take();
+			observer.consume();
 		}
 		result?;
-		self.inner.pending_creation.borrow_mut().take();
 		Ok(resource)
 	}
-}
-/// Wait until no store-level batch is in flight, then claim the flag for the
-/// caller. A creation commit, a creation recovery, and a collection step each
-/// finish through `glowcap_loam_store_finish`, which retires whichever batch is
-/// open, so only one may be in flight. The claim has no await after the wait,
-/// so nothing interleaves between them.
-pub(super) async fn claim_store_batch(inner: &StoreInner) {
-	while inner.creation_active.get() {
-		inner.creation_changed.notified().await;
-	}
-	inner.creation_active.set(true);
-}
-/// Clears the store-level batch flag when the holder's work ends, however it ends.
-struct CreationDone(Rc<StoreInner>);
-impl Drop for CreationDone {
-	fn drop(&mut self) {
-		self.0.creation_active.set(false);
-		self.0.creation_changed.notify_waiters();
-	}
-}
-pub(super) async fn startup(inner: &Rc<StoreInner>, recovery: bool) -> Result<()> {
-	let _done = CreationDone(Rc::clone(inner));
-	let store = inner.store;
-	let terminal = inner
-		.backend
-		.transaction(!recovery, move |plan| {
-			Ok(unsafe { ffi::glowcap_loam_store_plan(store, u32::from(recovery), Some(callback), plan.context()) })
-		})
-		.await;
-	let mut rc = unsafe { ffi::glowcap_loam_store_finish(store, u32::from(recovery), terminal.outcome) };
-	if !recovery && matches!(terminal.outcome, 1 | 3) && rc == ffi::GLOWCAP_LOAM_ERR_STALE_COMPLETION {
-		// The database refused before evaluation prepared a write. Retire
-		// the still-unsubmitted staging through its ordinary abort boundary.
-		check(unsafe { ffi::glowcap_loam_store_abort(store) })?;
-		rc = ffi::GLOWCAP_LOAM_ERR_UNCHANGED;
-	}
-	// The next storage call can replace the diagnostic slot. Recovery
-	// needs the same rollback cause even if the first observer cancels.
-	let full = terminal.full();
-	let result = match (check(rc), terminal.failure) {
-		(Err(error), Some(physical)) => Err(error.with_secondary(physical)),
-		(Ok(()), Some(error)) => Err(error),
-		(completion, None) => completion,
-	};
-	if rc == crate::sys::OK {
-		// A committed resource remains recoverable even if cleanup failed.
-		inner.creation_outcome.set(Some(Ok(())));
-	} else if rc == ffi::GLOWCAP_LOAM_ERR_UNCHANGED {
-		inner.creation_outcome.set(Some(result.clone()));
-	}
-	if !recovery {
-		inner.backend.measure_after_write(store, full).await;
-	}
-	result
 }
 impl Attachment {
 	pub async fn restore(&self, resource: Resource) -> Result<(Ref, Ref)> {

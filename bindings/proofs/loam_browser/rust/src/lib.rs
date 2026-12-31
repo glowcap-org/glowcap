@@ -368,6 +368,8 @@ pub async fn cancelled_creation() -> Result<(), JsValue> {
 			.poll(&mut Context::from_waker(Waker::noop()))
 			.is_pending()
 	);
+	// A second observer cannot take the first one's receipt.
+	assert!(store.recover_creation().await.is_err());
 	drop(creation);
 	let resource = store.recover_creation().await.map_err(message)?;
 	assert_ne!(resource.encode(), [0; 99]);

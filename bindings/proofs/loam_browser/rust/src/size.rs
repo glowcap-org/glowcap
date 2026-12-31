@@ -1,11 +1,12 @@
 //! A browser Store holds itself to the origin's quota and to the capacity
 //! its application sets, and refuses an add before the database does.
 use super::*;
+use wasm_bindgen_futures::JsFuture;
 
 const SIZED: &str = "glowcap-loam-size-proof";
 
 #[wasm_bindgen]
-pub async fn size() -> Result<(), JsValue> {
+pub async fn size(pause_estimate: js_sys::Function, resume: js_sys::Function) -> Result<(), JsValue> {
 	// The first metadata put throws synchronously. The quota refusal
 	// must survive the callback error and release the claim for retry.
 	assert!(
@@ -64,6 +65,31 @@ pub async fn size() -> Result<(), JsValue> {
 		.create_resource(&policy(), SCHEMA, 1, b"admitted", 2)
 		.await
 		.map_err(message)?;
+	// A collection still owns the store after its observer goes away.
+	// Closing must join it, including the quota check at the limit.
+	store
+		.resize(store.least_capacity().map_err(message)?)
+		.map_err(message)?;
+	let measuring = pause_estimate
+		.call0(&JsValue::UNDEFINED)?
+		.dyn_into::<js_sys::Promise>()?;
+	let mut step = Box::pin(store.collect(1));
+	assert!(step.as_mut().poll(&mut Context::from_waker(Waker::noop())).is_pending());
+	JsFuture::from(measuring).await?;
+	drop(step);
+	// IndexedDB is idle now, but the estimate still needs the Store.
+	let mut close = Box::pin(store.close());
+	assert!(
+		close
+			.as_mut()
+			.poll(&mut Context::from_waker(Waker::noop()))
+			.is_pending()
+	);
+	drop(close);
+	JsFuture::from(js_sys::Promise::resolve(&JsValue::UNDEFINED)).await?;
+	store.record_bytes().map_err(message)?;
+	resume.call0(&JsValue::UNDEFINED)?;
 	store.close().await.map_err(message)?;
+	assert_eq!(store.collect(1).await.unwrap_err(), store.record_bytes().unwrap_err());
 	Ok(())
 }

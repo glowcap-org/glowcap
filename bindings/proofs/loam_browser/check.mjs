@@ -189,7 +189,23 @@ try {
 	await bounded(() =>
 		page.evaluate(async () => {
 			refuseLoamWrite("glowcap-loam-size-proof", 1);
-			await binding.size();
+			const started = Promise.withResolvers();
+			const resume = Promise.withResolvers();
+			const storage = navigator.storage;
+			const estimate = storage.estimate.bind(storage);
+			try {
+				await binding.size(() => {
+					storage.estimate = async () => {
+						started.resolve();
+						await resume.promise;
+						return estimate();
+					};
+					return started.promise;
+				}, resume.resolve);
+			} finally {
+				resume.resolve();
+				delete storage.estimate;
+			}
 		})
 	);
 	console.log(await bounded(() => page.evaluate(() => binding.collection())));
