@@ -23,7 +23,7 @@ const { SessionSetup, SessionUnreadable, SetupAdvanced } = await import("../../w
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
+const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 const { PageProjection: Projection } = await import("../../web/ui/store/projection.ts");
 
 const browser = new Proxy({} as RoomsBrowserController, {

@@ -4,17 +4,22 @@ import { type ComponentProps, type ReactNode, useLayoutEffect, useMemo, useRef, 
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
-import { Surface } from "../../web/ui/async_action.ts";
+import { Surface } from "../../web/ui/behavior/async_action.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { DirectoryCard } from "../../web/ui/cards/DirectoryCard.tsx";
 import { MemberProfileEditor } from "../../web/ui/cards/MemberProfileEditor.tsx";
-import { CommitmentPrompt, CommitmentProvider, useChangeGroup, useCommitments } from "../../web/ui/commitment.tsx";
+import {
+	CommitmentPrompt,
+	CommitmentProvider,
+	useChangeGroup,
+	useCommitments,
+} from "../../web/ui/behavior/commitment.tsx";
 import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { DmConv, RoomConv } from "../../web/ui/conversation.ts";
-import type { DirId, DirView } from "../../web/ui/directory.ts";
+import type { DmConv, RoomConv } from "../../web/ui/rooms/conversation.ts";
+import type { DirId, DirView } from "../../web/ui/rooms/directory.ts";
 import {
 	operatorLinkRemove,
 	operatorLinkRemoveEffect,
@@ -29,12 +34,16 @@ import { OperatorSweep } from "../../web/ui/ops/OperatorSweep.tsx";
 import { OperatorSearch } from "../../web/ui/ops/OperatorSearch.tsx";
 import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
 import { PeeringPane } from "../../web/ui/ops/Peering.tsx";
-import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import { type GrantView, type ManagementView, NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
+import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
+import {
+	type GrantView,
+	type ManagementView,
+	NO_MANAGEMENT,
+} from "../../web/ui/session/managed/access/access_powers.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import type { DescribedControl } from "../../web/ui/session/managed/held_control.ts";
+import type { DescribedControl } from "../../web/ui/session/managed/access/held_control.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { EndingListener } from "../../web/ui/session/managed/effects.ts";
+import type { EndingListener } from "../../web/ui/session/managed/changes/effects.ts";
 import { SessionRecoveryModal } from "../../web/ui/panes/SessionRecovery.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { HistorySettings } from "../../web/ui/settings/History.tsx";
@@ -46,7 +55,7 @@ import { ensureRoom, put } from "../../web/ui/store/convs.ts";
 import { patchDir } from "../../web/ui/store/dirs.ts";
 import { closeLayer, closeLayers, type Layer, openLayer } from "../../web/ui/store/layers.ts";
 import type { PageProjection } from "../../web/ui/store/projection.ts";
-import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
 import deploymentReview from "../operator/deployment.json" with { type: "json" };
 import { fakeHandle } from "../support/managed_link.ts";
 import { managedRoom } from "./notices_card.tsx";

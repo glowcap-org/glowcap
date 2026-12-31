@@ -6,8 +6,8 @@ import { MAX_SCROLLBACK } from "../../../lib/limits.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { commandRefused } from "../../../lib/text/conversation.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { TerminalObservationError } from "../../../web/ui/session/managed/operation.ts";
-import { rememberRefusal } from "../../../web/ui/admission_feedback.ts";
+import { TerminalObservationError } from "../../../web/ui/session/managed/changes/operation.ts";
+import { rememberRefusal } from "../../../web/ui/rooms/admission_feedback.ts";
 import { hear } from "./ended.ts";
 import { type Fixture, fixture, limited, lines, losesWork, plan, posting, settled, store } from "./fixture.ts";
 

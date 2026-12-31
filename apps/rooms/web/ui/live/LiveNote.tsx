@@ -2,7 +2,7 @@
 // newer is drawn, and a way to ask again when asking may help. The opened
 // view tells a reader of its note as a status. A line's card keeps its note
 // quiet, since one host going away would otherwise be told once per card.
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import { liveRetry } from "../../../lib/text/live.ts";
 import type { Ref } from "react";
 

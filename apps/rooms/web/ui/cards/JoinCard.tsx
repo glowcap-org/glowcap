@@ -6,30 +6,30 @@
 // discarding a receipt or selecting a late answer.
 
 import { invariant } from "../../../lib/invariant.ts";
-import { useActionCooldown } from "../ActionFeedback.tsx";
-import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../admission_feedback.ts";
+import { useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../rooms/admission_feedback.ts";
 import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useContext, useEffect, useRef, useState } from "react";
-import { SurfaceShown } from "../async_action.ts";
+import { SurfaceShown } from "../behavior/async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
-import { saidSession } from "../directory.ts";
+import { saidSession } from "../rooms/directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
-import { identifierField } from "../field.ts";
+import { identifierField } from "../behavior/field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { type JoinName, useRoomsSession } from "../controller/session.ts";
 import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { useCardHeight } from "../card_height.ts";
-import { useSuggest } from "../Suggest.tsx";
-import { Avatar } from "../Avatar.tsx";
-import { readTrouble } from "../server_probe.ts";
-import { Button } from "../Button.tsx";
-import { TextLine } from "../TextLine.tsx";
-import { useTextArrival } from "../text_arrival.ts";
-import { useAtRest, useWhileRunning } from "../presentation.ts";
-import { nextRoomPreset } from "../room_policy.ts";
+import { useCardHeight } from "../controls/card_height.ts";
+import { useSuggest } from "../controls/Suggest.tsx";
+import { Avatar } from "../controls/Avatar.tsx";
+import { readTrouble } from "../server/server_probe.ts";
+import { Button } from "../controls/Button.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
+import { useTextArrival } from "../behavior/text_arrival.ts";
+import { useAtRest, useWhileRunning } from "../behavior/presentation.ts";
+import { nextRoomPreset } from "../rooms/room_policy.ts";
 import {
 	destinationName,
 	JOIN_DEFAULT_ROOM,
@@ -45,17 +45,17 @@ import {
 	roomLinkDestination,
 	submittedRoomDestination,
 	typedRoomLink,
-} from "../joining.ts";
-import { useJoinPlace } from "../join_form.tsx";
-import { heldName, joinNickAvailability, ownJoinNick } from "../join_nick.ts";
+} from "../rooms/joining.ts";
+import { useJoinPlace } from "../rooms/join_form.tsx";
+import { heldName, joinNickAvailability, ownJoinNick } from "../rooms/join_nick.ts";
 import { NICK_TAKEN, NO_SERVER } from "../../../lib/error_codes.ts";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
 import { JoinAddress, JoinAddressHint } from "./JoinAddress.tsx";
 import { JoinActs, WATCH_FIELD } from "./JoinActs.tsx";
 import { JoinFeedback } from "./JoinFeedback.tsx";
-import { Field } from "../Field.tsx";
-import { MenuLayer } from "../Menu.tsx";
-import { roomMarkGlyph } from "../room_mark.tsx";
+import { Field } from "../controls/Field.tsx";
+import { MenuLayer } from "../controls/Menu.tsx";
+import { roomMarkGlyph } from "../rooms/room_mark.tsx";
 import {
 	joinAccessFixedLabel,
 	joinAccessLabel,
@@ -89,9 +89,9 @@ import {
 	joinTitleWatch,
 	roomFieldLabel,
 } from "../../../lib/text/join.ts";
-import { Said } from "../Said.tsx";
+import { Said } from "../controls/Said.tsx";
 import { suggestedNickname } from "../application.ts";
-import { useUnsavedForm } from "../commitment.tsx";
+import { useUnsavedForm } from "../behavior/commitment.tsx";
 import { JOIN_FORM } from "../settings/change_groups.ts";
 import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
 import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../store/reaching.ts";

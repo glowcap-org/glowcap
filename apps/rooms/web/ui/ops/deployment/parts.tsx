@@ -2,7 +2,7 @@
 // entry is not as saved, what the host saved for it, and a fold.
 import { type ReactNode, useState } from "react";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import { classNames } from "../../classes.ts";
+import { classNames } from "../../controls/classes.ts";
 import type { Row } from "./tree.ts";
 
 const TONE: Partial<Record<Row["state"], string>> = {

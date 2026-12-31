@@ -24,7 +24,7 @@ import { managedSessionText as managedText } from "../../../../lib/text/managed_
 import { invariant } from "../../../../lib/invariant.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedFollow } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { type LinkPort, type Stamp, stampOf } from "./link_port.ts";
+import { type LinkPort, type Stamp, stampOf } from "./link/link_port.ts";
 
 /** How much of what its share shows a follower asks for. */
 type Depth = (typeof FOLLOW_DEPTHS)[number];

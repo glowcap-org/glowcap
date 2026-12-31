@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { type LinkHandle, linkPort } from "../../web/ui/session/managed/link_port.ts";
+import { type LinkHandle, linkPort } from "../../web/ui/session/managed/link/link_port.ts";
 import {
 	type Followed,
 	ManagedFollowing,

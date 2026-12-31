@@ -2,26 +2,26 @@
 // an invitation waiting, and the mark that ends a row.
 
 import type { ReactNode } from "react";
-import { ActionFeedback, useActionCooldown } from "../ActionFeedback.tsx";
-import { joinRefusalKeys } from "../admission_feedback.ts";
-import { Said } from "../Said.tsx";
-import { busyPress, PRESENTATION, useProgress } from "../presentation.ts";
-import { type DirId, type DirView, saidSession, type SessionPhase } from "../directory.ts";
-import { type Invitation, peopleHere, type RoomConv } from "../conversation.ts";
+import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { joinRefusalKeys } from "../rooms/admission_feedback.ts";
+import { Said } from "../controls/Said.tsx";
+import { busyPress, PRESENTATION, useProgress } from "../behavior/presentation.ts";
+import { type DirId, type DirView, saidSession, type SessionPhase } from "../rooms/directory.ts";
+import { type Invitation, peopleHere, type RoomConv } from "../rooms/conversation.ts";
 import { type RoomWay, roomWay } from "../store/rooms.ts";
 import { useConversationMembers, useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
-import { useLateRefusal } from "../late_refusal.ts";
-import { useLeavePage } from "../commitment.tsx";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { useLeavePage } from "../behavior/commitment.tsx";
 import { onOperations } from "../ops/address.ts";
-import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, phaseWord, roomCalled } from "../text.ts";
-import { Icon } from "../icons.tsx";
-import { roomMarkGlyph } from "../room_mark.tsx";
-import { roomPreset } from "../room_policy.ts";
-import { IconButton } from "../IconButton.tsx";
-import { RollingCount } from "../RollingCount.tsx";
-import { type ActionRun, useAsyncAction } from "../async_action.ts";
-import { Button } from "../Button.tsx";
+import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, phaseWord, roomCalled } from "../content/text.ts";
+import { Icon } from "../controls/icons.tsx";
+import { roomMarkGlyph } from "../rooms/room_mark.tsx";
+import { roomPreset } from "../rooms/room_policy.ts";
+import { IconButton } from "../controls/IconButton.tsx";
+import { RollingCount } from "../controls/RollingCount.tsx";
+import { type ActionRun, useAsyncAction } from "../behavior/async_action.ts";
+import { Button } from "../controls/Button.tsx";
 import {
 	directoryLeaveLabel,
 	rowBridged,
@@ -43,8 +43,8 @@ import {
 	rowTakingInvitation,
 } from "../../../lib/text/conversation.ts";
 import { railFrom, railIn, railLeave, railNoRoomsYet } from "../../../lib/text/rail.ts";
-import { classNames } from "../classes.ts";
-import { useTextArrival } from "../text_arrival.ts";
+import { classNames } from "../controls/classes.ts";
+import { useTextArrival } from "../behavior/text_arrival.ts";
 
 export function Empty({ text, guidance }: { text: ReactNode; guidance?: boolean }) {
 	const row = useTextArrival<HTMLLIElement>(text, true);

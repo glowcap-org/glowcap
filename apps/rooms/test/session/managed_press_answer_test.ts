@@ -16,9 +16,9 @@ import {
 	holdLink,
 	pressRefused,
 	rowRefused,
-} from "../../web/ui/session/managed/access_card.ts";
-import { pressView, rowOffers, rowShows } from "../../web/ui/session/managed/access_row.ts";
-import { described } from "../../web/ui/session/managed/held_control.ts";
+} from "../../web/ui/session/managed/access/access_card.ts";
+import { pressView, rowOffers, rowShows } from "../../web/ui/session/managed/access/access_row.ts";
+import { described } from "../../web/ui/session/managed/access/held_control.ts";
 
 /** A link no other part of the page names, so any part of it found in what a
  * row shows came from the link. */

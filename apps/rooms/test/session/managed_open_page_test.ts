@@ -16,14 +16,14 @@ import { holdingsLinkUnread } from "../../lib/text/session_settings.ts";
 import { sessionTryNow } from "../../lib/text/page.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
 import { settle, until } from "../support/wait.ts";
-import { LINK_WAIT_MS } from "../../web/ui/session/managed/link.ts";
+import { LINK_WAIT_MS } from "../../web/ui/session/managed/link/link.ts";
 import { ControllerSelection } from "../../web/ui/controller/selection.ts";
 import { openOver, presentSession } from "../../web/ui/session/managed/open.ts";
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { SessionLinkHolding } = await import("../../web/ui/settings/Holdings.tsx");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
+const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 
 Deno.test("a page whose link is lost while it opens, and stays away past the wait, opens and shows the session's link once it answers", async () => {

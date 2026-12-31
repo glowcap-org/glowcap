@@ -11,9 +11,9 @@ import {
 	roomSource,
 	type Trigger,
 	triggerAt,
-} from "../complete.ts";
-import type { Conv } from "../conversation.ts";
-import type { DirView } from "../directory.ts";
+} from "../content/complete.ts";
+import type { Conv } from "../rooms/conversation.ts";
+import type { DirView } from "../rooms/directory.ts";
 import { useConversationMembers, useListedRoomsOn } from "../hooks.ts";
 import type { ComposerState } from "../panes/composer_state.ts";
 

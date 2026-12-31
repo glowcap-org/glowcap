@@ -1,10 +1,10 @@
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 // One page owns presentation and handles to the Rust application. Connections,
 // members, recordings and protocol capabilities belong to that application.
-import { PageTyping } from "./typing.ts";
+import { PageTyping } from "./content/typing.ts";
 import { ControllerSelection } from "./controller/selection.ts";
 import { PageProjection } from "./store/projection.ts";
-import { UnsavedForms } from "./unsaved_forms.ts";
+import { UnsavedForms } from "./behavior/unsaved_forms.ts";
 
 export interface RoomsPageContext {
 	readonly typing: PageTyping;

@@ -1,6 +1,12 @@
 // What an address names beyond its path round-trips through the fragment and never enters an HTTP request.
 import { assertEquals } from "./assert.ts";
-import { addressFields, directoryAddress, joinAddress, joinAddressOf, roomAddress } from "../web/ui/route_address.ts";
+import {
+	addressFields,
+	directoryAddress,
+	joinAddress,
+	joinAddressOf,
+	roomAddress,
+} from "../web/ui/page/route_address.ts";
 
 function joinFields(url: URL): { room: string | null; address: string | null; directory: string | null } {
 	const fields = addressFields(url);

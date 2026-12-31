@@ -1,21 +1,21 @@
 // Sharing management of one access: a control of the recipient's own, limited
 // to the powers picked here. The held control itself is never handed over,
 // because it carries every power this reader has.
-import { TextLine } from "../TextLine.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { managedAccessText as text, narrowerPending } from "../../../lib/text/managed_access.ts";
 import { type ReactNode, useState } from "react";
 import { useSessionManagement } from "../session/managed/context.tsx";
-import type { ManagementPowers } from "../session/managed/access_powers.ts";
-import { type DescribedControl, OWN_CONTROL } from "../session/managed/held_control.ts";
+import type { ManagementPowers } from "../session/managed/access/access_powers.ts";
+import { type DescribedControl, OWN_CONTROL } from "../session/managed/access/held_control.ts";
 import { publishesHere } from "./control_facts.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { useAccessPress } from "./access_press.ts";
 import { useServerGate } from "../hooks.ts";
 import { serverNeedLink } from "../../../lib/text/session.ts";
-import { Button } from "../Button.tsx";
-import { Checkbox } from "../Checkbox.tsx";
-import { CopyField } from "../Copy.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Checkbox } from "../controls/Checkbox.tsx";
+import { CopyField } from "../controls/Copy.tsx";
+import { Said } from "../controls/Said.tsx";
 
 const FLAGS = ["inspect", "pause", "resume", "revoke"] as const;
 const NAMES = { inspect: text.inspect, pause: text.pausePower, resume: text.resumePower, revoke: text.revokePower };

@@ -10,19 +10,19 @@ import { MemoryRouter } from "react-router";
 import { assert } from "../assert.ts";
 import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { RoomMembership } from "../../web/ui/conversation.ts";
+import type { RoomMembership } from "../../web/ui/rooms/conversation.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
 import { roomModeratorIssue } from "../../lib/text/room_authority.ts";
 
 const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
+const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomCapabilities } = await import("../../web/ui/cards/RoomCapabilities.tsx");
 

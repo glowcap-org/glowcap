@@ -2,7 +2,7 @@
 // tries again, and one that arrived is fetched once.
 
 import { assert, assertEquals } from "./assert.ts";
-import { forgetFailedLoads, kept, lostLoad, prefetch } from "../web/ui/chunks.ts";
+import { forgetFailedLoads, kept, lostLoad, prefetch } from "../web/ui/page/chunks.ts";
 
 Deno.test("a failed load stays the answer until it is forgotten, then is asked for again", async () => {
 	let asked = 0;

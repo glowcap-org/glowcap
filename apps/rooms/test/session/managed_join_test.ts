@@ -6,7 +6,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { actionSession, fakeHandle, oneLink, operationOf, timedOutOutcome } from "../support/managed_link.ts";
 import { OPEN_ROOM_POLICY, type RoomPolicy } from "../../lib/room/policy.ts";
-import { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
+import { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
 import type { WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import { initializeApplication } from "../support/application.ts";

@@ -4,8 +4,8 @@
 // access owner's state, and its rows are `SessionGrantRows.tsx`'s.
 import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
 import { useEffect, useState } from "react";
-import type { EditIntent, EditState } from "../session/managed/edit_state.ts";
-import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/held_control.ts";
+import type { EditIntent, EditState } from "../session/managed/access/edit_state.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/access/held_control.ts";
 import { controlName, knownPermissions } from "./control_facts.ts";
 import {
 	askListing,
@@ -15,17 +15,17 @@ import {
 	type ListingAnswer,
 	listingAsk,
 	pressRefused,
-} from "../session/managed/access_card.ts";
-import type { ManagedAccess } from "../session/managed/access.ts";
+} from "../session/managed/access/access_card.ts";
+import type { ManagedAccess } from "../session/managed/access/access.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { Button } from "../Button.tsx";
-import { Refusal } from "../Refusal.tsx";
-import { Said } from "../Said.tsx";
-import { Submodal } from "../Submodal.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { ShareControl } from "./ShareControl.tsx";
-import { useChangeGroup, useCommitments, useCommitSettling } from "../commitment.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { useChangeGroup, useCommitments, useCommitSettling } from "../behavior/commitment.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { useAccessLate, useAccessPress } from "./access_press.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import {

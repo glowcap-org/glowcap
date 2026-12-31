@@ -9,7 +9,7 @@ import { type ReactNode, useId } from "react";
 import { PROGRESS_OPEN_WORDS } from "../../../../lib/application_data.ts";
 import { liveStillRunning } from "../../../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../../../lib/live/transcript.ts";
-import { ClampLabel } from "../../Clamp.tsx";
+import { ClampLabel } from "../../controls/Clamp.tsx";
 import type { Opened } from "../../session/managed/following.ts";
 import type { Frame } from "../frame.ts";
 import type { LiveReading, LiveStep, LiveUnder } from "../kind.ts";

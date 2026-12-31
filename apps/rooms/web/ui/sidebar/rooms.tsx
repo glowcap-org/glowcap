@@ -6,9 +6,9 @@
 // dms.tsx holds the same for the direct lines, and the rail itself only decides
 // which sections there are.
 
-import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../conversation.ts";
-import { type DirId, dirMarkIn, type DirView, saidSession } from "../directory.ts";
-import { dirWhere } from "../text.ts";
+import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../rooms/conversation.ts";
+import { type DirId, dirMarkIn, type DirView, saidSession } from "../rooms/directory.ts";
+import { dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";

@@ -1,16 +1,16 @@
 // Durable work that stopped before it finished, on a card of its own. An
 // unknown upstream outcome stays unknown until the original observation
 // resumes. The rows load once the card opens (`SessionRecoveryList.tsx`).
-import { useProgress } from "../presentation.ts";
+import { useProgress } from "../behavior/presentation.ts";
 import { Suspense, useEffect, useRef } from "react";
-import { Button } from "../Button.tsx";
-import { focusUnplaced } from "../focus.ts";
-import { ModalHead } from "../ModalHead.tsx";
-import { Refusal } from "../Refusal.tsx";
-import { Said } from "../Said.tsx";
-import { useHeldModal, useModalDialog } from "../modal.ts";
+import { Button } from "../controls/Button.tsx";
+import { focusUnplaced } from "../behavior/focus.ts";
+import { ModalHead } from "../controls/ModalHead.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
+import { Said } from "../controls/Said.tsx";
+import { useHeldModal, useModalDialog } from "../behavior/modal.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { useOpenChanges } from "../session/managed/open_changes.ts";
+import { useOpenChanges } from "../session/managed/changes/open_changes.ts";
 import {
 	recoveryLead,
 	recoveryListAway,
@@ -22,10 +22,10 @@ import {
 } from "../../../lib/text/recovery.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRecoveryActs } from "./recovery_acts.ts";
-import { ModalCard } from "../ModalCard.tsx";
-import { arriving, loadRecoveryList, prefetch } from "../chunks.ts";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { LoadingSurface } from "../Loading.tsx";
+import { ModalCard } from "../controls/ModalCard.tsx";
+import { arriving, loadRecoveryList, prefetch } from "../page/chunks.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
 
 const SessionRecoveryList = arriving(loadRecoveryList, (module) => module.SessionRecoveryList);
 

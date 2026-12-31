@@ -8,7 +8,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { saveAs } from "../download.ts";
+import { saveAs } from "../content/download.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
@@ -44,18 +44,18 @@ import {
 	sessionStateSaved,
 } from "../../../lib/text/session_settings.ts";
 import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
-import { Button } from "../Button.tsx";
-import { Checkbox } from "../Checkbox.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Field } from "../Field.tsx";
-import { FilePick } from "../FilePick.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Checkbox } from "../controls/Checkbox.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Field } from "../controls/Field.tsx";
+import { FilePick } from "../controls/FilePick.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { Said } from "../Said.tsx";
-import { Submodal } from "../Submodal.tsx";
-import { useAsyncAction } from "../async_action.ts";
-import { useChangeGroup, useCommitments, useConfirmedAct } from "../commitment.tsx";
-import { useFormSave } from "../form_save.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { Said } from "../controls/Said.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { useChangeGroup, useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
+import { useFormSave } from "../behavior/form_save.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 
 const STATE_FILE = "glowcap-rooms-state.json";
 

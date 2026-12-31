@@ -1,10 +1,10 @@
 // The manager-owned public membership offer for one room.
 
-import { Button } from "../Button.tsx";
-import { Icon, type IconName } from "../icons.tsx";
-import { useWhileRunning } from "../presentation.ts";
-import { Said } from "../Said.tsx";
-import { nextRoomPreset, type RoomPolicy, type RoomPreset, roomPreset } from "../room_policy.ts";
+import { Button } from "../controls/Button.tsx";
+import { Icon, type IconName } from "../controls/icons.tsx";
+import { useWhileRunning } from "../behavior/presentation.ts";
+import { Said } from "../controls/Said.tsx";
+import { nextRoomPreset, type RoomPolicy, type RoomPreset, roomPreset } from "../rooms/room_policy.ts";
 import {
 	accessClosing,
 	accessModerated,

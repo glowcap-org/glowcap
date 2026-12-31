@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "../assert.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import type { RoomsManagedAcquisition, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { AcquisitionConflict, MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/acquisition.ts";
+import { AcquisitionConflict, MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/changes/acquisition.ts";
 import { BotLinkFailure, forgetBot, saveBot } from "../../web/ui/session/managed/bots.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 

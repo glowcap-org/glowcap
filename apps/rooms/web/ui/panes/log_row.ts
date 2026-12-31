@@ -6,7 +6,7 @@
 // landed. The log of an opened session reads its lines from the store, so it
 // also says here when one lands.
 import { Component, type ContextType, createContext, type RefObject, useCallback, useMemo, useRef } from "react";
-import type { EndScrollActs } from "../end_scroll.ts";
+import type { EndScrollActs } from "../behavior/end_scroll.ts";
 
 /** What the view that scrolls the log does about a change its rows draw. */
 interface LogRow {

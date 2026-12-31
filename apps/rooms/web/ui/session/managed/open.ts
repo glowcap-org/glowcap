@@ -5,10 +5,10 @@ import { managedSessionText as managedText } from "../../../../lib/text/managed_
 import { applicationModule } from "../../application.ts";
 import type { ControllerSelection } from "../../controller/selection.ts";
 import type { PageProjection } from "../../store/projection.ts";
-import { bindLinkToPage } from "./link_binding.ts";
-import { serverInUse } from "../../server_choice.ts";
+import { bindLinkToPage } from "./link/link_binding.ts";
+import { serverInUse } from "../../server/server_choice.ts";
 import { ManagedRoomsSession } from "./session.ts";
-import { openingWorkspace, requireWorkspaceOpen } from "../../workspace_choice.ts";
+import { openingWorkspace, requireWorkspaceOpen } from "../../rooms/workspace_choice.ts";
 import { ACTIVE_VIEW, type WorkspaceSnapshot } from "./model.ts";
 import type {
 	RoomsManagedApplication,

@@ -1,10 +1,10 @@
 // What the page offers a person around a share, read through the functions
 // its card and rows render from.
-import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import { rowOffers } from "../../web/ui/session/managed/access_row.ts";
-import type { HeldControl } from "../../web/ui/session/managed/held_control.ts";
-import { cardAction } from "../../web/ui/session/managed/share_state.ts";
-import { closeFinishes } from "../../web/ui/session/managed/access_card.ts";
+import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
+import { rowOffers } from "../../web/ui/session/managed/access/access_row.ts";
+import type { HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
+import { cardAction } from "../../web/ui/session/managed/access/share_state.ts";
+import { closeFinishes } from "../../web/ui/session/managed/access/access_card.ts";
 
 /** A gesture around a share, as the tables name it. */
 export type ShareGesture =

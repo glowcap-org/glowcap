@@ -38,7 +38,7 @@ import {
 	writingShortcutsTitle,
 	writingTypeColumn,
 } from "../../../lib/text/writing_help.ts";
-import { CopyField } from "../Copy.tsx";
+import { CopyField } from "../controls/Copy.tsx";
 import { RichText } from "./RichText.tsx";
 
 /** A catalog sentence with links in it. Every link leaves the page, so each

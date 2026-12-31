@@ -1,7 +1,7 @@
 // Composer drafts belong to a conversation or thread, even while the page
 // displays another one. A send may clear only the draft it observed.
-import { type AttachmentView, type Conv, conversationCarries, isSessionConv } from "../conversation.ts";
-import { type DraftPreview, reconcileDraftPreviews } from "../link_preview.ts";
+import { type AttachmentView, type Conv, conversationCarries, isSessionConv } from "../rooms/conversation.ts";
+import { type DraftPreview, reconcileDraftPreviews } from "../content/link_preview.ts";
 import { draftConv, type DraftKey, getConv } from "./convs.ts";
 import { type Draft, NO_DRAFT, type PageProjection } from "./projection.ts";
 
@@ -273,8 +273,8 @@ export function settleDraftPreview(
 	id: number,
 	attempt: number,
 	outcome:
-		| { readonly state: "ready"; readonly metadata: import("../link_preview.ts").OpenGraphMetadata }
-		| { readonly state: "failed"; readonly failure: import("../link_preview.ts").PreviewFailure },
+		| { readonly state: "ready"; readonly metadata: import("../content/link_preview.ts").OpenGraphMetadata }
+		| { readonly state: "failed"; readonly failure: import("../content/link_preview.ts").PreviewFailure },
 ): void {
 	updatePreview(
 		projection,

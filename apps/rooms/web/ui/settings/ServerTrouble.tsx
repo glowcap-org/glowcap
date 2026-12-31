@@ -13,9 +13,9 @@ import {
 	serverUnreachable,
 } from "../../../lib/text/server_trouble.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
-import { Button, ButtonLink } from "../Button.tsx";
-import { Refusal } from "../Refusal.tsx";
-import type { ServerTrouble as Trouble } from "../server_probe.ts";
+import { Button, ButtonLink } from "../controls/Button.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
+import type { ServerTrouble as Trouble } from "../server/server_probe.ts";
 
 export function troubleSaid(trouble: Trouble): ServerTroubleSaid {
 	switch (trouble.kind) {

@@ -8,8 +8,8 @@ import { invariant } from "../../../lib/invariant.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { recoveryEnded } from "../../../lib/text/recovery.ts";
 import { useRoomsProjection } from "../hooks.ts";
-import { useSayLate } from "../late_refusal.ts";
-import { actVerdicts, type EndedSaid } from "../session/managed/open_changes.ts";
+import { useSayLate } from "../behavior/late_refusal.ts";
+import { actVerdicts, type EndedSaid } from "../session/managed/changes/open_changes.ts";
 import type { ManagedRoomsSession } from "../session/managed/session.ts";
 import { confirmSentOperations, releaseSentLine } from "../store.ts";
 

@@ -3,8 +3,8 @@
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 import { registrationId } from "../support/registration.ts";
-import type { DmConv } from "../../web/ui/conversation.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import type { DmConv } from "../../web/ui/rooms/conversation.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 import { openDir, setDmable } from "../../web/ui/store/dirs.ts";
 import { PageProjection } from "../../web/ui/store/projection.ts";
 import { headedToWrite, mayWrite, writingPhase } from "../../web/ui/store/writing.ts";

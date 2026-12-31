@@ -11,7 +11,7 @@ import "./support/match_media.ts";
 import { assert, assertEquals } from "./assert.ts";
 
 const store = await import("../web/ui/store.ts");
-const { dirId } = await import("../web/ui/directory.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
 type Page = InstanceType<typeof store.PageProjection>;
 const openDirectory = (projection: Page, dir: ReturnType<typeof dirId>, leaving = false) =>
 	store.openLayer(projection, { kind: "directory", dir, leaving });

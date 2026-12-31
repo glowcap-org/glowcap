@@ -5,7 +5,7 @@
 // What the host decided later is said on this page. A reader with no operator
 // link asks for nothing, so there is nothing to keep.
 import { useCallback, useContext, useEffect } from "react";
-import { SurfaceShown } from "../../async_action.ts";
+import { SurfaceShown } from "../../behavior/async_action.ts";
 import { useRoomsProjection, useRoomsState } from "../../hooks.ts";
 import { toast } from "../../store/chrome.ts";
 import { type Interaction, resumed } from "./interaction.ts";

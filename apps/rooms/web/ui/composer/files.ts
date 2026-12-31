@@ -3,7 +3,7 @@ import type { DragEvent } from "react";
 import * as store from "../store.ts";
 import { MAX_MESSAGE_FILES } from "../limits.ts";
 import type { RoomsPageContext } from "../page.ts";
-import { conversationTakesFiles } from "../conversation.ts";
+import { conversationTakesFiles } from "../rooms/conversation.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../lib/text/attached.ts";
 
 /** Whether a drag carries files. */

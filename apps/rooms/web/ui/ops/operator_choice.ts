@@ -27,7 +27,7 @@ import {
 	operatorFilterUncounted,
 	referenceKindLabels,
 } from "../../../lib/text/operator.ts";
-import { askedNothing, type FilterAnswers, offKey, type Question } from "../list_filter.ts";
+import { askedNothing, type FilterAnswers, offKey, type Question } from "../controls/list_filter.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 
 /** The lists whose rows can be ticked. Trouble is cleared as one. */

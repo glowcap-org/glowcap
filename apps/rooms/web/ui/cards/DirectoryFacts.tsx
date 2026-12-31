@@ -5,9 +5,9 @@
 // the directory for the length of a connection and taken back when it ends, so
 // the name you go by on one is not a name you own anywhere else.
 
-import type { DirView } from "../directory.ts";
+import type { DirView } from "../rooms/directory.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { dirConnection, directoryDmBlocked } from "../text.ts";
+import { dirConnection, directoryDmBlocked } from "../content/text.ts";
 import {
 	directoryConnection,
 	directoryNameNotGranted,

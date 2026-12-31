@@ -13,7 +13,7 @@ import { useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Thread } from "../../../../lib/live/thread.ts";
 import { logSettingToggled } from "../../../../lib/text/log.ts";
 import { listedCommands } from "./commands.ts";
-import { slashListsCommands } from "../../complete.ts";
+import { slashListsCommands } from "../../content/complete.ts";
 import {
 	liveComposeEnded,
 	liveMessageAgent,
@@ -23,13 +23,13 @@ import {
 	liveThreadReset,
 	liveThreadTurns,
 } from "../../../../lib/text/live_opened.ts";
-import { CAUGHT_UP, type Item, NO_HISTORY } from "../../conversation.ts";
+import { CAUGHT_UP, type Item, NO_HISTORY } from "../../rooms/conversation.ts";
 import { draftKey } from "../../store.ts";
 import { carriesFiles } from "../../composer/files.ts";
 import { useRoomsBrowser } from "../../controller/browser.ts";
 import { useConversationDirectory, useRoomsState } from "../../hooks.ts";
-import { roomCalled } from "../../text.ts";
-import type { LogPlace } from "../../log_blocks.ts";
+import { roomCalled } from "../../content/text.ts";
+import type { LogPlace } from "../../content/log_blocks.ts";
 import { ConversationColumnContext } from "../../panes/conversation_column.ts";
 import { LogRowContext, RowChange } from "../../panes/log_row.ts";
 import type { LiveDrawn } from "../kind.ts";

@@ -6,7 +6,7 @@
 // A saved access reaches its session over a connection of its own, so one that
 // cannot be restored is that access's failure, and only asks whether the page's
 // link still answers.
-import { described, handleOf } from "../../web/ui/session/managed/held_control.ts";
+import { described, handleOf } from "../../web/ui/session/managed/access/held_control.ts";
 import { refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle, until } from "../support/wait.ts";

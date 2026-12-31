@@ -10,7 +10,7 @@ import type { FileSources } from "../../web/ui/session/attached_files.ts";
 const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
 const { earlierConnectionBytesUnavailable } = await import("../../lib/text/attached.ts");
 const { AttachedLineProjection } = await import("../../web/ui/session/line_projection.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { reconcileAttachedHistory } = await import("../../web/ui/session/history_reconciliation.ts");
 const store = await import("../../web/ui/store.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");

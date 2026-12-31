@@ -11,7 +11,7 @@
 import type { Transcript } from "../../../../lib/live/transcript.ts";
 import type { Opened } from "../../session/managed/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";
-import { ClampLabel } from "../../Clamp.tsx";
+import { ClampLabel } from "../../controls/Clamp.tsx";
 import { OPEN_WORDS } from "./Beneath.tsx";
 import { LiveChip } from "../LiveChip.tsx";
 

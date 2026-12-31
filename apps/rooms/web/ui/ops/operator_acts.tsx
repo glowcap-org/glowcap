@@ -6,13 +6,13 @@
 // the list it draws and nothing else.
 
 import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Said } from "../controls/Said.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import { actionRefusal } from "../async_action.ts";
-import { useLateRefusal, useSayLate } from "../late_refusal.ts";
+import { actionRefusal } from "../behavior/async_action.ts";
+import { useLateRefusal, useSayLate } from "../behavior/late_refusal.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 

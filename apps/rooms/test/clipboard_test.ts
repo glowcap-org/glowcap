@@ -1,7 +1,7 @@
 // Both browser copy paths end at one refusal, with the browser diagnostic kept.
 /// <reference lib="dom" />
 import { assert, assertEquals } from "@std/assert";
-import { writeClipboard } from "../web/ui/clipboard.ts";
+import { writeClipboard } from "../web/ui/controls/clipboard.ts";
 import { failureView, LocalRefusal } from "../lib/text/failure.ts";
 
 for (const rejected of [false, true]) {

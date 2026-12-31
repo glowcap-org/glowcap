@@ -23,7 +23,7 @@ import {
 	LINK_WAIT_MS,
 	PROBE_BACKSTOP_MS,
 	QUIET_PROBE_MS,
-} from "../../web/ui/session/managed/link.ts";
+} from "../../web/ui/session/managed/link/link.ts";
 
 Deno.test("a session this browser runs has no link", async () => {
 	const session = viewer({}, undefined, {}, true);

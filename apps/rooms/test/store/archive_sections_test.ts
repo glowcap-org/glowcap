@@ -22,7 +22,7 @@ const store = await import("../../web/ui/store.ts");
 const { reconcileSharedArchive } = await import("../../web/ui/session/shared_archive_projection.ts");
 const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 
 function shared(id: string, order: number, text: string, over: Partial<ArchiveLine> = {}): ArchiveLine {
 	return {

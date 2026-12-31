@@ -18,7 +18,7 @@ Object.defineProperty(globalThis, "localStorage", {
 	},
 });
 const store = await import("../web/ui/store.ts");
-const { bindViewPreferences, THEME_KEY, VIEW_PREFERENCES_KEY } = await import("../web/ui/view_preferences.ts");
+const { bindViewPreferences, THEME_KEY, VIEW_PREFERENCES_KEY } = await import("../web/ui/page/view_preferences.ts");
 const { theme: _defaultTheme, ...defaultRecord } = DEFAULT_ROOMS_VIEW_STATE;
 
 Deno.test("view preferences: the theme and the Rooms record are two keys, each written when it moves", () => {
@@ -69,7 +69,7 @@ Deno.test("view preferences: a stored tab id nothing parses falls back to the de
 });
 
 Deno.test("view preferences: a browser that blocks storage keeps the defaults and says so when a choice is not kept", async () => {
-	const { pageStorage } = await import("../web/ui/page_storage.ts");
+	const { pageStorage } = await import("../web/ui/page/page_storage.ts");
 	const blocked = pageStorage(() => {
 		throw new DOMException("The operation is insecure.", "SecurityError");
 	});

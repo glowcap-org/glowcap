@@ -1,9 +1,9 @@
 // The address field of the join card: the directory a room lands in, typed
 // or picked from the ones this tab already holds.
 
-import { addressField } from "../field.ts";
-import { Icon } from "../icons.tsx";
-import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../joining.ts";
+import { addressField } from "../behavior/field.ts";
+import { Icon } from "../controls/icons.tsx";
+import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../rooms/joining.ts";
 import {
 	joinAddressHintFor,
 	joinChangeHome,
@@ -13,15 +13,15 @@ import {
 	joinHomeAway,
 	joinUseServer,
 } from "../../../lib/text/join.ts";
-import { Button } from "../Button.tsx";
-import { directoryName } from "../text.ts";
-import { useOpenModal } from "../modal.ts";
+import { Button } from "../controls/Button.tsx";
+import { directoryName } from "../content/text.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import { useRoomsState } from "../hooks.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
+import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
-import { MenuLayer, useMenu } from "../Menu.tsx";
-import type { DirId, DirView } from "../directory.ts";
+import { MenuLayer, useMenu } from "../controls/Menu.tsx";
+import type { DirId, DirView } from "../rooms/directory.ts";
 
 export function JoinAddress(
 	{ address, dirs, defaultAddress, directoryContext, invalid, describedBy, onAddress }: {

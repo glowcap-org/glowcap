@@ -11,19 +11,19 @@
 // the room joined, the keyboard moves on to the field the send slot serves,
 // as a typing field's does when it goes (`TerminalOpened.tsx`).
 import { type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useFocusHandOn } from "../focus_hand_on.ts";
-import { actionRefusal, SurfaceShown } from "../async_action.ts";
+import { useFocusHandOn } from "../behavior/focus_hand_on.ts";
+import { actionRefusal, SurfaceShown } from "../behavior/async_action.ts";
 import { composerJoinRefused, composerLink } from "../../../lib/text/controls.ts";
 import { directReconnect, directReconnecting } from "../../../lib/text/direct_reconnect.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
-import { useJoinWait } from "../ActionFeedback.tsx";
-import { Button } from "../Button.tsx";
-import { type Conv, roomIssue, watcherRefused } from "../conversation.ts";
+import { useJoinWait } from "../controls/ActionFeedback.tsx";
+import { Button } from "../controls/Button.tsx";
+import { type Conv, roomIssue, watcherRefused } from "../rooms/conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomPlace, useSessionPermission } from "../hooks.ts";
 import { type RoomPlace, type RoomWay, roomWay } from "../store/rooms.ts";
-import { ROOM_PRESS } from "../text.ts";
+import { ROOM_PRESS } from "../content/text.ts";
 import { useDirectAttempt } from "./direct_attempt.ts";
 import { useWriting, type Writing } from "./writing.ts";
 

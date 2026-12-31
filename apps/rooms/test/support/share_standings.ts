@@ -2,7 +2,7 @@
 // offers there, over the fakes of `held_access_page.ts`. The share tables walk every
 // standing against every event.
 import { assert } from "../assert.ts";
-import { shareStep } from "../../web/ui/session/managed/share_state.ts";
+import { shareStep } from "../../web/ui/session/managed/access/share_state.ts";
 import { settle } from "./wait.ts";
 import type { ShareGesture } from "./share_offers.ts";
 import { loseSource, made, makeUnsaved, prepareShare } from "./share_gestures.ts";

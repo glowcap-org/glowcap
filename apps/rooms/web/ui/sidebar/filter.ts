@@ -16,10 +16,10 @@
 // `RailRow` when the question asks about something the row does not carry yet.
 // `list_filter.ts` holds the answers and decides which rows they show.
 
-import type { DirId, DirView } from "../directory.ts";
-import type { DmConv, Invitation, RoomConv, Unread } from "../conversation.ts";
-import type { Criterion } from "../list_filter.ts";
-import { directoryName } from "../text.ts";
+import type { DirId, DirView } from "../rooms/directory.ts";
+import type { DmConv, Invitation, RoomConv, Unread } from "../rooms/conversation.ts";
+import type { Criterion } from "../controls/list_filter.ts";
+import { directoryName } from "../content/text.ts";
 import {
 	filterAccessLabel,
 	filterCaughtUp,

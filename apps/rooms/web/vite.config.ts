@@ -146,14 +146,18 @@ function roomsDevelopment(): Plugin {
 		apply: "serve",
 		transformIndexHtml: {
 			order: "pre",
-			async handler() {
-				return [{
-					tag: "script",
-					children: `document.documentElement.dataset.uiBuild=${
-						JSON.stringify(await developmentBuild())
-					};document.documentElement.dataset.roomsWasm="/rooms_browser_bg.wasm";`,
-					injectTo: "head-prepend",
-				}];
+			async handler(html) {
+				return {
+					// The page names each sheet where the build puts it, beside itself.
+					html: html.replaceAll(/(<link rel="stylesheet" href=")(?=[\w-]+\.css")/g, "$1styles/"),
+					tags: [{
+						tag: "script",
+						children: `document.documentElement.dataset.uiBuild=${
+							JSON.stringify(await developmentBuild())
+						};document.documentElement.dataset.roomsWasm="/rooms_browser_bg.wasm";`,
+						injectTo: "head-prepend",
+					}],
+				};
 			},
 		},
 		configureServer(server) {

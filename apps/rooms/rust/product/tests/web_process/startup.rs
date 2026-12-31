@@ -23,6 +23,7 @@ impl Fixture {
 		let root = self.0.join("repo/apps/rooms/web");
 		for path in [
 			"ui/fonts",
+			"ui/styles",
 			"../lib",
 			"../../../bindings/ts",
 			"../../../zig-out/wasm/rooms",

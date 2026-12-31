@@ -2,7 +2,7 @@
 // only after the reader opens a DM.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
-import type { Conv } from "../conversation.ts";
+import type { Conv } from "../rooms/conversation.ts";
 import {
 	ContinuedDirectNotice,
 	ContinuedDirectRecord,

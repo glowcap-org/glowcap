@@ -1,6 +1,6 @@
 // Loaded inventories must follow exact custody and the latest requested query.
 import "../support/match_media.ts";
-import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
+import { ManagedReads } from "../../web/ui/session/managed/link/reads.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, heldRoom, snapshot, viewer } from "../support/managed_viewer.ts";
 import {
@@ -16,20 +16,20 @@ import { settle } from "../support/wait.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
-import type { OperationsSession } from "../../web/ui/session/managed/operations.ts";
-import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
-import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
+import type { OperationsSession } from "../../web/ui/session/managed/operations/operations.ts";
+import { operationSelection } from "../../web/ui/session/managed/operations/operations_selection.ts";
+import type { ManagedEffects } from "../../web/ui/session/managed/changes/effects.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
-import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
-import type { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
-import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
+import type { ManagedDrafts } from "../../web/ui/session/managed/lines/drafts.ts";
+import type { ManagedOpenings } from "../../web/ui/session/managed/rooms/openings.ts";
+import type { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 
 const { RoomsPage } = await import("../../web/ui/page.ts");
-const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
+const { managedOperations } = await import("../../web/ui/session/managed/operations/operations.ts");
 const { ManagedProjection } = await import("../../web/ui/session/managed/projection.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+const { presentationFiles } = await import("../../web/ui/session/managed/lines/files.ts");
 const store = await import("../../web/ui/store.ts");
 const { formatOpsBundle } = await import("../../web/ui/ops/bundle.ts");
 
@@ -78,8 +78,8 @@ Deno.test("Operations acquisition keeps every refusal and commits no partial bun
 });
 
 Deno.test("membership snapshots preserve journal history and report changed or recurring failures", async () => {
-	const { membershipStatus } = await import("../../web/ui/session/managed/membership_status.ts");
-	const { dirId } = await import("../../web/ui/directory.ts");
+	const { membershipStatus } = await import("../../web/ui/session/managed/rooms/membership_status.ts");
+	const { dirId } = await import("../../web/ui/rooms/directory.ts");
 	const page = new RoomsPage();
 	store.openDir(page.projection, dirId("same"), "ocapn://peer.tcp");
 	store.noteTrouble(page.projection, "Inspect this server", "original import refusal");

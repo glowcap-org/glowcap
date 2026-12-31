@@ -11,28 +11,28 @@ import type {
 	RoomsManagedObservationRequest,
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { ManagedAccess } from "./access.ts";
-import { OWN_CONTROL } from "./held_control.ts";
-import { type LinkClock, type ManagedLink, realClock } from "./link.ts";
-import { type LinkPort, requireCurrent, type Stamp } from "./link_port.ts";
-import { SessionLink } from "./session_link.ts";
-import type { ManagedOperation } from "./operation.ts";
-import { ManagedReads } from "./reads.ts";
-import { ManagedEffects } from "./effects.ts";
-import { Changes } from "./changes.ts";
-import { Committed } from "./committed.ts";
-import type { ReleaseEnd } from "./release.ts";
+import { ManagedAccess } from "./access/access.ts";
+import { OWN_CONTROL } from "./access/held_control.ts";
+import { type LinkClock, type ManagedLink, realClock } from "./link/link.ts";
+import { type LinkPort, requireCurrent, type Stamp } from "./link/link_port.ts";
+import { SessionLink } from "./link/session_link.ts";
+import type { ManagedOperation } from "./changes/operation.ts";
+import { ManagedReads } from "./link/reads.ts";
+import { ManagedEffects } from "./changes/effects.ts";
+import { Changes } from "./changes/changes.ts";
+import { Committed } from "./changes/committed.ts";
+import type { ReleaseEnd } from "./changes/release.ts";
 import { directoryRegistration } from "./workspace_readiness.ts";
 import { ManagedActions } from "./actions.ts";
 import type { ActivityDelivery } from "./activity.ts";
 import { ManagedActivityReading } from "./activity_reading.ts";
-import { registerObservation } from "./observation_registration.ts";
-import type { DialedLink } from "./relink.ts";
-import { ManagedDrafts } from "./drafts.ts";
-import { ManagedOpenings } from "./openings.ts";
+import { registerObservation } from "./link/observation_registration.ts";
+import type { DialedLink } from "./link/relink.ts";
+import { ManagedDrafts } from "./lines/drafts.ts";
+import { ManagedOpenings } from "./rooms/openings.ts";
 import { ManagedNavigation } from "./navigation.ts";
 import { ManagedFollowing } from "./following.ts";
-import { ManagedTyping } from "./typing.ts";
+import { ManagedTyping } from "./lines/typing.ts";
 import { ManagedSelection } from "./selection.ts";
 import { confirmWorkspace, WorkspaceView } from "./workspace_view.ts";
 import {
@@ -45,7 +45,7 @@ import {
 import { permitted } from "./permission.ts";
 import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
 import { accessAnswers as text, savedControlSource } from "../../../../lib/text/access_answers.ts";
-import { TrackedJobs } from "./tracked_jobs.ts";
+import { TrackedJobs } from "./changes/tracked_jobs.ts";
 
 // New registrations and direct routes arrive on the workspace subscription.
 const WORKSPACE_READINESS_WAIT_MS = 30_000;

@@ -10,14 +10,14 @@ import {
 	dmPath,
 	footState,
 	lineCapSaid,
-} from "../web/ui/text.ts";
+} from "../web/ui/content/text.ts";
 import { tooLong } from "../lib/text/directory.ts";
 import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
 import { composerLineRefusal } from "../web/ui/composer/send.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { lineCost, MAX_LINE } from "../lib/limits.ts";
-import type { Conv } from "../web/ui/conversation.ts";
-import { type DirId, dirId, type DirView } from "../web/ui/directory.ts";
+import type { Conv } from "../web/ui/rooms/conversation.ts";
+import { type DirId, dirId, type DirView } from "../web/ui/rooms/directory.ts";
 
 // The rail foot's state row says how the reader stands, and the connection
 // only when standing cannot be the answer. It was written the other way once:

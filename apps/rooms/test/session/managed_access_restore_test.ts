@@ -16,10 +16,10 @@ import {
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { deferred, viewer } from "../support/managed_viewer.ts";
 import { settle, until, within } from "../support/wait.ts";
-import { handleOf } from "../../web/ui/session/managed/held_control.ts";
-import { rowOffers } from "../../web/ui/session/managed/access_row.ts";
+import { handleOf } from "../../web/ui/session/managed/access/held_control.ts";
+import { rowOffers } from "../../web/ui/session/managed/access/access_row.ts";
 import { unreachedAccess } from "../../lib/text/access_answers.ts";
-import type { AccessMove } from "../../web/ui/session/managed/control_reach.ts";
+import type { AccessMove } from "../../web/ui/session/managed/access/control_reach.ts";
 
 /** A restore at page open that keeps each failure it is told. */
 function told(failures: unknown[]): AccessMove {

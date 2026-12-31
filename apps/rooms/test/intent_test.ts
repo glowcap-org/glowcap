@@ -21,33 +21,33 @@
 /// <reference lib="dom" />
 
 import { assert, assertEquals } from "./assert.ts";
-import type { RoomConv } from "../web/ui/conversation.ts";
+import type { RoomConv } from "../web/ui/rooms/conversation.ts";
 
 const { initializeApplication } = await import("./support/application.ts");
 await initializeApplication();
-const intent = await import("../web/ui/intent.ts");
-const joining = await import("../web/ui/joining.ts");
-const { policyForRoomPreset } = await import("../web/ui/room_policy.ts");
-const joinNick = await import("../web/ui/join_nick.ts");
+const intent = await import("../web/ui/page/intent.ts");
+const joining = await import("../web/ui/rooms/joining.ts");
+const { policyForRoomPreset } = await import("../web/ui/rooms/room_policy.ts");
+const joinNick = await import("../web/ui/rooms/join_nick.ts");
 // Asserted against the catalog rather than against a string spelled here: what
 // these prove is which lead the card reaches for, and a needle copied out of
 // the copy turns every wording change into a red test that has caught nothing.
 const text = await import("../lib/text/join.ts");
-const { dirId } = await import("../web/ui/directory.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
 const { directoryId } = await import("../web/ui/application.ts");
 const { implied, named, settle } = intent;
 
 const HOME = dirId("ocapn://home.iroh");
 const AWAY = "ocapn://elsewhere.iroh";
 const HOME_CONTEXT = joining.directoryDestinationContext({ id: HOME, address: HOME }, null, () => null);
-const NOTHING: import("../web/ui/intent.ts").Remembered = { room: "", address: "", nick: "" };
+const NOTHING: import("../web/ui/page/intent.ts").Remembered = { room: "", address: "", nick: "" };
 
 /** The card, answered. `edits` defaults to the act's own, which is the state
  * every act starts in. */
 function card(
-	act: Omit<import("../web/ui/intent.ts").Act, "seq"> & { seq?: number },
-	memory: Partial<import("../web/ui/intent.ts").Remembered> = {},
-	edits: Partial<import("../web/ui/intent.ts").Edits> = {},
+	act: Omit<import("../web/ui/page/intent.ts").Act, "seq"> & { seq?: number },
+	memory: Partial<import("../web/ui/page/intent.ts").Remembered> = {},
+	edits: Partial<import("../web/ui/page/intent.ts").Edits> = {},
 ) {
 	const seq = act.seq ?? 1;
 	return joining.joinAnswers(
@@ -147,7 +147,7 @@ Deno.test("paired room fields follow the draft destination across multiple direc
 		({
 			id,
 			liveRooms: new Map([[name, { name }]]),
-		}) as unknown as import("../web/ui/directory.ts").DirView;
+		}) as unknown as import("../web/ui/rooms/directory.ts").DirView;
 	const dirs = new Map([[HOME, directory(HOME, "deadnet/#nowhere")], [away, directory(away, "elsewhere")]]);
 	const resolve = (address: string) => address === AWAY ? away : null;
 	assert(
@@ -171,7 +171,7 @@ Deno.test("paired room fields follow the draft destination across multiple direc
 
 Deno.test("a name choice is replaced only by a name the directory does not know its reader by", () => {
 	const directory = (nick: string, requestedNick: string) =>
-		({ nick, requestedNick, requestedAllocation: "automatic" }) as import("../web/ui/directory.ts").DirView;
+		({ nick, requestedNick, requestedAllocation: "automatic" }) as import("../web/ui/rooms/directory.ts").DirView;
 	const held = { kind: "automatic", base: "ada" } as const;
 	const exact = (name: string) => ({ kind: "exact", name }) as const;
 	const none = { kind: "none" } as const;
@@ -198,9 +198,9 @@ Deno.test("room nickname availability uses only live registration or exact roste
 		dir: HOME,
 		membership: { state: "joined" },
 		held: false,
-	} as import("../web/ui/conversation.ts").RoomConv;
+	} as import("../web/ui/rooms/conversation.ts").RoomConv;
 	const conversations = new Map([[room.key, room]]);
-	const standing: import("../web/ui/conversation.ts").Standing = { online: true, away: "" };
+	const standing: import("../web/ui/rooms/conversation.ts").Standing = { online: true, away: "" };
 	const members = new Map([[
 		room.key,
 		new Map([
@@ -512,8 +512,8 @@ Deno.test("the card says what it is for once, and only an address gets to say it
 	);
 });
 
-type Dirs = ReadonlyMap<import("../web/ui/directory.ts").DirId, import("../web/ui/directory.ts").DirView>;
-type Phase = import("../web/ui/directory.ts").SessionPhase;
+type Dirs = ReadonlyMap<import("../web/ui/rooms/directory.ts").DirId, import("../web/ui/rooms/directory.ts").DirView>;
+type Phase = import("../web/ui/rooms/directory.ts").SessionPhase;
 const SERVED = dirId("ocapn://served.iroh");
 const at = (address: string) => address.startsWith("ocapn://") ? dirId(address) : null;
 

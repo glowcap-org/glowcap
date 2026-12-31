@@ -3,9 +3,9 @@
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 import { forgetBrowserPreferences, isDeletionNotice, ROOMS_PREFIX } from "../web/ui/controller/browser_data.ts";
-import { THEME_KEY, VIEW_PREFERENCES_KEY } from "../web/ui/view_preferences.ts";
-import { SERVER_KEY } from "../web/ui/server_choice.ts";
-import { pageStorage } from "../web/ui/page_storage.ts";
+import { THEME_KEY, VIEW_PREFERENCES_KEY } from "../web/ui/page/view_preferences.ts";
+import { SERVER_KEY } from "../web/ui/server/server_choice.ts";
+import { pageStorage } from "../web/ui/page/page_storage.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
 
 class MemoryStorage implements Storage {

@@ -7,7 +7,7 @@ import { fakeHandle, linkedWorkspace, unread } from "../support/managed_link.ts"
 import "../support/match_media.ts";
 import { managedSessionText } from "../../lib/text/managed_session.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
+import { operationSelection } from "../../web/ui/session/managed/operations/operations_selection.ts";
 import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../lib/text/operation_answers.ts";
 import {
 	operatorSweepFilterRequired,

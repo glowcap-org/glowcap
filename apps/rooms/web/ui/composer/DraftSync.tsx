@@ -1,11 +1,11 @@
 import { useSyncExternalStore } from "react";
 import { useManagedSession } from "../session/managed/context.tsx";
-import type { DraftFailure } from "../session/managed/drafts.ts";
+import type { DraftFailure } from "../session/managed/lines/drafts.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useSessionPermission } from "../hooks.ts";
-import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
-import { useAsyncAction } from "../async_action.ts";
+import { Button } from "../controls/Button.tsx";
+import { Said } from "../controls/Said.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import {
 	composerDraftConflict,
 	composerDraftConflictFiles,

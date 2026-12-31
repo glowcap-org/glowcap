@@ -2,7 +2,7 @@
 // step is when the step is another and a log row's changed part is when it
 // reads differently. It is shown in place and does not move.
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { fillIn } from "../motion.ts";
+import { fillIn } from "../behavior/motion.ts";
 
 /** Where the part is drawn, filled in each time `said` changes after it is
  * first drawn. A change that comes while the one before is still being filled

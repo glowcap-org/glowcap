@@ -3,11 +3,11 @@ type FileData = Uint8Array | import("../../../../../zig-out/wasm/rooms/rooms_bro
 // Live attachment capabilities projected from a durable Rooms session.
 
 import * as store from "../store.ts";
-import { archivedAttachmentViews } from "../archive_content.ts";
-import { blobOf } from "../blob.ts";
-import { fetchesOnArrival, isSvg } from "../media.ts";
-import { type HeldSvgPicture, SvgPictures } from "../svg_picture.ts";
-import { type AttachmentView, type Item, silencedFrom, type ViewerDirection } from "../conversation.ts";
+import { archivedAttachmentViews } from "../content/archive_content.ts";
+import { blobOf } from "../content/blob.ts";
+import { fetchesOnArrival, isSvg } from "../content/media.ts";
+import { type HeldSvgPicture, SvgPictures } from "../content/svg_picture.ts";
+import { type AttachmentView, type Item, silencedFrom, type ViewerDirection } from "../rooms/conversation.ts";
 import type { RoomsPageContext } from "../page.ts";
 
 import { settleViewCleanup } from "./cleanup.ts";

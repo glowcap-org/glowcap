@@ -10,7 +10,7 @@
 // reader types is characters, everything a limit downstream counts is bytes,
 // and the two disagree the moment anybody writes an emoji.
 
-import { lineNotShowable, lineRoom } from "../../web/ui/text.ts";
+import { lineNotShowable, lineRoom } from "../../web/ui/content/text.ts";
 import {
 	lineCost,
 	MAX_DIRECTORY_DISCOVERY_ROWS,

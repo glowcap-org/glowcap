@@ -6,11 +6,11 @@
 // the page, which dialing again would repeat, offers a reload.
 
 import { useSyncExternalStore } from "react";
-import { Button } from "../Button.tsx";
-import { reloadPage } from "../page_base.ts";
+import { Button } from "../controls/Button.tsx";
+import { reloadPage } from "../page/page_base.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
-import { useTextArrival } from "../text_arrival.ts";
-import type { LinkNotice } from "../session/managed/link.ts";
+import { useTextArrival } from "../behavior/text_arrival.ts";
+import type { LinkNotice } from "../session/managed/link/link.ts";
 import { failureView, renderFailure, tryNowCanHelp } from "../../../lib/text/failure.ts";
 import {
 	sessionOffline,

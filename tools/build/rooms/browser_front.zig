@@ -45,7 +45,7 @@ const Transport = enum {
 };
 
 const Launch = struct {
-    /// The development front, `apps/rooms/web/dev.ts`: every operator
+    /// The development front, `apps/rooms/web/dev/dev.ts`: every operator
     /// capability minted, the shared session, and the dev bot running
     /// `dev_bot` beside `crowd` numbered stand-in bots, or none for `none`.
     /// Production only mints capabilities selected by server flags passed
@@ -166,7 +166,7 @@ fn addLaunch(ctx: Context, selected: ?Transport, launch: Launch) *std.Build.Step
     if (launch.development != null) {
         run.addArg("python3");
         run.addFileArg(b.path(".devcontainer/bin/service-group.py"));
-        run.addArgs(&.{ "--ordered", "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev.ts" });
+        run.addArgs(&.{ "--ordered", "deno", "run", "-A", "--config=apps/rooms/deno.json", "apps/rooms/web/dev/dev.ts" });
         if (!launch.hot_reload) run.addArg("--compiled");
     }
     Binary.web.addAbsoluteArg(run);

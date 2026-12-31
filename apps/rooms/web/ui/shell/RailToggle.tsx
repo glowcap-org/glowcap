@@ -1,6 +1,6 @@
 import { railToggleLabel } from "../../../lib/text/controls.ts";
 import { railHide, railShow } from "../../../lib/text/conversation.ts";
-import { IconButton } from "../IconButton.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { unreadTotal } from "../store/projection.ts";
 

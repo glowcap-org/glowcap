@@ -2,7 +2,7 @@
 // settled ends with a coded refusal that says whether it may have gone through,
 // and is never sent again. One the session committed is shown over the next
 // link. Overlapping links move what the page keeps once.
-import { handleOf } from "../../web/ui/session/managed/held_control.ts";
+import { handleOf } from "../../web/ui/session/managed/access/held_control.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
@@ -21,13 +21,13 @@ import {
 } from "../support/managed_link.ts";
 import { connectionLost, LocalRefusal } from "../../lib/text/failure.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
-import { ConversationOpening } from "../../web/ui/session/managed/openings.ts";
+import { ConversationOpening } from "../../web/ui/session/managed/rooms/openings.ts";
 import type {
 	RoomsManagedIncoming,
 	RoomsManagedRecoveredEffect,
 } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ActivityPage } from "../../web/ui/session/managed/model.ts";
-import { FIRST_LINK } from "../../web/ui/session/managed/link_port.ts";
+import { FIRST_LINK } from "../../web/ui/session/managed/link/link_port.ts";
 
 /** A snapshot at `revision` holding the directory the acquisitions name. */
 function withDirectory(revision: string) {

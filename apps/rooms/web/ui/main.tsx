@@ -13,7 +13,7 @@ import { bootCodeMissing } from "../../lib/text/boot.ts";
 import { managedSessionText as managedText } from "../../lib/text/managed_session.ts";
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
-import { addressOfActive, navigateTo, standOnActive } from "./routing_api.ts";
+import { addressOfActive, navigateTo, standOnActive } from "./page/routing_api.ts";
 import {
 	loadEstablished,
 	loadOpsPage,
@@ -21,7 +21,7 @@ import {
 	loadServerOffer,
 	loadSessionSetup,
 	prefetch,
-} from "./chunks.ts";
+} from "./page/chunks.ts";
 import {
 	handOffNow,
 	handOffWhenReady,
@@ -29,13 +29,13 @@ import {
 	pageDidNotOpen,
 	standAtFrontOfPrivilegedAddress,
 	startOpeningMark,
-} from "./boot.ts";
-import { clearBootDelay, noteBootDelay, noteBootPhase } from "./boot_note.ts";
-import { keepsTyped } from "./page_navigation.ts";
-import { refusePageScaling } from "./gestures.ts";
+} from "./page/boot.ts";
+import { clearBootDelay, noteBootDelay, noteBootPhase } from "./page/boot_note.ts";
+import { keepsTyped } from "./page/page_navigation.ts";
+import { refusePageScaling } from "./behavior/gestures.ts";
 import { RoomsPage } from "./page.ts";
 import { bindNetwork, bindTabVisibility, RoomsProjectionProvider } from "./hooks.ts";
-import { dmFrom } from "./dm_transport.ts";
+import { dmFrom } from "./server/dm_transport.ts";
 import {
 	ManagedSessionStartupFailure,
 	openManagedSession,
@@ -46,9 +46,9 @@ import {
 import { ManagedSessionProvider } from "./session/managed/context.tsx";
 import type { ManagedRoomsSession } from "./session/managed/session.ts";
 import { ManagedProjection } from "./session/managed/projection.ts";
-import { presentationFiles } from "./session/managed/files.ts";
+import { presentationFiles } from "./session/managed/lines/files.ts";
 import { createManagedController } from "./session/managed/controller.ts";
-import { ManagedHistory } from "./session/managed/history.ts";
+import { ManagedHistory } from "./session/managed/lines/history.ts";
 import * as application from "./application.ts";
 import { RoomsBrowserProvider } from "./controller/browser.ts";
 import { createRoomsBrowserController, setupRefusal } from "./controller/create_browser.ts";
@@ -62,22 +62,22 @@ import {
 	resumeWorkspaceIntent,
 	syncWorkspaceReset,
 	workspaceChosen,
-} from "./workspace_choice.ts";
+} from "./rooms/workspace_choice.ts";
 import { finishBrowserDataDeletion, reloadWhenAnotherTabDeletes } from "./controller/browser_data.ts";
-import { ModalProvider } from "./modal.ts";
+import { ModalProvider } from "./behavior/modal.ts";
 import type { RoomsSessionController } from "./controller/session.ts";
 import { failureView, LocalRefusal, refusalText, renderFailure } from "../../lib/text/failure.ts";
 import * as store from "./store.ts";
-import { bindViewPreferences } from "./view_preferences.ts";
+import { bindViewPreferences } from "./page/view_preferences.ts";
 import { bindGroundToConnections } from "./mycelium/link.ts";
-import { watchDrops } from "./directory_drops.ts";
-import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "./build_reload.ts";
-import { servedPageBuild } from "./served_build.ts";
-import { pagePath, pathOffer, reloadPage } from "./page_base.ts";
-import { chooseServer, serverOffer } from "./server_choice.ts";
-import { sessionOffer, withSessionOffer } from "./session_offer.ts";
-import { reachesLocalNetwork } from "./local_network.ts";
-import { openServedDirectory, showServedDirectory, startLocalRooms } from "./served_directory.ts";
+import { watchDrops } from "./rooms/directory_drops.ts";
+import { bindReloadToBuild, type BuildReload, pageReloadLoss } from "./page/build_reload.ts";
+import { servedPageBuild } from "./page/served_build.ts";
+import { pagePath, pathOffer, reloadPage } from "./page/page_base.ts";
+import { chooseServer, serverOffer } from "./server/server_choice.ts";
+import { sessionOffer, withSessionOffer } from "./rooms/session_offer.ts";
+import { reachesLocalNetwork } from "./server/local_network.ts";
+import { openServedDirectory, showServedDirectory, startLocalRooms } from "./server/served_directory.ts";
 import { savedWorkspaceTitle, sessionDidNotOpen } from "../../lib/text/session.ts";
 import { settingsServerOffer, settingsServerRefused } from "../../lib/text/settings.ts";
 import { roomsErrorIn } from "../../lib/error_codes.ts";

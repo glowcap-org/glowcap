@@ -6,11 +6,11 @@ import { memberAbout, roomAudienceText } from "../../../lib/text/conversation.ts
 import { refusalText } from "../../../lib/text/failure.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import type { ChatItem } from "../conversation.ts";
+import type { ChatItem } from "../rooms/conversation.ts";
 import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { type MarkdownNode, readRichText } from "../markdown.ts";
-import { MenuRow } from "../Menu.tsx";
-import { useOpenModal } from "../modal.ts";
+import { type MarkdownNode, readRichText } from "../content/markdown.ts";
+import { MenuRow } from "../controls/Menu.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
 
 /** Read only the mention nodes that Rooms rendered. Code, quoted URLs and literal @ text are not people. */
 function namedMentions(text: string): string[] {

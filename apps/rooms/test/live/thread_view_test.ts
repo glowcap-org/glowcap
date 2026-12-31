@@ -43,14 +43,14 @@ import {
 } from "../../web/ui/live/transcript/PublishedWithin.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { offered, useSuggest } from "../../web/ui/Suggest.tsx";
+import { offered, useSuggest } from "../../web/ui/controls/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample, withHead } from "../../web/ui/live/sample.ts";
 import type { Opened, Wanted } from "../../web/ui/session/managed/following.ts";
-import type { Item } from "../../web/ui/conversation.ts";
+import type { Item } from "../../web/ui/rooms/conversation.ts";
 import { invariant } from "../../lib/invariant.ts";
-import { fmtTime } from "../../web/ui/text.ts";
+import { fmtTime } from "../../web/ui/content/text.ts";
 import { initializeApplication } from "../support/application.ts";
 import { withEntries } from "../support/live_view.ts";
 import { assert, assertEquals } from "../assert.ts";

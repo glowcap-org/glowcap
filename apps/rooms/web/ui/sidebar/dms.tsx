@@ -29,18 +29,26 @@ import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
-import { useLateRefusal } from "../late_refusal.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { NO_MEMBERS } from "../store/projection.ts";
 import { MAX_NICK } from "../limits.ts";
-import { DirectAvatar } from "../Avatar.tsx";
-import { Button } from "../Button.tsx";
-import { Icon } from "../icons.tsx";
-import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere } from "../text.ts";
+import { DirectAvatar } from "../controls/Avatar.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
-import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Standing, type Unread } from "../conversation.ts";
-import { directPeer, type DirId, dirId, type DirView, saidSession, type SessionPhase } from "../directory.ts";
+import {
+	awayOf,
+	awayWords,
+	CAUGHT_UP,
+	type Conv,
+	type DmConv,
+	type Standing,
+	type Unread,
+} from "../rooms/conversation.ts";
+import { directPeer, type DirId, dirId, type DirView, saidSession, type SessionPhase } from "../rooms/directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
 import { Empty, PendingRow, RowClose, RowStop } from "./rows.tsx";
 import { RailSection } from "./Section.tsx";

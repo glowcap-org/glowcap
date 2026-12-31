@@ -17,12 +17,12 @@ import {
 } from "../../../lib/text/operator.ts";
 import { asking } from "../../../lib/text/ops.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import type { FilterAnswers } from "../list_filter.ts";
-import { Said } from "../Said.tsx";
-import { Tick, TickAll, TickBar } from "../TickBar.tsx";
+import type { FilterAnswers } from "../controls/list_filter.ts";
+import { Said } from "../controls/Said.tsx";
+import { Tick, TickAll, TickBar } from "../controls/TickBar.tsx";
 import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator_vocabulary.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";

@@ -13,10 +13,10 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { firstEndingFrom } from "../end_scroll.ts";
-import { fillIn, move, pace, still, type Timing } from "../motion.ts";
+import { firstEndingFrom } from "../behavior/end_scroll.ts";
+import { fillIn, move, pace, still, type Timing } from "../behavior/motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
-import type { Item } from "../conversation.ts";
+import type { Item } from "../rooms/conversation.ts";
 
 /** Whether `latest` is the reader's own post in the main chat, which brings
  * them to it. A reply filed only in a thread cannot move the main

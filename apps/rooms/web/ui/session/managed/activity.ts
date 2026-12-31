@@ -3,7 +3,7 @@
 // leaves them with the reader. The carrier and handles keep their identities.
 import { invariant } from "../../../../lib/invariant.ts";
 import { activityNotice, type ActivityPage } from "./model.ts";
-import type { Stamp } from "./link_port.ts";
+import type { Stamp } from "./link/link_port.ts";
 
 export class ActivityDelivery {
 	#page: ActivityPage | null;

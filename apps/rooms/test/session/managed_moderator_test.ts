@@ -3,12 +3,12 @@
 import { assert, assertEquals } from "../assert.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { viewer } from "../support/managed_viewer.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { type ManagedOperation } from "../../web/ui/session/managed/operation.ts";
-import { ResultRecipe } from "../../web/ui/session/managed/result_recipe.ts";
-import type { ManagedHistory } from "../../web/ui/session/managed/history.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
+import { type ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
+import { ResultRecipe } from "../../web/ui/session/managed/changes/result_recipe.ts";
+import type { ManagedHistory } from "../../web/ui/session/managed/lines/history.ts";
 const { createManagedController } = await import("../../web/ui/session/managed/controller.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+const { presentationFiles } = await import("../../web/ui/session/managed/lines/files.ts");
 const store = await import("../../web/ui/store.ts");
 
 Deno.test("managed moderator issuance selects the exact room through its command owner", async () => {

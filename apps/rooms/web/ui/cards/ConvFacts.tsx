@@ -7,19 +7,19 @@
 // its held room link below the facts, and a directory shows its address.
 // Durable authority for either kind remains visible in the separate Links tab.
 
-import { useLeavePage } from "../commitment.tsx";
-import { TextLine } from "../TextLine.tsx";
+import { useLeavePage } from "../behavior/commitment.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import {
 	conversationCarries,
 	conversationTakesFiles,
 	type DmLine,
 	peopleHere,
 	type SessionConv,
-} from "../conversation.ts";
-import type { DirView } from "../directory.ts";
+} from "../rooms/conversation.ts";
+import type { DirView } from "../rooms/directory.ts";
 import { useConversationMembers } from "../hooks.ts";
-import { useDirectRoute, useRoomBearer } from "../session_fact.ts";
-import { conversationReach, dirConnection, dmPath } from "../text.ts";
+import { useDirectRoute, useRoomBearer } from "../rooms/session_fact.ts";
+import { conversationReach, dirConnection, dmPath } from "../content/text.ts";
 import { roomLinkTitle } from "../../../lib/text/room_authority.ts";
 import {
 	factBridgedVia,
@@ -53,13 +53,13 @@ import {
 	factYourName,
 } from "../../../lib/text/conversation.ts";
 import { grantedNameSaid } from "./DirectoryFacts.tsx";
-import { CopyField } from "../Copy.tsx";
-import { KeptLink } from "../KeptLink.tsx";
+import { CopyField } from "../controls/Copy.tsx";
+import { KeptLink } from "../rooms/KeptLink.tsx";
 import { factPending, subjectCopyLink } from "../../../lib/text/controls.ts";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { roomPreset } from "../room_policy.ts";
+import { roomPreset } from "../rooms/room_policy.ts";
 import type { RoomPolicy } from "../../../lib/room/policy.ts";
 
 function roomKind(held: boolean, policy: RoomPolicy): string {

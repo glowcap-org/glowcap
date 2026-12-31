@@ -4,26 +4,32 @@
 import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
 import { useState } from "react";
 import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
-import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/managed/held_control.ts";
+import {
+	described,
+	type HeldControl,
+	knownStatus,
+	OWN_CONTROL,
+	saved,
+} from "../session/managed/access/held_control.ts";
 import { controlName, knownPermissions } from "./control_facts.ts";
-import { rowOffers } from "../session/managed/access_row.ts";
-import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access_card.ts";
+import { rowOffers } from "../session/managed/access/access_row.ts";
+import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access/access_card.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { permissionSummary } from "./PermissionFields.tsx";
-import { Button } from "../Button.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Said } from "../controls/Said.tsx";
 import { LinkForm } from "./LinkForm.tsx";
-import { Submodal } from "../Submodal.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
 import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { useAccessLate } from "./access_press.ts";
 import { HeldCard, type Opening, useAccessDoor } from "./access_door.tsx";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { useFormSave } from "../form_save.ts";
+import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { useFormSave } from "../behavior/form_save.ts";
 import { useServerGate } from "../hooks.ts";
 import { linkNeedsServer } from "../application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 
 /** The row's one-line account of what its access allows, when this viewer knows. */
 const rowSaid = (control: HeldControl): string | null =>

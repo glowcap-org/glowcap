@@ -6,10 +6,10 @@
 // room repaints the newest row and leaves the rest of the log alone.
 
 import { messageEditing, messageWithdrawing } from "../../../lib/text/controls.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
 import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
-import { sendsAgain } from "../session/managed/send_again.ts";
+import { sendsAgain } from "../session/managed/lines/send_again.ts";
 import {
 	messageCopyText,
 	messageDiscard,
@@ -26,22 +26,22 @@ import {
 	messageWithdraw,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../conversation.ts";
-import type { Group } from "../log_blocks.ts";
+import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../rooms/conversation.ts";
+import type { Group } from "../content/log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
-import { Avatar } from "../Avatar.tsx";
-import { foreignName } from "../member_identity.ts";
-import { fmtTime } from "../text.ts";
-import { lineMentions, readRichText } from "../markdown.ts";
+import { Avatar } from "../controls/Avatar.tsx";
+import { foreignName } from "../rooms/member_identity.ts";
+import { fmtTime } from "../content/text.ts";
+import { lineMentions, readRichText } from "../content/markdown.ts";
 
 import { RichText } from "./RichText.tsx";
 import { LiveLines } from "../live/LiveLines.tsx";
 import { MessageLinkPreviews } from "./LinkPreviews.tsx";
 import { LineRow } from "./LineRow.tsx";
 
-import { IconButton } from "../IconButton.tsx";
-import { useCopy } from "../Copy.tsx";
-import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { useCopy } from "../controls/Copy.tsx";
+import { MenuLayer, MenuList, MenuRow, useMenu } from "../controls/Menu.tsx";
 import { LineFiles } from "../message/attach.tsx";
 /** Everything else one message can be asked to do.
  *

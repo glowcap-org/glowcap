@@ -4,9 +4,9 @@ import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
 import { recoveryLetGoAsk } from "../../lib/text/recovery.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { ResultAcquisitionError } from "../../web/ui/session/managed/operation.ts";
-import { completeResult } from "../../web/ui/session/managed/completion.ts";
-import { CompletedLine } from "../../web/ui/session/managed/completed_line.ts";
+import { ResultAcquisitionError } from "../../web/ui/session/managed/changes/operation.ts";
+import { completeResult } from "../../web/ui/session/managed/changes/completion.ts";
+import { CompletedLine } from "../../web/ui/session/managed/lines/completed_line.ts";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 

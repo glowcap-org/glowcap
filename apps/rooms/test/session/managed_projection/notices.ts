@@ -3,9 +3,9 @@ import { assert, assertEquals } from "../../assert.ts";
 import { activityNotice } from "../../../web/ui/session/managed/model.ts";
 import { ActivityDelivery } from "../../../web/ui/session/managed/activity.ts";
 import * as store from "../../../web/ui/store.ts";
-import { dirId } from "../../../web/ui/directory.ts";
+import { dirId } from "../../../web/ui/rooms/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
-import { FIRST_LINK } from "../../../web/ui/session/managed/link_port.ts";
+import { FIRST_LINK } from "../../../web/ui/session/managed/link/link_port.ts";
 
 const FIRST = { generation: FIRST_LINK };
 

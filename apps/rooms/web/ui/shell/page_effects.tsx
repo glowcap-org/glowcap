@@ -8,7 +8,7 @@ import { operationsTitle } from "../../../lib/text/settings.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import * as store from "../store.ts";
 import type { State } from "../store/projection.ts";
-import { directoryName, roomCalled } from "../text.ts";
+import { directoryName, roomCalled } from "../content/text.ts";
 
 /** How long the "New messages" rule stays up once you have arrived. Long enough
  * to see where you left off, short enough not to become furniture. */

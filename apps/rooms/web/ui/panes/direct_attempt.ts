@@ -6,13 +6,13 @@ import { useLayoutEffect, useRef } from "react";
 import { directReconnectRefused } from "../../../lib/text/controls.ts";
 import { directDirectoryAway, directPeerUnavailable } from "../../../lib/text/direct_reconnect.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { directPeer, saidSession } from "../directory.ts";
+import { directPeer, saidSession } from "../rooms/directory.ts";
 import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { toast } from "../store/chrome.ts";
 import { put } from "../store/convs.ts";
-import { type Conv, endedLine } from "../conversation.ts";
-import { actionRefusal } from "../async_action.ts";
-import { useSayLate } from "../late_refusal.ts";
+import { type Conv, endedLine } from "../rooms/conversation.ts";
+import { actionRefusal } from "../behavior/async_action.ts";
+import { useSayLate } from "../behavior/late_refusal.ts";
 
 /** One conversation's reconnect: whether its line has `ended`, whether the press
  * is offered, barred until its directory answers or under way, and why there is

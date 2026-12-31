@@ -6,7 +6,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { settle, within } from "../support/wait.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import { closed, FakeClock, linkedWorkspace, timedOutOutcome } from "../support/managed_link.ts";
-import { LINK_WAIT_MS } from "../../web/ui/session/managed/link.ts";
+import { LINK_WAIT_MS } from "../../web/ui/session/managed/link/link.ts";
 import { initializeApplication } from "../support/application.ts";
 import { withPageGlobals } from "../support/page_globals.ts";
 import "../support/match_media.ts";

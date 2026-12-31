@@ -2,7 +2,7 @@
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { sessionDidNotOpen } from "../../lib/text/session.ts";
-import { withSessionOffer } from "../../web/ui/session_offer.ts";
+import { withSessionOffer } from "../../web/ui/rooms/session_offer.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { watchAttachHandoff } from "./attach_handoff.ts";
 

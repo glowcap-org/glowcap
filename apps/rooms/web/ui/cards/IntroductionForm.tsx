@@ -12,13 +12,13 @@ import {
 import { profileRefused } from "../../../lib/text/controls.ts";
 import { memberProfileLabels } from "../../../lib/text/conversation.ts";
 import { memberProfileText } from "../../../lib/text/member_card.ts";
-import { Button } from "../Button.tsx";
-import { useChangeGroup } from "../commitment.tsx";
-import { Field } from "../Field.tsx";
-import { useFormSave } from "../form_save.ts";
-import { Input } from "../Input.tsx";
-import { Said } from "../Said.tsx";
-import { Select } from "../Select.tsx";
+import { Button } from "../controls/Button.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
+import { Field } from "../controls/Field.tsx";
+import { useFormSave } from "../behavior/form_save.ts";
+import { Input } from "../controls/Input.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Select } from "../controls/Select.tsx";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
 
 export function IntroductionForm({ room, profile, onWriting, onSave, onDone }: {

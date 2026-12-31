@@ -8,8 +8,8 @@ import {
 	serverBase,
 	serverInUse,
 	serverOffer,
-} from "../web/ui/server_choice.ts";
-import { pageStorage } from "../web/ui/page_storage.ts";
+} from "../web/ui/server/server_choice.ts";
+import { pageStorage } from "../web/ui/page/page_storage.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
 
 /** Browser storage over a map the test can read. */

@@ -13,19 +13,19 @@ import {
 } from "../../../lib/text/conversation_card.ts";
 import { conversationJoiningRoom, conversationRoomDirectoryAway } from "../../../lib/text/conversation.ts";
 import { composerJoinRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { useJoinWait } from "../ActionFeedback.tsx";
-import { useFormSave } from "../form_save.ts";
-import { Button } from "../Button.tsx";
+import { useJoinWait } from "../controls/ActionFeedback.tsx";
+import { useFormSave } from "../behavior/form_save.ts";
+import { Button } from "../controls/Button.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
-import { joinStop, type RoomConv, roomIssue } from "../conversation.ts";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
+import { joinStop, type RoomConv, roomIssue } from "../rooms/conversation.ts";
 import { roomInvitationEnded, roomWay, spentInvitationListed } from "../store/rooms.ts";
 import { useRoomPlace, useRoomsState } from "../hooks.ts";
-import { ROOM_PRESS } from "../text.ts";
-import { useChangeGroup } from "../commitment.tsx";
-import { Said } from "../Said.tsx";
-import { Input } from "../Input.tsx";
+import { ROOM_PRESS } from "../content/text.ts";
+import { useChangeGroup } from "../behavior/commitment.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Input } from "../controls/Input.tsx";
 
 export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boolean }) {
 	const session = useRoomsSession();

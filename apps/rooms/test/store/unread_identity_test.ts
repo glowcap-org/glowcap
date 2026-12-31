@@ -7,7 +7,7 @@ import { assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
 let projection = new store.PageProjection();
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 
 function setup() {
 	projection = new store.PageProjection();

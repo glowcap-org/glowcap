@@ -2,7 +2,7 @@
 // goes closes the room it had, and one whose lines change grows or shrinks, so
 // the rows under it travel with it.
 
-import { fillIn, OPEN, still } from "../motion.ts";
+import { fillIn, OPEN, still } from "../behavior/motion.ts";
 
 /** What a row takes up in its list. */
 interface Room {

@@ -10,12 +10,12 @@ import {
 	GoesWithPage,
 	useChangeGroup,
 	useCommitments,
-} from "../../web/ui/commitment.tsx";
+} from "../../web/ui/behavior/commitment.tsx";
 import { RoomsBrowserProvider, useRoomsBrowser } from "../../web/ui/controller/browser.ts";
 import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { RoomConv } from "../../web/ui/conversation.ts";
-import type { ManagedAccess } from "../../web/ui/session/managed/access.ts";
-import type { GrantView, ManagementView } from "../../web/ui/session/managed/access_powers.ts";
+import type { RoomConv } from "../../web/ui/rooms/conversation.ts";
+import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
+import type { GrantView, ManagementView } from "../../web/ui/session/managed/access/access_powers.ts";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
@@ -24,7 +24,7 @@ import { HistorySettings } from "../../web/ui/settings/History.tsx";
 import { SessionAccessModal } from "../../web/ui/settings/SessionAccess.tsx";
 import { SessionGrantEditModal } from "../../web/ui/settings/SessionGrantEdit.tsx";
 import { SessionMoves } from "../../web/ui/settings/SessionMoves.tsx";
-import { UnsavedForms } from "../../web/ui/unsaved_forms.ts";
+import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { LEFT_LINK, UNANSWERED } from "./left_saves.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";

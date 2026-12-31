@@ -4,12 +4,12 @@
 
 import { type ReactNode, type Ref, useState } from "react";
 import { themeToggle } from "../../../lib/text/controls.ts";
-import { IconButton } from "../IconButton.tsx";
-import { ModalHead } from "../ModalHead.tsx";
-import { useOpenModal } from "../modal.ts";
+import { IconButton } from "../controls/IconButton.tsx";
+import { ModalHead } from "../controls/ModalHead.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
-import { Said } from "../Said.tsx";
+import { Said } from "../controls/Said.tsx";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
 import {

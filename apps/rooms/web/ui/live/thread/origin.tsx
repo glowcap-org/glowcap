@@ -19,8 +19,8 @@ import {
 	liveAskedInRoom,
 	liveAskedSchedule,
 } from "../../../../lib/text/live_opened.ts";
-import type { ChatItem, Item } from "../../conversation.ts";
-import { Icon, type IconName } from "../../icons.tsx";
+import type { ChatItem, Item } from "../../rooms/conversation.ts";
+import { Icon, type IconName } from "../../controls/icons.tsx";
 import type { LineAside } from "../../panes/Message.tsx";
 
 /** Where a line asked a turn: in the room, in the session, in a direct

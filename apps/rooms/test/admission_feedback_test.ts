@@ -18,18 +18,18 @@ import {
 	remaining,
 	rememberJoinRefusal,
 	rememberRefusal,
-} from "../web/ui/admission_feedback.ts";
+} from "../web/ui/rooms/admission_feedback.ts";
 import { refusalBesideCountdown } from "../lib/text/failure.ts";
 import { initializeApplication } from "./support/application.ts";
 const { PageProjection } = await import("../web/ui/store/projection.ts");
-const { membershipStatus } = await import("../web/ui/session/managed/membership_status.ts");
+const { membershipStatus } = await import("../web/ui/session/managed/rooms/membership_status.ts");
 const store = await import("../web/ui/store.ts");
 const { RoomsPage } = await import("../web/ui/page.ts");
-const { named } = await import("../web/ui/intent.ts");
-const { dirId } = await import("../web/ui/directory.ts");
-const { ActionFeedback, useActionCooldown } = await import("../web/ui/ActionFeedback.tsx");
-const { reloadLosesWork } = await import("../web/ui/build_reload.ts");
-const { privateRoomPolicy } = await import("../web/ui/room_policy.ts");
+const { named } = await import("../web/ui/page/intent.ts");
+const { dirId } = await import("../web/ui/rooms/directory.ts");
+const { ActionFeedback, useActionCooldown } = await import("../web/ui/controls/ActionFeedback.tsx");
+const { reloadLosesWork } = await import("../web/ui/page/build_reload.ts");
+const { privateRoomPolicy } = await import("../web/ui/rooms/room_policy.ts");
 const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
 const { JoinFeedback } = await import("../web/ui/cards/JoinFeedback.tsx");
 const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");

@@ -10,7 +10,7 @@ import { reachFailure } from "../support/browser_failure.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import { unreachedAccess } from "../../lib/text/access_answers.ts";
 import type { LocalRefusalKey } from "../../lib/text/local_refusals.ts";
-import { rowOffers, rowShows } from "../../web/ui/session/managed/access_row.ts";
+import { rowOffers, rowShows } from "../../web/ui/session/managed/access/access_row.ts";
 import {
 	type ControlState,
 	described,
@@ -19,10 +19,10 @@ import {
 	OWN_CONTROL,
 	standingFailure,
 	unreachedView,
-} from "../../web/ui/session/managed/held_control.ts";
-import type { PendingIssue } from "../../web/ui/session/managed/share_state.ts";
+} from "../../web/ui/session/managed/access/held_control.ts";
+import type { PendingIssue } from "../../web/ui/session/managed/access/share_state.ts";
 import type { RoomsManagedControl } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { ManagementView } from "../../web/ui/session/managed/access_powers.ts";
+import type { ManagementView } from "../../web/ui/session/managed/access/access_powers.ts";
 
 /** Each way a control can fail to be reached: every code a row words in its
  * own way, and one it does not. */

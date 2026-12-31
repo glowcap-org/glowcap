@@ -6,7 +6,7 @@ import { fakeHandle, linkedWorkspace } from "../support/managed_link.ts";
 import "../support/match_media.ts";
 import { lossyOperations, managedOperations, RoomsPage } from "../support/managed_operations.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
-import { operationSelection } from "../../web/ui/session/managed/operations_selection.ts";
+import { operationSelection } from "../../web/ui/session/managed/operations/operations_selection.ts";
 
 const PAGE = 2;
 

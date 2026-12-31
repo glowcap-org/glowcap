@@ -24,11 +24,11 @@ import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useLeavePage, usePageHolds } from "../commitment.tsx";
+import { useLeavePage, usePageHolds } from "../behavior/commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { SurfaceScope } from "../Menu.tsx";
+import { SurfaceScope } from "../controls/Menu.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { implied, named } from "../intent.ts";
+import { implied, named } from "../page/intent.ts";
 import {
 	destinationName,
 	joinMark,
@@ -36,29 +36,29 @@ import {
 	joinRefusalTarget,
 	joinRoomOffers,
 	submittedRoomDestination,
-} from "../joining.ts";
-import { useJoinPlace } from "../join_form.tsx";
-import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../room_policy.ts";
-import { CAUGHT_UP } from "../conversation.ts";
-import { type DirId, dirId, liveRoomNamed, liveRoomNames } from "../directory.ts";
+} from "../rooms/joining.ts";
+import { useJoinPlace } from "../rooms/join_form.tsx";
+import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../rooms/room_policy.ts";
+import { CAUGHT_UP } from "../rooms/conversation.ts";
+import { type DirId, dirId, liveRoomNamed, liveRoomNames } from "../rooms/directory.ts";
 import { DirectMessages } from "../sidebar/dms.tsx";
 import { JoinRefusal } from "../sidebar/JoinRefusal.tsx";
 import { YourRooms } from "../sidebar/rooms.tsx";
 import { useRailSelectionMotion } from "../sidebar/selection_motion.ts";
-import { ListFilter } from "../ListFilter.tsx";
-import { askedNothing, type FilterAnswers, rowShows } from "../list_filter.ts";
+import { ListFilter } from "../controls/ListFilter.tsx";
+import { askedNothing, type FilterAnswers, rowShows } from "../controls/list_filter.ts";
 import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from "../sidebar/filter.ts";
-import { DirectoryPicks, typeAnotherAddress } from "../DirectoryPicks.tsx";
-import { Wordmark } from "../icons.tsx";
+import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
+import { Wordmark } from "../controls/icons.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { MAX_ROOM } from "../limits.ts";
 import { Foot } from "../sidebar/Foot.tsx";
 import { RailSection } from "../sidebar/Section.tsx";
 import type { AddField } from "../sidebar/NamePanel.tsx";
 import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { landsHere } from "../lands_here.ts";
+import { landsHere } from "../rooms/lands_here.ts";
 import { standsIn } from "../ops/address.ts";
-import { pagePath } from "../page_base.ts";
+import { pagePath } from "../page/page_base.ts";
 import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.ts";
 
 function SidebarPane(

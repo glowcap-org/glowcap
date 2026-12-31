@@ -1,7 +1,7 @@
 // Shared-session offers consume only their capability fragment and preserve the route.
 import { assertEquals } from "./assert.ts";
 import printedLinks from "./web/page_links.json" with { type: "json" };
-import { sessionOffer, withSessionOffer } from "../web/ui/session_offer.ts";
+import { sessionOffer, withSessionOffer } from "../web/ui/rooms/session_offer.ts";
 
 Deno.test("a link's session offer leaves the address and never takes a room route", () => {
 	// The link the Rooms server prints for a listed page with a shared session,

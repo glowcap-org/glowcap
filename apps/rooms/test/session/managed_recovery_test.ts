@@ -5,18 +5,18 @@ import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { settle } from "../support/wait.ts";
 import { connectionLost, failureView } from "../../lib/text/failure.ts";
-import { openChanges } from "../../web/ui/session/managed/open_changes.ts";
+import { openChanges } from "../../web/ui/session/managed/changes/open_changes.ts";
 import { closed, linkedWorkspace, oneLink, relinking } from "../support/managed_link.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
 import type { RoomsManagedCommand, RoomsManagedRecoveredEffect } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import type { ObservationView } from "../../web/ui/session/managed/model.ts";
-import { restoreEffects, resumeEffect } from "../../web/ui/session/managed/recovery.ts";
+import { restoreEffects, resumeEffect } from "../../web/ui/session/managed/changes/recovery.ts";
 import {
 	readResult,
 	ResultAcquisitionError,
 	ResultExpired,
 	TerminalObservationError,
-} from "../../web/ui/session/managed/operation.ts";
+} from "../../web/ui/session/managed/changes/operation.ts";
 import { FakeClock, fakeHandle } from "../support/managed_link.ts";
 import { confirmWorkspace } from "../../web/ui/session/managed/workspace_view.ts";
 import type { RoomsManagedObservation } from "../../../../zig-out/wasm/rooms/rooms_browser.js";

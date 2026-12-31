@@ -10,13 +10,13 @@
 import type { LineRef } from "../../../../lib/live/line_ref.ts";
 import type { TranscriptEntry } from "../../../../lib/live/transcript.ts";
 import { liveAskedFiles, liveYouAsked } from "../../../../lib/text/live_opened.ts";
-import { Avatar } from "../../Avatar.tsx";
+import { Avatar } from "../../controls/Avatar.tsx";
 import { LineRow } from "../../panes/LineRow.tsx";
 import { RichText } from "../../panes/RichText.tsx";
-import { fmtTime } from "../../text.ts";
+import { fmtTime } from "../../content/text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
-import { type ChatItem, silencedByIgnore } from "../../conversation.ts";
+import { type ChatItem, silencedByIgnore } from "../../rooms/conversation.ts";
 import { useRoomsState } from "../../hooks.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
 import { titleAtBound } from "./title.ts";

@@ -6,10 +6,10 @@
 // refused delete says why inside that step, where retrying is.
 
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
-import { Choice, Choices } from "../Choices.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { IconButton } from "../IconButton.tsx";
-import { Said } from "../Said.tsx";
+import { Choice, Choices } from "../controls/Choices.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { Said } from "../controls/Said.tsx";
 import { type savedWorkspaceOptions } from "../../../lib/text/saved_workspaces.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
@@ -18,7 +18,7 @@ import {
 	workspaceDeleteCommit,
 	workspaceDeleteSay,
 } from "../../../lib/text/workspaces.ts";
-import { deleteWorkspace } from "../saved_workspaces.ts";
+import { deleteWorkspace } from "../rooms/saved_workspaces.ts";
 
 type Option = ReturnType<typeof savedWorkspaceOptions>[number];
 

@@ -16,10 +16,10 @@ import {
 	sessionServerTitle,
 } from "../../../lib/text/session.ts";
 import { serverChange, serverChangeAct, serverChangeLead } from "../../../lib/text/settings_panels.ts";
-import { Button } from "../Button.tsx";
-import { useOpenModal } from "../modal.ts";
-import type { ServerInUse } from "../server_choice.ts";
-import { serverName } from "../server_name.ts";
+import { Button } from "../controls/Button.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
+import type { ServerInUse } from "../server/server_choice.ts";
+import { serverName } from "../server/server_name.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
 
 /** Why the dialog is open: to change the server, or because Attach needs one. */

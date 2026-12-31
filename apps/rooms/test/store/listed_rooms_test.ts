@@ -8,8 +8,8 @@ import { assertEquals } from "../assert.ts";
 
 const store = await import("../../web/ui/store.ts");
 const projection = new store.PageProjection();
-const { dirId } = await import("../../web/ui/directory.ts");
-const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { privateRoomPolicy } = await import("../../web/ui/rooms/room_policy.ts");
 
 Deno.test("/link names only the listed rooms this tab holds on the directory", () => {
 	const dir = dirId("listed-dir");

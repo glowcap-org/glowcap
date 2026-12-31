@@ -9,8 +9,8 @@ import { initializeApplication } from "../support/application.ts";
 import { browserFailure, refusalCode } from "../support/browser_failure.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { deferred, snapshot, viewer } from "../support/managed_viewer.ts";
-import { type ManagedOperation, WorkspaceConflict } from "../../web/ui/session/managed/operation.ts";
-import { canTryNow, handleOf, unreachedView } from "../../web/ui/session/managed/held_control.ts";
+import { type ManagedOperation, WorkspaceConflict } from "../../web/ui/session/managed/changes/operation.ts";
+import { canTryNow, handleOf, unreachedView } from "../../web/ui/session/managed/access/held_control.ts";
 import {
 	everyReached,
 	FakeClock,
@@ -22,7 +22,7 @@ import {
 } from "../support/managed_link.ts";
 import { settle, until, within } from "../support/wait.ts";
 import { refusalText } from "../../lib/text/failure.ts";
-import { LINK_WAIT_MS } from "../../web/ui/session/managed/link.ts";
+import { LINK_WAIT_MS } from "../../web/ui/session/managed/link/link.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 
 await initializeApplication();

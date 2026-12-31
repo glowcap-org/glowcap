@@ -2,8 +2,8 @@
 // a known gap, and a withdrawn grant must also lose its display data.
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { indexAcceptedConversations } from "./conversation_lookup.ts";
-import type { ManagedDrafts } from "./drafts.ts";
-import type { LinkClock } from "./link.ts";
+import type { ManagedDrafts } from "./lines/drafts.ts";
+import type { LinkClock } from "./link/link.ts";
 import type { RoomsManagedObservation } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { type ConfirmedWorkspace, type ObservationView, type UseView, type WorkspaceSnapshot } from "./model.ts";
 import { permitted } from "./permission.ts";

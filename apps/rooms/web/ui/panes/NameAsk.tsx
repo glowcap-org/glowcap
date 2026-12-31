@@ -4,14 +4,14 @@
 
 import { Suspense } from "react";
 import { nameAskTitle } from "../../../lib/text/join.ts";
-import { arriving, loadNameForm } from "../chunks.ts";
-import { useCloseForm } from "../commitment.tsx";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
+import { arriving, loadNameForm } from "../page/chunks.ts";
+import { useCloseForm } from "../behavior/commitment.tsx";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useRoomsState } from "../hooks.ts";
-import { LoadingSurface } from "../Loading.tsx";
-import { useLast } from "../modal.ts";
+import { LoadingSurface } from "../controls/Loading.tsx";
+import { useLast } from "../behavior/modal.ts";
 import { NAME_ASK_GROUP } from "../settings/change_groups.ts";
-import { Submodal } from "../Submodal.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
 
 const NameForm = arriving(loadNameForm, (module) => module.NameForm);
 

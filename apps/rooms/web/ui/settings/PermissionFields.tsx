@@ -7,9 +7,9 @@ import {
 // Preset mode is local editing state. Saved authority is explicit values.
 import { type CSSProperties, useId, useState } from "react";
 import { ROOMS_PERMISSIONS, type RoomsPermission, SESSION_CONTENT } from "../../../lib/session_content_data.ts";
-import { Checkbox } from "../Checkbox.tsx";
-import { Said } from "../Said.tsx";
-import { Choice, Choices } from "../Choices.tsx";
+import { Checkbox } from "../controls/Checkbox.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Choice, Choices } from "../controls/Choices.tsx";
 
 type SessionPermission = typeof SESSION_CONTENT.declaration.permissions[number];
 // Every permission a session declares has a reader name. The type says so.

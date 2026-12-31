@@ -6,7 +6,7 @@
 // beside an identity, not as a box with a button stuck to its side.
 
 import type { ComponentPropsWithRef, ReactNode } from "react";
-import { classNames } from "../classes.ts";
+import { classNames } from "../controls/classes.ts";
 
 export function JoinField(
 	{ invalid, children }: { invalid?: boolean; children: ReactNode },

@@ -24,10 +24,10 @@ import {
 	type RowRefusals,
 	rowRefused,
 	shareGestures,
-} from "../../web/ui/session/managed/access_card.ts";
+} from "../../web/ui/session/managed/access/access_card.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { described, type DescribedControl } from "../../web/ui/session/managed/held_control.ts";
-import { NO_MANAGEMENT } from "../../web/ui/session/managed/access_powers.ts";
+import { described, type DescribedControl } from "../../web/ui/session/managed/access/held_control.ts";
+import { NO_MANAGEMENT } from "../../web/ui/session/managed/access/access_powers.ts";
 import { noCeilings } from "../support/managed_link.ts";
 
 /** The page's saved source, described. */

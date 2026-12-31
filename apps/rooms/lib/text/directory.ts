@@ -1,6 +1,6 @@
 // A directory in words: how its connection reads, what it is called when it
 // is the one this page came with, and what a surface says while the reader's
-// access is paused. `web/ui/text.ts` composes these into the rows, captions,
+// access is paused. `web/ui/content/text.ts` composes these into the rows, captions,
 // and foot lines.
 
 /** What a surface says while this browser's access to the session is paused.

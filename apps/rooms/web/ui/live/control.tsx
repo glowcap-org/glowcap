@@ -2,9 +2,9 @@
 // only when its copy names it and the view may call one, so there is nothing
 // to press otherwise. A press settles once: a second press while it is out
 // is the same press, and a refused one says why under what it belongs to.
-import { type ActionRun, useAsyncAction } from "../async_action.ts";
-import { useLateRefusal } from "../late_refusal.ts";
-import { Said } from "../Said.tsx";
+import { type ActionRun, useAsyncAction } from "../behavior/async_action.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { Said } from "../controls/Said.tsx";
 import type { LiveCall } from "./kind.ts";
 
 /** One control's press. Its run takes what the verb takes. */

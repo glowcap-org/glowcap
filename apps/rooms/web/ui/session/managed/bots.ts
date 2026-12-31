@@ -1,6 +1,6 @@
 // The bots this person operates, kept by the workspace (ADR-0078): saving a
 // pasted operator link and forgetting one, each one acquisition.
-import { commitRereading } from "./acquisition.ts";
+import { commitRereading } from "./changes/acquisition.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 
 type Requests = Pick<ManagedRoomsSession, "request">;

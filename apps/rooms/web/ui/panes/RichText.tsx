@@ -4,9 +4,15 @@
 import { Fragment, type ReactNode, useId, useMemo, useState } from "react";
 import { showHiddenText, taskStatus } from "../../../lib/text/controls.ts";
 import { richTextImageLabel } from "../../../lib/text/page.ts";
-import { type IrcRun, type MarkdownDocument, type MarkdownNode, readRichText, type RichTextPart } from "../markdown.ts";
+import {
+	type IrcRun,
+	type MarkdownDocument,
+	type MarkdownNode,
+	readRichText,
+	type RichTextPart,
+} from "../content/markdown.ts";
 import { sameName } from "../../../lib/limits.ts";
-import { substituteEmoji } from "../text.ts";
+import { substituteEmoji } from "../content/text.ts";
 
 function Spoiler({ children }: { children: ReactNode }) {
 	const [shown, setShown] = useState(false);

@@ -23,11 +23,11 @@ import {
 	type HeldControl,
 	OWN_CONTROL,
 	standingFailure,
-} from "../../web/ui/session/managed/held_control.ts";
-import { rowShows } from "../../web/ui/session/managed/access_row.ts";
+} from "../../web/ui/session/managed/access/held_control.ts";
+import { rowShows } from "../../web/ui/session/managed/access/access_row.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import type { PressRefusal } from "../../web/ui/session/managed/press_answer.ts";
-import type { EditIntent, EditState } from "../../web/ui/session/managed/edit_state.ts";
+import type { PressRefusal } from "../../web/ui/session/managed/access/press_answer.ts";
+import type { EditIntent, EditState } from "../../web/ui/session/managed/access/edit_state.ts";
 import { managedAccessText as text } from "../../lib/text/managed_access.ts";
 import {
 	cardGestures,
@@ -35,7 +35,7 @@ import {
 	cardOffers,
 	pressRefused,
 	rowRefused,
-} from "../../web/ui/session/managed/access_card.ts";
+} from "../../web/ui/session/managed/access/access_card.ts";
 
 /** The kinds of access that hold an edit, and the fakes' name for each. */
 const holders: Record<string, Held> = { "own": "own", "saved": "source", "attached": "attached" };

@@ -5,9 +5,9 @@ import { assert } from "../assert.ts";
 // How this page names and colors directories, and how an address field treats
 // this directory as the empty destination rather than a second address.
 
-const types = await import("../../web/ui/directory.ts");
-const text = await import("../../web/ui/text.ts");
-const joining = await import("../../web/ui/joining.ts");
+const types = await import("../../web/ui/rooms/directory.ts");
+const text = await import("../../web/ui/content/text.ts");
+const joining = await import("../../web/ui/rooms/joining.ts");
 const { dirId } = types;
 
 Deno.test("empty and this directory's locator are one destination", () => {
@@ -84,8 +84,8 @@ Deno.test("a directory is named in words however many are held, and colored only
 				return [id, { id, slot: i + 1 }];
 			}),
 		) as unknown as ReadonlyMap<
-			import("../../web/ui/directory.ts").DirId,
-			import("../../web/ui/directory.ts").DirView
+			import("../../web/ui/rooms/directory.ts").DirId,
+			import("../../web/ui/rooms/directory.ts").DirView
 		>;
 
 	const alone = held(1);

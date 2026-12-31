@@ -1,10 +1,10 @@
 // Automatic mentions change one room's private selection and reject stale or partial writes.
 import "./support/match_media.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
-import { setRoomMentions } from "../web/ui/session/managed/mentions.ts";
+import { setRoomMentions } from "../web/ui/session/managed/lines/mentions.ts";
 // A room member changes saved mentions privately against the current roster.
-import { type CommandPowers, known } from "../web/ui/commands.ts";
-import { dirId } from "../web/ui/directory.ts";
+import { type CommandPowers, known } from "../web/ui/commands/commands.ts";
+import { dirId } from "../web/ui/rooms/directory.ts";
 import { ensureRoom, PageProjection, setRoomMembership } from "../web/ui/store.ts";
 import { initializeApplication } from "./support/application.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";

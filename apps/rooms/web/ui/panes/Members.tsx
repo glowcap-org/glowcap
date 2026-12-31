@@ -4,7 +4,7 @@
 // The header's count button counts the same people, through `peopleHere`, so
 // the number on the button and the list behind it cannot disagree.
 
-import { useLeavePage } from "../commitment.tsx";
+import { useLeavePage } from "../behavior/commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
@@ -16,18 +16,18 @@ import {
 	type RosterShown,
 	type Standing,
 	watchingHere,
-} from "../conversation.ts";
-import { saidSession } from "../directory.ts";
+} from "../rooms/conversation.ts";
+import { saidSession } from "../rooms/directory.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
-import { arrive, fillIn } from "../motion.ts";
-import { useTextArrival } from "../text_arrival.ts";
+import { arrive, fillIn } from "../behavior/motion.ts";
+import { useTextArrival } from "../behavior/text_arrival.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
-import { memberDetail, memberIdentity } from "../member_identity.ts";
+import { memberDetail, memberIdentity } from "../rooms/member_identity.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
-import { useOpenModal } from "../modal.ts";
+import { useOpenModal } from "../behavior/modal.ts";
 import type { State } from "../store/projection.ts";
-import { IconButton } from "../IconButton.tsx";
-import { PresenceAvatar } from "../Avatar.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
+import { PresenceAvatar } from "../controls/Avatar.tsx";
 import {
 	memberAbout,
 	memberProfileLabels,

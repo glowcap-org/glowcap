@@ -4,8 +4,8 @@
 // either way.
 
 import { useState } from "react";
-import { Confirm } from "../Confirm.tsx";
-import { Icon, Wordmark } from "../icons.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Icon, Wordmark } from "../controls/icons.tsx";
 import {
 	serverOfferCommit,
 	serverOfferKeep,

@@ -3,7 +3,7 @@ import { operationOf } from "../../support/managed_link.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, room } from "./fixture.ts";
 import * as store from "../../../web/ui/store.ts";
-import { ResultAcquisitionError } from "../../../web/ui/session/managed/operation.ts";
+import { ResultAcquisitionError } from "../../../web/ui/session/managed/changes/operation.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 
 Deno.test("commit observation settles a pending bubble without names or a new workspace revision", async () => {

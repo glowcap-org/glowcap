@@ -6,7 +6,7 @@ import { fixture } from "../support/managed_controller.ts";
 import * as store from "../../web/ui/store.ts";
 import { REGISTRATION_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
-import { heldNickname } from "../../web/ui/join_nick.ts";
+import { heldNickname } from "../../web/ui/rooms/join_nick.ts";
 
 Deno.test("managed directory revisit reuses custody and nickname choice is local intent", async () => {
 	const f = fixture();

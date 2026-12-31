@@ -8,9 +8,15 @@
 // The model itself is `intent.ts`, and what the card does
 // with it is `joining.ts`.
 
-import { current, type Reach } from "../intent.ts";
-import type { RoomPreset } from "../room_policy.ts";
-import { JOIN_DEFAULT_ROOM, type JoinAnswers, joinAnswers, type RoomDestination, typedRoomLink } from "../joining.ts";
+import { current, type Reach } from "../page/intent.ts";
+import type { RoomPreset } from "../rooms/room_policy.ts";
+import {
+	JOIN_DEFAULT_ROOM,
+	type JoinAnswers,
+	joinAnswers,
+	type RoomDestination,
+	typedRoomLink,
+} from "../rooms/joining.ts";
 import { clearConv, showJoinCard } from "./chrome.ts";
 import type { PageProjection } from "./projection.ts";
 

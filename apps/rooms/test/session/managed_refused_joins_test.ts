@@ -9,24 +9,24 @@ import { fixture } from "../support/managed_controller.ts";
 import { replacing } from "../support/page_globals.ts";
 import { fakeHandle } from "../support/managed_link.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
+import type { ManagedDrafts } from "../../web/ui/session/managed/lines/drafts.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 const store = await import("../../web/ui/store.ts");
 const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
-	"../../web/ui/admission_feedback.ts"
+	"../../web/ui/rooms/admission_feedback.ts"
 );
 const { directoryDestinationContext, joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import(
-	"../../web/ui/joining.ts"
+	"../../web/ui/rooms/joining.ts"
 );
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
-const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/route_address.ts");
-const { privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const { addressFields, joinAddress, joinAddressHolds } = await import("../../web/ui/page/route_address.ts");
+const { privateRoomPolicy } = await import("../../web/ui/rooms/room_policy.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomRow } = await import("../../web/ui/sidebar/rows.tsx");
-const { membershipStatus } = await import("../../web/ui/session/managed/membership_status.ts");
+const { membershipStatus } = await import("../../web/ui/session/managed/rooms/membership_status.ts");
 const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
 const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
 const { JoinRefusal } = await import("../../web/ui/sidebar/JoinRefusal.tsx");

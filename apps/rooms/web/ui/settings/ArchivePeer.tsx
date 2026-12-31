@@ -14,13 +14,13 @@ import {
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 import { linkNeedsServer } from "../application.ts";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
+import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { useFormSave } from "../form_save.ts";
+import { useFormSave } from "../behavior/form_save.ts";
 import { useServerGate } from "../hooks.ts";
-import { Said } from "../Said.tsx";
-import { Submodal } from "../Submodal.tsx";
-import { TextLine } from "../TextLine.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Submodal } from "../controls/Submodal.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
 import { LinkForm } from "./LinkForm.tsx";
 
 export function ArchivePeerModal(

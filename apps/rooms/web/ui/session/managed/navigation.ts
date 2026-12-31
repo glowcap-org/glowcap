@@ -2,7 +2,7 @@
 // scalar choice settle in order. An older acknowledgment cannot move the view.
 import type { ManagedRoomsSession } from "./session.ts";
 import { conversationById } from "./conversation_lookup.ts";
-import { WorkspaceConflict } from "./operation.ts";
+import { WorkspaceConflict } from "./changes/operation.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 
 // Selection exercises no authority. It refuses only when the chosen row is

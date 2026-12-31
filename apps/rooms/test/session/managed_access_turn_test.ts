@@ -13,7 +13,7 @@ import { closedClean, refused } from "../support/held_access_gestures.ts";
 import type { Page } from "../support/held_access_page.ts";
 import { offeredAt, reach } from "../support/share_standings.ts";
 import { atEveryCall, parkAt, runWaiting, type Waiting, waitsAt } from "../support/share_waiting.ts";
-import { handleOf, type HeldControl } from "../../web/ui/session/managed/held_control.ts";
+import { handleOf, type HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
 
 /** What a page does through a held control outside a turn. */
 const calls: Record<string, (f: Page, control: HeldControl) => Promise<unknown>> = {

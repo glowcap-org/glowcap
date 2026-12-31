@@ -8,7 +8,7 @@
 
 import { type ReactNode, useEffect, useRef } from "react";
 import { Link, useLocation, useNavigationType } from "react-router";
-import { Icon, type IconName } from "../icons.tsx";
+import { Icon, type IconName } from "../controls/icons.tsx";
 import { opsAddress, type OpsPageFace, type OpsPaneFace } from "./panes.ts";
 
 export function OpsDoor({ pane, page, icon, lead, standing }: {

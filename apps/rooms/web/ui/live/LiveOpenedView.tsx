@@ -6,9 +6,9 @@
 import { useCallback, useLayoutEffect, useRef } from "react";
 import { liveLoading } from "../../../lib/text/live_parts.ts";
 import { liveGone, liveJumpToLatest, liveLatest } from "../../../lib/text/live_opened.ts";
-import { JumpToLatest } from "../JumpToLatest.tsx";
-import { OPEN } from "../motion.ts";
-import { useEndScroll } from "../end_scroll.ts";
+import { JumpToLatest } from "../controls/JumpToLatest.tsx";
+import { OPEN } from "../behavior/motion.ts";
+import { useEndScroll } from "../behavior/end_scroll.ts";
 import { LogRowContext, useRowTravel } from "../panes/log_row.ts";
 import type { Frame } from "./frame.ts";
 import { LiveNote } from "./LiveNote.tsx";

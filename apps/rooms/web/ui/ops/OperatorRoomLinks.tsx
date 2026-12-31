@@ -36,10 +36,10 @@ import {
 } from "../../../lib/text/operator.ts";
 import { managerLinkPower, moderatorLinkPower } from "../../../lib/text/room_authority.ts";
 import { roomAuthorityToken } from "../application.ts";
-import { Button } from "../Button.tsx";
-import { CopyField } from "../Copy.tsx";
-import { useFocusHeir } from "../focus_heir.ts";
-import { Submodal } from "../Submodal.tsx";
+import { Button } from "../controls/Button.tsx";
+import { CopyField } from "../controls/Copy.tsx";
+import { useFocusHeir } from "../behavior/focus_heir.ts";
+import { Submodal } from "../controls/Submodal.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import { SectionTitle } from "./Section.tsx";
 import { useRoomsSession } from "../controller/session.ts";

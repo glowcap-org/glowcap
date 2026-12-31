@@ -1,7 +1,7 @@
 // The head of one row an operator can act on.
 
 import type { ReactNode } from "react";
-import { TickName } from "../TickBar.tsx";
+import { TickName } from "../controls/TickBar.tsx";
 
 /** What a row is called, the short facts about it, and the act on it. The facts
  * follow the name on a wide page. On a phone they stand under it, and the act

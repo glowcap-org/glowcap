@@ -9,8 +9,8 @@
 // the caret these rows must not move.
 
 import { createContext, useContext } from "react";
-import type { Candidate } from "../complete.ts";
-import { PICKER } from "../text.ts";
+import type { Candidate } from "../content/complete.ts";
+import { PICKER } from "../content/text.ts";
 import { completionsLabel, emojiLabel } from "../../../lib/text/controls.ts";
 
 /** What a composer adds to its ids: nothing for the conversation's own, and

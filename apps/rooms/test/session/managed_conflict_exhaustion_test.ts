@@ -5,8 +5,8 @@ import { snapshot, viewer } from "../support/managed_viewer.ts";
 import { fixture } from "../support/managed_controller.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
-import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/acquisition.ts";
-import { managedRoomActions } from "../../web/ui/session/managed/rooms.ts";
+import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/managed/changes/acquisition.ts";
+import { managedRoomActions } from "../../web/ui/session/managed/rooms/rooms.ts";
 import * as store from "../../web/ui/store.ts";
 
 for (const operation of ["create", "join"]) {

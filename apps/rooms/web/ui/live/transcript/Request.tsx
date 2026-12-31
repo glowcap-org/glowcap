@@ -36,13 +36,13 @@ import {
 	type TranscriptEntry,
 	type TranscriptRequest,
 } from "../../../../lib/live/transcript.ts";
-import { Button } from "../../Button.tsx";
-import { Input } from "../../Input.tsx";
+import { Button } from "../../controls/Button.tsx";
+import { Input } from "../../controls/Input.tsx";
 import { RichText } from "../../panes/RichText.tsx";
 import { ControlRefused, useControl } from "../control.tsx";
 import { useAct } from "../act.ts";
 import type { LiveCall } from "../kind.ts";
-import { useUnsavedForm } from "../../commitment.tsx";
+import { useUnsavedForm } from "../../behavior/commitment.tsx";
 import { useAnswer } from "./unsent_answers.ts";
 import { WrittenAnswer } from "./WrittenAnswers.tsx";
 

@@ -8,11 +8,11 @@
 // under a line.
 
 import { memo, type ReactNode, type Ref, useMemo } from "react";
-import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../conversation.ts";
+import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../rooms/conversation.ts";
 import { type LineAside, MessageGroup } from "./Message.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { type Block, blocksOf, type LogPlace, type SysLine } from "../log_blocks.ts";
+import { type Block, blocksOf, type LogPlace, type SysLine } from "../content/log_blocks.ts";
 import { draftKey } from "../store.ts";
 import { conversationLoadingEarlier, logNewMessages } from "../../../lib/text/conversation.ts";
 import { messagesLabel } from "../../../lib/text/controls.ts";

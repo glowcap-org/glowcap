@@ -3,7 +3,7 @@
 import { heldRoom, snapshot as managedSnapshot } from "../support/managed_viewer.ts";
 import { assert, assertEquals } from "../assert.ts";
 import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { type ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
+import { type ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/changes/operation.ts";
 import { fixture, store, tick } from "./managed_composer/fixture.ts";
 import "./managed_composer/recovery.ts";
 import "./managed_composer/ended.ts";
@@ -15,7 +15,7 @@ import "./managed_composer/waits.ts";
 import "./managed_composer/unsent.ts";
 import "./managed_composer/in_doubt.ts";
 import { fakeHandle } from "../support/managed_link.ts";
-import { blocksOf } from "../../web/ui/log_blocks.ts";
+import { blocksOf } from "../../web/ui/content/log_blocks.ts";
 
 for (const outcome of ["committed", "refused", "unknown", "terminal"] as const) {
 	Deno.test(`managed send remains visible across pending admission and ${outcome} completion`, async () => {
@@ -505,7 +505,7 @@ Deno.test("a delayed send receipt cannot name a replacement membership's line be
 
 for (const outcome of ["commit", "refuse", "newerAccepted"] as const) {
 	Deno.test(`optimistic line edit preserves accepted content and newer input: ${outcome}`, async () => {
-		const { editLine } = await import("../../web/ui/session/managed/edit.ts");
+		const { editLine } = await import("../../web/ui/session/managed/lines/edit.ts");
 		const f = fixture();
 		const original = store.chatItem(f.page.projection, "ada", "before", true);
 		store.deliver(f.page.projection, f.first.key, { ...original, lineId: 7, held: true });

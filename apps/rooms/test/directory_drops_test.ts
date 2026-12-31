@@ -7,8 +7,8 @@ const { PageProjection } = await import("../web/ui/store/projection.ts");
 const { forgetDir, openDir, patchDir } = await import("../web/ui/store/dirs.ts");
 const { ensureRoom } = await import("../web/ui/store/convs.ts");
 const { setRoomMembership } = await import("../web/ui/store/rooms.ts");
-const { watchDrops } = await import("../web/ui/directory_drops.ts");
-const { dirId, saidSession } = await import("../web/ui/directory.ts");
+const { watchDrops } = await import("../web/ui/rooms/directory_drops.ts");
+const { dirId, saidSession } = await import("../web/ui/rooms/directory.ts");
 const a = dirId("ocapn://a");
 const b = dirId("ocapn://b");
 

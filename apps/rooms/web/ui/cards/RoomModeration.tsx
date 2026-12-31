@@ -26,14 +26,14 @@ import {
 } from "../../../lib/text/room_authority.ts";
 import { factPending, kickRefused, unbridgeRefused } from "../../../lib/text/controls.ts";
 import { useState } from "react";
-import { useAskedAction } from "../late_refusal.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
+import { useAskedAction } from "../behavior/late_refusal.ts";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useConversationMembers } from "../hooks.ts";
-import { Said } from "../Said.tsx";
+import { Said } from "../controls/Said.tsx";
 import type { AdministeredBridge } from "../ops/capabilities.ts";
-import type { RoomConv, Standing } from "../conversation.ts";
+import type { RoomConv, Standing } from "../rooms/conversation.ts";
 
 function membersToModerate(members: ReadonlyMap<string, Standing>, you: string): string[] {
 	return [...members]

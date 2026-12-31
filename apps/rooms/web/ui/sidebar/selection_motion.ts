@@ -1,5 +1,5 @@
 import { type RefObject, useLayoutEffect, useRef } from "react";
-import { still, TRAVEL } from "../motion.ts";
+import { still, TRAVEL } from "../behavior/motion.ts";
 
 type Mark = {
 	row: HTMLElement;

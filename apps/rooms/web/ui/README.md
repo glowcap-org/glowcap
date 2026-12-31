@@ -80,6 +80,30 @@ session shows these of its own:
 - Once the session ended or lost contact, it says where to ask the agent again in place of the composer.
 - Its head names the agent and the room, and holds the agent's settings.
 
+## Where a file goes
+
+The entry files sit at the top of `web/ui/`: the page itself, the scripts it loads, the application binding and the
+store's front. Everything else belongs to a folder.
+
+| Folder | Holds |
+| --- | --- |
+| `page/` | Startup, routes, addresses, reloading into a new build and this browser's saved preferences |
+| `server/` | Which Rooms server the page uses, and whether it answers |
+| `session/`, `controller/` | The session's state as the page reads it, and the acts that change it |
+| `store/` | What the page shows, held in one place |
+| `rooms/` | Rooms, directories, members and joining, apart from any one screen |
+| `content/` | What a message holds: text, files, links and emoji |
+| `behavior/` | Focus, motion, scrolling, waiting and form answers, shared by every screen |
+| `controls/` | The shared buttons, fields and list parts |
+| `styles/` | Every stylesheet. `page.css` imports the others, and the build serves them beside the page |
+| `shell/`, `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `settings/`, `ops/` | One part of the screen each |
+| `commands/` | The slash commands a composer offers |
+| `mycelium/`, `fonts/` | The drawing under the page, and its typefaces |
+| `gallery/` | The page that shows every shared part |
+
+`session/managed/` keeps the controller at its top and groups the acts beneath it: `link/` to the session process,
+`changes/` for how any change settles, then `rooms/`, `lines/`, `access/` and `operations/`.
+
 ## The page and its chunks
 
 `page.js` is the browser entry point, and it loads the React application in `main.tsx`. A second, small entry,
@@ -136,7 +160,7 @@ State lives in three places:
 
 ## Shared form parts
 
-Every card and page builds its forms from one set of parts, styled in `forms.css` beside the components `Field`,
+Every card and page builds its forms from one set of parts, styled in `styles/forms.css` beside the components `Field`,
 `Confirm`, `ModalHead`, and `Button`. Help's parts catalog shows them together.
 
 A new surface starts from the closest existing pattern on this page, and a change is judged from a screenshot of each
@@ -290,7 +314,7 @@ The operator page is built for a directory with more rows than fit on one page.
 An empty field is an answer to a question. Opening a room from a link, pressing "add a room" in the sidebar, and loading
 the page fresh ask different questions, and one saved form cannot answer all three.
 
-`intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
+`page/intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
 the reader came from and what that names. Each field then takes its value from the strongest evidence available:
 
 | Evidence  | Means                                                                            |
@@ -323,7 +347,7 @@ value across screens needs one.
 
 ### The join card
 
-The join card, in `joining.ts`, is where this is used.
+The join card, in `rooms/joining.ts`, is where this is used.
 
 A join, room, or directory URL carries what it names beyond its path in the
 fragment, after `#`. The page reads those fields, and they stay out of the
@@ -345,7 +369,7 @@ The connection words separate a directory that never answered from one that answ
 - **Not connected**: the directory answered before and is still unreachable. Its card offers **Retry connection**, which
   starts a fresh reconnect window.
 
-Most drops end within a moment, so the page says these words only once one has lasted two seconds (`directory_drops.ts`).
+Most drops end within a moment, so the page says these words only once one has lasted two seconds (`rooms/directory_drops.ts`).
 Whatever a press depends on reads `session` and stops at once. Whatever describes the connection reads `saidSession`, so
 the sidebar, composer, member list and Settings change together. What names the reader reads `saidNick`, which outlives a
 drop. The directory's own card describes it as it is.
@@ -395,7 +419,7 @@ differs.
 Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
 work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
 and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in
-`async_action.ts`. `zig build rooms-web-page` proves a change to the attach path.
+`behavior/async_action.ts`. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
 
@@ -403,7 +427,7 @@ A success is also shown where the action happened:
   put.
 - Or as the well changing into what the action made, such as a link's copy field replacing the button that created it.
 
-Pending work belongs to the action that started it. `session/managed/lifecycle.ts` records its owner, phase and
+Pending work belongs to the action that started it. `session/managed/changes/lifecycle.ts` records its owner, phase and
 outcome separately.
 
 - The session-effect bar lists kept changes that lost their owner after a failure or a restore. A reply that was cut
@@ -411,7 +435,7 @@ outcome separately.
 - **Session settings** opens the same list while any change is unfinished, including final unknown outcomes nobody
   is watching any more, and offers nothing when there are none.
 
-`session/managed/gestures.ts` covers the generated list of commands:
+`session/managed/changes/gestures.ts` covers the generated list of commands:
 
 - Two changes to one line conflict, and so does retiring a conversation or directory while it is in use.
 - The effect limit caps how many actions are kept. At the cap, the page asks the reader to finish or recover work it
@@ -424,15 +448,15 @@ outcome separately.
   capabilities. Session resource counts cover active workers, reads, receipts, listeners and subscriptions, and return
   to zero on close.
 
-Presentation follows `presentation.ts`:
+Presentation follows `behavior/presentation.ts`:
 
 | Feedback                                                                                 | Delay                        |
 | ---------------------------------------------------------------------------------------- | ---------------------------- |
-| Pressed control's busy decoration, placeholder for earlier history                       | <!-- value presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value -->                        |
-| Sending message                                                                          | <!-- value presentation.ts SENDING_DELAY_MS milliseconds -->1 second<!-- /value -->                           |
-| Joining or reconnecting decoration                                                       | <!-- value presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value -->                           |
+| Pressed control's busy decoration, placeholder for earlier history                       | <!-- value behavior/presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value -->                        |
+| Sending message                                                                          | <!-- value behavior/presentation.ts SENDING_DELAY_MS milliseconds -->1 second<!-- /value -->                           |
+| Joining or reconnecting decoration                                                       | <!-- value behavior/presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value -->                           |
 | Failure, permission change, disabling a conflicting control, releasing a settled control | Immediate                    |
-| Dimming a control another act disabled | <!-- value presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value --> |
+| Dimming a control another act disabled | <!-- value behavior/presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value --> |
 | Supported Stop action                                                                    | Immediate, in reserved space |
 
 Progress clears as soon as its work ends. A delayed spinner never extends the effect, keeps a settled control
@@ -466,13 +490,13 @@ A directory's wait holds every room it covers while it runs, and afterwards spea
 Opening a room still to be joined says the wait there. So does pressing its retry, which stays barred until the wait
 runs out (`useJoinWait`). A new link pasted for the room is not held.
 
-A refused message or edit says why once (`session/managed/send_refusals.ts`): the composer counts a wait down, and
+A refused message or edit says why once (`session/managed/lines/send_refusals.ts`): the composer counts a wait down, and
 the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
 holds its composer, and the line queued behind the one that met it, until it runs out. A reply refused in a thread is
 always a notice too, because the thread may have closed over its line.
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
-sent, and a line waits on its own **Not sent** message with its files (`unsent` in `conversation.ts`), to send again or
+sent, and a line waits on its own **Not sent** message with its files (`unsent` in `rooms/conversation.ts`), to send again or
 discard. A line whose words went back can be discarded too. A change put away while it is sent comes back the same way,
 or its line says why.
 
@@ -502,7 +526,7 @@ the draft all the while and never hears the edit or command, so what comes back 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
 (`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
 this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
-first over the same work (`build_reload.ts`), an upload, an unsaved form or a refused join
+first over the same work (`page/build_reload.ts`), an upload, an unsaved form or a refused join
 the reader would have to fill in again.
 
 How each kind of change shows while it is pending:
@@ -544,7 +568,7 @@ Every sentence a reader sees lives in `lib/text/`.
 
 ## Files in the log
 
-`media.ts` decides how a file is shown, and there are four cases:
+`content/media.ts` decides how a file is shown, and there are four cases:
 
 - **A picture** shows in the message line and opens full-screen, fitted to the window. If it is larger than the window,
   a click or the zoom control shows it at actual size, and the view scrolls.

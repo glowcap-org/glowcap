@@ -5,7 +5,7 @@
 // write. tokens.css and mark.css are the site's too, and own their numbers.
 import { assert } from "./assert.ts";
 
-const UI = new URL("../web/ui/", import.meta.url);
+const UI = new URL("../web/ui/styles/", import.meta.url);
 
 function ownSheets(): Map<string, string> {
 	const sheets = new Map<string, string>();

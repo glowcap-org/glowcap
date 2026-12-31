@@ -97,8 +97,8 @@ Deno.test("a bot's view says at its foot whether the bot runs", () => {
 });
 
 const { BotOperator, KeptBot } = await import("../../web/ui/settings/BotOperator.tsx");
-const { CommitmentProvider } = await import("../../web/ui/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/unsaved_forms.ts");
+const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
+const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
 const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
 const { RoomsPage } = await import("../../web/ui/page.ts");

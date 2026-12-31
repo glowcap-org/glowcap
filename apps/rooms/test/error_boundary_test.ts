@@ -3,7 +3,7 @@
 
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-import { ErrorBoundary } from "../web/ui/ErrorBoundary.tsx";
+import { ErrorBoundary } from "../web/ui/controls/ErrorBoundary.tsx";
 
 const failed = new Error("the log broke");
 const held = { failed, part: "message log", over: "room-a" };

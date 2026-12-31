@@ -7,9 +7,9 @@
 // Operations page, and the topbar keeps its row until it arrives.
 
 import { Link, useLocation, useNavigate } from "react-router";
-import { useCommitments } from "../commitment.tsx";
+import { useCommitments } from "../behavior/commitment.tsx";
 import { useRoomsState } from "../hooks.ts";
-import { landsHere } from "../lands_here.ts";
+import { landsHere } from "../rooms/lands_here.ts";
 import { opsAddressOf } from "./address.ts";
 import { opsAddress, opsPlaceOf, panesHeld } from "./panes.ts";
 

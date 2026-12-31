@@ -14,9 +14,9 @@ import type { RoomsPageContext } from "../../web/ui/page.ts";
 
 const store = await import("../../web/ui/store.ts");
 const projection = new store.PageProjection();
-const types = await import("../../web/ui/conversation.ts");
+const types = await import("../../web/ui/rooms/conversation.ts");
 const { isUnsent } = types;
-const { dirId } = await import("../../web/ui/directory.ts");
+const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
 const { addFiles } = await import("../../web/ui/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
@@ -358,7 +358,7 @@ Deno.test("a direct row relays the rooms' word on who is away", () => {
 	const dir = dirId("ocapn://abc.iroh");
 	const other = dirId("ocapn://other.iroh");
 	const room = (key: string, at: typeof dir) =>
-		({ type: "room", dir: at, key }) as unknown as import("../../web/ui/conversation.ts").Conv;
+		({ type: "room", dir: at, key }) as unknown as import("../../web/ui/rooms/conversation.ts").Conv;
 	const roster = (members: Record<string, { online: boolean; away: string }>) => new Map(Object.entries(members));
 	const convs = new Map([
 		// Away in one room, present in another: present wins, because a direct

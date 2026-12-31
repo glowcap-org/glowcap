@@ -1,4 +1,4 @@
-import { useProgress } from "../presentation.ts";
+import { useProgress } from "../behavior/presentation.ts";
 import { useEffect, useState } from "react";
 import {
 	linkPreviewLoading,
@@ -9,10 +9,10 @@ import {
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { DraftKey } from "../store/convs.ts";
-import { Button } from "../Button.tsx";
-import { IconButton } from "../IconButton.tsx";
+import { Button } from "../controls/Button.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { useFilledIn } from "../live/filled_in.ts";
-import { fillIn } from "../motion.ts";
+import { fillIn } from "../behavior/motion.ts";
 import {
 	type DraftPreview,
 	fetchPreview,
@@ -20,7 +20,7 @@ import {
 	previewHost,
 	previewImageUrl,
 	previewSelection,
-} from "../link_preview.ts";
+} from "../content/link_preview.ts";
 import { RowChange } from "./log_row.ts";
 
 const FETCH_SETTLE_MS = 300;

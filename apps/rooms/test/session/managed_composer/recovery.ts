@@ -6,7 +6,7 @@ import {
 	type ManagedOperation,
 	ResultAcquisitionError,
 	TerminalObservationError,
-} from "../../../web/ui/session/managed/operation.ts";
+} from "../../../web/ui/session/managed/changes/operation.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { fixture, store, tick } from "./fixture.ts";
 import { fakeHandle } from "../../support/managed_link.ts";

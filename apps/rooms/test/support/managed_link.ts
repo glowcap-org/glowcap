@@ -1,16 +1,16 @@
 // Controlled time and a controlled pair of workspaces for the link between a
 // page and a session a process elsewhere runs.
 import { ROOM_EXISTS } from "../../lib/error_codes.ts";
-import { Committed } from "../../web/ui/session/managed/committed.ts";
+import { Committed } from "../../web/ui/session/managed/changes/committed.ts";
 import type { Sending } from "../../web/ui/session/managed/session.ts";
 import type { RoomsManagedCommand, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
-import { backoff, type LinkClock, type ManagedLink } from "../../web/ui/session/managed/link.ts";
-import { FIRST_LINK } from "../../web/ui/session/managed/link_port.ts";
+import { ManagedOperation, TerminalObservationError } from "../../web/ui/session/managed/changes/operation.ts";
+import { backoff, type LinkClock, type ManagedLink } from "../../web/ui/session/managed/link/link.ts";
+import { FIRST_LINK } from "../../web/ui/session/managed/link/link_port.ts";
 import type { ObservationView } from "../../web/ui/session/managed/model.ts";
-import { type LinkPort, linkPort } from "../../web/ui/session/managed/link_port.ts";
+import { type LinkPort, linkPort } from "../../web/ui/session/managed/link/link_port.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import type { AccessMove } from "../../web/ui/session/managed/control_reach.ts";
+import type { AccessMove } from "../../web/ui/session/managed/access/control_reach.ts";
 import type { ActionSession } from "../../web/ui/session/managed/actions.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
 import { snapshot, viewer } from "./managed_viewer.ts";

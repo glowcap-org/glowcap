@@ -17,11 +17,11 @@ import {
 	silencedByIgnore,
 	type SysAudience,
 	type Unread,
-} from "../conversation.ts";
+} from "../rooms/conversation.ts";
 import type { Draft, PageProjection, State } from "./projection.ts";
 import { draftConv, getConv } from "./convs.ts";
 import { detachedDraft } from "./drafts.ts";
-import { lineCarried } from "../commands.ts";
+import { lineCarried } from "../commands/commands.ts";
 import type { LineLink } from "../../../lib/archive/record.ts";
 import { type LineAct, type LinePlace, outOfMain } from "../../../lib/room/thread_line.ts";
 

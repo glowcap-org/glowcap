@@ -6,7 +6,7 @@ sources:
   - resource: /apps/rooms/rust/application/src/archive.rs
   - resource: /apps/rooms/rust/runtime/src/archive/
   - resource: /apps/rooms/rust/services/src/archive/
-  - resource: /apps/rooms/web/ui/archive_model.ts
+  - resource: /apps/rooms/web/ui/content/archive_model.ts
 ---
 
 # The member archive

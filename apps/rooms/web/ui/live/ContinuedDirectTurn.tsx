@@ -12,8 +12,8 @@ import {
 	liveDirectContinuationUnconfirmed,
 } from "../../../lib/text/live.ts";
 import { useConversationPosting } from "./posting.ts";
-import { useOpenModal } from "../modal.ts";
-import { useProgress } from "../presentation.ts";
+import { useOpenModal } from "../behavior/modal.ts";
+import { useProgress } from "../behavior/presentation.ts";
 import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { ActAvailable } from "./act.ts";
 import { unanswered } from "./followed.ts";

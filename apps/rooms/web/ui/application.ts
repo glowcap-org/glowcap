@@ -3,7 +3,7 @@
 import { invariant } from "../../lib/invariant.ts";
 import * as z from "zod/mini";
 import type { InitInput } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { type DirId, dirId } from "./directory.ts";
+import { type DirId, dirId } from "./rooms/directory.ts";
 import type { WorkspaceIntent } from "./session/managed/model.ts";
 
 /** Parse a JSON projection from the Rust application, proving its shape

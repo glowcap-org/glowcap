@@ -18,14 +18,14 @@ import {
 import { failureSaid } from "../../../lib/text/failure.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
-import { type Conv, type DmConv, type RoomConv, roomIssue } from "../conversation.ts";
-import { saidSession } from "../directory.ts";
+import { type Conv, type DmConv, type RoomConv, roomIssue } from "../rooms/conversation.ts";
+import { saidSession } from "../rooms/directory.ts";
 import { useRoomPlace, useRoomsState } from "../hooks.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { sessionPermits, type State } from "../store/projection.ts";
 import { type RoomPlace, roomPlace } from "../store/rooms.ts";
 import { directOpening, headedToWrite, peerReplaced, writingPhase } from "../store/writing.ts";
-import { dirStanding } from "../text.ts";
+import { dirStanding } from "../content/text.ts";
 
 /** What the composer shows of writing in a conversation. */
 interface Look {

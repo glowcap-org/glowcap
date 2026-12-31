@@ -4,22 +4,22 @@
 import "./support/match_media.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { deferred } from "./support/managed_viewer.ts";
-import { ActionRun } from "../web/ui/async_action.ts";
+import { ActionRun } from "../web/ui/behavior/async_action.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Button } from "../web/ui/Button.tsx";
-import { Switch } from "../web/ui/Switch.tsx";
-import { IconButton } from "../web/ui/IconButton.tsx";
-import { StandingMenu } from "../web/ui/Standing.tsx";
+import { Button } from "../web/ui/controls/Button.tsx";
+import { Switch } from "../web/ui/controls/Switch.tsx";
+import { IconButton } from "../web/ui/controls/IconButton.tsx";
+import { StandingMenu } from "../web/ui/rooms/Standing.tsx";
 import { RoomsProjectionProvider } from "../web/ui/hooks.ts";
 import { PageProjection } from "../web/ui/store/projection.ts";
 import { RoomAccessControl } from "../web/ui/cards/RoomAccess.tsx";
-import { openRoomPolicy } from "../web/ui/room_policy.ts";
-import { Input } from "../web/ui/Input.tsx";
-import { Textarea } from "../web/ui/Textarea.tsx";
-import { Checkbox } from "../web/ui/Checkbox.tsx";
-import { Choice } from "../web/ui/Choices.tsx";
-import { EntryAct } from "../web/ui/EntryAct.tsx";
+import { openRoomPolicy } from "../web/ui/rooms/room_policy.ts";
+import { Input } from "../web/ui/controls/Input.tsx";
+import { Textarea } from "../web/ui/controls/Textarea.tsx";
+import { Checkbox } from "../web/ui/controls/Checkbox.tsx";
+import { Choice } from "../web/ui/controls/Choices.tsx";
+import { EntryAct } from "../web/ui/controls/EntryAct.tsx";
 import { attributes, pressState } from "./support/markup.ts";
 
 function action(work: (signal: AbortSignal) => Promise<string | void>) {
@@ -196,7 +196,7 @@ import {
 	PRESENTATION,
 	PresentationRun,
 	watchVisibility,
-} from "../web/ui/presentation.ts";
+} from "../web/ui/behavior/presentation.ts";
 
 for (const delay of [PRESENTATION.busy, PRESENTATION.sending, PRESENTATION.connection]) {
 	Deno.test(`progress appears at ${delay}ms and retired timers cannot paint a later run`, () => {
@@ -433,7 +433,7 @@ Deno.test("a press from another control in the same turn is the press already ru
 });
 
 Deno.test("a field in flight keeps its resting look and only a disabled one looks refused", async () => {
-	const css = await Deno.readTextFile(new URL("../web/ui/forms.css", import.meta.url));
+	const css = await Deno.readTextFile(new URL("../web/ui/styles/forms.css", import.meta.url));
 	const rule = (selector: string) => {
 		const at = css.indexOf(`\n${selector} {\n`);
 		assert(at >= 0 && css.indexOf(`\n${selector} {\n`, at + 1) < 0, `one rule for ${selector}`);

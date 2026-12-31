@@ -3,7 +3,7 @@
 // Rooms member's IRC seat keeps both network and presence facts visible.
 
 import { assertEquals } from "./assert.ts";
-import { foreignName, hueOf, initials, memberDetail, memberIdentity } from "../web/ui/member_identity.ts";
+import { foreignName, hueOf, initials, memberDetail, memberIdentity } from "../web/ui/rooms/member_identity.ts";
 
 Deno.test("initials take the first letter of up to two words", () => {
 	assertEquals(initials("alice"), "A");

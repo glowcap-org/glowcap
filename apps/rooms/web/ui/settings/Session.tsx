@@ -12,22 +12,22 @@
 
 import { useState } from "react";
 import { useRoomsController } from "../controller/browser.ts";
-import { Button } from "../Button.tsx";
-import { EntryAct, EntryActs } from "../EntryAct.tsx";
+import { Button } from "../controls/Button.tsx";
+import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { Icon } from "../icons.tsx";
-import { useOpenModal } from "../modal.ts";
+import { Icon } from "../controls/icons.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
 import { HistorySettings } from "./History.tsx";
 import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
 import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
-import { useProgress } from "../presentation.ts";
-import { useOpenChanges } from "../session/managed/open_changes.ts";
+import { useProgress } from "../behavior/presentation.ts";
+import { useOpenChanges } from "../session/managed/changes/open_changes.ts";
 import { HeldCard, useAccessDoor } from "./access_door.tsx";
-import { described, OWN_CONTROL } from "../session/managed/held_control.ts";
+import { described, OWN_CONTROL } from "../session/managed/access/held_control.ts";
 import {
 	currentSessionAdmin,
 	currentSessionAttached,

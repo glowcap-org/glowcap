@@ -3,19 +3,19 @@
 // custody states, so this panel names both instead of calling configuration a
 // capability or pretending durable text is harmless metadata.
 
-import { PRESENTATION, useProgress } from "../presentation.ts";
-import { useCommitments } from "../commitment.tsx";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
+import { useCommitments } from "../behavior/commitment.tsx";
 import { useEffect, useRef, useState } from "react";
-import { Refusal } from "../Refusal.tsx";
-import { Said } from "../Said.tsx";
-import { Button } from "../Button.tsx";
-import { CopyField } from "../Copy.tsx";
+import { Refusal } from "../controls/Refusal.tsx";
+import { Said } from "../controls/Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { CopyField } from "../controls/Copy.tsx";
 import { useRoomsBrowser, useRoomsController } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useAsyncAction } from "../async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { useRoomsState } from "../hooks.ts";
-import { useLayerOpen } from "../use_layer.ts";
-import type { RoomConv } from "../conversation.ts";
+import { useLayerOpen } from "../behavior/use_layer.ts";
+import type { RoomConv } from "../rooms/conversation.ts";
 import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";

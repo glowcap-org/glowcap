@@ -11,12 +11,12 @@
 
 import { memo, useRef } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { useLast, useModalDialog } from "../modal.ts";
-import { useLayer } from "../use_layer.ts";
-import { ModalHead } from "../ModalHead.tsx";
-import { CopyButton } from "../Copy.tsx";
+import { useLast, useModalDialog } from "../behavior/modal.ts";
+import { useLayer } from "../behavior/use_layer.ts";
+import { ModalHead } from "../controls/ModalHead.tsx";
+import { CopyButton } from "../controls/Copy.tsx";
 import { copyNamed } from "../../../lib/text/controls.ts";
-import { ModalCard } from "../ModalCard.tsx";
+import { ModalCard } from "../controls/ModalCard.tsx";
 
 export const ErrorDetail = memo(function ErrorDetail() {
 	const { layer, open, held, onExited } = useLayer("error");

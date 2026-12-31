@@ -14,24 +14,24 @@
 
 import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import { awayOf, awayWords, type SessionConv } from "../conversation.ts";
-import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
+import { awayOf, awayWords, type SessionConv } from "../rooms/conversation.ts";
+import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
 import { useRoomsState } from "../hooks.ts";
 import { activeConvOf } from "../store/projection.ts";
 import { peerHere } from "../store/writing.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
-import { Surface } from "../async_action.ts";
-import { useLast, useModalDialog } from "../modal.ts";
+import { Surface } from "../behavior/async_action.ts";
+import { useLast, useModalDialog } from "../behavior/modal.ts";
 import type { LayerOf } from "../store/layers.ts";
-import { useLayer } from "../use_layer.ts";
-import { ModalHead } from "../ModalHead.tsx";
-import { roomMarkGlyph, roomMarkTitle } from "../room_mark.tsx";
-import { roomPreset } from "../room_policy.ts";
-import { DirectAvatar } from "../Avatar.tsx";
-import { convCalled, directoryName } from "../text.ts";
-import { GoesWithPage, useCommitments } from "../commitment.tsx";
+import { useLayer } from "../behavior/use_layer.ts";
+import { ModalHead } from "../controls/ModalHead.tsx";
+import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
+import { roomPreset } from "../rooms/room_policy.ts";
+import { DirectAvatar } from "../controls/Avatar.tsx";
+import { convCalled, directoryName } from "../content/text.ts";
+import { GoesWithPage, useCommitments } from "../behavior/commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
-import { ModalCard } from "../ModalCard.tsx";
+import { ModalCard } from "../controls/ModalCard.tsx";
 
 export const ConvCard = memo(function ConvCard() {
 	const { layer, open, retain, held, onExited } = useLayer("conversation");

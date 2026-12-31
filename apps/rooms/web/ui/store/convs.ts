@@ -3,9 +3,9 @@
 // A room's identity is its directory and its name. A direct line's is the
 // introduction that opened it. The page reaches these through `store.ts`.
 
-import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../conversation.ts";
-import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
-import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../room_policy.ts";
+import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "../rooms/conversation.ts";
+import { type DirId, type DirView, liveRoomKey } from "../rooms/directory.ts";
+import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../rooms/room_policy.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { isSelf } from "./dirs.ts";
 import { layersAfter } from "./layers.ts";

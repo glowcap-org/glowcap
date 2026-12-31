@@ -10,11 +10,11 @@
 // is the next thing it needs.
 
 import { useEffect, useState } from "react";
-import { EntryAct, EntryActs } from "../EntryAct.tsx";
-import { TextLine } from "../TextLine.tsx";
-import { useAsyncAction } from "../async_action.ts";
-import { Icon } from "../icons.tsx";
-import { useOpenModal } from "../modal.ts";
+import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
+import { TextLine } from "../controls/TextLine.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { Icon } from "../controls/icons.tsx";
+import { useOpenModal } from "../behavior/modal.ts";
 import { serverAddressName } from "../../../lib/text/settings.ts";
 import {
 	reachServerTitle,
@@ -40,17 +40,17 @@ import {
 	settingsShareDirectory,
 } from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
-import { CopyField } from "../Copy.tsx";
-import { useFocusHeir } from "../focus_heir.ts";
-import { serverName } from "../server_name.ts";
-import { readTrouble, type ServerProbe } from "../server_probe.ts";
+import { CopyField } from "../controls/Copy.tsx";
+import { useFocusHeir } from "../behavior/focus_heir.ts";
+import { serverName } from "../server/server_name.ts";
+import { readTrouble, type ServerProbe } from "../server/server_probe.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { readServedDirectory } from "../served_directory.ts";
-import { PRESENTATION, useProgress } from "../presentation.ts";
+import { readServedDirectory } from "../server/served_directory.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { relayAway, type RelayReach } from "../store/projection.ts";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { arriving, loadServerChoice } from "../chunks.ts";
+import { arriving, loadServerChoice } from "../page/chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
 import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 

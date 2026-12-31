@@ -13,7 +13,7 @@ import {
 	NOTICE_AFTER_MS,
 	PROBE_BACKSTOP_MS,
 	QUIET_PROBE_MS,
-} from "../../web/ui/session/managed/link.ts";
+} from "../../web/ui/session/managed/link/link.ts";
 import { ROOMS_ERROR_CODES, ROOMS_FAILURES } from "../../lib/failure_data.ts";
 import { CALL_BOUND_MS } from "../../lib/limits.ts";
 const { told } = await import("../../web/ui/panes/SessionLinkNotice.tsx");

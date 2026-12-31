@@ -124,7 +124,7 @@ symlinks:
 
 - `site/assets/tokens.css`, `site/assets/mark.css`, and `site/assets/fonts/*`
   point here.
-- `apps/rooms/web/ui/tokens.css`, `apps/rooms/web/ui/mark.css`, and its
+- `apps/rooms/web/ui/styles/tokens.css`, `apps/rooms/web/ui/styles/mark.css`, and its
   `fonts/*` point here.
 
 Zine only installs assets referenced by a template. Each font therefore needs a
@@ -256,7 +256,7 @@ later fails.
 - **A shared color or typeface:** edit `tokens.css`.
 - **Where the still mark sits in its box, its bloom, or the wordmark:** edit
   `mark.css`.
-- **The Rooms opening bloom:** edit `apps/rooms/web/ui/boot.css`.
+- **The Rooms opening bloom:** edit `apps/rooms/web/ui/styles/boot.css`.
 
 To see the change:
 

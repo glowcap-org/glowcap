@@ -4,7 +4,7 @@
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 
-const { markAssembled, startOpeningMark } = await import("../web/ui/boot.ts");
+const { markAssembled, startOpeningMark } = await import("../web/ui/page/boot.ts");
 type Mark = Awaited<ReturnType<typeof import("../../../ui/mark/live.ts").start>>;
 
 const settle = () => new Promise((done) => setTimeout(done, 0));

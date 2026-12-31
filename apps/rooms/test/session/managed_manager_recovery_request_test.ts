@@ -1,24 +1,24 @@
 // The recovery gesture requests exactly the admitted room and the held operator, and
 // refuses on its own when the room cannot be recovered or has changed.
 import "../support/match_media.ts";
-import { ManagedReads } from "../../web/ui/session/managed/reads.ts";
+import { ManagedReads } from "../../web/ui/session/managed/link/reads.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { snapshot } from "../support/managed_viewer.ts";
 import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
 import type { RoomIntent, WorkspaceSnapshot } from "../../web/ui/session/managed/model.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { actionSession, fakeHandle, oneLink } from "../support/managed_link.ts";
-import type { ManagedEffects } from "../../web/ui/session/managed/effects.ts";
-import type { ManagedOpenings } from "../../web/ui/session/managed/openings.ts";
+import type { ManagedEffects } from "../../web/ui/session/managed/changes/effects.ts";
+import type { ManagedOpenings } from "../../web/ui/session/managed/rooms/openings.ts";
 import type { ManagedNavigation } from "../../web/ui/session/managed/navigation.ts";
-import type { ManagedDrafts } from "../../web/ui/session/managed/drafts.ts";
+import type { ManagedDrafts } from "../../web/ui/session/managed/lines/drafts.ts";
 import { ManagedActions } from "../../web/ui/session/managed/actions.ts";
-import type { ManagedOperation } from "../../web/ui/session/managed/operation.ts";
+import type { ManagedOperation } from "../../web/ui/session/managed/changes/operation.ts";
 
 const { RoomsPage } = await import("../../web/ui/page.ts");
-const { managedOperations } = await import("../../web/ui/session/managed/operations.ts");
+const { managedOperations } = await import("../../web/ui/session/managed/operations/operations.ts");
 const { ManagedProjection } = await import("../../web/ui/session/managed/projection.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+const { presentationFiles } = await import("../../web/ui/session/managed/lines/files.ts");
 const store = await import("../../web/ui/store.ts");
 
 type Fence = (snapshot: WorkspaceSnapshot) => void;

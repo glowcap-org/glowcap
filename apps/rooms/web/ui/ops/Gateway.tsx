@@ -7,9 +7,9 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { Said } from "../Said.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { Said } from "../controls/Said.tsx";
 import {
 	gatewayAddLease,
 	gatewayClose,
@@ -30,16 +30,16 @@ import {
 } from "../../../lib/text/gateway.ts";
 import { asking as askingFor } from "../../../lib/text/ops.ts";
 import { BridgeFormView } from "../cards/BridgeFormView.tsx";
-import { useLeavePage } from "../commitment.tsx";
+import { useLeavePage } from "../behavior/commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
-import { roomAddress } from "../route_address.ts";
+import { roomAddress } from "../page/route_address.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
-import { standingParts } from "../standing_parts.ts";
+import { standingParts } from "../rooms/standing_parts.ts";
 import { OpsHead } from "./Head.tsx";
 import { SectionTitle } from "./Section.tsx";
-import { useAskedAction } from "../late_refusal.ts";
+import { useAskedAction } from "../behavior/late_refusal.ts";
 
 /** How often a pending connection is asked about, and the most a refusing
  * gateway slows that to. */

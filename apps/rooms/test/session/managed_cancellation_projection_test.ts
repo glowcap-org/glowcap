@@ -10,7 +10,7 @@ import type { RoomsManagedCommand } from "../../../../zig-out/wasm/rooms/rooms_b
 await initializeApplication();
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { ManagedProjection } = await import("../../web/ui/session/managed/projection.ts");
-const { presentationFiles } = await import("../../web/ui/session/managed/files.ts");
+const { presentationFiles } = await import("../../web/ui/session/managed/lines/files.ts");
 const { room, fixture } = await import("./managed_projection/fixture.ts");
 const store = await import("../../web/ui/store.ts");
 

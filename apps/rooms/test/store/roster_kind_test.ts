@@ -14,7 +14,7 @@ import { applyRoomPresence, type RoomMemberState } from "../../lib/room/presence
 import { memberProfileLabels } from "../../lib/text/conversation.ts";
 import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
 import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
-import { dirId } from "../../web/ui/directory.ts";
+import { dirId } from "../../web/ui/rooms/directory.ts";
 
 const { PageProjection } = await import("../../web/ui/store/projection.ts");
 const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
@@ -23,7 +23,7 @@ const { RoomsSessionProvider } = await import("../../web/ui/controller/session.t
 const { Members } = await import("../../web/ui/panes/Members.tsx");
 const { openDir } = await import("../../web/ui/store/dirs.ts");
 const { ensureRoom } = await import("../../web/ui/store/convs.ts");
-const { ModalProvider } = await import("../../web/ui/modal.ts");
+const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 
 const home = dirId("127.0.0.1:1");
 

@@ -4,18 +4,18 @@
 import { useEffect, useRef, useState } from "react";
 import { avatarLabel } from "../../../lib/text/controls.ts";
 import { joinNickHint, joinNickLabel, nameAskNeeded, nameAskStop } from "../../../lib/text/join.ts";
-import { useAsyncAction } from "../async_action.ts";
-import { Avatar } from "../Avatar.tsx";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { Avatar } from "../controls/Avatar.tsx";
 import { JoinField, JoinPrefix } from "../cards/JoinField.tsx";
-import { useChangeGroup } from "../commitment.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
-import { Field } from "../Field.tsx";
-import { identifierField } from "../field.ts";
+import { Field } from "../controls/Field.tsx";
+import { identifierField } from "../behavior/field.ts";
 import { useRoomsState } from "../hooks.ts";
 import { MAX_NICK, nickRefusal } from "../limits.ts";
 import { NAME_ASK_GROUP } from "../settings/change_groups.ts";
 import type { NameAsk } from "../store/projection.ts";
-import { WorkingAction } from "../WorkingAction.tsx";
+import { WorkingAction } from "../controls/WorkingAction.tsx";
 
 export function NameForm({ ask }: { ask: NameAsk }) {
 	const session = useRoomsSession();

@@ -2,7 +2,7 @@
 // broken connection takes the record and its fields away while the view stays.
 // One record can ask for several, so the view asks once before it closes.
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useState } from "react";
-import { useChangeGroup, useCloseForm } from "../../commitment.tsx";
+import { useChangeGroup, useCloseForm } from "../../behavior/commitment.tsx";
 
 /** How an answer stands: being written, or sent with no word yet of whether the
  * agent took it. Null once there is nothing to send. */

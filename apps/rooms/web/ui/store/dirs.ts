@@ -4,7 +4,7 @@
 // and a connection's health all belong to one directory, and each verb here
 // names the directory it acts on.
 
-import { type DirId, type DirView, liveRoomKey } from "../directory.ts";
+import { type DirId, type DirView, liveRoomKey } from "../rooms/directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../lib/directory_publications.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../limits.ts";

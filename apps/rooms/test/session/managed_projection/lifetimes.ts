@@ -2,10 +2,10 @@
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as store from "../../../web/ui/store.ts";
-import { roomIssue, type RoomSeat, type Standing } from "../../../web/ui/conversation.ts";
-import { dirId } from "../../../web/ui/directory.ts";
+import { roomIssue, type RoomSeat, type Standing } from "../../../web/ui/rooms/conversation.ts";
+import { dirId } from "../../../web/ui/rooms/directory.ts";
 import { direct, fixture, room } from "./fixture.ts";
-import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/admission_feedback.ts";
+import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/rooms/admission_feedback.ts";
 
 for (const target of [room, direct]) {
 	for (const saved of [false, true]) {
@@ -252,13 +252,16 @@ Deno.test("room traffic cannot enable the composer before the accepted seat, and
 			},
 		}, false);
 		assertEquals(
-			(f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state === "joined",
+			(f.selected() as import("../../../web/ui/rooms/conversation.ts").RoomConv).membership.state === "joined",
 			false,
 		);
 		f.apply();
 		row.seat = "accepted-seat";
 		f.apply();
-		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state, "joined");
+		assertEquals(
+			(f.selected() as import("../../../web/ui/rooms/conversation.ts").RoomConv).membership.state,
+			"joined",
+		);
 		f.projection.activity({
 			cursor: "ended",
 			event: {
@@ -269,13 +272,16 @@ Deno.test("room traffic cannot enable the composer before the accepted seat, and
 		}, false);
 		f.apply();
 		assertEquals(
-			(f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state,
+			(f.selected() as import("../../../web/ui/rooms/conversation.ts").RoomConv).membership.state,
 			"unavailable",
 		);
 		row.inbox = "replacement-inbox";
 		row.seat = "replacement-seat";
 		f.apply();
-		assertEquals((f.selected() as import("../../../web/ui/conversation.ts").RoomConv).membership.state, "joined");
+		assertEquals(
+			(f.selected() as import("../../../web/ui/rooms/conversation.ts").RoomConv).membership.state,
+			"joined",
+		);
 	} finally {
 		f.close();
 	}

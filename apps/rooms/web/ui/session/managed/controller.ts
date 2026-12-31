@@ -2,15 +2,15 @@
 import { conversationById, directoryById } from "./conversation_lookup.ts";
 import * as store from "../../store.ts";
 import type { RoomsPageContext } from "../../page.ts";
-import { heldNickname, nicknameChoice } from "../../join_nick.ts";
+import { heldNickname, nicknameChoice } from "../../rooms/join_nick.ts";
 import type { JoinName, JoinNicknameIntent, JoinOutcome, RoomsSessionController } from "../../controller/session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
 import type { AttachedSessionFiles } from "../attached_files.ts";
-import type { PresentedFile } from "./files.ts";
+import type { PresentedFile } from "./lines/files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
-import { outcome } from "./outcome.ts";
-import { dirAddress } from "../../page_bootstrap.ts";
-import { type DirId, dirId } from "../../directory.ts";
+import { outcome } from "./changes/outcome.ts";
+import { dirAddress } from "../../page/page_bootstrap.ts";
+import { type DirId, dirId } from "../../rooms/directory.ts";
 import { relayAway } from "../../store/projection.ts";
 import {
 	askedRoom,
@@ -20,7 +20,7 @@ import {
 	type RoomDestination,
 	roomLinkDestination,
 	typedRoomLink,
-} from "../../joining.ts";
+} from "../../rooms/joining.ts";
 import {
 	directoryUnreachable,
 	doorBlocked,
@@ -35,10 +35,10 @@ import {
 	reworded,
 	transportBreak,
 } from "../../../../lib/text/failure.ts";
-import { localNetworkBlock } from "../../local_network.ts";
+import { localNetworkBlock } from "../../server/local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { SESSION_RESTORATION_FAILED } from "../../../../lib/failure_data.ts";
-import { dmAddress, joinAddress, roomAddress } from "../../route_address.ts";
+import { dmAddress, joinAddress, roomAddress } from "../../page/route_address.ts";
 import {
 	type AskedRoom,
 	joinHeld,
@@ -47,23 +47,23 @@ import {
 	rememberJoinRefusal,
 	standingRefusedJoin,
 	waitOver,
-} from "../../admission_feedback.ts";
-import { fileRefused } from "./named_room.ts";
+} from "../../rooms/admission_feedback.ts";
+import { fileRefused } from "./rooms/named_room.ts";
 import { roomRefused } from "../../../../lib/text/admission.ts";
-import { managedComposer } from "./composer.ts";
-import { roomEntries } from "./entering.ts";
-import { gaveUp } from "./openings.ts";
-import { managedRoomActions } from "./rooms.ts";
+import { managedComposer } from "./lines/composer.ts";
+import { roomEntries } from "./rooms/entering.ts";
+import { gaveUp } from "./rooms/openings.ts";
+import { managedRoomActions } from "./rooms/rooms.ts";
 import { managedWorkspaceActions } from "./workspace.ts";
-import { managedOperations } from "./operations.ts";
+import { managedOperations } from "./operations/operations.ts";
 import { type CommandBrowser, managedCommandPowers } from "./commands.ts";
 import { coordinate } from "./model.ts";
-import type { ManagedHistory } from "./history.ts";
-import { managedArchiveReading } from "./archive_shares.ts";
+import type { ManagedHistory } from "./lines/history.ts";
+import { managedArchiveReading } from "./lines/archive_shares.ts";
 import { notRegisteredForDirect } from "../../../../lib/text/commands.ts";
 import { nameAskAccept, nameAskMessage, nameToAccept, nameToMessage } from "../../../../lib/text/join.ts";
-import { openingNamed } from "./naming.ts";
-import { directoryAnswered, registeredAfter } from "./directory_waits.ts";
+import { openingNamed } from "./rooms/naming.ts";
+import { directoryAnswered, registeredAfter } from "./rooms/directory_waits.ts";
 import { directDirectoryUnavailable, directNoRegistration } from "../../../../lib/text/conversation.ts";
 import {
 	serverAskAfterDirect,
@@ -73,8 +73,8 @@ import {
 	serverNeedDm,
 	serverNeedHome,
 } from "../../../../lib/text/session.ts";
-import type { RoomPolicy } from "../../room_policy.ts";
-import { TYPING_SOURCE } from "./typing.ts";
+import type { RoomPolicy } from "../../rooms/room_policy.ts";
+import { TYPING_SOURCE } from "./lines/typing.ts";
 
 /** Where an act picks up after the reload a newly chosen Rooms server takes:
  * a page address, built only when the act is refused for want of one, or null

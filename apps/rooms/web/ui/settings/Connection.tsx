@@ -31,17 +31,17 @@ import {
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
-import type { DmMode } from "../dm_transport.ts";
-import { Button } from "../Button.tsx";
-import { Choice, Choices } from "../Choices.tsx";
-import { useCommitments } from "../commitment.tsx";
-import { dirId, saidSession } from "../directory.ts";
-import { EntryAct, EntryActs } from "../EntryAct.tsx";
-import { Field } from "../Field.tsx";
+import type { DmMode } from "../server/dm_transport.ts";
+import { Button } from "../controls/Button.tsx";
+import { Choice, Choices } from "../controls/Choices.tsx";
+import { useCommitments } from "../behavior/commitment.tsx";
+import { dirId, saidSession } from "../rooms/directory.ts";
+import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
+import { Field } from "../controls/Field.tsx";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { Said } from "../Said.tsx";
-import { Select } from "../Select.tsx";
-import { directoryName } from "../text.ts";
+import { Said } from "../controls/Said.tsx";
+import { Select } from "../controls/Select.tsx";
+import { directoryName } from "../content/text.ts";
 import { ServerCard } from "./ServerCard.tsx";
 
 /** Which press is choosing home: the select, or the server's own directory. */

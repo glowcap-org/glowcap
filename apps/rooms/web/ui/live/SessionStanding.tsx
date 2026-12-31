@@ -19,8 +19,8 @@ import {
 	liveSessionsAll,
 	liveSessionsMore,
 } from "../../../lib/text/session_chips.ts";
-import { Icon } from "../icons.tsx";
-import { MenuLayer, MenuList, MenuRow, useMenu } from "../Menu.tsx";
+import { Icon } from "../controls/icons.tsx";
+import { MenuLayer, MenuList, MenuRow, useMenu } from "../controls/Menu.tsx";
 import { LiveChip, LiveChipFace } from "./LiveChip.tsx";
 import { ProgressMark } from "./Marks.tsx";
 import { contextFigure, contextPercent } from "./thread/context.ts";

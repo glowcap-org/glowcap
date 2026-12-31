@@ -11,9 +11,9 @@ import {
 	type JoinTarget,
 	remaining,
 	standingRefusedJoin,
-} from "../admission_feedback.ts";
+} from "../rooms/admission_feedback.ts";
 import { useRoomsProjection } from "../hooks.ts";
-import { useSayLate } from "../late_refusal.ts";
+import { useSayLate } from "../behavior/late_refusal.ts";
 import { toast } from "../store/chrome.ts";
 
 /** Call it with each refusal: the card's own, or null for a wait, which is

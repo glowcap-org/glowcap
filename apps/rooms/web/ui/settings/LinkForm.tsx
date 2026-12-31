@@ -2,10 +2,10 @@
 // the button that takes it. The card owns the link and what taking it does.
 import type { ReactNode } from "react";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { Button } from "../Button.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
-import { Input } from "../Input.tsx";
+import { Button } from "../controls/Button.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
+import { Input } from "../controls/Input.tsx";
 
 export function LinkForm({ formId, id, commitId, label, hint, commit, link, onLink, save, onTake, note, children }: {
 	formId?: string;

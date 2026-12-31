@@ -32,7 +32,7 @@ import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { Button } from "../Button.tsx";
+import { Button } from "../controls/Button.tsx";
 import type { OperationsCapability } from "../application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
@@ -46,13 +46,13 @@ import {
 	loadPeeringPane,
 	loadTracePane,
 	prefetch,
-} from "../chunks.ts";
+} from "../page/chunks.ts";
 import { OPS_CATALOG } from "./catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
-import { ErrorBoundary } from "../ErrorBoundary.tsx";
-import { DeferredSurface } from "../Loading.tsx";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { DeferredSurface } from "../controls/Loading.tsx";
 
 /** The chunk that draws one capability's pane. */
 const PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {

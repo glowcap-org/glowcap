@@ -1,6 +1,6 @@
 // Whether the reader can write in a conversation now.
-import { type Conv, type DmConv } from "../conversation.ts";
-import { directPeer, saidSession } from "../directory.ts";
+import { type Conv, type DmConv } from "../rooms/conversation.ts";
+import { directPeer, saidSession } from "../rooms/directory.ts";
 import { sessionPermits, type State } from "./projection.ts";
 import { roomPlace } from "./rooms.ts";
 

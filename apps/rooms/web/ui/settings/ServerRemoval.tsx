@@ -10,12 +10,12 @@ import {
 	serverRemoveKeep,
 	serverRemoveSaid,
 } from "../../../lib/text/server_choice.ts";
-import { reloadNow } from "../boot.ts";
-import { Button } from "../Button.tsx";
-import { Confirm } from "../Confirm.tsx";
-import { servedByRooms } from "../page_base.ts";
-import { Said } from "../Said.tsx";
-import { chooseServer } from "../server_choice.ts";
+import { reloadNow } from "../page/boot.ts";
+import { Button } from "../controls/Button.tsx";
+import { Confirm } from "../controls/Confirm.tsx";
+import { servedByRooms } from "../page/page_base.ts";
+import { Said } from "../controls/Said.tsx";
+import { chooseServer } from "../server/server_choice.ts";
 import { useRequestReload } from "./request_reload.ts";
 
 export function ServerRemoval() {

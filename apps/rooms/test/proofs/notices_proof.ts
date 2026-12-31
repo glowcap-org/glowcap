@@ -103,7 +103,7 @@ try {
 				return new Response(tokens, { headers: { "content-type": "text/css" } });
 			}
 			if (/^\/[a-z-]+\.css$/.test(pathname)) {
-				const sheet = await Deno.open(`${ROOT}apps/rooms/web/ui${pathname}`);
+				const sheet = await Deno.open(`${ROOT}apps/rooms/web/ui/styles${pathname}`);
 				return new Response(sheet.readable, { headers: { "content-type": "text/css" } });
 			}
 			// What a card's size and place are proved on wears the page's own styles.

@@ -4,8 +4,8 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { savedWorkspaceOptions } from "../../lib/text/saved_workspaces.ts";
-import { lastWorkspace, openingWorkspace, workspaceDeletionPending } from "../../web/ui/workspace_choice.ts";
-import { forgetWorkspaceMarks, markWorkspaceDeletion } from "../../web/ui/workspace_marks.ts";
+import { lastWorkspace, openingWorkspace, workspaceDeletionPending } from "../../web/ui/rooms/workspace_choice.ts";
+import { forgetWorkspaceMarks, markWorkspaceDeletion } from "../../web/ui/rooms/workspace_marks.ts";
 
 const HERE = "aaaaaaaa-here";
 const ELSEWHERE = "bbbbbbbb-elsewhere";

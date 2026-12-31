@@ -17,14 +17,14 @@
 import { type CSSProperties, memo, useRef, useState } from "react";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { IconButton } from "../IconButton.tsx";
+import { IconButton } from "../controls/IconButton.tsx";
 import { useRoomsState } from "../hooks.ts";
 import { viewedAttachment } from "../store.ts";
-import { kindOf, pictureOf, presentedKind } from "../media.ts";
-import { saveAs } from "../download.ts";
-import { useHeldModal, useLast, useModalDialog } from "../modal.ts";
+import { kindOf, pictureOf, presentedKind } from "../content/media.ts";
+import { saveAs } from "../content/download.ts";
+import { useHeldModal, useLast, useModalDialog } from "../behavior/modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
-import { fillIn, still } from "../motion.ts";
+import { fillIn, still } from "../behavior/motion.ts";
 import {
 	fileDownload,
 	viewerActualSize,

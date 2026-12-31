@@ -5,11 +5,11 @@ import { fixture } from "../support/managed_controller.ts";
 import { nameTaken, timedOutOutcome } from "../support/managed_link.ts";
 import { viewer } from "../support/managed_viewer.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/operation.ts";
+import { ResultExpired, TerminalObservationError } from "../../web/ui/session/managed/changes/operation.ts";
 import { RoomsError, SESSION_REQUEST_TIMED_OUT, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { roomMade, roomMayExist } from "../../lib/text/admission.ts";
-const { policyForRoomPreset, privateRoomPolicy } = await import("../../web/ui/room_policy.ts");
+const { policyForRoomPreset, privateRoomPolicy } = await import("../../web/ui/rooms/room_policy.ts");
 
 for (const from of ["the sidebar", "the card"] as const) {
 	Deno.test(`a private room made from ${from} that does not open is never made again`, async () => {

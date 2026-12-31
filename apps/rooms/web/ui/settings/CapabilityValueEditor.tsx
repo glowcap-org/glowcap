@@ -6,14 +6,14 @@ import {
 	capabilityUriLabel,
 } from "../../../lib/text/settings.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { Button } from "../Button.tsx";
-import { useChangeGroup, useCommitments } from "../commitment.tsx";
-import { Field } from "../Field.tsx";
-import { addressField } from "../field.ts";
-import { Input } from "../Input.tsx";
-import { useHeldModal, useModalDialog } from "../modal.ts";
-import { ModalForm } from "../ModalCard.tsx";
-import { ModalHead } from "../ModalHead.tsx";
+import { Button } from "../controls/Button.tsx";
+import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { Field } from "../controls/Field.tsx";
+import { addressField } from "../behavior/field.ts";
+import { Input } from "../controls/Input.tsx";
+import { useHeldModal, useModalDialog } from "../behavior/modal.ts";
+import { ModalForm } from "../controls/ModalCard.tsx";
+import { ModalHead } from "../controls/ModalHead.tsx";
 import { opsBundleReady } from "../ops/bundle.ts";
 import { OPS_CATALOG } from "../ops/catalog.ts";
 import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
