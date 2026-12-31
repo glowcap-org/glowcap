@@ -14,7 +14,7 @@
 // A form earns one. A question does not. A question belongs to the row that
 // raised it and stays inline there, which is `Confirm` and its own reasons.
 
-import { type ReactNode, type Ref, useRef } from "react";
+import { type ReactNode, type Ref, type RefObject, useRef } from "react";
 import { createPortal } from "react-dom";
 import { ModalCard } from "./ModalCard.tsx";
 import { ModalHead } from "./ModalHead.tsx";
@@ -22,7 +22,21 @@ import { Surface } from "../behavior/async_action.ts";
 import { useHeldModal, useModalDialog, usePageEnd } from "../behavior/modal.ts";
 
 export function Submodal(
-	{ title, titleId, rest, mark, actions, className = "", cardRef, fixedHeight, open, onClose, onExited, children }: {
+	{
+		title,
+		titleId,
+		rest,
+		mark,
+		actions,
+		className = "",
+		cardRef,
+		closeRef,
+		fixedHeight,
+		open,
+		onClose,
+		onExited,
+		children,
+	}: {
 		title: ReactNode;
 		/** Where the rest of a title cut before it reached the card is, as `ModalHead` takes it. */
 		rest?: ReactNode;
@@ -33,6 +47,8 @@ export function Submodal(
 		actions?: ReactNode;
 		className?: string;
 		cardRef?: Ref<HTMLDivElement>;
+		/** The mark that closes the card, for a form that moves the focus back to it. */
+		closeRef?: RefObject<HTMLButtonElement | null>;
 		fixedHeight?: boolean;
 		open: boolean;
 		onClose(): void;
@@ -42,7 +58,8 @@ export function Submodal(
 	},
 ) {
 	const dialog = useRef<HTMLDialogElement>(null);
-	const close = useRef<HTMLButtonElement>(null);
+	const ownClose = useRef<HTMLButtonElement>(null);
+	const close = closeRef ?? ownClose;
 	const { held, onExited: release } = useHeldModal(open);
 	useModalDialog(dialog, onClose, close, open, () => {
 		release();
