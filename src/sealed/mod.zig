@@ -57,8 +57,6 @@ const Handshake = handshake_block.Handshake;
 /// refuses a longer sealed-channel transport profile at definition.
 pub const max_transport_bytes = identity_binding.max_transport_bytes;
 
-const stream_framing = foundation.stream_framing;
-
 /// Fixed wire sizes of the three handshake messages. See the module header.
 pub const identity_proof_bytes: usize = handshake_block.identity_proof_bytes;
 pub const msg1_wire_bytes: usize = handshake_block.msg1_wire_bytes;

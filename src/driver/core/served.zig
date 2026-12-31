@@ -15,7 +15,6 @@ const actors = @import("actors");
 const gc = @import("gc.zig");
 const pending_send = @import("pending_send.zig");
 const vocab = @import("vocab.zig");
-const Error = vocab.Error;
 const Exported = vocab.Exported;
 
 /// A hook run before the vat serves each drained event. Return true to claim

@@ -9,46 +9,24 @@ const glowcap = @import("glowcap");
 const test_host = @import("../../support/core_host.zig");
 
 const model = glowcap.ocapn.model;
-const actors = glowcap.actors;
 const driver = glowcap.driver;
 
 const Host = driver.core.Host;
 const HostSession = driver.core.HostSession;
 const engine = glowcap.ocapn.engine;
 const crypto = glowcap.crypto;
-const stream_framing = glowcap.foundation.stream_framing;
 
 const harness = @import("harness.zig");
 const frame_cap = harness.frame_cap;
-const Widget = harness.Widget;
-const FairCounter = harness.FairCounter;
-const Vendor = harness.Vendor;
-const Introducer = harness.Introducer;
-const host_pair = harness.host_pair;
 const handshake_support = harness.handshake_support;
 const Pair = harness.Pair;
-const shuttle = harness.shuttle;
-const shuttleAll = harness.shuttleAll;
 const tcpLocator = harness.tcpLocator;
 const publishAndOpenAccepted = harness.publishAndOpenAccepted;
-const publishAndOpenAcceptedOver = harness.publishAndOpenAcceptedOver;
-const tcpSturdyref = harness.tcpSturdyref;
-const onionLocator = harness.onionLocator;
-const onionSturdyref = harness.onionSturdyref;
 const ParkedDial = harness.ParkedDial;
-const drainActions = harness.drainActions;
 const pumpToQuiescence = harness.pumpToQuiescence;
 const CapturedRef = harness.CapturedRef;
-const CapturedString = harness.CapturedString;
 const openPair = harness.openPair;
-const retireClosingSession = harness.retireClosingSession;
-const retireClosedSession = harness.retireClosedSession;
-const Tagged = harness.Tagged;
-const keyedDesignator = harness.keyedDesignator;
 const TraceLog = harness.TraceLog;
-const SessionOpenFailingAllocator = harness.SessionOpenFailingAllocator;
-const TaggedRow = harness.TaggedRow;
-const PublicationProbe = harness.PublicationProbe;
 
 test "Host aggregate footprint and supported verb shapes stay within their budgets" {
     try std.testing.expect(Host.InitError == error{ InvalidHostWorkQuantum, InvalidSessionLimit, InvalidOutboundHighWater, InvalidMemoryPatience, InvalidMemoryLimit });

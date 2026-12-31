@@ -13,12 +13,10 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const crypto = glowcap.crypto;
 const sealed = glowcap.sealed;
 
 const pair = @import("../support/sealed_ends.zig");
 
-const transport = pair.transport;
 const openPair = pair.open;
 
 test "a parked suffix holding complete records drains through ingest" {

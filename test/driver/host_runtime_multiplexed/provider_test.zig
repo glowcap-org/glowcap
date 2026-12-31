@@ -21,10 +21,7 @@ const fixtures = @import("residents.zig");
 const FakeResident = fixtures.FakeResident;
 const AcceptOwnershipResident = fixtures.AcceptOwnershipResident;
 const IgnoreSessionOpen = fixtures.IgnoreSessionOpen;
-const Treasure = fixtures.Treasure;
-const Introducer = fixtures.Introducer;
 const prepareAcceptOwnershipRuntime = fixtures.prepareAcceptOwnershipRuntime;
-const frame_cap = fixtures.frame_cap;
 const opts = fixtures.opts;
 
 test {

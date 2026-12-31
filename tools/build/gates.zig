@@ -8,7 +8,6 @@ const std = @import("std");
 const root = @import("../../build.zig");
 const arch_check = @import("../check/arch_check.zig");
 const source_check = @import("../check/source_check.zig");
-const archives = @import("archives.zig");
 const commands = @import("commands.zig");
 const execution = @import("execution.zig");
 const agent_index_build = @import("agent_index.zig");

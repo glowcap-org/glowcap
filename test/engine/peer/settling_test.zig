@@ -7,15 +7,10 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 const codec = glowcap.ocapn.codec;
-const foundation = glowcap.foundation;
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
 const session = glowcap.ocapn.session;
 const peer_fixture = @import("../../support/peer_fixture.zig");
-
-const harness = @import("harness.zig");
-const FailAfterAllocator = harness.FailAfterAllocator;
-const CountingAllocator = harness.CountingAllocator;
 
 test "inbound op:listen export matrix: refuse, fire live object, refuse bare promise" {
     // One table for the export-side listen chokepoint (validate → installExportListener).

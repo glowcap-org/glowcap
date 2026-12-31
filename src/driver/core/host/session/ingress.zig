@@ -19,7 +19,6 @@ const memory_limits = @import("../memory/limits.zig");
 const HostFailure = @import("../failure.zig").HostFailure;
 
 const Host = host_mod.Host;
-const HostError = host_mod.HostError;
 const HostSession = session_wire.HostSession;
 
 /// Feed one inbound frame the embedder read from its own transport (borrowed

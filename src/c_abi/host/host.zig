@@ -23,7 +23,6 @@ const driver_core = @import("driver_core");
 
 const crypto = @import("crypto");
 
-const Instance = instance.Instance;
 const Host = driver_core.Host;
 const instanceFrom = instance.instanceFrom;
 const errToCode = host_error.errToCode;
@@ -44,7 +43,6 @@ const GLOWCAP_ERR_INTERNAL = shared.GLOWCAP_ERR_INTERNAL;
 /// explicitly chooses unchecked confinement.
 const thread_policy: Host.Options.ThreadPolicy =
     if (builtin.target.os.tag == .freestanding) .unchecked else .{ .checked = @import("net_thread_id").reader };
-const GLOWCAP_ERR_WOULD_BLOCK = shared.GLOWCAP_ERR_WOULD_BLOCK;
 
 // ── Lifecycle ────────────────────────────────────────────────────────────────
 

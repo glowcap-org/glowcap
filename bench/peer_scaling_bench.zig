@@ -34,7 +34,6 @@ const engine = glowcap.ocapn.engine;
 const actors = glowcap.actors;
 const driver = glowcap.driver;
 const model = glowcap.ocapn.model;
-const LiveBytesAllocator = @import("alloc_metrics").LiveBytesAllocator;
 const driveOneTurn = @import("warm_turn").driveOneTurn;
 
 /// A trivial published capability, so the `served` scenario's vat holds one live

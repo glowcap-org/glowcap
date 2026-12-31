@@ -15,7 +15,6 @@ const h = @import("attachment.zig");
 const calls = @import("calls.zig");
 const values = @import("values.zig");
 const storage = @import("storage.zig");
-const forwarding = @import("forwarding.zig");
 const publication = @import("publication.zig");
 
 /// Storage completions only change eligibility. Ready invocations run as

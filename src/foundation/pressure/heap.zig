@@ -68,7 +68,6 @@ pub const pool_room = layout.largest_small + layout.Block.header;
 const Block = layout.Block;
 const Pool = layout.Pool;
 const corrupt = layout.corrupt;
-const first_level_count = layout.first_level_count;
 const classOf = layout.classOf;
 const cut = lists.Free.cut;
 const holds = layout.holds;
@@ -77,7 +76,6 @@ const largeOffset = layout.largeOffset;
 const kept_limit = layout.kept_limit;
 const largest_small = layout.largest_small;
 const pool_len = layout.pool_len;
-const searchSize = layout.searchSize;
 const sizeFor = layout.sizeFor;
 const unit = layout.unit;
 

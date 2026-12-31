@@ -7,7 +7,6 @@ const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 
 const model = glowcap.ocapn.model;
-const codec = glowcap.ocapn.codec;
 const engine = glowcap.ocapn.engine;
 const crypto = glowcap.crypto;
 const LiveBytesAllocator = @import("../../support/alloc_metrics.zig").LiveBytesAllocator;
@@ -45,15 +44,6 @@ test "Node action facade preserves its supported function shapes" {
     try std.testing.expect(@TypeOf(Node.consumePeekedAction) == fn (*Node) error{NoPendingAction}!void);
     try std.testing.expect(@TypeOf(Node.nextAction) == fn (*Node) ?Node.Action);
 }
-
-const harness = @import("harness.zig");
-const pendingWithdrawAnswer = harness.pendingWithdrawAnswer;
-const peerUri = harness.peerUri;
-const peerUriWithAlternatives = harness.peerUriWithAlternatives;
-const takeWithdrawCount = harness.takeWithdrawCount;
-const testGiveBytes = harness.testGiveBytes;
-const mintRedeemedRoute = harness.mintRedeemedRoute;
-const openKeyedSessionWithCounterpart = harness.openKeyedSessionWithCounterpart;
 
 test "consume without a peeked Node action is a typed refusal" {
     var node = Node.init(std.testing.allocator, @as([crypto.seed_bytes]u8, @splat(0x51)));

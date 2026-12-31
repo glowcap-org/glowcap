@@ -15,7 +15,6 @@ const promise_capture = @import("../support/capture.zig");
 
 const model = glowcap.ocapn.model;
 const engine = glowcap.ocapn.engine;
-const actors = glowcap.actors;
 const driver = glowcap.driver;
 
 const Host = driver.core.Host;

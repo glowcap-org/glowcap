@@ -4,7 +4,6 @@ const owners = @import("owners.zig");
 const access = @import("loam_access");
 const c = @import("layouts.zig");
 const cd = @import("c_abi_host");
-const core = @import("loam_core");
 const driver = @import("driver_core");
 const hosting = @import("loam_hosting");
 const shared = @import("c_abi_shared");

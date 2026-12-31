@@ -5,7 +5,6 @@ const engine = @import("engine");
 const host_mod = @import("../host.zig");
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
-const HostError = host_mod.HostError;
 const PeerProvenance = host_mod.PeerProvenance;
 const crypto = @import("crypto");
 
