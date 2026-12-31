@@ -8,8 +8,9 @@
 //   (`ClampLabel`).
 // - Held in place: text of more than one line, such as an exact command or a
 //   refusal, ends at its last line in the ellipsis and the page's word,
-//   `More`, in the line itself where the cut is. It shows the rest where it
-//   stands, with `Less` to take it back (`Clamp`, `Said`). Shown whole past
+//   `More`, in the line itself where the cut is. The word is the control, so
+//   the text around it can be selected. It shows the rest where it stands,
+//   with `Less` to take it back (`Clamp`, `Said`). Shown whole past
 //   its place's bound, the text scrolls inside that bound, and the edge with
 //   more beyond it fades.
 // - Folded in a list: a row whose name is cut ends in the fold's chevron, so a
@@ -87,26 +88,30 @@ export function Clamp({ className, children }: { className?: string; children: R
 	const [whole, setWhole] = useState(false);
 	const { ref, clamped } = useClamped(children, whole);
 	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
+	const word = whole ? clampLess : clampMore;
 	return (
-		<button
-			type="button"
-			className={classNames("clamp-more", className)}
-			aria-expanded={whole}
-			onClick={() => setWhole(!whole)}
-		>
-			{
-				/* The word floats to the end of the last line, so it stands in the text where the cut is.
+		<span className="clamp-held">
+			<span ref={ref} className={classNames("clamp", className)} data-whole={whole ? "" : undefined}>
+				{
+					/* The word floats to the end of the last line, so it stands in the text where the cut is.
 			    It precedes the text to float there, so its words are drawn from `data-word` and stay
 			    out of the text a reader copies or a proof reads. */
-			}
-			<span ref={ref} className="clamp" data-whole={whole ? "" : undefined}>
-				<span className="clamp-tail" aria-hidden="true">
-					{!whole && <span className="clamp-dots" data-word={clampEllipsis} />}
-					<span className="clamp-show" data-word={whole ? clampLess : clampMore} />
+				}
+				<span className="clamp-tail">
+					{!whole && <span className="clamp-dots" data-word={clampEllipsis} aria-hidden="true" />}
+					<button
+						type="button"
+						className="clamp-more"
+						aria-expanded={whole}
+						aria-label={word}
+						onClick={() => setWhole(!whole)}
+					>
+						<span className="clamp-show" data-word={word} aria-hidden="true" />
+					</button>
 				</span>
 				{children}
 			</span>
-		</button>
+		</span>
 	);
 }
 

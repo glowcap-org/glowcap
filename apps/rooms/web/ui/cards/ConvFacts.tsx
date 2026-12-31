@@ -52,7 +52,7 @@ import {
 	factThisIs,
 	factYourName,
 } from "../../../lib/text/conversation.ts";
-import { grantedNameSaid } from "./DirectoryFacts.tsx";
+import { ConnectionFact, grantedNameSaid } from "./DirectoryFacts.tsx";
 import { CopyField } from "../controls/Copy.tsx";
 import { KeptLink } from "../rooms/KeptLink.tsx";
 import { factPending, subjectCopyLink } from "../../../lib/text/controls.ts";
@@ -86,7 +86,6 @@ export function ConvFacts(
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const people = conv.type === "room" ? peopleHere(conv, roster) : 0;
 	const phase = saidSession(dir);
-	const connection = dir == null ? null : dirConnection(phase, dir.statusText);
 	const asksLink = conv.type === "room" && conv.held;
 	const roomLink = useRoomBearer(asksLink ? conv : null, "link");
 	// An open line's path is read from its live session when the card opens,
@@ -114,13 +113,11 @@ export function ConvFacts(
 						</Button>
 					)}
 				</dd>
-				{connection !== null && (
+				{dir !== null && (
 					<>
 						<dt>{directoryConnection}</dt>
 						<dd>
-							<span className={"dot " + phase} aria-hidden="true" />
-							{connection.said}
-							{connection.why !== "" && <span className="dirfact-why">{connection.why}</span>}
+							<ConnectionFact session={phase} said={dirConnection(phase, dir.statusText)} />
 						</dd>
 					</>
 				)}

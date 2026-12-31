@@ -303,6 +303,19 @@
 .said-clamp {
 	--clamp-lines: 2;
 }
+/* An error's words, then the control that copies them. It is taller than a
+   line, so it gives the difference back and the words keep their place. */
+.said[data-copies] {
+	display: grid;
+	grid-template-columns: minmax(0, max-content) auto;
+	justify-content: start;
+	align-items: start;
+	column-gap: var(--gap-hair);
+}
+.said-copy {
+	font: inherit;
+	margin-block: calc((1lh - var(--icon-button-small)) / 2);
+}
 /* Refusals with a retry window sit beside the control in caption-size type. */
 .action-feedback {
 	display: grid;

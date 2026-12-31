@@ -606,18 +606,22 @@ Deno.test("a room that joined says nothing of its directory's wait, which goes o
 		return renderToStaticMarkup(h(
 			RoomsStoreProvider,
 			{ value: store },
-			h(RoomRow, {
-				conv,
-				unread: 0,
-				here: true,
-				where: { name: null, mark: undefined },
-				home: null,
-				phase: "connected",
-				bridgedFrom: null,
-				onPick: () => {},
-				onLeave: () => Promise.resolve(),
-				onAbout: () => {},
-			}),
+			h(
+				AppActsProvider,
+				{ value: {} as never },
+				h(RoomRow, {
+					conv,
+					unread: 0,
+					here: true,
+					where: { name: null, mark: undefined },
+					home: null,
+					phase: "connected",
+					bridgedFrom: null,
+					onPick: () => {},
+					onLeave: () => Promise.resolve(),
+					onAbout: () => {},
+				}),
+			),
 		));
 	};
 	assert(row().includes(retryCountdown(60)), "the wait is said on the room opened");

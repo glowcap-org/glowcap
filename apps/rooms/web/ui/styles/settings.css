@@ -290,6 +290,10 @@ html:has(.app.covered) {
 	color: var(--ink-soft);
 	overflow-wrap: anywhere;
 }
+.dirfact-why.said[data-kind] {
+	font-weight: 400;
+	color: var(--ink-soft);
+}
 /* The person card's title: the chip wearing their presence, then the name, then
    whatever marks their origin. The avatar gap rather than the mark gap, the same
    as a direct conversation's title, because both lead with the same chip. */

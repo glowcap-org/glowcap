@@ -5,9 +5,10 @@
 // the directory for the length of a connection and taken back when it ends, so
 // the name you go by on one is not a name you own anywhere else.
 
-import type { DirView } from "../state/rooms/directory.ts";
+import type { DirView, SessionPhase } from "../state/rooms/directory.ts";
 import { useSession } from "../session/context.tsx";
-import { dirConnection, directoryDmBlocked } from "../content/text.ts";
+import { type DirConnection, dirConnection, directoryDmBlocked } from "../content/text.ts";
+import { Said } from "../controls/Said.tsx";
 import { directoryConnection, factYourName, memberDirectMessages } from "../../../lib/text/conversation.ts";
 import {
 	directoryNameNotGranted,
@@ -34,6 +35,20 @@ export function grantedNameSaid(nick: string | undefined): string {
 	return nick == null || nick === "" ? directoryNameNotGranted : nick;
 }
 
+/** How a directory is doing and why. A connection that broke says so in an
+ * error's words, which can be copied. One on its way says what it is doing. */
+export function ConnectionFact({ session, said }: { session: SessionPhase; said: DirConnection }) {
+	return (
+		<>
+			<span className={"dot " + session} aria-hidden="true" />
+			{said.said}
+			<Said className="dirfact-why" kind="warning" announced={false} copies={session !== "connecting"}>
+				{said.why}
+			</Said>
+		</>
+	);
+}
+
 export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) {
 	// The same derivation the rows on this directory read, so a reader comparing
 	// the two is comparing two readings of one connection rather than two
@@ -44,8 +59,6 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 		<dl className="dirfacts">
 			<dt>{directoryConnection}</dt>
 			<dd>
-				<span className={"dot " + dir.session} aria-hidden="true" />
-				{connection.said}
 				{
 					/* And what it is doing, whenever it is doing something worth
 					    saying. A row on this directory carries the phase, because a
@@ -58,7 +71,7 @@ export function DirectoryFacts({ dir, rooms }: { dir: DirView; rooms: number }) 
 					    room, and this card is the one surface that is about this
 					    directory rather than about the reader. */
 				}
-				{connection.why !== "" && <span className="dirfact-why">{connection.why}</span>}
+				<ConnectionFact session={dir.session} said={connection} />
 				{connection.route !== "" && <span className="dirfact-why" id="dirfactRoute">{connection.route}</span>}
 			</dd>
 			<dt>{factYourName}</dt>

@@ -47,7 +47,7 @@ export function DraftSync({ id, draft, failure, files }: {
 	}
 	return (
 		<div className="draft-sync">
-			<Said kind="warning">{`${composerUnsynced} ${failure.text}`}</Said>
+			<Said kind="warning" copies>{`${composerUnsynced} ${failure.text}`}</Said>
 			<Button variant="link" busy={retry.busy} disabled={!canRetry} onClick={() => void retry.run()}>
 				{composerRetrySync}
 			</Button>

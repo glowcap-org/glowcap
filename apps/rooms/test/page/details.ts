@@ -5,7 +5,7 @@
 // directory's conversation. Its title opens the directory card. A room's card
 // is where you stand in it and where you leave it. The title's close mark
 // asks to leave in this same card. A long error stays two lines
-// where it appeared, and Show is the way into the rest. Both cards are native
+// where it appeared, where More shows the rest and its words can be copied. Both cards are native
 // dialogs, so Escape and a press on the dim around them put the reader back on
 // the control that opened them.
 
@@ -15,6 +15,7 @@ import { openDirectoryCard } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { factDirectoryAddress, factPublicRoom } from "../../lib/text/conversation_card.ts";
 import { reachPublicRoom } from "../../lib/text/conversation.ts";
+import { copyError } from "../../lib/text/controls.ts";
 import { phaseConnected } from "../../lib/text/directory.ts";
 import { roomManagerDiscardSay, roomManagerHeldHint, roomModeratorHeldHint } from "../../lib/text/room_authority.ts";
 
@@ -45,10 +46,14 @@ export async function run(tab: Page): Promise<void> {
 			overflows: Math.round(a.right) > Math.round(b.right + 1) ||
 				Math.round(a.bottom) > Math.round(b.bottom + 1),
 			show: why.querySelector(".clamp-more") != null,
+			// The word stands where the cut is, at the end of the last line shown.
+			below: (why.querySelector(".clamp")?.getBoundingClientRect().bottom ?? 0) -
+				(why.querySelector(".clamp-more")?.getBoundingClientRect().bottom ?? 0),
 		};
 	});
 	if (boxed === null) fail("the parts catalog has no long refusal beside a field");
 	if (!boxed.show) fail("a long refusal in the catalog is not held with More");
+	if (Math.abs(boxed.below) > 6) fail(`More stands ${boxed.below}px off the last line of a held refusal`);
 	if (boxed.overflows) fail("a long refusal in the catalog shoved the field's sample off the card");
 	await tab.click("#kitchenDynamicRefusalRun");
 	await tab.waitForSelector("#kitchenDynamicRefusal .clamp-more").catch(() =>
@@ -58,7 +63,7 @@ export async function run(tab: Page): Promise<void> {
 	// between them would cut the text in one and not the other, and never settle.
 	const types = await tab.evaluate(() => {
 		const said = document.getElementById("kitchenDynamicRefusal");
-		const cut = said?.querySelector(".clamp-more");
+		const cut = said?.querySelector(".clamp-held > .clamp");
 		if (!(said instanceof HTMLElement) || !(cut instanceof HTMLElement)) return null;
 		const whole = document.createElement("p");
 		whole.className = "said";
@@ -95,6 +100,28 @@ export async function run(tab: Page): Promise<void> {
 		fail("the refusal shown whole did not carry the locator it named");
 	}
 	if (rest.overflows) fail("the refusal shown whole ran out of its sample");
+	// An error's words leave the page two ways: selected by hand, or by its copy control.
+	const words = tab.locator("#kitchenLongSaid .clamp");
+	const box = await words.boundingBox();
+	if (box === null) fail("the refusal shown whole has no box");
+	await tab.mouse.move(box.x + 2, box.y + 6);
+	await tab.mouse.down();
+	await tab.mouse.move(box.x + box.width * 0.6, box.y + 6, { steps: 4 });
+	await tab.mouse.up();
+	const selected = await tab.evaluate(() => getSelection()?.toString() ?? "");
+	if (selected.length < 5 || !rest.text.startsWith(selected.trim())) {
+		fail(`dragging over a refusal selected ${JSON.stringify(selected)}`);
+	}
+	await tab.evaluate(() => {
+		document.addEventListener("copy", () => {
+			const field = document.activeElement;
+			document.body.dataset.copied = field instanceof HTMLTextAreaElement ? field.value : "";
+		}, { once: true });
+	});
+	await tab.locator("#kitchenLongSaid").getByRole("button", { name: copyError }).click();
+	const copied = await tab.evaluate(() => document.body.dataset.copied);
+	if (copied !== rest.text) fail(`copying a refusal took ${JSON.stringify(copied)}`);
+	await tab.locator("#kitchenLongSaid .clamp-more").focus();
 	// Shown whole, the text marks itself as scrolling and draws its fading edge
 	// only where it scrolls inside its bound. The bound is set to one line, then
 	// to more than the text needs, and the element is read once it has settled.
