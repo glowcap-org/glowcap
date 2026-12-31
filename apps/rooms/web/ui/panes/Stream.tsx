@@ -12,7 +12,6 @@ import { ConversationSessions } from "../live/ConversationSessions.tsx";
 import { JoinCard } from "../cards/JoinCard.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { RichText } from "./RichText.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { JumpToLatest } from "../controls/JumpToLatest.tsx";
@@ -20,13 +19,10 @@ import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
 import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
-import { fillsField } from "../store/drafts.ts";
-import { NO_DRAFT } from "../store/projection.ts";
-import { writingPhase } from "../store/writing.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
 import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
-import { carriesFiles } from "../composer/files.ts";
+import { carriesFiles, useFileDrop } from "../composer/files.ts";
 import { ScrollMemory } from "../behavior/scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { LogRowContext, useRowTravel } from "./log_row.ts";
@@ -35,7 +31,6 @@ import { ConversationColumnContext, type ConversationPublications } from "./conv
 
 export function Stream({ conv }: { conv: Conv | null }) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const browser = useRoomsBrowser();
 	const accessBlocked = useSessionPaused();
 	const session = useRoomsSession();
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
@@ -47,10 +42,7 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	const nick = dir?.saidNick ?? "";
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
-	const takesFiles = useRoomsState((state) =>
-		conv != null && conv.type !== "directory" &&
-		(writingPhase(state, conv) !== "closed" || (canInteract && fillsField(state.drafts.get(conv.key) ?? NO_DRAFT)))
-	);
+	const fileDrop = useFileDrop(conv);
 	const history = useRoomsState((state) => conv == null ? NO_HISTORY : state.histories.get(conv.key) ?? NO_HISTORY);
 	const unread = useRoomsState((state) => conv == null ? CAUGHT_UP : state.unreads.get(conv.key) ?? CAUGHT_UP);
 	const log = useRef<HTMLElement>(null);
@@ -155,12 +147,9 @@ export function Stream({ conv }: { conv: Conv | null }) {
 	// a child element: `dragleave` fires as the pointer crosses into one, so a
 	// boolean would flicker off under the cursor.
 	const [dragDepth, setDragDepth] = useState(0);
-	// Every drop is caught, so the browser never opens the file and throws the
-	// page away. A message field that stands takes the file, as it takes a paste.
-	// Where none does, the pointer says so and the file stays where it was. The
-	// invitation to drop is drawn only where the file can go. Elsewhere the drop
-	// lands on the same admission the picker uses, which says why in the log.
-	const dropInvited = takesFiles && conversationTakesFiles(conv);
+	// The invitation to drop is drawn only where the file can go. Elsewhere the
+	// drop lands on the same admission the picker uses, which says why in the log.
+	const dropInvited = fileDrop.takes && conversationTakesFiles(conv);
 
 	const subjectDraft = conv?.type === "room" && conv.subject !== undefined ? subjectCommand(conv.subject) : null;
 	return (
@@ -172,17 +161,11 @@ export function Stream({ conv }: { conv: Conv | null }) {
 					e.preventDefault();
 					if (dropInvited) setDragDepth((depth) => depth + 1);
 				}}
-				onDragOver={(e) => {
-					if (!carriesFiles(e)) return;
-					e.preventDefault();
-					if (!takesFiles) e.dataTransfer.dropEffect = "none";
-				}}
+				onDragOver={fileDrop.over}
 				onDragLeave={() => setDragDepth((depth) => Math.max(0, depth - 1))}
 				onDrop={(e) => {
-					if (!carriesFiles(e)) return;
-					e.preventDefault();
 					setDragDepth(0);
-					if (takesFiles) browser.addFiles([...e.dataTransfer.files]);
+					fileDrop.drop(e);
 				}}
 			>
 				<div id="dropHint" className="drop-hint" aria-hidden="true">

@@ -13,10 +13,8 @@ import { phoneJoins } from "../page/phone_joins.ts";
 import { dismissJoinRefusal, retryCountdown, retryJoin } from "../../lib/text/admission.ts";
 import {
 	accessChangeRefused,
-	archiveHistoryTitle,
 	archiveShareWith,
 	closeDmRefused,
-	historyShareRefused,
 	invitationDeclineRefused,
 	invitationTakeRefused,
 	kickRefused,
@@ -30,7 +28,7 @@ import {
 	standingAway,
 	standingRefused,
 } from "../../lib/text/controls.ts";
-import { archiveChoosePeer } from "../../lib/text/conversation_card.ts";
+import { archiveChoosePeer, archiveHistoryTitle, historyShareRefused } from "../../lib/text/conversation_card.ts";
 import {
 	historyKeepLabel,
 	historySwitchBackRefused,

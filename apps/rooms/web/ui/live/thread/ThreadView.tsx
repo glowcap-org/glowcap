@@ -25,8 +25,6 @@ import {
 } from "../../../../lib/text/live_opened.ts";
 import { CAUGHT_UP, type Item, NO_HISTORY } from "../../rooms/conversation.ts";
 import { draftKey } from "../../store.ts";
-import { carriesFiles } from "../../composer/files.ts";
-import { useRoomsBrowser } from "../../controller/browser.ts";
 import { useConversationDirectory, useRoomsState } from "../../hooks.ts";
 import { roomCalled } from "../../content/text.ts";
 import type { LogPlace } from "../../content/log_blocks.ts";
@@ -185,13 +183,12 @@ function useComposing(value: Thread) {
 
 /** The conversation's composer, posting into the session's thread in a room
  * and into the conversation in a direct one, with how the session stands by
- * its send. Files dropped on it attach here and not to the conversation's own
- * draft under the dialog. */
+ * its send. The conversation under the dialog does not offer to take a file
+ * dragged onto it. */
 export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 	const composing = useComposing(drawn.value);
 	const commands = useMemo(() => listedCommands(drawn.value.commands), [drawn.value.commands]);
 	const offersCommands = slashListsCommands(commands);
-	const browser = useRoomsBrowser();
 	const place = useLivePlace();
 	if (composing == null) return null;
 	const { conv, column, thread } = composing;
@@ -200,16 +197,6 @@ export function ThreadCompose(drawn: LiveDrawn<Thread>) {
 		<div
 			className="live-compose"
 			onDragEnter={(event) => event.stopPropagation()}
-			onDragOver={(event) => {
-				event.stopPropagation();
-				if (carriesFiles(event)) event.preventDefault();
-			}}
-			onDrop={(event) => {
-				event.stopPropagation();
-				if (!carriesFiles(event)) return;
-				event.preventDefault();
-				browser.addFiles([...event.dataTransfer.files], thread);
-			}}
 		>
 			<Composer
 				thread={thread}

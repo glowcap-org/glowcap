@@ -38,19 +38,9 @@ export const sessionSignInTitle = "Sign in";
 export const sessionSignInHint = "Keep your session on a server and sign in to it from any device.";
 export const sessionSignInState = "Not available";
 
-/** The Rooms server line under the session choices. It is how this browser is
- * reached, so setup names it before anything opens. */
-export const sessionServerName = "Rooms server";
-export const sessionServerNone = "None yet. You need one to reach some addresses and to share links to this browser.";
-export const sessionServerChoose = "Choose…";
-/** The server dialog over setup. Nothing has opened, so saving keeps the
- * choice in place. Opened by Attach, it says why, and saving attaches. */
+/** The server dialog. The rest of its words load with it, from
+ * `settings_panels.ts`. */
 export const sessionServerTitle = "Choose a Rooms server";
-/** What a Rooms server is, said once and composed into every dialog that
- * asks for one. */
-export const serverModel =
-	"A Rooms server is how this browser reaches addresses it can’t open on its own, and how people reach it.";
-export const sessionServerLead = `${serverModel} Test its address, then save it.`;
 /** What an act needs a Rooms server for, said first in every ask. An address
  * or link is judged by its doors: one this browser opens itself needs no
  * server, and one it cannot open does. A link that leads to this browser, and
@@ -60,9 +50,6 @@ export const serverNeedAddress = "This browser can’t reach this address on its
 export const serverNeedHome = "A blank address, or a name alone, means the home directory of the page’s Rooms server.";
 export const serverNeedLink = "A link to this browser works through its Rooms server.";
 export const serverNeedDm = "Direct messages are set to go through the Rooms server.";
-export const sessionServerAttachLead = `${serverNeedAddress} Test a server’s address, and saving it attaches.`;
-export const sessionServerSave = "Save";
-export const sessionServerSaveAttach = "Save and attach";
 /** The same dialog in the open workspace, opened by an act that needs a
  * Rooms server when the page has none: `need` is one of the needs above. The
  * session keeps its server, so saving reloads, and the act is waiting on the

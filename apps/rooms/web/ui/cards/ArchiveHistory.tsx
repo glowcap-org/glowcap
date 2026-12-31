@@ -3,14 +3,16 @@
 
 import { TextLine } from "../controls/TextLine.tsx";
 import { useRef, useState } from "react";
+import { archiveShareWith } from "../../../lib/text/controls.ts";
 import {
+	archiveChoosePeer,
 	archiveHistoryTitle,
+	archiveNeedsPeer,
+	archivePeerAway,
 	archiveShareCopy,
-	archiveShareWith,
 	historyReadRefused,
 	historyShareRefused,
-} from "../../../lib/text/controls.ts";
-import { archiveChoosePeer, archiveNeedsPeer, archivePeerAway } from "../../../lib/text/conversation_card.ts";
+} from "../../../lib/text/conversation_card.ts";
 import {
 	archiveDiscardAsk,
 	archiveDiscardCommit,

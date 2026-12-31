@@ -37,6 +37,7 @@ import { useRoomsSession } from "../controller/session.ts";
 import { composerSpeaks } from "../content/typing.ts";
 import { type Conv, conversationTakesFiles } from "../rooms/conversation.ts";
 import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../content/complete.ts";
+import { useFileDrop } from "../composer/files.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
 import { Said } from "../controls/Said.tsx";
 import { lineCapSaid, roomCalled } from "../content/text.ts";
@@ -87,6 +88,7 @@ export function Composer(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
+	const fileDrop = useFileDrop(conv, thread);
 	const mobile = useRoomsState((state) => state.mobile);
 	const dir = useConversationDirectory(conv);
 	const browser = useRoomsBrowser();
@@ -294,7 +296,7 @@ export function Composer(
 
 	return (
 		<ComposerScope.Provider value={scope}>
-			<div className="composer" data-arrival="fade" ref={bar}>
+			<div className="composer" data-arrival="fade" ref={bar} onDragOver={fileDrop.over} onDrop={fileDrop.drop}>
 				<EmojiTray
 					open={emojiOpen}
 					onPick={(glyph) => {

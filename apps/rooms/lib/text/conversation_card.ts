@@ -1,6 +1,15 @@
 // What a conversation's card says: its facts, who can enter, leaving it, and
 // getting back into a room. It loads with the card.
 
+import { couldnt } from "./controls.ts";
+
+export const archiveHistoryTitle = "Archive history";
+export const archiveShareCopy = "Copy the archive link";
+export const historyReadRefused = (name: string, why: string): string =>
+	couldnt(`read the history ${name} shared`, why);
+export const historyShareRefused = (name: string, why: string): string =>
+	couldnt(`share the history with ${name}`, why);
+
 /** The facts on a conversation card. */
 export const factPrivateRoom = "Private room";
 export const factPublicRoom = "Public room";

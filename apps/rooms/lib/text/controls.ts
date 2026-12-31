@@ -23,9 +23,7 @@ export const dmSectionTitle = "Direct messages";
 export const messageRetry = "Retry failed message";
 export const messageSendAgain = "Send again";
 export const discardChangesTitle = "Discard unsaved changes?";
-export const archiveShareCopy = "Copy the archive link";
 export const archiveShareWith = "Share with";
-export const archiveHistoryTitle = "Archive history";
 export const avatarLabel = "Your avatar. Choosing one isn’t available.";
 export const toastShow = "Show";
 /** On text held to its lines: show the rest where it stands, and take it back. */
@@ -94,10 +92,6 @@ export const invitationDeclineRefused = (room: string, why: string): string =>
 	couldnt(`decline the invitation to ${room}`, why);
 export const revokeRefused = (name: string, why: string): string => couldnt(`revoke ${name}`, why);
 export const profileRefused = (room: string, why: string): string => couldnt(`save your profile in ${room}`, why);
-export const historyReadRefused = (name: string, why: string): string =>
-	couldnt(`read the history ${name} shared`, why);
-export const historyShareRefused = (name: string, why: string): string =>
-	couldnt(`share the history with ${name}`, why);
 export const roomAccessRefused = (room: string, why: string): string => couldnt(`change access to ${room}`, why);
 export const kickRefused = (name: string, room: string, why: string): string =>
 	couldnt(`remove ${name} from ${room}`, why);
