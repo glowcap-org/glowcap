@@ -298,11 +298,10 @@ pub const Reference = union(enum) {
 /// The depth of the items of a container at `depth`, or the refusal `author`
 /// names when the ceiling forbids them (`Author`).
 inline fn itemsDepth(comptime author: Author, depth: usize) TreeResult(author)!usize {
-    if (!model.mayHoldItems(depth)) return switch (author) {
+    return model.itemsDepth(depth) catch return switch (author) {
         .partner => error.MalformedView,
         .local => error.ValueTooDeep,
     };
-    return depth + 1;
 }
 
 /// Borrowed mirror of `model.Argument`, carrying every arm.

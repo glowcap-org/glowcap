@@ -11,24 +11,7 @@ const WriteError = WalkError || error{ValueTooDeep};
 
 pub const ValueRecord = struct {
     pub const max_bytes = 32 * 1024;
-    pub const max_depth = 64;
-
-    comptime {
-        // The receipt codec and every Host walk admit one nesting.
-        std.debug.assert(max_depth == model.max_value_depth);
-    }
-
-    /// The depth of the items of a container the writer visits at `depth`.
-    inline fn writeItemsDepth(depth: usize) error{ValueTooDeep}!usize {
-        if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-        return depth + 1;
-    }
-
-    /// The depth of the items of a container the reader visits at `depth`.
-    inline fn readItemsDepth(depth: usize) error{ValueTooDeep}!usize {
-        if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-        return depth + 1;
-    }
+    pub const max_depth: comptime_int = model.max_value_depth;
 
     /// Scalar topology allowance for accepted values. Byte leaves include key
     /// and tag bytes. Capability IDs are emitted by this codec, not the caller.
@@ -95,18 +78,18 @@ pub const ValueRecord = struct {
                 try s.writeBytes(sink, integer.digits);
             },
             .list, .set => |items| {
-                const items_depth = try writeItemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 try s.writePositiveInt(sink, items.len);
                 for (items) |item| try write(sink, item, context, items_depth);
             },
             .tagged => |tagged| {
-                const items_depth = try writeItemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 try s.writeBytes(sink, tagged.tag);
                 try s.writePositiveInt(sink, tagged.value.len);
                 for (tagged.value) |item| try write(sink, item, context, items_depth);
             },
             .@"struct" => |items| {
-                const items_depth = try writeItemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 try s.writePositiveInt(sink, items.len);
                 for (items) |item| {
                     try s.writeBytes(sink, item.key);
@@ -124,7 +107,7 @@ pub const ValueRecord = struct {
     }
 
     fn writeIntegerList(sink: anytype, words: []const i64, depth: usize) WriteError!void {
-        _ = try writeItemsDepth(depth);
+        _ = try model.itemsDepth(depth);
         try writeHeader(sink, "list");
         try s.writePositiveInt(sink, words.len);
         for (words) |word| {
@@ -168,7 +151,7 @@ pub const ValueRecord = struct {
             }
             if (std.mem.eql(u8, tag, "big_integer")) break :result .{ .big_integer = .{ .negative = try s.readBool(bytes, cursor), .digits = try s.readBytes(bytes, cursor) } };
             if (std.mem.eql(u8, tag, "list") or std.mem.eql(u8, tag, "set") or std.mem.eql(u8, tag, "tagged")) {
-                const items_depth = try readItemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 const label = if (std.mem.eql(u8, tag, "tagged")) try s.readBytes(bytes, cursor) else null;
                 const items = try allocator.alloc(To, try count(bytes, cursor));
                 var initialized: usize = 0;
@@ -184,7 +167,7 @@ pub const ValueRecord = struct {
             }
             if (std.mem.eql(u8, tag, "struct")) {
                 const Item = std.meta.Elem(@FieldType(To, "struct"));
-                const items_depth = try readItemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 const items = try allocator.alloc(Item, try count(bytes, cursor));
                 var initialized: usize = 0;
                 errdefer {

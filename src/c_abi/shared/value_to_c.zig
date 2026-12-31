@@ -154,13 +154,9 @@ fn walkToC(
     return c_arg;
 }
 
-/// The depth of the items of a container at `depth`. A view comes from a
-/// frame and refuses at the model's ceiling (`model.mayHoldItems`), where the
-/// lift does. A Host value passed the Host's own walks already.
+/// Wire views still need validation. Owned values already passed it.
 inline fn itemsDepth(comptime Input: type, depth: usize) ReadError(Input)!usize {
-    if (comptime Input == model.view.Argument) {
-        if (!model.mayHoldItems(depth)) return error.NestingTooDeep;
-    }
+    if (comptime Input == model.view.Argument) return model.receivedItemsDepth(depth);
     return depth + 1;
 }
 

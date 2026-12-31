@@ -16,13 +16,6 @@ const vocabulary = @import("vocabulary.zig");
 const reference_window = @import("reference_window.zig");
 pub const ReferenceWindow = reference_window.Window;
 
-/// The depth of the items of a container at `depth`, or `ValueTooDeep` when
-/// `model.mayHoldItems` refuses them.
-fn itemsDepth(depth: usize) error{ValueTooDeep}!usize {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return depth + 1;
-}
-
 pub const ContentCall = opaque {
     /// A failed application invocation may carry a bounded UTF-8 explanation.
     /// This stages no mutation and grants no retry authority.
@@ -430,13 +423,13 @@ pub const ForwardWork = struct {
             const size = switch (arg) {
                 .string, .bytes => |leaf| leaf.len,
                 .integers => blk: {
-                    _ = try itemsDepth(depth);
+                    _ = try model.itemsDepth(depth);
                     break :blk 0;
                 },
-                .list, .set => |items| try bytes(items, try itemsDepth(depth)),
-                .tagged => |tag| try bytes(tag.value, try itemsDepth(depth)),
+                .list, .set => |items| try bytes(items, try model.itemsDepth(depth)),
+                .tagged => |tag| try bytes(tag.value, try model.itemsDepth(depth)),
                 .@"struct" => |items| blk: {
-                    const items_depth = try itemsDepth(depth);
+                    const items_depth = try model.itemsDepth(depth);
                     var sum: usize = 0;
                     for (items) |item| sum = try std.math.add(usize, sum, try bytes(&.{item.value}, items_depth));
                     break :blk sum;

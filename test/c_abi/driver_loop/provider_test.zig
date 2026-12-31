@@ -356,7 +356,7 @@ test "driver failure records refuse before provider or loop ownership commits" {
 }
 
 test "an external-claim-only resident routes adoption through the generic driver" {
-    const owned_loop = try newLoop(0x49);
+    const owned_loop = try newEmptyLoop(0x49);
     defer owned_loop.deinit();
     var resident = InvalidMultiplexedResident{ .wake = try glowcap.net.wake_channel.WakeChannel.open() };
     defer resident.wake.deinit();
@@ -379,25 +379,32 @@ test "an external-claim-only resident routes adoption through the generic driver
     try expectOk(cdrv.glowcap_driver_has_transport(loop, "external-only", 13, &present));
     try std.testing.expectEqual(@as(u32, 1), present);
 
-    var ticket: u64 = 0;
-    try expectOk(cdrv.glowcap_driver_adopt_external(
-        loop,
-        "external-only",
-        13,
-        7,
-        cdrv.GLOWCAP_DRIVER_ADOPT_DIALED,
-        &ticket,
-    ));
-    try std.testing.expect(ticket != 0);
-    var event: cdrv.GlowcapDriverEvent = undefined;
-    try expectOk(cdrv.glowcap_driver_next_event(loop, &event));
-    try std.testing.expectEqual(cdrv.GLOWCAP_DRIVER_EVENT_OPEN_FAILED, event.kind);
-    try std.testing.expectEqual(ticket, event.operation_id);
-    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, event.primary_result);
-    try std.testing.expectEqualStrings("InvalidExternalSubject", event.primary_name.?[0..event.primary_name_len]);
-    try std.testing.expectEqual(c.GLOWCAP_ERR_IO, event.secondary_result);
-    try std.testing.expectEqual(@as(u32, 2), event.secondary_count);
-    try std.testing.expectEqualStrings("ExternalClaimCleanupFailed", event.secondary_name.?[0..event.secondary_name_len]);
+    // A refused dial spends no id. An admitted adoption spends one even
+    // when its provider immediately reports failure.
+    for (1..3) |id| {
+        var ticket: u64 = 0;
+        const code = try dialParts(loop, "tcp", "127.0.0.1:7001", "", &ticket);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, code);
+        try std.testing.expectEqual(0, ticket);
+        try expectOk(cdrv.glowcap_driver_adopt_external(
+            loop,
+            "external-only",
+            13,
+            7,
+            cdrv.GLOWCAP_DRIVER_ADOPT_DIALED,
+            &ticket,
+        ));
+        try std.testing.expectEqual(id, ticket);
+        var event: cdrv.GlowcapDriverEvent = undefined;
+        try expectOk(cdrv.glowcap_driver_next_event(loop, &event));
+        try std.testing.expectEqual(cdrv.GLOWCAP_DRIVER_EVENT_OPEN_FAILED, event.kind);
+        try std.testing.expectEqual(ticket, event.operation_id);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, event.primary_result);
+        try std.testing.expectEqualStrings("InvalidExternalSubject", event.primary_name.?[0..event.primary_name_len]);
+        try std.testing.expectEqual(c.GLOWCAP_ERR_IO, event.secondary_result);
+        try std.testing.expectEqual(@as(u32, 2), event.secondary_count);
+        try std.testing.expectEqualStrings("ExternalClaimCleanupFailed", event.secondary_name.?[0..event.secondary_name_len]);
+    }
 }
 
 test "the provider ABI preserves typed locators and holds one package lease" {

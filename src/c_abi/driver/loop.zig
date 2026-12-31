@@ -56,7 +56,7 @@ const Instance = struct {
     /// advertises one locator per transport too, so refusing a duplicate
     /// transport keeps listener state and Host authority in the same shape.
     listeners: std.AutoHashMapUnmanaged(ListenerId, ListenerState) = .empty,
-    next_operation_id: u64 = 1,
+    operation_ids: @import("foundation").id_issuer.IdIssuer = .{},
     /// FIFO event queue: `events[events_head..]` is pending. The storage
     /// compacts when drained.
     events: std.ArrayList(OwnedEvent) = .empty,

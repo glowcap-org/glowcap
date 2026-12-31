@@ -25,16 +25,11 @@ const Io = std.Io;
 const SpinLock = @import("sync.zig").SpinLock;
 
 pub const OperationOwner = struct {
-    const closing_bit = @as(usize, 1) << (@bitSizeOf(usize) - 1);
-    const admission_mask = closing_bit - 1;
-
     io: Io,
     group: Io.Group = .init,
-    /// High bit seals admission. Low bits count callers inside `start` or
-    /// `startCancelable`. Shutdown sets the high bit without waiting. The
-    /// worker waits the low bits out before it sweeps, so every task started
-    /// across a shutdown is registered by then and the sweep cancels it.
-    admission: std.atomic.Value(usize) = .init(0),
+    /// Count starts through registration so shutdown can return immediately
+    /// and the worker can sweep every task started across it.
+    admission: @import("net_admission").Counter = .{},
     /// Set by `join`: the worker exits once admission and its queue drain.
     join_requested: std.atomic.Value(bool) = .init(false),
     cancel_thread: ?std.Thread = null,
@@ -67,8 +62,8 @@ pub const OperationOwner = struct {
         comptime function: anytype,
         args: std.meta.ArgsTuple(@TypeOf(function)),
     ) error{ Closing, ConcurrencyUnavailable }!void {
-        try self.acquireAdmission();
-        defer self.releaseAdmission();
+        try self.admission.acquire();
+        defer self.admission.release();
         try self.group.concurrent(self.io, function, args);
     }
 
@@ -87,8 +82,8 @@ pub const OperationOwner = struct {
         context: *anyopaque,
         retire: *const fn (*anyopaque) void,
     ) error{ Closing, ConcurrencyUnavailable }!void {
-        try self.acquireAdmission();
-        defer self.releaseAdmission();
+        try self.admission.acquire();
+        defer self.admission.release();
 
         operation.* = .{
             .owner = self,
@@ -139,9 +134,7 @@ pub const OperationOwner = struct {
     /// admission cannot turn shutdown into a synchronous group join. Held
     /// operations stay alive until their holders release them.
     pub fn shutdown(self: *OperationOwner) void {
-        const previous = self.admission.fetchOr(closing_bit, .acq_rel);
-        if (previous & closing_bit != 0) return;
-        self.cancel_ready.post(self.io);
+        if (self.admission.seal()) self.cancel_ready.post(self.io);
     }
 
     /// Complete shutdown and join every admitted task. Idempotent. Call it
@@ -159,11 +152,6 @@ pub const OperationOwner = struct {
         }
     }
 
-    fn releaseAdmission(self: *OperationOwner) void {
-        const previous = self.admission.fetchSub(1, .release);
-        std.debug.assert(previous & admission_mask != 0);
-    }
-
     fn cancelWorker(self: *OperationOwner) void {
         var swept = false;
         while (true) {
@@ -172,7 +160,7 @@ pub const OperationOwner = struct {
             // pass that sees it also sees the seal below and sweeps. `join`
             // also comes after every release, so the drain below sees them all.
             const joining = self.join_requested.load(.acquire);
-            if (!swept and self.admission.load(.acquire) & closing_bit != 0) {
+            if (!swept and self.admission.isSealed()) {
                 self.sweep();
                 swept = true;
             }
@@ -196,13 +184,13 @@ pub const OperationOwner = struct {
     }
 
     /// Cancel every task once admission is sealed. A racer between its
-    /// admission and its start holds the low bits only across
+    /// admission and its start holds a count only across
     /// `Group.concurrent`, which assigns a unit of concurrency or refuses and
     /// never runs the task inline. Once they drain, every task is registered
     /// and no other can be. A CPU hint is infallible and avoids turning
     /// scheduler refusal into an unreportable cancellation-worker failure.
     fn sweep(self: *OperationOwner) void {
-        while (self.admission.load(.acquire) & admission_mask != 0) std.atomic.spinLoopHint();
+        while (self.admission.active() != 0) std.atomic.spinLoopHint();
         self.operation_mutex.lock();
         var current = self.active_operations;
         while (current) |operation| : (current = operation.active_next) {
@@ -213,20 +201,6 @@ pub const OperationOwner = struct {
         self.drainOperationQueue();
         // The plain `start` tasks, which no holder releases.
         self.group.cancel(self.io);
-    }
-
-    fn acquireAdmission(self: *OperationOwner) error{ Closing, ConcurrencyUnavailable }!void {
-        var state = self.admission.load(.acquire);
-        while (true) {
-            if (state & closing_bit != 0) return error.Closing;
-            if (state & admission_mask == admission_mask)
-                return error.ConcurrencyUnavailable;
-            if (self.admission.cmpxchgWeak(state, state + 1, .acquire, .monotonic)) |observed| {
-                state = observed;
-                continue;
-            }
-            return;
-        }
     }
 
     fn releaseOperation(self: *OperationOwner, operation: *CancelableOperation, release: CancelableOperation.Release) bool {

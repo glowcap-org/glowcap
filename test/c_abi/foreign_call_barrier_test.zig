@@ -182,6 +182,20 @@ test "connection direction gates serialize peers and preserve full duplex" {
     second_read.await(io);
 }
 
+test "a full barrier refuses admission without sealing or losing a call" {
+    var barrier: c.ForeignCallBarrier = .{};
+    const full = std.math.maxInt(usize) >> 1;
+    barrier.counter.state.store(full, .monotonic);
+    try std.testing.expectError(error.ConcurrencyUnavailable, barrier.counter.acquire());
+    try std.testing.expect(!barrier.acquire());
+    try std.testing.expectEqual(full, barrier.counter.active());
+    barrier.release(std.Io.failing);
+    try std.testing.expect(barrier.acquire());
+    try std.testing.expect(barrier.beginShutdown());
+    try std.testing.expectError(error.Closing, barrier.counter.acquire());
+    try std.testing.expectEqual(full, barrier.counter.active());
+}
+
 test "the call that drains a sealed barrier counts down under the gate" {
     // Stand in for the closer at the exact point release tries to take
     // its gate. A scheduled thread might not run before a timed sample.
@@ -191,7 +205,7 @@ test "the call that drains a sealed barrier counts down under the gate" {
 
         fn handOff(ctx: ?*anyopaque, _: *const u32, _: u32) void {
             const self: *@This() = @ptrCast(@alignCast(ctx.?));
-            self.observed = self.barrier.state.load(.acquire);
+            self.observed = self.barrier.counter.active();
             self.barrier.gate.unlock(std.Io.failing);
         }
     };
@@ -201,13 +215,17 @@ test "the call that drains a sealed barrier counts down under the gate" {
     const io: std.Io = .{ .userdata = &closer, .vtable = &table };
     const barrier = &closer.barrier;
     try std.testing.expect(barrier.acquire());
+    try std.testing.expect(barrier.acquire());
     try std.testing.expect(barrier.beginShutdown());
-    const sealed = barrier.state.load(.acquire);
+    try std.testing.expect(!barrier.beginShutdown());
 
     barrier.gate.lockUncancelable(io);
     barrier.release(io);
-    try std.testing.expectEqual(@as(?usize, sealed), closer.observed);
-    try std.testing.expectEqual(sealed - 1, barrier.state.load(.acquire));
+    try std.testing.expectEqual(null, closer.observed);
+    barrier.release(io);
+    try std.testing.expectEqual(@as(?usize, 1), closer.observed);
+    try std.testing.expectEqual(0, barrier.counter.active());
+    try std.testing.expect(!barrier.acquire());
     try std.testing.expect(barrier.gate.tryLock());
     barrier.gate.unlock(io);
 }

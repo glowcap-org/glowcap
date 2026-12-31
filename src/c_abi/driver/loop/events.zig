@@ -75,6 +75,14 @@ pub const SessionEventRef = struct {
         return .{ .peer_handle = hs.peer_handle, .hs = hs };
     }
 
+    /// Hold inbound traffic until the embedder has published its objects
+    /// and called `glowcap_driver_session_serve`, whichever side opened.
+    fn claim(inst: *Instance, hs: *driver_core.HostSession) !SessionEventRef {
+        try inst.runtime.claimSessionHandle(hs);
+        inst.runtime.markSessionUnattended(hs);
+        return .init(hs);
+    }
+
     fn isLive(self: SessionEventRef, inst: *const Instance) bool {
         return inst.runtime.sessionEventIsLive(self.peer_handle, self.hs);
     }
@@ -280,23 +288,31 @@ pub fn observeClose(
     } });
 }
 
+/// Dials and external adoptions reserve one terminal event per operation.
+pub fn openObserver(inst: *Instance) driver.HostRuntime.SessionOpenObserver {
+    return .{
+        .ctx = inst,
+        .reserve = reserveOpenEventForObserver,
+        .release = releaseOpenEventForObserver,
+        .abandoned = releaseOpenEventForObserver,
+        .opened = openSucceeded,
+        .failed = openFailedEvent,
+    };
+}
+
 /// An open finished its handshake inside a step. Queue OPENED under its
 /// operation id. Admission reserved the queue slot, so this callback cannot
 /// allocate after the session commits.
-pub fn openSucceeded(ctx: *anyopaque, tag: u64, session: *driver_core.HostSession) !void {
+fn openSucceeded(ctx: *anyopaque, tag: u64, session: *driver_core.HostSession) !void {
     const inst: *Instance = @ptrCast(@alignCast(ctx));
-    try inst.runtime.claimSessionHandle(session);
-    // The embedder has not seen this session; hold its inbound until
-    // `glowcap_driver_session_serve` says the post-open setup is done, so a
-    // partner's pipelined first frames cannot outrun a publish.
-    inst.runtime.markSessionUnattended(session);
-    enqueueReservedEvent(inst, .{ .opened = .{ .operation_id = tag, .session = .init(session) } });
+    const ref = try SessionEventRef.claim(inst, session);
+    enqueueReservedEvent(inst, .{ .opened = .{ .operation_id = tag, .session = ref } });
 }
 
 /// An open failed after the host unwound its in-flight session. Queue
 /// OPEN_FAILED with the error's static name. Admission reserved the queue slot,
 /// so failure publication cannot allocate after the operation commits.
-pub fn openFailedEvent(ctx: *anyopaque, tag: u64, failure: driver.OperationFailure) void {
+fn openFailedEvent(ctx: *anyopaque, tag: u64, failure: driver.OperationFailure) void {
     const inst: *Instance = @ptrCast(@alignCast(ctx));
     enqueueReservedEvent(inst, .{
         .open_failed = .{
@@ -311,11 +327,8 @@ pub fn openFailedEvent(ctx: *anyopaque, tag: u64, failure: driver.OperationFailu
 /// the queue slot before admitting the connection.
 pub fn acceptOpened(ctx: *anyopaque, tag: u64, session: *driver_core.HostSession) !void {
     const inst: *Instance = @ptrCast(@alignCast(ctx));
-    try inst.runtime.claimSessionHandle(session);
-    // Same hold as a dialed open: the accepted partner's coalesced fetch must
-    // wait for the embedder's publishes, not race them.
-    inst.runtime.markSessionUnattended(session);
-    enqueueReservedEvent(inst, .{ .accepted = .{ .listener = tag, .session = .init(session) } });
+    const ref = try SessionEventRef.claim(inst, session);
+    enqueueReservedEvent(inst, .{ .accepted = .{ .listener = tag, .session = ref } });
 }
 
 pub fn acceptFailed(ctx: *anyopaque, tag: u64, failure: driver.OperationFailure) void {

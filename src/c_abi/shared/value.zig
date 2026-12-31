@@ -208,15 +208,6 @@ pub fn sliceFromC(ptr: ?[*]const u8, len: usize) error{NullPointer}![]const u8 {
     return itemsFromC(u8, ptr, len);
 }
 
-/// The depth of the items of a container at `depth`. A foreign caller could
-/// nest `GlowcapArgument` lists, sets and tagged values arbitrarily deep and
-/// overflow the Zig stack inside `argumentFromCWith`, so the marshal refuses at
-/// the model's ceiling (`model.mayHoldItems`), where the session does.
-inline fn itemsDepth(depth: usize) MarshalError!usize {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return depth + 1;
-}
-
 /// One recursive C-value decoder parameterized only by the reference leaf.
 /// The Host supplies opaque-id lift/lower policy without cloning the
 /// pass-by-copy value algebra.
@@ -262,11 +253,11 @@ fn valueFromCImpl(
             .reference => .{ .reference = try ref_from_c(ref_ctx, c_arg.reference) },
             .capability => .{ .capability = try ref_from_c(ref_ctx, c_arg.reference) },
         },
-        GLOWCAP_ARG_LIST => .{ .list = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try itemsDepth(depth), own_bytes) },
-        GLOWCAP_ARG_SET => .{ .set = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try itemsDepth(depth), own_bytes) },
+        GLOWCAP_ARG_LIST => .{ .list = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try model.itemsDepth(depth), own_bytes) },
+        GLOWCAP_ARG_SET => .{ .set = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try model.itemsDepth(depth), own_bytes) },
         GLOWCAP_ARG_TAGGED => .{ .tagged = .{
             .tag = try leafFromC(arena, c_arg, own_bytes),
-            .value = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try itemsDepth(depth), own_bytes),
+            .value = try valuesFromCImpl(Output, reference_field, RefError, ref_ctx, ref_from_c, arena, c_arg.items, c_arg.items_len, try model.itemsDepth(depth), own_bytes),
         } },
         GLOWCAP_ARG_KEYWORD => .{ .keyword = try leafFromC(arena, c_arg, own_bytes) },
         GLOWCAP_ARG_BIG_INTEGER => blk: {
@@ -280,7 +271,7 @@ fn valueFromCImpl(
             break :blk .{ .big_integer = big };
         },
         GLOWCAP_ARG_INTEGERS => blk: {
-            _ = try itemsDepth(depth);
+            _ = try model.itemsDepth(depth);
             const words = try integersFromC(arena, c_arg, own_bytes and @hasField(Output, "integers"));
             if (comptime @hasField(Output, "integers")) break :blk .{ .integers = words };
             // The model has no run arm: the words become the list they mean.
@@ -297,7 +288,7 @@ fn valueFromCImpl(
             arena,
             c_arg.items,
             c_arg.items_len,
-            try itemsDepth(depth),
+            try model.itemsDepth(depth),
             own_bytes,
         ) },
         else => error.UnsupportedValue,

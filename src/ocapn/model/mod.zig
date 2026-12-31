@@ -111,6 +111,19 @@ pub inline fn mayHoldItems(depth: usize) bool {
     return depth < max_value_depth;
 }
 
+/// Enter a container before reading its items, even when it is empty.
+/// Check before adding so any starting depth can be refused safely.
+pub inline fn itemsDepth(depth: usize) error{ValueTooDeep}!usize {
+    if (!mayHoldItems(depth)) return error.ValueTooDeep;
+    return depth + 1;
+}
+
+/// Session validation and direct reads of a received message report the
+/// partner's nesting error. Local authors get ValueTooDeep instead.
+pub inline fn receivedItemsDepth(depth: usize) error{NestingTooDeep}!usize {
+    return itemsDepth(depth) catch return error.NestingTooDeep;
+}
+
 /// The words two peers settle on at handshake (`negotiated`): which codec frames
 /// the bytes, which CapTP version is spoken, and which optional features both
 /// advertised. `CodecId` lives in `model` rather than `codec`: the

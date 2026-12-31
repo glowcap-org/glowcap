@@ -125,8 +125,7 @@ fn addIntroducedFarsInStruct(batch: *GcExportBatch, entries: model.view.StructEn
 
 /// The depth of the items of a container at `depth`.
 inline fn itemsDepth(depth: usize) model.view.ProjectError!usize {
-    if (!model.mayHoldItems(depth)) return error.MalformedView;
-    return depth + 1;
+    return model.itemsDepth(depth) catch return error.MalformedView;
 }
 
 /// Collect the event's exact answer identities with bounded stack storage.

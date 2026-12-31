@@ -60,13 +60,6 @@ pub const Input = enum {
 
 const DepthError = error{ NestingTooDeep, ValueTooDeep };
 
-/// The depth of the items of a container at `depth`, or the input's depth
-/// refusal when `model.mayHoldItems` refuses them.
-inline fn itemsDepth(input: Input, depth: usize) DepthError!usize {
-    if (!model.mayHoldItems(depth)) return if (input == .partner) error.NestingTooDeep else error.ValueTooDeep;
-    return depth + 1;
-}
-
 /// Where a value sits in the lift that reads it: its depth in the value the
 /// lift builds, and the settled data the whole lift may still read through. An
 /// answer reference that already settled to data is that data where the
@@ -81,7 +74,9 @@ pub const Nest = struct {
 
     /// Where the items of a container here sit, or the input's depth refusal.
     inline fn items(self: Nest, input: Input) DepthError!Nest {
-        return .{ .depth = try itemsDepth(input, self.depth), .room = self.room, .answer = self.answer };
+        const depth = model.itemsDepth(self.depth) catch
+            return if (input == .partner) error.NestingTooDeep else error.ValueTooDeep;
+        return .{ .depth = depth, .room = self.room, .answer = self.answer };
     }
 };
 
@@ -184,7 +179,7 @@ fn discardUnprojectedArgumentReferences(
     arg: *const model.view.Argument,
     skip: *usize,
     depth: usize,
-) (DepthError || error{MalformedView})!void {
+) error{ NestingTooDeep, MalformedView }!void {
     switch (arg.*) {
         .reference => |reference| {
             if (skip.* != 0)
@@ -192,10 +187,10 @@ fn discardUnprojectedArgumentReferences(
             else
                 identity.discardCapabilityObservation(self, session, reference);
         },
-        .list, .set => |items| try discardUnprojectedSequence(self, session, items, skip, try itemsDepth(.partner, depth)),
-        .tagged => |tagged| try discardUnprojectedSequence(self, session, tagged.value, skip, try itemsDepth(.partner, depth)),
+        .list, .set => |items| try discardUnprojectedSequence(self, session, items, skip, try model.receivedItemsDepth(depth)),
+        .tagged => |tagged| try discardUnprojectedSequence(self, session, tagged.value, skip, try model.receivedItemsDepth(depth)),
         .@"struct" => |entries| {
-            const items_depth = try itemsDepth(.partner, depth);
+            const items_depth = try model.receivedItemsDepth(depth);
             var it = entries.iterator();
             while (try it.nextRef()) |entry|
                 try discardUnprojectedArgumentReferences(self, session, &entry.value, skip, items_depth);
@@ -210,7 +205,7 @@ fn discardUnprojectedSequence(
     items: model.view.Args,
     skip: *usize,
     depth: usize,
-) (DepthError || error{MalformedView})!void {
+) error{ NestingTooDeep, MalformedView }!void {
     if (items.wordRun() != null) return;
     var it = items.iterator();
     while (try it.nextRef()) |item|

@@ -14,14 +14,6 @@ const capability = @import("capability.zig");
 /// The opaque Host-scoped capability identity (see `capability.Ref`).
 pub const Capability = capability.Ref;
 
-/// The depth of the items of a container at `depth`, or `ValueTooDeep` when
-/// `model.mayHoldItems` refuses them. Shared by the walks over `Value` here and
-/// in `value_copy.zig`, which import it from this file.
-pub inline fn itemsDepth(depth: usize) error{ValueTooDeep}!usize {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return depth + 1;
-}
-
 /// A passable value on the Host. Data arms mirror
 /// `model.Argument`. A capability mention is opaque. There is no handoff arm
 /// because the host redeems a give before the application sees it. An Error is
@@ -80,7 +72,7 @@ pub const Value = union(enum) {
     // Recurse once per container. Inline the tag check in the loop so a
     // run of scalar leaves needs no calls.
     fn visitItems(items: anytype, ctx: anytype, comptime visit: anytype, depth: usize) VisitError(visit)!void {
-        const child_depth = try itemsDepth(depth);
+        const child_depth = try model.itemsDepth(depth);
         for (items) |*item| {
             const child = if (@TypeOf(item.*) == StructEntry) &item.value else item;
             try child.forEachCapabilityAt(ctx, visit, child_depth);
@@ -96,7 +88,7 @@ pub const Value = union(enum) {
         switch (self.*) {
             .capability => |ref| try visit(ctx, ref),
             .integers => {
-                _ = try itemsDepth(depth);
+                _ = try model.itemsDepth(depth);
             },
             .list, .set => |items| try visitItems(items, ctx, visit, depth),
             .tagged => |tag| try visitItems(tag.value, ctx, visit, depth),

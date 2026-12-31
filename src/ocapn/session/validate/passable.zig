@@ -348,21 +348,6 @@ pub fn ReferenceError(comptime T: type) type {
         Error;
 }
 
-/// The depth of the items of a container at `depth`, or `NestingTooDeep` when
-/// `model.mayHoldItems` refuses them. Every walk over a partner's value tree
-/// takes this step at each container, empty or not.
-pub inline fn itemsDepth(depth: usize) error{NestingTooDeep}!usize {
-    if (!model.mayHoldItems(depth)) return error.NestingTooDeep;
-    return depth + 1;
-}
-
-/// `itemsDepth` for a walk over a local author's value: the same step, with
-/// the author's refusal `ValueTooDeep`.
-pub inline fn sentItemsDepth(depth: usize) error{ValueTooDeep}!usize {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return depth + 1;
-}
-
 pub fn validateInboundArguments(
     self: *Session,
     args: anytype,
@@ -410,9 +395,9 @@ pub inline fn validateInboundArgument(
             }
             introduced.reference_slots += 1;
         },
-        .list => |items| try validateInboundArguments(self, items, try itemsDepth(depth), introduced, carrier),
+        .list => |items| try validateInboundArguments(self, items, try model.receivedItemsDepth(depth), introduced, carrier),
         .set => |items| {
-            try validateInboundArguments(self, items, try itemsDepth(depth), introduced, carrier);
+            try validateInboundArguments(self, items, try model.receivedItemsDepth(depth), introduced, carrier);
             const scratch = self.recv_scratch.allocator();
             if (comptime @TypeOf(items) == model.view.Args) {
                 try set_uniqueness.checkBorrowed(scratch, items, &introduced.compare_budget);
@@ -420,8 +405,8 @@ pub inline fn validateInboundArgument(
                 try set_uniqueness.checkOwned(scratch, items, &introduced.compare_budget);
             }
         },
-        .tagged => |tagged| try validateInboundArguments(self, tagged.value, try itemsDepth(depth), introduced, carrier),
-        .@"struct" => |entries| try validateInboundStructEntries(self, entries, try itemsDepth(depth), introduced, carrier),
+        .tagged => |tagged| try validateInboundArguments(self, tagged.value, try model.receivedItemsDepth(depth), introduced, carrier),
+        .@"struct" => |entries| try validateInboundStructEntries(self, entries, try model.receivedItemsDepth(depth), introduced, carrier),
         // Exhaustive: a new Argument arm must decide here whether it
         // can carry a reference. The struct arm above was once missed behind an
         // `else`, which let a struct-wrapped reference dodge this walk entirely.
