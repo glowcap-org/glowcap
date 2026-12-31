@@ -1,21 +1,18 @@
 ---
 .title = "Memory pressure",
-.description = "How glowcap keeps calls moving under a memory limit, when a session has to close, and what that decision costs.",
+.description = "How glowcap keeps calls moving under a memory limit, chooses a session to close, and measures the cost.",
 .date = .date("2026-12-30T00:00:00"),
 .layout = "memory-pressure.shtml",
 .draft = false,
 ---
 
-Suppose your server has just enough memory to read one more message.
-One client wants to make a call. Another wants to release its last
-reference to a large object. Take the call and you might run out of
-memory trying to read the release.
+A client sends a release when it's done with a reference to an object
+or the answer to a call. Before glowcap can give that memory back, it
+needs room to read the release.
 
-The [Host]($link.page('modules')) that serves your connections works
-backward from a byte limit you set. It saves room to finish work and
-a second reserve for messages that can free memory. Each reserve has
-to fit the largest message the Host accepts, even when the incoming
-bytes and a copy of them are in memory together.
+The [Host]($link.page('modules')) that serves your clients keeps a
+reserve for releases inside the byte limit you set. A second reserve
+gives work already underway room to finish while new calls wait.
 
 ```=html
 <figure>
@@ -24,59 +21,50 @@ bytes and a copy of them are in memory together.
 <div><strong>Hard limit</strong><span>Replies</span></div>
 <div><strong>Byte limit</strong><span>Releases</span></div>
 </div>
-<figcaption>How the Host divides a single memory budget. The proportions depend on the maximum message size.</figcaption>
+<figcaption>The largest message the Host accepts determines how much room each reserve needs. The incoming bytes and a copy may both be in memory at once.</figcaption>
 </figure>
 ```
 
-At the **soft limit**, the Host leaves new calls waiting in the
-transport. A small session can still make calls while the tables and
-output the Host keeps for it fit within its **session floor**. Those
-calls and work already in progress have to fit under the **hard limit**.
+At the **soft limit**, the Host usually leaves new calls waiting in
+the transport. A small session can still make a call if the tables
+and output the Host keeps for it fit within its **session floor** and
+there's room to serve the call under the **hard limit**. At the hard
+limit, a release at the front of a session's stream can use the last
+reserve. A release behind a paused call waits its turn.
 
-Even at the hard limit, a release at the front of a stream can go
-through. A release behind a waiting call has to wait with it.
+The limit covers the Host's protocol state, queues and buffers. Allow
+for your application, language binding and store when you
+[set the byte limit](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#the-memory-number).
 
-The limit covers the Host’s protocol state, queues and buffers. Leave
-room in the process for your application, the language binding and any
-store you use. The [limits guide](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#the-memory-number)
-shows how to set the budget in each language.
+# Waiting for memory
 
-# When does the Host give up?
+The Host gives back spare receive buffers and can retry a read when
+space opens up. If a writer needs a buffer to encrypt a message, the
+Host keeps that message queued for another attempt. When the retries
+clear all the waits, the sessions stay open even above the soft limit.
 
-Often the Host can give back spare buffer space and try the read again.
-When that works, the caller just gets a later reply. If a write needs
-memory to encrypt a message, the Host keeps the message in its queue
-and gives the writer another turn.
+**Memory patience** is how long a read or write must be short of room
+before the Host considers closing a session. The program driving the
+Host supplies the clock. A retry can come due before the patience
+interval ends, and retrying keeps the original deadline. A read that
+first runs out of room partway through an interval gets the next full
+interval. Once the Host accepts part of a message, time spent waiting
+for its next byte is a network delay.
 
-The program driving the Host supplies the time. The Host tells it
-when to retry and how long it can wait before considering a disconnect.
-These are separate decisions. Retrying the same allocation doesn’t
-restart the clock.
-
-All sessions share one timer for **memory patience**. A read that
-starts waiting halfway through an interval gets the next full interval.
-Once the Host accepts part of a message, time spent waiting for the
-next byte on the network doesn’t count.
-
-If the last retry clears the wait, every connection can stay open
-even above the soft limit. Once the Host has accepted a call, running
-out of memory partway through can end that session immediately.
-Starting over could do the work twice.
+If a call has already started and runs out of memory during execution,
+the Host can close its session immediately.
 
 # Which session closes?
 
-Two sessions each have 3 MiB of replies queued when the wait
-starts. At the end they both still have 3 MiB queued. Did either one
-make progress?
+The Host usually closes the session it expects to give back the most
+memory. It can also give extra weight to old output, the bytes that
+are still in a queue from when the wait began.
 
-The Host remembers how many bytes were in each queue at the start.
-As the writer takes bytes, the Host subtracts them from that count.
-New replies never add to it. In this example A’s writer took all the
-original replies and A queued just as many more. B still has the very
-same replies.
-
-The Host is still below its hard limit. Try changing how
-much memory the Host needs to get back under its soft limit.
+Both sessions below started with 3 MiB queued. A's writer took those
+bytes and new output filled the queue again. B still has its original
+3 MiB. The Host is between its soft and hard limits for the first time,
+and allocations are still succeeding. Try changing how much memory
+the Host needs to get back below the soft limit.
 
 ```=html
 <figure class="selection">
@@ -92,76 +80,80 @@ much memory the Host needs to get back under its soft limit.
 <input type="radio" id="need-two" name="shortage" checked><label for="need-two">2 MiB</label>
 <input type="radio" id="need-four" name="shortage"><label for="need-four">4 MiB</label>
 <div role="status">
-<div class="two"><strong>B closes.</strong> Its old replies cover the 2 MiB shortage. Counting them twice gives B a score of 11 MiB (8 + 3), ahead of A’s 10. B still holds only 8 MiB.</div>
-<div class="four"><strong>A closes.</strong> B’s old replies fall short of 4 MiB, so they count only once. A holds 10 MiB to B’s 8 and stands to free more memory.</div>
+<div class="two"><strong>B closes.</strong> B's old output covers the 2 MiB shortage. Counting it twice gives B a score of 11 MiB (8 + 3), ahead of A's 10 MiB.</div>
+<div class="four"><strong>A closes.</strong> B's old output falls short of 4 MiB. Each byte counts once, and A holds 10 MiB to B's 8 MiB.</div>
 </div>
 </fieldset>
 </figure>
 ```
 
-The Host usually closes the session it estimates will give back the
-most memory. Old replies can tip the decision if they cover the
-shortage and the extra weight puts that session ahead. If the Host
-itself couldn’t get a buffer to encrypt a reply, it gives that queue
-no extra weight.
+A slow network or a client that stopped reading can leave old output
+in the queue. If the Host itself was short of an encryption buffer,
+the old bytes count once. At the hard limit or while an allocation
+is still waiting for memory, the session holding the most closes.
 
-When the queues don’t settle it, the Host can spare a session with
-unfinished calls by closing a quiet one that would free nearly as much.
-The [quiet session](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#which-session-closes)
-has to cover the shortage and leave a reserve. At the hard limit, or
-with a failed allocation still waiting, the Host simply picks the
-largest holding.
+When old output hasn't settled the choice, the Host can spare a
+session with unfinished calls by closing a
+[quiet session](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#which-session-closes)
+that holds nearly as much. It can only account for work it knows about.
 
-# How much memory comes back?
+# Memory after a disconnect
 
-Say B closes. Its 8 MiB can be spread across many pools on glowcap’s
-heap. The heap can reuse B’s blocks right away. But wherever A holds
-even one block, the whole pool still counts toward the soft limit.
+Once the program releases the closed session, the heap can reuse its
+blocks. The memory limit counts whole pools of blocks. A single block
+still in use can keep a shared pool charged to the limit.
 
 ```=html
 <figure>
 <div class="holding">
 <strong>One shared pool</strong>
 <div class="bar pool"><span class="old">B</span><span class="old">B</span><span class="fresh">A</span><span class="old">B</span></div>
-<strong>After B closes</strong>
+<strong>After B is released</strong>
 <div class="bar pool joined"><span>Free</span><span class="fresh">A</span><span>Free</span></div>
 </div>
-<figcaption>The heap joins adjacent free blocks. A’s block keeps the two free regions apart.</figcaption>
+<figcaption>The heap joins adjacent free blocks. A's block keeps the pool in use.</figcaption>
 </figure>
 ```
 
-That’s why the Host closes one session at a time and waits for the
-program to release it. If memory stays tight through the next wait,
-the Host picks the largest holding. If pressure returns soon after
-[a brief recovery](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#after-a-disconnect),
-the Host ignores old replies and checks how much memory use falls
-during the new wait before choosing a smaller session.
+The Host waits for the program to release one session before closing
+another for memory. If pressure lasts through the next wait, the
+session holding the most closes. If memory briefly recovers and
+[pressure returns](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#after-a-disconnect),
+each byte of old output counts once. The Host can choose a smaller
+session only if memory use fell during the new wait by more than the
+difference between the sessions.
 
-A returning client faces the same limits as everyone else. If you lost
-the connection while waiting for a reply, check whether the call took
-effect before you send it again.
+A returning client faces the same limits. If you lost a connection
+while waiting for a reply, check whether the call took effect before
+sending it again.
 
-# What does the decision cost?
+# Measure the cost
 
-The Host reserves one bit per session slot to track retries. It rotates
-which session gets the first try. Starting a wait and checking it at
-expiry both take a pass over the sessions.
+The Host tracks retries with one bit per session slot and rotates
+which session gets the first try. It walks the sessions when a wait
+starts and when it expires. If a close is due, it measures what each
+session holds as it clears the wait markers. Tracking three candidates
+is enough to make the choice in that same pass.
 
-If the Host still needs to choose, it measures what each session holds
-as it clears the waits. It keeps track of the largest holding, the
-highest score for stalled output and the best quiet alternative.
-There’s no list to allocate or sort.
+Run the benchmarks from a [glowcap checkout](https://github.com/glowcap-org/glowcap/blob/main/CONTRIBUTING.md#get-a-working-checkout).
 
 ```sh
 zig build bench-memory-limit -Doptimize=fast -- --pressure
 ```
 
-The [benchmark](https://github.com/glowcap-org/glowcap/blob/main/bench/README.md#memory-pressure)
-puts one waiting writer in the last slot among thousands of sessions.
-Compare `retried` with `blocked` to see the cost of checking what all
-those sessions hold. Both time the next action and skip the wait itself.
+The [memory limit benchmark](https://github.com/glowcap-org/glowcap/blob/main/bench/README.md#memory-pressure)
+advances the clock without sleeping. Compare `retried` and `blocked`
+at the same session count. Both time the Host's next action after
+the writer's last turn. The `blocked` case includes measuring what
+the sessions hold and starting a close. Transport and session release
+happen outside the timer.
 
-To see what another client experiences, run `zig build bench-memory-pressure`.
-It measures how long a small call takes while a second client sends as
-fast as it can. Try a shorter patience and compare the delays with the
-[number of disconnects](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#how-many-sessions-fit).
+```sh
+zig build bench-memory-pressure
+```
+
+The loopback benchmark times small calls while another client sends
+as fast as it can. Compare call latency and
+[disconnect counts](https://github.com/glowcap-org/glowcap/blob/main/docs/limits.md#how-many-sessions-fit)
+across the patience settings. A reply can take longer than the
+patience interval.
