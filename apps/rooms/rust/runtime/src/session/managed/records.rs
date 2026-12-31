@@ -20,10 +20,7 @@ impl Field {
 		Ok(match self {
 			Self::Held(reference) => GraphField::Held(reference.clone()),
 			Self::Retained(location) => GraphField::Retained {
-				page: input
-					.graph
-					.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-					.ok_or_else(|| loam::refusal("invalid retained field page"))?,
+				page: location.retained(input, "invalid retained field page")?,
 				index: location.field,
 			},
 		})
@@ -57,6 +54,14 @@ impl Location {
 			page,
 			field: self.field,
 		})
+	}
+	/// The page of the call's graph that holds this occurrence, or the refusal
+	/// that says `what`.
+	pub fn retained<'a>(self, input: Invocation<'a>, what: &str) -> Result<loam::Page<'a>> {
+		input
+			.graph
+			.and_then(|pages| pages.get(self.page.checked_sub(1)?))
+			.ok_or_else(|| loam::refusal(what))
 	}
 	/// Its page within the prepared graph, whose pages follow the root's own.
 	fn graph_page(self) -> Result<usize> {

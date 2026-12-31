@@ -79,7 +79,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 			place::ThreadWord,
 			threads::{MAX_OPEN, PUBLICATION_PAGE, PUBLICATIONS},
 		};
-		let selected = serde_json::to_string(&seat).map_err(|_| loam::refusal("invalid room seat coordinate"))?;
+		let selected = coordinate_text(seat)?;
 		let offered = self.call("room-author-reader", &[selected.into()]).await?;
 		if offered == Argument::Void {
 			return Err(loam::refusal("this room membership has ended").into());
@@ -160,7 +160,7 @@ impl<D: Deadline + Clone> Workspace<D> {
 
 	pub async fn room_author(&self, seat: custody::Coordinate) -> Result<Option<String>, Error> {
 		use rooms_application::room::author::{Author, READ};
-		let selected = serde_json::to_string(&seat).map_err(|_| loam::refusal("invalid room seat coordinate"))?;
+		let selected = coordinate_text(seat)?;
 		let offered = self.call("room-author-reader", &[selected.into()]).await?;
 		if matches!(offered, Argument::Void) {
 			return Ok(None);

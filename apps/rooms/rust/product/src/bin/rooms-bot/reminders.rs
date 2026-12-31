@@ -8,10 +8,7 @@ use super::rooms::Scope;
 use super::{error::Error, stamp, table::Table};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::{
-	path::Path,
-	time::{SystemTime, UNIX_EPOCH},
-};
+use std::path::Path;
 
 pub use delivery::{access_lost, run, settle_receipts};
 pub use schedule::{Repeat, When};
@@ -28,12 +25,6 @@ pub const CHECK_IN_PREFIX: &str = "[Check-in] ";
 
 pub fn passive(line: &str) -> bool {
 	line.starts_with(PREFIX) || line.starts_with(CHECK_IN_PREFIX)
-}
-
-pub fn now() -> u64 {
-	SystemTime::now()
-		.duration_since(UNIX_EPOCH)
-		.map_or(0, |duration| duration.as_secs())
 }
 
 /// Receives its acknowledgement only after the turn ledger persisted the admission.
@@ -371,14 +362,14 @@ pub fn cancel(root: &Path, scope: &Scope, id: &str, spend: impl FnOnce() -> Resu
 			State::Scheduled | State::Deferred { .. } => {
 				row.state = State::Finished {
 					outcome: Outcome::Cancelled,
-					at: now(),
+					at: stamp::seconds(),
 					release: None,
 				}
 			}
 			State::Between { base } => {
 				row.state = State::Finished {
 					outcome: Outcome::Cancelled,
-					at: now(),
+					at: stamp::seconds(),
 					release: Some(base),
 				}
 			}

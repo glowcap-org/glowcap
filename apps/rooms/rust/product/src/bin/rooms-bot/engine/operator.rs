@@ -17,7 +17,7 @@
 //! replacement object on the same connection. When no route can answer a
 //! request, the turn declines it.
 use super::{
-	Env,
+	Backoff, Env,
 	deliver::within,
 	feed::{Feed, HOSTING_DEADLINE},
 	shown_threads::turn_link,
@@ -35,7 +35,7 @@ use rooms_application::{
 	word::Word,
 };
 use rooms_platform::{entropy, storage};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 use tokio::sync::{Mutex, Notify};
 
 /// The file that holds the secret naming the operator's share.
@@ -135,7 +135,8 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 	env.operator.connected(env.rooms.operator_connection());
 	let mut retry = None;
 	let mut attempted = None;
-	let mut delay = 1u64;
+	let mut backoff = Backoff::new(Duration::from_secs(1), Duration::from_secs(30));
+	let mut reported = false;
 	loop {
 		tokio::select! {
 			biased;
@@ -148,23 +149,26 @@ pub async fn run<R: Rooms>(env: &Env<'_, R>, ended: impl Future<Output = ()>) {
 		if current != attempted {
 			attempted = current;
 			retry = None;
-			delay = 1;
+			backoff.reset();
+			reported = false;
 		}
 		if let Some(connection) = current
 			&& retry.is_none()
 		{
 			let mut root = env.operator.root.lock().await;
 			match root.ensure(env, connection).await {
-				Ok(Some(_)) => delay = 1,
+				Ok(Some(_)) => {
+					backoff.reset();
+					reported = false;
+				}
 				Ok(None) => {}
 				Err(_) => {
-					if delay == 1 {
+					if !std::mem::replace(&mut reported, true) {
 						env.store.log("operator link unavailable on attachment");
 					}
 					// An uncertain open still owns the slot until reattachment.
 					if !matches!(root.pending, Some(PendingRoot::Unconfirmed(_))) {
-						retry = Some(tokio::time::Instant::now() + std::time::Duration::from_secs(delay));
-						delay = (delay * 2).min(30);
+						retry = Some(tokio::time::Instant::now() + backoff.next());
 					}
 				}
 			}

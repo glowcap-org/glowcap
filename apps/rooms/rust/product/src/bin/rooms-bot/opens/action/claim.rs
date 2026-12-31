@@ -107,7 +107,7 @@ impl Action {
 	}
 
 	/// Whether no outcome is written, so the verb that sent it may still settle
-	/// it. Whether that verb runs is `keeper`'s answer
+	/// it. Whether that verb runs is `holder`'s answer
 	/// (`opens/action.rs`), the one place the claim's verb is judged.
 	pub fn unsettled_by_verb(&self) -> bool {
 		self.outcome.is_none()

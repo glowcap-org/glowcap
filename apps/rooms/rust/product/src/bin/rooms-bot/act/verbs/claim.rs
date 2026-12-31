@@ -192,7 +192,7 @@ const SPENT: &str = "this command's time ran out before the session reported the
 /// session's report.
 pub(super) const FILES_AFTER_EXIT: &str = "a room stops receiving the files when this command exits, and a direct message is sent with all its files or not at all";
 
-fn spent_line(what: &What) -> Value {
+pub(super) fn spent_line(what: &What) -> Value {
 	let mut line = json!({"ok": true, "reason": SPENT});
 	if matches!(what, What::Send { .. }) {
 		line["files"] = json!("unfinished");
@@ -375,11 +375,6 @@ pub(super) async fn act(
 		})
 		.await;
 	decided(turn, live, operation, what, files, answered, report).await
-}
-
-/// What a look-again verb prints when its budget ended before the look.
-pub(super) fn looked_spent(what: &What) -> Value {
-	spent_line(what)
 }
 
 #[cfg(test)]

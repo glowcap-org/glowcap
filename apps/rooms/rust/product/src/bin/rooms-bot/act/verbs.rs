@@ -8,7 +8,7 @@ use crate::{
 	store, words,
 };
 pub(super) use claim::with_refusal;
-use claim::{FILES_AFTER_EXIT, Report, act, decided, looked_spent};
+use claim::{FILES_AFTER_EXIT, Report, act, decided, spent_line};
 pub use fetch::{FETCH, fetch};
 use rooms_services::session::attached::{EffectStatus, Error as ViewError, Files, Outgoing, Sent};
 use serde_json::{Value, json};
@@ -517,7 +517,7 @@ pub async fn command(request: &Request, turn: &Turn) -> Result<Value, Error> {
 				}
 				match result {
 					Some(result) => posted(result, &operation),
-					None => Ok(looked_spent(&What::Command { name: Label::of(name) })),
+					None => Ok(spent_line(&What::Command { name: Label::of(name) })),
 				}
 			}
 			Call::New => {

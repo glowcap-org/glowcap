@@ -155,7 +155,7 @@ async fn think<R: Rooms>(env: &Env<'_, R>, id: TurnId, stop: &mut watch::Receive
 			// stop, which the reader's call may have failed to make. A
 			// transient error tries this step again, and any other fails the
 			// turn as it would anywhere in the step.
-			crate::background::stop_turn(env.store.root(), id, crate::reminders::now())?;
+			crate::background::stop_turn(env.store.root(), id, crate::stamp::seconds())?;
 			let parts = answer_parts(env, id, reply::NO_REPLY)?;
 			return fix_reply(env, id, (Content::Answer, parts, None), stop).await;
 		}

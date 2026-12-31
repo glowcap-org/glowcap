@@ -462,7 +462,7 @@ pub async fn settle<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 			Some(_) => list_at = Instant::now() + listing.next(),
 			None => {}
 		}
-		let (changed, newly, failed) = {
+		let (changed, failed) = {
 			let mut facts = env.facts.borrow_mut();
 			let before = (facts.unsettled_opens, facts.replaced_opens, facts.unsettled_actions);
 			if let Ok(held) = &held {
@@ -534,9 +534,9 @@ pub async fn settle<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 				}
 				(None, None) => {}
 			}
-			(changed, newly, failure.is_some())
+			(changed, failure.is_some())
 		};
-		if changed || newly {
+		if changed {
 			env.publish();
 		}
 		let pending = failed || opens.as_ref().is_ok_and(|opens| opens.pending);

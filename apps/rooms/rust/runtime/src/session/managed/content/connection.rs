@@ -63,10 +63,7 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 		.worker_retirement(text(&input.args[3])?)
 		.ok_or_else(|| refuse("direct worker retired"))?;
 	if let Some(location) = target(input, &records::metadata(input)?)? {
-		let page = input
-			.graph
-			.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-			.ok_or_else(|| refuse("invalid direct route page"))?;
+		let page = location.retained(input, "invalid direct route page")?;
 		let facet = call.page_reference(page, location.field)?;
 		retirement.observe(exporter(&owner.writer.host, call, &facet)?)?;
 	}

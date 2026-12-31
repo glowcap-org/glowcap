@@ -46,7 +46,7 @@ reconnect, management and recovery.
 
 **Persistence** (`storage/`).
 
-- `storage::Session` opens the managed Loam Store with strict IndexedDB durability
+- `storage::session::Prepared` opens the managed Loam Store with strict IndexedDB durability
   and an exclusive Web Lock. Bootstrap metadata fences delayed writers.
 - `storage::Credentials` keeps private bridge answers under that same owner.
 - `storage::Database` opens the `rooms-history` IndexedDB schema, and
@@ -77,7 +77,7 @@ retain separate storage owners. The original access has no link of its own, so
 each link this session hands out is an access someone can pause or revoke.
 
 `transport::open` composes one glowcap `Runtime` around the application's
-Host. `WebFront::deployment` names the page's own `rooms-web` server and
+Host. `WebFront::new` names the page's own `rooms-web` server and
 forwards complete TCP, keyed and Noise TCP, iroh, and onion locators through
 it, keeping their routing hints. For iroh, the web server itself authenticates the
 remote QUIC peer, so that route relies on the deployment for its key proof.

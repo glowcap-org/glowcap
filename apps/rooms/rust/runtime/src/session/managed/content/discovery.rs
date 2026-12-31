@@ -68,10 +68,7 @@ pub(super) fn admission_references(input: Invocation<'_>, record: &MetadataRecor
 }
 pub(super) fn admit(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let location = admission_location(input, &records::metadata(input)?)?;
-	let page = input
-		.graph
-		.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-		.ok_or_else(|| refuse("invalid discovery source page"))?;
+	let page = location.retained(input, "invalid discovery source page")?;
 	if call.page_reference(page, location.field)? != call.source()? {
 		return Err(refuse("original discovery source capability required"));
 	}
@@ -117,10 +114,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let record = records::metadata(input)?;
 	let location = location(&record, input)?;
-	let page = input
-		.graph
-		.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-		.ok_or_else(|| refuse("invalid directory custody page"))?;
+	let page = location.retained(input, "invalid directory custody page")?;
 	let target = call.page_reference(page, location.field)?;
 	// ObserveWorkspace admits this viewer's read. The scope below retains that
 	// exact invoking grant and rechecks it on every forwarded call. Directory

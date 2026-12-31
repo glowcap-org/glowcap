@@ -7,8 +7,8 @@ use crate::{
 	config::Config,
 	error::Error,
 	harness::Permission,
-	reminders::now,
 	request::Request,
+	stamp,
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -50,7 +50,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 					command: required(request, "command")?,
 					directory: &directory,
 				};
-				let mut report = background::ask(&turn.bot, scope.clone(), asking, now(), || turn.spend())?;
+				let mut report = background::ask(&turn.bot, scope.clone(), asking, stamp::seconds(), || turn.spend())?;
 				let until = tokio::time::Instant::now() + STARTS_WITHIN;
 				while report["state"] == "starting" && tokio::time::Instant::now() < until {
 					tokio::time::sleep(LOOK_EVERY).await;
@@ -58,7 +58,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 				}
 				report
 			}
-			Verb::StopBackground => background::stop(&turn.bot, &scope, required(request, "id")?, now())?,
+			Verb::StopBackground => background::stop(&turn.bot, &scope, required(request, "id")?, stamp::seconds())?,
 			_ => match request.single("id")? {
 				Some(id) => background::show(&turn.bot, &scope, id)?,
 				None => return Ok(json!({"ok": true, "backgrounds": background::list(&turn.bot, &scope)?})),

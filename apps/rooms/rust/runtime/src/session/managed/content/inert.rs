@@ -87,7 +87,7 @@ fn list<P: Tasks + Deadline + Clone + 'static>(
 			continue;
 		}
 		let held = receipt.source.reference;
-		let page = page_of(input, held, "invalid source page")?;
+		let page = held.retained(input, "invalid source page")?;
 		rows.push(Argument::List(vec![
 			id.into(),
 			call.disclose_page(page, held.field, false)?,

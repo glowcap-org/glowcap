@@ -49,13 +49,13 @@ fn utc_times_relative_bounds_and_finite_cadence() {
 		repeat: Repeat::parse(Some("1d"), Some("32")).unwrap(),
 		..request("far")
 	};
-	assert!(create(&root, scope("a"), request, now()).is_err());
+	assert!(create(&root, scope("a"), request, stamp::seconds()).is_err());
 }
 
 #[test]
 fn persisted_ids_capacity_and_cancellation_are_scoped_to_the_original_target() {
 	let root = Scratch::create("reminder-scope");
-	let at = now();
+	let at = stamp::seconds();
 	let here = scope("first");
 	let first = create(&root, here.clone(), request("a"), at).unwrap();
 	assert_eq!(
@@ -101,7 +101,7 @@ fn persisted_ids_capacity_and_cancellation_are_scoped_to_the_original_target() {
 fn cancelling_twice_spends_once_and_idle_terminal_ids_expire_after_seven_days() {
 	let root = Scratch::create("reminder-retention");
 	let scope = scope("one");
-	let at = now();
+	let at = stamp::seconds();
 	create(&root, scope.clone(), request("key"), at).unwrap();
 	cancel(&root, &scope, "key").unwrap();
 	super::cancel(&root, &scope, "key", || panic!("retry spent a second action")).unwrap();
@@ -115,7 +115,7 @@ fn cancelling_twice_spends_once_and_idle_terminal_ids_expire_after_seven_days() 
 #[test]
 fn malformed_zero_cadence_cannot_reach_the_timer() {
 	let root = Scratch::create("reminder-invalid");
-	create(&root, scope("a"), request("id"), now()).unwrap();
+	create(&root, scope("a"), request("id"), stamp::seconds()).unwrap();
 	let file = root.join(Book::DIRECTORY).join(Book::FILE);
 	let mut book: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
 	book["rows"][0]["repeat"] = json!({"count":2,"every_seconds":0});
@@ -128,7 +128,7 @@ fn a_reminder_transaction_cannot_remove_a_live_serve_staging_file() {
 	let root = Scratch::create("reminder-separate-lease");
 	let store = store::Store::open(&root).unwrap();
 	let (staged, _handle) = atomic::staged(store.root(), "turns.json").unwrap();
-	create(store.root(), scope("here"), request("fresh"), now()).unwrap();
+	create(store.root(), scope("here"), request("fresh"), stamp::seconds()).unwrap();
 	assert!(staged.is_file(), "the reminder lease swept a staged turn ledger");
 	assert!(store.root().join(Book::DIRECTORY).join(Book::FILE).is_file());
 }
@@ -137,7 +137,7 @@ fn a_reminder_transaction_cannot_remove_a_live_serve_staging_file() {
 fn a_deferred_occurrence_wakes_for_capacity_cadence_or_expiry_and_can_be_cancelled() {
 	let root = Scratch::create("reminder-deferral");
 	let here = scope("chat");
-	let at = now();
+	let at = stamp::seconds();
 	create(
 		&root,
 		here.clone(),
@@ -182,7 +182,7 @@ fn changing_the_callback_preserves_reminder_inventory_but_cannot_recreate_a_rece
 	let mut saved = serde_json::to_value(&before).unwrap();
 	saved["direct_inbox"] = json!("00000000000000010000000000000002");
 	let after = serde_json::from_value(saved).unwrap();
-	let at = now();
+	let at = stamp::seconds();
 
 	create(&root, before.clone(), request("existing"), at).unwrap();
 	assert_eq!(list(&root, &after).unwrap()[0]["id"], "existing");

@@ -94,10 +94,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let record = records::metadata(input)?;
 	let target = location(&record, input)?;
-	let page = input
-		.graph
-		.and_then(|pages| pages.get(target.page.checked_sub(1)?))
-		.ok_or_else(|| refuse("invalid typing custody page"))?;
+	let page = target.retained(input, "invalid typing custody page")?;
 	let target = call.page_reference(page, target.field)?;
 	let methods: &[_] = if input.verb == "thread-publisher" {
 		use rooms_application::room::threads::PUBLISH;

@@ -334,7 +334,7 @@ fn hold(
 								triggers: vec![trigger.clone()],
 							};
 							let waiting = ledger.begin(store, asked)?;
-							lanes.held(&conversation, 1, waiting);
+							lanes.held(&conversation, waiting);
 							wanted.push(Wanted {
 								conversation,
 								turn,
@@ -362,7 +362,7 @@ fn hold(
 					)?,
 					_ => break,
 				};
-				lanes.held(&conversation, 1, id);
+				lanes.held(&conversation, id);
 			}
 			Decision::Notify(until) => {
 				if !ledger.has_room() {

@@ -168,11 +168,6 @@ impl<D: Deadline> File<D> {
 	pub fn attachment(&self) -> &Attachment<Ref> {
 		&self.attachment
 	}
-	/// Keep the delivering client alive. The Host routes each held blob to its
-	/// actual owner, including local facades and third-party handoffs.
-	pub fn received(client: Client<D>, attachment: Attachment<Ref>) -> Self {
-		Self::new(client, attachment)
-	}
 	pub async fn read(&self, offset: u64, maximum: usize) -> Result<Vec<u8>, Error> {
 		let expected = transfer::read_length(self.attachment.description.size(), offset, maximum)?;
 		if expected == 0 {

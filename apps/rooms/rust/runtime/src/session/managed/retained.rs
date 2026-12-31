@@ -78,10 +78,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>, root: &Ref) -> 
 				.get(coordinate)
 				.ok_or_else(|| refuse("exact custody is absent"))?;
 			let location = records::location(&field);
-			let page = input
-				.graph
-				.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-				.ok_or_else(|| refuse("invalid custody page"))?;
+			let page = location.retained(input, "invalid custody page")?;
 			if input.args.len() == 3 {
 				let uri = call
 					.page_saved_uri(page, location.field)?

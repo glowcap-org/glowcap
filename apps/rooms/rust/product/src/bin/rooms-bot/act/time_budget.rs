@@ -195,7 +195,7 @@ impl Budget {
 			return None;
 		}
 		if step == Step::Look {
-			return self.until_look_ends(work).await;
+			return self.until_spent(work).await;
 		}
 		if self.is_curtailed() {
 			return None;
@@ -210,10 +210,6 @@ impl Budget {
 	/// Run `work` until the budget is spent, with no step to arm. A curtailed
 	/// budget is spent when its look ends.
 	pub async fn until_spent<T>(&self, work: impl Future<Output = T>) -> Option<T> {
-		self.until_look_ends(work).await
-	}
-
-	async fn until_look_ends<T>(&self, work: impl Future<Output = T>) -> Option<T> {
 		let ends = async {
 			let Some(curtailed) = &self.curtailed else {
 				return sleep_until(self.end).await;

@@ -70,15 +70,6 @@ use rooms_glowcap::{
 use std::rc::Weak;
 
 struct SessionContent<P: Tasks + Deadline + Clone + 'static>(Weak<State<P>>);
-/// The page of the call's graph that retained custody at `held` names, or the
-/// refusal that says `what` names an invalid page.
-pub(super) fn page_of<'a>(input: Invocation<'a>, held: records::Location, what: &str) -> Result<loam::Page<'a>> {
-	input
-		.graph
-		.and_then(|pages| pages.get(held.page.checked_sub(1)?))
-		.ok_or_else(|| refuse(what))
-}
-
 pub(super) fn refuse(message: &str) -> glowcap::Error {
 	loam::refusal(message)
 }
@@ -145,20 +136,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			}
 			"retry-membership" => membership_retry::requirement(input),
 			"check-discovery" | "discovery-selected" => discovery::admission_requirement(input),
-			"archive-reader"
-			| "history-reader"
-			| "bridge-form-reader"
-			| "room-members-reader"
-			| "room-author-reader"
-			| "file-reader"
-			| "custody-recipe"
-			| "direct-route"
-			| "export-configuration"
-			| "archive-issuer-reader"
-			| "operations-reader"
-			| "trace-snapshot"
-			| reads::ARRIVES_BESIDE
-			| "room-identity-reader" => reads::requirement(input),
+			verb if reads::handles(verb) => reads::requirement(input),
 			"sendFiles" | "refileLine" => {
 				uploads::Request::read(input.verb, input.args)?;
 				Requirement::new(&[InteractWorkspace.key()], &[])
@@ -233,12 +211,12 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 	}
 	fn dependent_requirement(&self, input: Invocation<'_>) -> Result<Requirement> {
 		let _owner = self.owner(input.verb)?;
-		use rooms_application::protocol_data as protocol;
+		use rooms_application::{protocol_data as protocol, server::irc::gateway};
 		match input.verb {
 			rooms_application::directory::registration::VOUCHER => {
 				Requirement::new(&[Permission::InteractWorkspace.key()], &[])
 			}
-			"addLease" | "removeLease" | "closeConnection" => Requirement::new(
+			gateway::ADD_LEASE | gateway::REMOVE_LEASE | gateway::CLOSE_CONNECTION => Requirement::new(
 				&[Permission::InteractWorkspace.key(), Permission::UseOperations.key()],
 				&[],
 			),
@@ -517,23 +495,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Content for SessionContent<P> {
 		if matches!(input.verb, "import" | "acquire-workspace") {
 			return acquisition::invoke(call, input, private);
 		}
-		if matches!(
-			input.verb,
-			"archive-reader"
-				| "history-reader"
-				| "bridge-form-reader"
-				| "room-members-reader"
-				| "room-author-reader"
-				| "file-reader"
-				| "custody-recipe"
-				| "direct-route"
-				| "export-configuration"
-				| "archive-issuer-reader"
-				| "operations-reader"
-				| "trace-snapshot"
-				| reads::ARRIVES_BESIDE
-				| "room-identity-reader"
-		) {
+		if reads::handles(input.verb) {
 			if input.verb == "trace-snapshot" {
 				return reads::trace_snapshot(input, owner.trace.borrow().as_deref());
 			}

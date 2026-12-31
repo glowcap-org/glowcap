@@ -4,7 +4,10 @@ use super::acquisition::{candidate_arguments, coordinate};
 use super::observer::EffectObserver;
 use super::{Caller, Command, Deadline, Error};
 use glowcap::{Argument, Result, loam};
-use rooms_application::content::session::{custody, records, workspace::Intent};
+use rooms_application::{
+	content::session::{custody, records, workspace::Intent},
+	session::command::{Effect, Route},
+};
 use std::rc::Rc;
 
 /// Read an `effect-result` reply. A refused or unknown outcome becomes its
@@ -180,7 +183,10 @@ impl<D: Deadline + Clone> ResultAcquisition<D> {
 		let recovered = self.arguments[1]
 			.as_str()
 			.and_then(|intent| serde_json::from_str::<Vec<serde_json::Value>>(intent).ok())
-			.is_some_and(|intent| intent.get(2).and_then(serde_json::Value::as_str) == Some("recoverRoomManager"));
+			.is_some_and(|intent| {
+				intent.get(2).and_then(serde_json::Value::as_str).and_then(Route::parse)
+					== Some(Route::Effect(Effect::RecoverRoomManager))
+			});
 		let mut selections = Vec::new();
 		for mapping in mappings {
 			let Some([result, destination]) = mapping.as_list() else {

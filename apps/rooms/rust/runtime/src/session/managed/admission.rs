@@ -48,8 +48,8 @@ pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 		| "record-inbox"
 		| super::recovery_access::GRANT
 		| "observe-direct-connection"
-		| "observe-archive-connection" => None,
-		"continue-workspace" => None,
+		| "observe-archive-connection"
+		| "continue-workspace" => None,
 		_ => Some(Class::Read),
 	}
 }

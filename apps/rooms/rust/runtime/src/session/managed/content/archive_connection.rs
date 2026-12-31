@@ -43,10 +43,7 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 	let record = records::metadata(input)?;
 	let session = match selected(&record)? {
 		Some(location) => {
-			let page = input
-				.graph
-				.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-				.ok_or_else(|| refuse("invalid archive page"))?;
+			let page = location.retained(input, "invalid archive page")?;
 			let facet = call.page_reference(page, location.field)?;
 			match owner.writer.host.reference_session(&facet)? {
 				Some(session) => Some(session.borrowed()),

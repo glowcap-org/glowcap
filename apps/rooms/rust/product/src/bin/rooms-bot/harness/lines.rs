@@ -86,21 +86,14 @@ pub fn hunks(patch: &str) -> Option<&str> {
 	patch.get(at + 1..)
 }
 
-/// Whether a harness session id has the 8-4-4-4-12 hexadecimal form every
-/// supported harness uses. An id is untrusted input to a command line, so
-/// nothing else is ever passed on.
+/// Whether a session id has the 8-4-4-4-12 hexadecimal form Pi uses. The id
+/// goes on Pi's command line, so nothing else is ever passed on.
 pub fn is_uuid(id: &str) -> bool {
 	id.len() == 36
 		&& id.bytes().enumerate().all(|(at, byte)| match at {
 			8 | 13 | 18 | 23 => byte == b'-',
 			_ => byte.is_ascii_hexdigit(),
 		})
-}
-
-/// The session to resume, when the stored one is well formed. A damaged
-/// sessions file starts a fresh conversation instead of reaching a command line.
-pub fn resumable(session: Option<&str>) -> Option<String> {
-	session.filter(|id| is_uuid(id)).map(str::to_owned)
 }
 
 /// Text flattened to one line, its runs of white space as single spaces.
@@ -161,7 +154,7 @@ mod tests {
 		] {
 			assert!(!is_uuid(bad), "{bad}");
 		}
-		assert_eq!(resumable(Some("-p")), None);
+		assert!(!is_uuid("-p"));
 	}
 
 	#[test]

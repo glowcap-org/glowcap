@@ -127,10 +127,7 @@ impl<D: Deadline> Directory<D> {
 				"the directory did not answer its advertised location",
 			)
 			.await?;
-		match reply.0 {
-			Argument::String(location) if !location.is_empty() => Ok(location),
-			_ => Err(directory::Error::Location.into()),
-		}
+		location(reply.0)
 	}
 	/// One page of the live rooms. Pass nothing for the first page and the
 	/// page's `next` for the one after it.
@@ -184,14 +181,27 @@ impl<D: Deadline> Directory<D> {
 		})
 	}
 }
+/// The location a directory advertises: a TCP designator for baseline callers,
+/// or a full locator URI for other transports.
+pub(crate) fn location(reply: Argument) -> Result<String, Error> {
+	let Argument::String(location) = reply else {
+		return Err(directory::Error::Location.into());
+	};
+	if location.is_empty() || location.len() > 16384 {
+		return Err(directory::Error::Location.into());
+	}
+	crate::routes::Address::directory(&location)
+		.map_err(Error::Binding)?
+		.ok_or(directory::Error::Location)?;
+	Ok(location)
+}
 fn link(reply: Argument) -> Result<String, Error> {
 	let Argument::String(link) = reply else {
 		return Err(directory::Error::Link.into());
 	};
-	let parsed = glowcap::parse_sturdyref(&link, glowcap::CaptpVersion::V1_0)?;
-	if parsed.swissnum.is_empty() {
-		return Err(directory::Error::Link.into());
-	}
+	crate::routes::capability_link(&link)
+		.map_err(Error::Binding)?
+		.ok_or(directory::Error::Link)?;
 	Ok(link)
 }
 

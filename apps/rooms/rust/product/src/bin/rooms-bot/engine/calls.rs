@@ -19,9 +19,9 @@ use crate::{
 	error::Error,
 	fault::{self, Fail},
 	record::STOP,
-	reminders::now,
 	rooms::{Called, Rooms},
 	runner::AnswerDelivery,
+	stamp,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
@@ -126,7 +126,7 @@ fn take_turn<R: Rooms>(
 				.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
 			NOT_STOPPED
 		})?;
-		match background::stop_turn(env.store.root(), turn, now()) {
+		match background::stop_turn(env.store.root(), turn, stamp::seconds()) {
 			Ok(()) => Ok(()),
 			Err(error) => {
 				let owed = if saved {

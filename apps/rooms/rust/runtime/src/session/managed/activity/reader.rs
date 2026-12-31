@@ -125,9 +125,6 @@ impl<P: Tasks + Deadline + Clone + 'static> Activity<P> {
 	}
 }
 
-/// The line a refused read answers with. A catalog code leads the line a
-/// reader sends, so the page reads it as the code. Any other refusal keeps its
-/// rendered text.
 /// This queue bounds real reads, including admission and long-poll waits.
 /// Tasks hold weak journal ownership across waits, so retirement cannot cycle.
 pub(in crate::session::managed) fn answer<P: Tasks + Deadline + Clone + 'static>(

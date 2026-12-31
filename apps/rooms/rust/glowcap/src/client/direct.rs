@@ -55,18 +55,6 @@ impl<D: Deadline> Direct<D> {
 			registration,
 		}
 	}
-	fn adopt_owned(
-		client: Client<D>,
-		target: Ref,
-		registration: rooms_application::directory::registration::Id,
-	) -> Self {
-		Self {
-			client,
-			target: Some(target),
-			reply: None,
-			registration,
-		}
-	}
 	pub fn registration(&self) -> &rooms_application::directory::registration::Id {
 		&self.registration
 	}
@@ -145,7 +133,7 @@ impl<D: Deadline + Tasks + Clone + 'static> directory::Directory<D> {
 	) -> Result<Direct<D>, Error> {
 		let introduced = self.introduce(peer, expected).await?;
 		let (target, registration, session) = introduced.into_parts();
-		Ok(Direct::adopt_owned(
+		Ok(Direct::adopt(
 			Client::from_shared_session(session, self.client().deadline.clone()),
 			target,
 			registration,

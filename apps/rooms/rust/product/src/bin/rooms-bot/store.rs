@@ -31,6 +31,8 @@
 //! | `opens/<operation>.json` | a `--dm` open sent and not yet settled, whose file names are described in `opens` |
 //! | `opens-count/lock` | the lease that makes counting the notes in `opens/` and writing one a single step, and that each rename of a note holds |
 //! | `turn-actions/<operation>.json` | the claim of a running turn on an agent's action it sent and has not settled, described in `opens::action` |
+//! | `actions/<conversation>/` | the effects each turn has used of its action budget |
+//! | `background/commands.json` | the commands turns left running, atomically replaced beside their kept output |
 //! | `turn-actions-count/lock` | the lease that makes counting the claims in `turn-actions/` and writing one a single step |
 //! | `home/` | the agent's own place, shared by every conversation, with `memory/` holding its memories. The bot creates it and never changes it |
 //! | `lock` | the lease one running `serve` holds, whose file also shows the directory was served |

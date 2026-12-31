@@ -14,7 +14,7 @@ pub fn seed(store: &Store) -> Result<[u8; 32], Error> {
 	if let Some(identity) = read(store.root())? {
 		return Ok(*identity.seed());
 	}
-	for existing in ["session.link", "turns.json"] {
+	for existing in [crate::link::FILE, crate::ledger::FILE] {
 		if store
 			.root()
 			.join(existing)

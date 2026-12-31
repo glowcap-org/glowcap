@@ -83,10 +83,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>, root: &Ref) -> 
 		.get(coordinate)
 		.ok_or_else(|| refuse("room authority custody is absent"))?;
 	let location = records::location(&field);
-	let page = input
-		.graph
-		.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-		.ok_or_else(|| refuse("invalid room authority page"))?;
+	let page = location.retained(input, "invalid room authority page")?;
 	let Some(uri) = call.page_saved_uri(page, location.field)? else {
 		return Ok(Argument::Void);
 	};
