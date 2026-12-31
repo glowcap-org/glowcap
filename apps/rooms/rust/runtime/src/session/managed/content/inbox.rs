@@ -40,15 +40,7 @@ fn locations(record: &MetadataRecord, selection: &InboxSelection) -> Result<[rec
 pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	locations(record, &selection(input)?)?
 		.into_iter()
-		.map(|location| {
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid inbox custody page"))?,
-				field: location.field,
-			})
-		})
+		.map(|location| location.restore())
 		.collect()
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {

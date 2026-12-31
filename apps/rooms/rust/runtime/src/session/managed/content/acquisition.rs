@@ -186,13 +186,7 @@ pub(super) fn references_from(
 	for entry in request.entries() {
 		if let Some(held) = record.custody.get(entry.coordinate) {
 			let location = records::location(&held);
-			references.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid custody page"))?,
-				field: location.field,
-			});
+			references.push(location.restore()?);
 		}
 		references.push(match entry.dependent_source(source) {
 			Some(source) => ReferenceRequest::SaveLiveDependent {

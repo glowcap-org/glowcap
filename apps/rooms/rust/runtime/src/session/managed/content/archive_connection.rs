@@ -27,15 +27,7 @@ fn selected(record: &MetadataRecord) -> Result<Option<records::Location>> {
 }
 pub(super) fn references(record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	selected(record)?
-		.map(|location| {
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid archive page"))?,
-				field: location.field,
-			})
-		})
+		.map(|location| location.restore())
 		.transpose()
 		.map(|request| request.into_iter().collect())
 }

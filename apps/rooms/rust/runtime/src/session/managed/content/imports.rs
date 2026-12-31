@@ -380,25 +380,13 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			if location == receipt.source.reference {
 				continue;
 			}
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid target page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	if request.created {
 		for field in request.created_directory(record, receipt)? {
 			let location = records::location(&field);
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid directory page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	if let Some(existing) = request
@@ -408,13 +396,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		.and_then(|source| record.custody.get(source))
 	{
 		let location = records::location(&existing);
-		requests.push(ReferenceRequest::RestorePage {
-			page: location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid source page"))?,
-			field: location.field,
-		});
+		requests.push(location.restore()?);
 	}
 	for selection in &request.selections {
 		let field = selected(receipt, selection.result)?;
@@ -424,13 +406,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 				.get(selection.destination)
 				.map(|field| records::location(&field)),
 		) {
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid result page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	Ok(requests)

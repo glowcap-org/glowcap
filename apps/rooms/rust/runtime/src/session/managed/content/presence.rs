@@ -83,13 +83,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 	if input.delivery == Delivery::Forwarding {
 		return Ok(Vec::new());
 	}
-	Ok(vec![ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid typing custody page"))?,
-		field: location.field,
-	}])
+	Ok(vec![location.restore()?])
 }
 /// The shared read scope copies three bounded source arguments and the facet's
 /// method declarations, retaining the exact target until facade retirement. Its

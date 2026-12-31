@@ -79,13 +79,7 @@ pub(super) fn references(input: Invocation<'_>, record: &content::MetadataRecord
 				.get(coordinate)
 				.ok_or_else(|| loam::refusal("manager recovery custody is absent"))?;
 			let location = records::location(&held);
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| loam::refusal("invalid manager recovery page"))?,
-				field: location.field,
-			})
+			location.restore()
 		})
 		.collect()
 }

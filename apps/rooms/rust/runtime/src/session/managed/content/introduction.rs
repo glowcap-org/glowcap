@@ -35,13 +35,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			})
 		}) {
 			let location = records::location(&existing);
-			references.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid route page"))?,
-				field: location.field,
-			});
+			references.push(location.restore()?);
 		}
 		references.push(ReferenceRequest::SaveLive(reference.clone()));
 	}

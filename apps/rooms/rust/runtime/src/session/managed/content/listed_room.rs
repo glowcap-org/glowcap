@@ -157,13 +157,7 @@ pub(super) fn ready_references(input: Invocation<'_>, record: &MetadataRecord) -
 	let Some(source) = membership_source(record, membership(input)?) else {
 		return Ok(vec![]);
 	};
-	Ok(vec![ReferenceRequest::RestorePage {
-		page: source
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid room source page"))?,
-		field: source.field,
-	}])
+	Ok(vec![source.restore()?])
 }
 pub(super) fn ready<P: Tasks + Deadline + Clone + 'static>(
 	owner: &std::rc::Rc<State<P>>,

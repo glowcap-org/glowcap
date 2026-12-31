@@ -9,13 +9,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			let owner = self.owner(input.verb)?;
 			let location = activity::room_invitation_candidate(&owner, input)?;
 			let mut requests = activity::references(&owner, input, &records::metadata(input)?)?;
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid directory custody page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 			return Ok(requests);
 		}
 		if input.verb == "restore-custody" {
@@ -188,21 +182,11 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 								.get(coordinate)
 								.ok_or_else(|| refuse("effect target custody is absent"))?;
 							let location = records::location(&target);
-							let page = location
-								.page
-								.checked_sub(1)
-								.ok_or_else(|| refuse("invalid effect target page"))?;
-							Ok(if recipe && index == 1 {
-								ReferenceRequest::RestorePageWithUri {
-									page,
-									field: location.field,
-								}
+							if recipe && index == 1 {
+								location.restore_with_uri()
 							} else {
-								ReferenceRequest::RestorePage {
-									page,
-									field: location.field,
-								}
-							})
+								location.restore()
+							}
 						})
 						.collect::<Result<Vec<_>>>()?;
 					restored.extend(outgoing);

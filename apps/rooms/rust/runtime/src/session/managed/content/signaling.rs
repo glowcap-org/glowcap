@@ -83,18 +83,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 	if input.delivery == Delivery::Forwarding {
 		return Ok(Vec::new());
 	}
-	locations
-		.into_iter()
-		.map(|location| {
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid signaling custody page"))?,
-				field: location.field,
-			})
-		})
-		.collect()
+	locations.into_iter().map(|location| location.restore()).collect()
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let [source, target] = locations(&records::metadata(input)?, input)?;

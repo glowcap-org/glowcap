@@ -508,13 +508,7 @@ pub(super) fn result_requests(outcome: &Outcome<records::Metadata>) -> Result<Ve
 		.iter()
 		.map(|held| {
 			let location = records::location(&held.borrowed());
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| loam::refusal("invalid result page"))?,
-				field: location.field,
-			})
+			location.restore()
 		})
 		.collect()
 }

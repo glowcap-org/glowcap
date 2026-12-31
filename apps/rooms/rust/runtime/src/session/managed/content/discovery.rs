@@ -64,13 +64,7 @@ pub(super) fn selected(input: Invocation<'_>) -> Result<Argument> {
 }
 pub(super) fn admission_references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	let location = admission_location(input, record)?;
-	Ok(vec![ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid discovery source page"))?,
-		field: location.field,
-	}])
+	Ok(vec![location.restore()?])
 }
 pub(super) fn admit(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let location = admission_location(input, &records::metadata(input)?)?;
@@ -118,13 +112,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		return Ok(Vec::new());
 	}
 	let location = location(record, input)?;
-	Ok(vec![ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid directory custody page"))?,
-		field: location.field,
-	}])
+	Ok(vec![location.restore()?])
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let record = records::metadata(input)?;
