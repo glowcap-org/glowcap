@@ -10,8 +10,9 @@ live-session directory, routing, transparent three-party redemption, and the
 gifter half's origination. Each session owns its own gift and replay authority.
 This package owns only what the embedder contract leaves to the binding. Its
 root is the concrete Host state and owner-thread seam. ``lifecycle`` owns
-adoption and terminal release, ``publication`` owns connector/publication and
-session-directory operations, ``progress`` owns the single action drain, and
+adoption and terminal release, ``limits`` configures resource bounds,
+``publication`` owns connectors, publications and the session directory,
+``progress`` drives actions and timers, and
 ``vows`` owns vow observation. The action decode+execute switch lives in
 :mod:`glowcap._action`. The pump lives in :mod:`glowcap._pump`. The dial
 executor lives in :mod:`glowcap._dial`. :mod:`glowcap._session` owns the
@@ -52,6 +53,7 @@ from .finalizer import (
     _release_unpublished_host,
 )
 from .lifecycle import _LifecycleMixin
+from .limits import _LimitsMixin
 from .progress import _ProgressMixin
 from .publication import _PublicationMixin
 from .vows import VowTable
@@ -62,7 +64,7 @@ if TYPE_CHECKING:
     from .._session import Session
     from .._trampoline import _BehaviorEntry
     from .._transport import Connector
-    from .state import MemoryTimer, RetiringSession
+    from .state import RetiringSession
 from .._ffi_host import _host, _host_key_material
 from .._gc import HostGc, bind_host
 
@@ -87,7 +89,7 @@ def _discard_refused(pending: Awaitable[object]) -> None:
         close()
 
 
-class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
+class Host(_LifecycleMixin, _LimitsMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
     """The CapTP Host: one identity, one session directory, one routing and redeem
     authority, shared by every session minted against it. It owns
     ``engine.Node`` in the Zig core behind ``libglowcap_host``.
@@ -206,16 +208,7 @@ class Host(_LifecycleMixin, _PublicationMixin, _ActorMixin, _ProgressMixin):
         # Every admitted action drain, including directly awaited drains. Host
         # release joins this barrier before invalidating FFI storage.
         self._action_drains: set[asyncio.Task] = set()
-        # The scheduled drain that has not started, which later kicks share.
-        self._waiting_drain: asyncio.Task[None] | None = None
-        # The Host's own deadline is independent of the retry tick. A FLUSH
-        # can wake one writer without resuming a failed drain.
-        self._drain_failing = False
-        self._drain_paused = False
-        self._memory_timer: MemoryTimer | None = None
-        self._retry_timer: asyncio.TimerHandle | None = None
-        self._retry_ticks = 0
-        self._waiting_writers: set[asyncio.Future[None]] = set()
+        self._init_progress()
         self._drain_progress = asyncio.Event()
         # Each session's writer task. A CLOSE leaves the transport close to its
         # writer, so Host release waits for every writer to exit. Live inbound

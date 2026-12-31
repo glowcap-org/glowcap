@@ -6,8 +6,9 @@
 //! routing, transparent three-party redemption, and the gifter half's
 //! origination. This package owns only what the embedder contract leaves to the
 //! binding: `host.rs` is the shared state aggregate, `public.rs` is the Host
-//! surface, `vows.rs` owns binding-side observation, `progress.rs` owns the
-//! action-drain schedule, and `lifecycle.rs` owns terminal retirement. Action
+//! surface, `limits.rs` configures resource bounds, `vows.rs` owns binding-side
+//! observation, `progress.rs` drives actions and timers, and `lifecycle.rs`
+//! owns terminal retirement. Action
 //! decode + execute (`pop` / `run`) live in `action.rs`. The pump lives in
 //! `pump.rs`. The dial executor lives in `dial.rs`. [`Session`] lives in
 //! `session.rs`.
@@ -46,6 +47,7 @@ use crate::{Argument, Behavior, Codec, Context, ContextInner, Error, Locator, Re
 mod application;
 mod hosting;
 mod lifecycle;
+mod limits;
 #[cfg(all(target_arch = "wasm32", feature = "browser"))]
 pub(crate) use lifecycle::OwnedTaskRegistration;
 #[cfg(not(target_arch = "wasm32"))]
@@ -62,7 +64,8 @@ use lifecycle::CloseBarrierState;
 pub(crate) use vows::VowOutcome;
 use vows::VowTable;
 
-pub use public::{Host, HostOptions, ListenerIdentity, MemoryStanding, SessionLimitOptions, machine_memory_share};
+pub use limits::{MemoryStanding, SessionLimitOptions, machine_memory_share};
+pub use public::{Host, HostOptions, ListenerIdentity};
 pub use publication::Resolver;
 pub use send::HostPromise;
 
@@ -529,25 +532,6 @@ impl HostShared {
 		check_host(unsafe {
 			ffi::glowcap_host_remove_advertised_locator(self.raw.get(), transport.as_ptr(), transport.len())
 		})
-	}
-
-	/// Selective session-limit knobs (ADR-0008). Pass `0` to leave a field
-	/// unchanged. Affects peers minted after this call.
-	pub(crate) fn set_session_limits(&self, options: SessionLimitOptions) -> Result<()> {
-		self.guard_handle()?;
-		let raw = ffi::GlowcapSessionLimitOptions {
-			abi_version: sys::SESSION_LIMIT_OPTIONS_ABI_VERSION,
-			struct_size: core::mem::size_of::<ffi::GlowcapSessionLimitOptions>(),
-			max_frame_bytes: options.max_frame_bytes,
-			queue_cap: options.queue_cap,
-			outbound_high_water_bytes: options.outbound_high_water_bytes,
-			max_retained_sent_answer_bytes: usize::try_from(options.max_retained_sent_answer_bytes)
-				.expect("u32 always fits usize on supported targets"),
-			max_sessions: options.max_sessions,
-		};
-		// SAFETY: as `set_advertised_locator` above for the handle; `raw` is a local `GlowcapSessionLimitOptions`
-		// borrowed for the call.
-		check_host(unsafe { ffi::glowcap_host_set_session_limits(self.raw.get(), &raw) })
 	}
 
 	// ── Session registry ────────────────────────────────────────────────────

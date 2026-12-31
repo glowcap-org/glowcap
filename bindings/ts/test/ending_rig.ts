@@ -76,7 +76,8 @@ export async function withRig(
 }
 
 /** Hold what the dialed side writes until it includes `marker`, then deliver
- * it all as one chunk and call `delivered`. */
+ * it together. Call `delivered` when the accepting side takes the last chunk,
+ * before it can start its next read. */
 export function deliverTogether({ dialSide }: Rig, marker: string, delivered = () => {}): void {
 	const held: number[] = [];
 	const write = dialSide.write;
@@ -84,9 +85,7 @@ export function deliverTogether({ dialSide }: Rig, marker: string, delivered = (
 		held.push(...data);
 		if (!new TextDecoder().decode(Uint8Array.from(held)).includes(marker)) return Promise.resolve();
 		dialSide.write = write;
-		const sent = write(Uint8Array.from(held));
-		delivered();
-		return sent;
+		return write(Uint8Array.from(held), delivered);
 	};
 }
 
@@ -100,7 +99,8 @@ export function endBehind(rig: Rig, marker: string, ended: () => void | Promise<
 		// here would end its session before it read what is on the way.
 		dialSide.write = () => Promise.resolve();
 		dialSide.endWrites();
-		// A read that is already parked takes the chunk, so it never meets the end.
+		// The read that took the chunk is still current; only its successor can
+		// meet the end and wait for `ended`.
 		const read = acceptSide.read;
 		acceptSide.read = async () => {
 			const chunk = await read();
@@ -116,14 +116,14 @@ export function holdWrites(channel: Channel, marker = ""): { readonly parked: Pr
 	const parked = Promise.withResolvers<void>();
 	const resumed = Promise.withResolvers<void>();
 	let stopped = false;
-	const write = channel.write;
-	channel.write = async (data) => {
+	const write: PairedChannel["write"] = channel.write;
+	channel.write = async (data: Uint8Array, delivered?: () => void) => {
 		stopped ||= new TextDecoder().decode(data).includes(marker);
 		if (stopped) {
 			parked.resolve();
 			await resumed.promise;
 		}
-		await write(data);
+		await write(data, delivered);
 	};
 	return { parked: parked.promise, resume: () => resumed.resolve() };
 }

@@ -56,14 +56,9 @@ pub fn checkBindingHostActionDrains(
         /// Prefix before the PascalCase variant (`HostAction::` or `case `).
         variant_prefix: []const u8 = "",
     }{
-        // Kind inventory may live in the generated dispatch file; executor I/O
-        // stays in action.* (route-exact dial, flush, …). Union of paths must
-        // cover every GLOWCAP_HOST_ACTION_*.
+        // TypeScript switches directly on the generated discriminated union.
         .{
-            .paths = &.{
-                "bindings/ts/runtime/action.ts",
-                "bindings/ts/runtime/internal/host_action.ts",
-            },
+            .paths = &.{"bindings/ts/runtime/action.ts"},
             .sep = '_',
         },
         .{

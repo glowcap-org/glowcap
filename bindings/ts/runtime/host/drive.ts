@@ -28,6 +28,9 @@ import { type Argument, Ref } from "../value.ts";
 import { HostApplication } from "./application.ts";
 import { hostGc, MAX_UNOBSERVED_OUTCOMES, type VowOutcome } from "./state.ts";
 
+// A queued writer or retirement can change the next parked action's target.
+const actionTurn = Promise.resolve();
+
 async function yieldToRuntime(): Promise<void> {
 	const scheduler: unknown = Reflect.get(globalThis, "scheduler");
 	if (scheduler instanceof Object && "yield" in scheduler && typeof scheduler.yield === "function") {
@@ -259,8 +262,9 @@ export abstract class HostDrive extends HostApplication {
 	 * starts its connection task without awaiting establishment, and that task's
 	 * start-session FLUSH re-enters this drain independently. Actions are
 	 * popped and decoded first (`parkActions` over `glowcap_host_next_action`,
-	 * each copied out before the next pop frees its views) and awaited after
-	 * the pops, so async I/O never runs while a borrowed view is live.
+	 * each copied out before the next pop frees its views). Start the effects
+	 * only after the batch owns its data. Yield between actions so a queued
+	 * writer or retirement can run before we check the next target.
 	 * Re-parks until empty: a NEED_GIFT_ID's `provide_gift_id` can queue FLUSH
 	 * legs after a full pop round (same as Racket's `drain-host-actions!`). A
 	 * no-op inside a hosted turn: the host refuses the driving verbs there,
@@ -414,7 +418,7 @@ export abstract class HostDrive extends HostApplication {
 		traceDrainHost(this._raw);
 		// A release refused for want of memory or room is tried again here.
 		hostGc(this).drainGc();
-		// Another drain may have failed while this one awaited an action or yield.
+		// Another drain may have failed while this one yielded.
 		while (!this._drainOwed) {
 			if (this._raw === NULL || this._driverLoop != null) return;
 			// The FFI drain resumes queued Host work before it pops the first
@@ -430,10 +434,11 @@ export abstract class HostDrive extends HostApplication {
 					// The pop consumed this action, so no retry runs it again. The
 					// actions behind it belong to other, live sessions.
 					try {
-						await runAction(this, action);
+						runAction(this, action);
 					} catch (error) {
 						this.recordCallerlessBindingFailure("host.action", error);
 					}
+					await actionTurn;
 				}
 			} finally {
 				this._runningBatches--;

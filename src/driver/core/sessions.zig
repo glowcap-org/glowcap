@@ -563,6 +563,11 @@ const transport_resolver_vtable: engine.Node.TransportResolver.VTable = .{
 fn enroll(self: *Host, session: *HostSession) void {
     session.served.serve_options = .{ .hook_ctx = session, .before_serve = interception.hostBeforeServe };
     session.served.port.setResolveInterceptor(.{ .ctx = session, .func = interception.hostResolveInterceptor });
+    if (self.memory != null) {
+        const bound = &self.memory_state.frame_cap_bound;
+        const cap = session.served.port.peer.limits().max_frame_bytes;
+        if (self.sessions.count() == 0 or cap > bound.*) bound.* = cap;
+    }
     self.sessions.placeReserved(session.peer_handle, session);
     std.debug.assert(!session.control.open_pending);
     session.control.open_pending = true;
@@ -609,10 +614,6 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
 /// the session afterwards.
 pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     self.memory_state.recovery.released(session);
-    // The allocation the limit refused may be one this session waited for,
-    // which nobody will ask for again. Another that waits asks again at its
-    // next offer.
-    if (session.room.waiting()) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {

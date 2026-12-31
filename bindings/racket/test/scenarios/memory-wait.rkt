@@ -19,17 +19,7 @@
 (sync-idle!)
 
 ;; The least limit the Host accepts leaves no room for a new call.
-(let search ([low (host-memory-allocated server)]
-             [high (+ (host-memory-allocated server) (expt 2 30))])
-  (cond
-    [(< low high)
-     (define middle (quotient (+ low high) 2))
-     (if (with-handlers ([exn:fail:glowcap? (lambda (_) #f)])
-           (host-set-memory-limit! server middle)
-           #t)
-         (search low middle)
-         (search (add1 middle) high))]
-    [else (host-set-memory-limit! server low)]))
+(host-set-memory-limit! server (host-least-memory-limit server))
 (host-set-memory-patience! server 60000)
 
 (define began (current-inexact-monotonic-milliseconds))

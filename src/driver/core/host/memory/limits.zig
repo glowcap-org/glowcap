@@ -71,6 +71,9 @@ pub fn roomFits(limits: ?Allocator.Limits, max_frame_bytes: usize) bool {
 /// The largest frame any open session may send, or `configured` when that is
 /// larger. A session keeps its cap when the Host's changes.
 pub fn largestFrameCap(self: *const Host, configured: usize) usize {
+    // Enrollment bounds every live Peer, including adopted ones.
+    // Only a lowered cap can require inspecting individual sessions.
+    if (configured >= self.memory_state.frame_cap_bound) return configured;
     var largest = configured;
     var sessions = self.sessions.valueIterator();
     while (sessions.next()) |session| largest = @max(largest, session.*.served.port.peer.limits().max_frame_bytes);

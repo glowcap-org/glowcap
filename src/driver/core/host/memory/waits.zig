@@ -151,7 +151,10 @@ fn observe(session: *HostSession) void {
 }
 
 pub fn forgetSession(session: *HostSession) void {
-    if (session.host.memory == null) return;
+    const memory = session.host.memory orelse return;
+    // The waiter cannot repeat its allocation. Clear that demand before
+    // retiring its marks and before the release pump can record a new one.
+    if (!session.room.wait.isIdle()) memory.forgetUnmet();
     if (session.room.held()) dropRetry(session);
     session.undrained_bytes = 0;
     retire(session, .{});

@@ -20,6 +20,9 @@ const Allocator = foundation.pressure.Allocator;
 pub const State = struct {
     /// Number of marked slots. No bitmap walk on an idle action drain.
     held: u32 = 0,
+    /// Upper bound only. Older sessions can keep a larger cap after
+    /// reconfiguration. A stale bound can cost a scan, never reserve less.
+    frame_cap_bound: usize = 0,
     /// One bit per session slot, reserved at mint. A read and a write
     /// blocked together share one retry and leave the set together.
     retries: std.bit_set.Dynamic = .{},

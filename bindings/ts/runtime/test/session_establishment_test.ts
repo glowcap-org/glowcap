@@ -422,9 +422,17 @@ Deno.test("a failed read is a close's result only while that close still owes ou
 // A frame of nine bytes, cut after two.
 const CUT_FRAME = new TextEncoder().encode("9:ab");
 
+function cutFrame(channel: Channel): Promise<void> {
+	// Take over the stream before writing a partial frame. A queued release
+	// after the service fetch must not supply the missing bytes.
+	const write = channel.write;
+	channel.write = () => Promise.resolve();
+	return write(CUT_FRAME);
+}
+
 Deno.test("a stream cut inside a frame fails serve with the Host's reason", async () => {
 	await withRig(async (rig) => {
-		await rig.dialSide.write(CUT_FRAME);
+		await cutFrame(rig.dialSide);
 		rig.dialSide.endWrites();
 		const served = await within(rig.acceptedServing, 2_000, "serve");
 		assert(served.status === "rejected" && served.reason instanceof GlowcapError, "serve ended clean");
@@ -453,9 +461,7 @@ Deno.test("a close this side makes behind part of a frame is clean", async () =>
 	};
 	for (const [how, close] of Object.entries(closes)) {
 		await withRig(async (rig) => {
-			await rig.dialSide.write(CUT_FRAME);
-			// Any later write would complete the frame with the wrong bytes.
-			rig.dialSide.write = () => Promise.resolve();
+			await cutFrame(rig.dialSide);
 			await new Promise((resolve) => setTimeout(resolve, 1));
 			for (const ending of [outcome(close(rig.accepted)), rig.acceptedServing]) {
 				const ended = await within(ending, 2_000, how);
@@ -478,7 +484,7 @@ Deno.test("a frame cut under a finish costs only the output the finish still owe
 			await new Promise((resolve) => setTimeout(resolve, 1));
 			await withVirtualClock(async () => {
 				const closing = outcome(accepted.close({ pending: "finish", graceMs: null }));
-				await dialSide.write(CUT_FRAME);
+				await cutFrame(dialSide);
 				dialSide.endWrites();
 				for (const ending of [closing, rig.acceptedServing]) {
 					const ended = await within(ending, 10_000, `owes=${owes}`);

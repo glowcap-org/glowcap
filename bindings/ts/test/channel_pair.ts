@@ -5,7 +5,7 @@ import type { Channel } from "../runtime/session.ts";
  * so a writer waits until the reader takes what is buffered. */
 class Pipe {
 	readonly #capacity: number;
-	#chunks: Uint8Array[] = [];
+	#chunks: Array<{ data: Uint8Array; delivered: (() => void) | undefined }> = [];
 	#size = 0;
 	#closed = false;
 	#waiters: Array<() => void> = [];
@@ -14,7 +14,7 @@ class Pipe {
 		this.#capacity = capacity;
 	}
 
-	async write(data: Uint8Array): Promise<void> {
+	async write(data: Uint8Array, delivered?: () => void): Promise<void> {
 		let offset = 0;
 		while (offset < data.length) {
 			if (this.#closed) throw new Error("pipe closed");
@@ -24,7 +24,10 @@ class Pipe {
 				continue;
 			}
 			const end = Math.min(data.length, offset + room);
-			this.#chunks.push(data.slice(offset, end));
+			this.#chunks.push({
+				data: data.slice(offset, end),
+				delivered: end === data.length ? delivered : undefined,
+			});
 			this.#size += end - offset;
 			offset = end;
 			this.#wake();
@@ -35,9 +38,12 @@ class Pipe {
 		while (true) {
 			const chunk = this.#chunks.shift();
 			if (chunk != null) {
-				this.#size -= chunk.length;
+				this.#size -= chunk.data.length;
 				this.#wake();
-				return chunk;
+				// The current read has taken this chunk. A callback can change the
+				// next read even when no reader was parked when the write arrived.
+				chunk.delivered?.();
+				return chunk.data;
 			}
 			if (this.#closed) return null;
 			await this.#changed();
@@ -63,6 +69,9 @@ class Pipe {
 /** A channel whose write side can end alone. The partner reads what is
  * buffered and then the end of the stream. */
 export interface PairedChannel extends Channel {
+	/** For a nonempty write, call `delivered` after its last chunk is taken,
+	 * before that read resolves and before the partner can start another. */
+	write(data: Uint8Array, delivered?: () => void): Promise<void>;
 	endWrites(): void;
 }
 
@@ -71,7 +80,7 @@ export function channelPair(capacity: number): [PairedChannel, PairedChannel] {
 	const backward = new Pipe(capacity);
 	const end = (inbound: Pipe, outbound: Pipe): PairedChannel => ({
 		read: () => inbound.read(),
-		write: (data) => outbound.write(data),
+		write: (data, delivered) => outbound.write(data, delivered),
 		close: () => {
 			inbound.close();
 			outbound.close();

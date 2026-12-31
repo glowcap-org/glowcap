@@ -207,6 +207,7 @@ pub fn setSessionLimits(
     if (self.memory) |memory| {
         const cap = memory_limits.largestFrameCap(self, next.limits.max_frame_bytes);
         if (!memory_limits.roomFits(memory.limitsNow(), cap)) return error.InvalidMemoryLimit;
+        self.memory_state.frame_cap_bound = cap;
     }
     self.opts = next;
 }

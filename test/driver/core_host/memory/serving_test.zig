@@ -310,7 +310,7 @@ test "a memory limit keeps room for the largest frame an open session may send" 
     {
         var host = try Host.initLimited(&limit, @splat(0x97), @splat(0x68), Host.Options.init(.unchecked, fixture.wide_cap));
         defer host.deinit();
-        _ = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
+        const first = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7351", &.{});
         // The session keeps the cap it was made with.
         try host.setSessionLimits(frame_cap, null, null, null, null);
         const m = limit.allocated() + 1;
@@ -324,10 +324,18 @@ test "a memory limit keeps room for the largest frame an open session may send" 
         try std.testing.expectEqual(kept, limit.limitsNow().?);
         try std.testing.expectError(error.InvalidMemoryLimit, host.setMemoryLimit(2 * wide));
         try std.testing.expectEqual(kept, limit.limitsNow().?);
-        // No number removes the limit, and the Host still counts.
+        // Removing the limit keeps the old cap in force. A later, smaller
+        // session must neither hide it nor retain it after release.
         try host.setMemoryLimit(null);
         try std.testing.expectEqual(null, limit.limitsNow());
-        try std.testing.expect(limit.allocated() != 0);
+        const second = try harness.publishAndOpenAccepted(&host, "tcp", "127.0.0.1:7352", &.{});
+        try std.testing.expectEqual(@max(limit.inUse(), 2 * wide + 1), host.leastMemoryLimit().?);
+        try host.releaseSession(first);
+        try std.testing.expectEqual(@max(limit.inUse(), 2 * fixture.band + 1), host.leastMemoryLimit().?);
+        try host.setMemoryLimit(host.leastMemoryLimit().?);
+        try std.testing.expectError(error.InvalidMemoryLimit, host.setSessionLimits(fixture.wide_cap, null, null, null, null));
+        try std.testing.expectEqual(frame_cap, host.opts.limits.max_frame_bytes);
+        try host.releaseSession(second);
     }
     try std.testing.expectEqual(0, limit.allocated());
 }

@@ -56,13 +56,7 @@ class HostState(Protocol):
     _behavior_tasks: set[asyncio.Task[Any]]
     _failure_ledger: TerminalFailures
     _action_drains: set[asyncio.Task[Any]]
-    _waiting_drain: asyncio.Task[None] | None
-    _drain_failing: bool
-    _drain_paused: bool
     _memory_timer: MemoryTimer | None
-    _retry_timer: asyncio.TimerHandle | None
-    _retry_ticks: int
-    _waiting_writers: set[asyncio.Future[None]]
     _drain_progress: asyncio.Event
     _session_writers: set[asyncio.Task[Any]]
     _close_activity: asyncio.Event
