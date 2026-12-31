@@ -269,3 +269,50 @@ test "a held frame is read once the Host has room, though an allocation nobody r
     }
     try std.testing.expectEqual(0, limit.allocated());
 }
+
+test "accepting a refused partial packet ends the wait without dispatching the frame" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    var rig: Rig = undefined;
+    try rig.open(&limit, 0xb1, 256);
+    defer rig.close();
+    const host = &rig.server;
+    const session = rig.pair.b;
+    const cut = rig.stream.items.len - 1;
+    const packet = rig.stream.items[0..cut];
+    try host.setMemoryLimits(fixture.refusingFrom(limit.allocated()));
+    {
+        const fill = try limit.allocator().alloc(u8, fixture.band);
+        defer limit.allocator().free(fill);
+        try std.testing.expectError(error.OutOfMemory, host.feedTransportPacket(session, packet));
+        try std.testing.expect(host.progressMemory(0) > 0);
+        try host.feedBytes(session, "");
+        try std.testing.expect(session.room.wait.isDue());
+    }
+    try host.feedTransportPacket(session, packet);
+    try std.testing.expect(limit.refusesNew());
+    try std.testing.expectEqualSlices(u8, packet, session.feed_tail.bytes());
+    try std.testing.expectEqual(-1, host.progressMemory(glowcap.driver.core.transport_close_ms));
+    try std.testing.expectEqual(0, host.memoryStanding().sessions_held);
+    try host.setMemoryLimits(fixture.roomy);
+    try host.feedBytes(session, rig.stream.items[cut..]);
+    try rig.settle();
+    try std.testing.expect(!rig.answer.broken and rig.answer.len != 0);
+}
+
+test "the clock reopens admission on its last tick when a refused allocation is no longer needed" {
+    var limit = try pressure.Allocator.init(std.testing.allocator, fixture.roomy);
+    var rig: Rig = undefined;
+    try rig.open(&limit, 0xb2, 256);
+    defer rig.close();
+    const host = &rig.server;
+    const session = rig.pair.b;
+    try host.setMemoryLimits(fixture.refusingFrom(limit.allocated() + 1));
+    for ([_]bool{ false, true }) |measured| {
+        try std.testing.expectError(error.OutOfMemory, limit.allocator().alloc(u8, fixture.band + 2));
+        session.bufferRefused(.read_buffer);
+        if (measured) try std.testing.expect(host.progressMemory(0) > 0);
+        session.bufferMade(.read_buffer);
+        try std.testing.expectEqual(-1, host.progressMemory(glowcap.driver.core.transport_close_ms));
+        try std.testing.expect(!host.memoryStanding().refusing);
+    }
+}

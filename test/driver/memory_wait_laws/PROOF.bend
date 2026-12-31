@@ -416,3 +416,19 @@ def L.any_hint_agrees_with_a_full_scan(queue, slot):
     case L.EffectQueued{} <> rest 0n: {==}
     case L.DialQueued{} <> rest 1n+more: L.any_hint_agrees_with_a_full_scan(rest, more)
     case L.EffectQueued{} <> rest 1n+more: effect_first(L.hinted(rest, more))
+
+law a_wait_in_the_prefix_is_found:
+  for +after: List<&2, Bool>
+  {L.search(after, True{}) == True{} : Bool}
+
+def a_wait_in_the_prefix_is_found(after):
+  match after:
+    case Nil{}: {==}
+    case True{} <> _: {==}
+    case False{} <> rest: a_wait_in_the_prefix_is_found(rest)
+
+def L.a_final_offer_cannot_hide_a_wait(before, after):
+  match before:
+    case Nil{}: {==}
+    case True{} <> _: a_wait_in_the_prefix_is_found(after)
+    case False{} <> rest: L.a_final_offer_cannot_hide_a_wait(rest, after)

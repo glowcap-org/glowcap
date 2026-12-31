@@ -50,14 +50,24 @@ pub fn queuedOutput(session: *const HostSession) usize {
     return if (bytes != 0 and session.wireLive()) bytes else 0;
 }
 
+// The scan retires each wait after ranking its session. Remember which
+// candidate could own the allocation the limit refused before that step.
+const Candidate = struct {
+    session: *HostSession,
+    waited: bool,
+};
+
 // One reduction for both the raw size and the size weighted by how long
 // bytes stayed queued. Ties keep the first session in the scan.
 const Largest = struct {
-    session: ?*HostSession = null,
+    candidate: ?Candidate = null,
     bytes: u64 = 0,
 
     fn consider(self: *Largest, session: *HostSession, bytes: u64) void {
-        if (self.session == null or bytes > self.bytes) self.* = .{ .session = session, .bytes = bytes };
+        if (self.candidate == null or bytes > self.bytes) self.* = .{
+            .candidate = .{ .session = session, .waited = session.room.waiting() },
+            .bytes = bytes,
+        };
     }
 };
 
@@ -138,20 +148,20 @@ pub const Selection = struct {
         // candidate's work only while it can still change the result.
         if (held <= self.quiet.bytes or self.largest.bytes - held >= self.gap_limit) return;
         if (held -| self.needed < self.reserve or !quietSession(session)) return;
-        self.quiet = .{ .session = session, .bytes = held };
+        self.quiet.consider(session, held);
     }
 
-    pub fn winner(self: *const Selection) ?*HostSession {
-        const largest = self.largest.session orelse return null;
-        if (!largest.canServeInput()) return null;
-        if (self.retained.bytes > self.largest.bytes) return self.retained.session;
+    pub fn winner(self: *const Selection) ?Candidate {
+        const largest = self.largest.candidate orelse return null;
+        if (!largest.session.canServeInput()) return null;
+        if (self.retained.bytes > self.largest.bytes) return self.retained.candidate;
         // Spare pending operations only at a cost below one shortage.
         // Both alternatives must hold more than half the largest share.
-        if (self.quiet.session) |quiet| {
+        if (self.quiet.candidate) |quiet| {
             if (self.largest.bytes - self.quiet.bytes < self.gap_limit and
-                largest.sessionOpen() and hasCommitment(largest) and
+                largest.session.sessionOpen() and hasCommitment(largest.session) and
                 // Check shared and parked actions only for the finalist.
-                !quiet.owesOutput()) return quiet;
+                !quiet.session.owesOutput()) return quiet;
         }
         return largest;
     }
@@ -169,7 +179,7 @@ fn hasCommitment(session: *const HostSession) bool {
 fn quietSession(session: *const HostSession) bool {
     const peer = session.served.port.peer;
     if (!session.flow.owns_peer or !session.sessionOpen() or session.lifecyclePhase() != .active) return false;
-    if (hasCommitment(session) or session.promise_head != 0 or session.room.held() or !session.room.wait.isIdle()) return false;
+    if (hasCommitment(session) or session.promise_head != 0 or session.room.waiting()) return false;
     if (peer.hasEvent() or peer.queuedOutboundBytes() != 0) return false;
     if (session.sealed) |channel| if (channel.hasStagedInbound()) return false;
     return session.transport_held_bytes == 0 and session.transport_input_bytes == 0 and !session.feed_tail.isActive();

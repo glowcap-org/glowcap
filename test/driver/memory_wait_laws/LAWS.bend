@@ -459,3 +459,20 @@ law any_hint_agrees_with_a_full_scan:
   for +queue: List<&2, Queued>
   for +slot: Nat
   {checked(hinted(queue, slot), only_dials(queue)) == only_dials(queue) : Bool}
+
+# One bit per slot, true only for a live session with a measured wait.
+# A final offer can move the cursor or retire its session. Split the slots
+# at any cursor, including either end, and search the suffix first.
+def search(+slots: List<&2, Bool>, fallback: Bool) -> Bool:
+  match slots:
+    case Nil{}: fallback
+    case True{} <> _: True{}
+    case False{} <> rest: search(rest, fallback)
+
+def after_offer(+before: List<&2, Bool>, +after: List<&2, Bool>) -> Bool:
+  search(after, search(before, False{}))
+
+law a_final_offer_cannot_hide_a_wait:
+  for +before: List<&2, Bool>
+  for +after: List<&2, Bool>
+  {after_offer(before, after) == search(before, search(after, False{})) : Bool}

@@ -507,11 +507,15 @@ than the Host has already recovered during this wait.
 The same book proves that checking the floor in parts admits exactly the
 sessions that fit when counted in full.
 
-Zig checks the choice with competing live sessions, a refused write buffer and a
-closing session whose memory has yet to come back. It holds every step of the Host's
-wait to the laws, drives a sealed frame through a refused buffer, and checks
-that a runtime never reports memory work due that its next step cannot run.
-[Memory wait laws](driver/memory_wait_laws/LAWS.bend)
+The [wait laws](driver/memory_wait_laws/LAWS.bend) check that a search
+starting at any retry position finds a wait whenever a search from the
+first slot would. Zig checks that when the last writer succeeds, the
+Host still finds a reader waiting in an earlier slot.
+
+Zig also checks the choice between live sessions, a refused write buffer
+and a closing session whose memory has yet to come back. It checks the
+Host's wait against the laws and verifies that the runtime can act on
+each memory deadline it reports.
 
 A write can be lost because the partner closed first, while the abort the
 partner sent is still waiting to be read. Bend proves that an abort behind

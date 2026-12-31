@@ -611,7 +611,7 @@ pub fn freeSessionShell(self: *Host, session: *HostSession) void {
     // The allocation the limit refused may be one this session waited for,
     // which nobody will ask for again. Another that waits asks again at its
     // next offer.
-    if (host_memory.waitsForRoom(session)) if (self.memory) |memory| memory.forgetUnmet();
+    if (session.room.waiting()) if (self.memory) |memory| memory.forgetUnmet();
     if (session.flow.owns_peer) self.node.freeDetached(session.served.port.peer);
     session.feed_tail.deinit(self.allocator);
     if (session.sealed) |channel| {

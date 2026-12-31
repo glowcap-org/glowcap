@@ -77,9 +77,11 @@ test "a wait that ran out as room came back ends no one when the Host refuses ag
         try std.testing.expectError(error.OutOfMemory, server.feed(quiet, hello.view()));
         try std.testing.expectEqual(patience_ms, server.progressMemory(1_000));
         try std.testing.expectEqual(0, server.progressMemory(1_000 + patience_ms));
-        // Room comes back before that drain, which then ends no one.
+        // Room comes back before that drain. Even a later refusal ends.
+        opened.pair.b.bufferRefused(.read_buffer);
         try server.setMemoryLimits(fixture.roomy);
         while (try server.nextAction()) |_| {}
+        try std.testing.expectEqual(0, server.memoryStanding().sessions_held);
         try std.testing.expect(opened.pair.b.sessionOpen() and !quiet.sessionClosed());
 
         // The Host refuses again, and the hello's wait starts over.

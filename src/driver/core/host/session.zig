@@ -125,6 +125,10 @@ pub const HostSession = struct {
         pub fn held(self: @This()) bool {
             return self.input or self.output;
         }
+
+        pub fn waiting(self: @This()) bool {
+            return self.held() or !self.wait.isIdle();
+        }
     } = .{},
     flow: packed struct(u8) {
         /// A complete retained frame waits for outbound to drain.
@@ -234,11 +238,12 @@ pub const HostSession = struct {
     /// handshake message first, then each encoded frame sealed into records
     /// (the outer Syrup prefix rides inside the plaintext). Until the
     /// handshake completes, encoded CapTP frames stay queued and this returns
-    /// null once the handshake bytes drain. A frame that cannot be sealed is
-    /// unrecoverable (it has left the queue and no plaintext may follow),
-    /// so the session is condemned without an abort echo and the caller sees
-    /// `SealedChannelFailed` (or the allocation failure that forced it). When
-    /// a finish owed that frame, its loss is recorded too (`condemnUnsealed`).
+    /// null once the handshake bytes drain. If the handshake or frame needs
+    /// a buffer and allocation fails, it stays queued. Give `progressMemory`
+    /// the time and retry the take. A seal failure after dequeue loses the
+    /// frame. No plaintext may follow, so the Host condemns the session
+    /// without an abort echo. This includes a frame owed by a finish
+    /// (`condemnUnsealed`).
     ///
     /// A take runs no behavior and no listener. Work the taken frame makes
     /// room for is queued for the next action drain (`wakePressured`).

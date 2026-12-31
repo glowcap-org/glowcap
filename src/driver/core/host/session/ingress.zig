@@ -112,7 +112,18 @@ pub fn feedBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
 pub fn feedStream(self: *Host, session: *HostSession, bytes: []const u8) !void {
     try checkServesInput(self, session);
     try self.checkOutboundAdmission(session);
-    if (session.sealed) |channel| return feedSealedBytes(self, session, channel, bytes);
+    // A retry can finish gathering this chunk without finishing a frame.
+    // An empty poll that moved nothing cannot end a caller's wait.
+    const offered = bytes.len != 0 or (session.room.wait.input != .none and session.inboundResumable());
+    if (session.sealed) |channel| {
+        try feedSealedBytes(self, session, channel, bytes);
+    } else {
+        try feedPlainBytes(self, session, bytes);
+    }
+    if (session.room.wait.input != .none and offered and !session.owesInput()) session.bufferMade(.input);
+}
+
+fn feedPlainBytes(self: *Host, session: *HostSession, bytes: []const u8) !void {
     if (bytes.len == 0 and !session.feed_tail.isActive()) return;
     const was_open = session.served.port.peer.sessionIsOpen();
     host_pump.dispatchUnderLatch(self, session, struct {

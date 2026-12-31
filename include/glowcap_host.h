@@ -570,11 +570,13 @@ int32_t glowcap_host_set_memory_patience(GlowcapHost *host, uint32_t patience_ms
 int32_t glowcap_host_set_memory_session_floor(GlowcapHost *host, uint32_t floor_bytes);
 /* Give the Host the embedder's monotonic time. *out_wait_ms receives the
    delay until the next call, -1 when nothing waits and zero when an action
-   drain is due now. Call after an action drain, after a feed or resume the
-   Host refuses for memory, and within the returned delay even without input.
+   drain is due now. Call after each drain, after changing memory patience,
+   and when a feed, resume or outbound take waits for memory. Call again
+   within the returned delay even without input.
 
-   Reading a frame ends its input wait. Making a sealed write buffer ends
-   its output wait. A session can owe both. A new wait joins the next round,
+   Once a retry takes the bytes, waiting for the rest of a frame costs no
+   patience. A sealed write waits separately for its own buffer.
+   A new wait joins the next round,
    so it may last up to twice the patience. Before ending a session the Host
    retries the work it holds. If the old waits clear, no session needs to end.
 
@@ -894,9 +896,9 @@ int32_t glowcap_host_session_take_packet(GlowcapHostSession *session, GlowcapMan
 
    A take that fails hands over no frame, and what it means is one of four:
 
-   - GLOWCAP_ERR_INTERNAL with no last-abort: no memory for a message of a sealed
-     session's handshake. It is still queued, so take again after
-     GLOWCAP_HOST_MEMORY_RETRY_MS.
+   - GLOWCAP_ERR_INTERNAL with no last-abort: the handshake message or frame
+     is still queued. Call glowcap_host_memory_progress and take again on
+     FLUSH or after GLOWCAP_HOST_MEMORY_RETRY_MS.
    - The frame of a live session, or one its FINISH still owed, could not be sealed:
      glowcap_host_session_last_abort names the failure, the frame is lost, and the
      Host has ended the session. Report

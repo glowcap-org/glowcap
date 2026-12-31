@@ -537,3 +537,38 @@ fn expireWait(server: *Host, now: i64) !void {
     try std.testing.expectEqual(0, server.progressMemory(now + patience_ms));
     while (try server.nextAction()) |_| {}
 }
+
+test "an expired allocation follows its waiter through selection even with a newer wait" {
+    const allocator = std.testing.allocator;
+    for ([_]bool{ false, true }) |winner_waited| {
+        var limit = try pressure.Allocator.init(allocator, fixture.roomy);
+        var server = try Host.initLimited(&limit, @splat(0xa3), @splat(0xa4), options());
+        defer server.deinit();
+        const largest = try harness.publishAndOpenAccepted(&server, "tcp", "127.0.0.1:7411", &.{});
+        const earlier = try server.openAcceptedAdvertised("tcp");
+        const later = try server.openAcceptedAdvertised("tcp");
+        // One session holds more transport input than the others.
+        largest.transport_input_bytes = 512;
+        while (try server.nextAction()) |_| {}
+        try server.setMemoryLimits(fixture.refusingFrom(limit.allocated() + fixture.band));
+        try std.testing.expectError(error.OutOfMemory, limit.allocator().alloc(u8, 2 * fixture.band + 1));
+        try server.setMemoryPatience(10);
+        (if (winner_waited) largest else earlier).bufferRefused(.read_buffer);
+        later.bufferRefused(.write_buffer);
+        try std.testing.expectEqual(10, server.progressMemory(0));
+        later.bufferRefused(.read_buffer);
+        try std.testing.expectEqual(0, server.progressMemory(10));
+        try std.testing.expectEqual(later.peer_handle, (try server.nextAction()).?.flush);
+        try std.testing.expect((try server.nextAction()).? == .resume_work);
+        // The last offer succeeds. Finding the old wait now requires
+        // wrapping past the writer, whose new read must keep its place.
+        const retry = driver.core.memory_retry_ms;
+        try std.testing.expectEqual(retry, server.progressMemory(10));
+        later.bufferMade(.write_buffer);
+        try std.testing.expectEqual(0, server.progressMemory(10 + retry));
+        while (try server.nextAction()) |_| {}
+        try std.testing.expect(largest.sessionClosed());
+        try std.testing.expectEqual(!winner_waited, limit.refusesNew());
+        try std.testing.expectEqual(.since, later.room.wait.read_buffer);
+    }
+}

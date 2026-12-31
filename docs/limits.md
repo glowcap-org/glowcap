@@ -70,7 +70,11 @@ cannot be replayed, so running out of memory during that call can end
 its own session immediately.
 
 If you drive a Host through C, call `glowcap_host_memory_progress` after
-each drain and whenever the Host refuses a feed or resume for memory.
+each drain and after changing memory patience. Call it too when a feed,
+resume or outbound take needs memory. If the Host can't get a buffer to
+seal a frame, the frame stays queued. Retry the take on `FLUSH` or after
+`GLOWCAP_HOST_MEMORY_RETRY_MS`.
+
 A positive result in `out_wait_ms` tells you when to call again, even
 on a quiet connection. Zero means drain now. A negative result means
 there's no deadline. Keep that clock separate from retries. For example,
@@ -91,9 +95,13 @@ under the hard limit.
 ### Which session closes?
 
 The Host returns spare stream buffers first. If that makes room, nobody
-disconnects. Otherwise it measures how much each session holds. The largest
-is the default choice. At the hard limit, or while a failed allocation
-still waits, the Host sticks with that choice.
+disconnects. If the last wait clears on retry, the Host skips selection even
+when memory use is still high. Once the Host accepts a partial frame,
+the time it spends waiting for the next byte doesn't count.
+
+When a request still needs room, the Host estimates what each session
+would give back. The largest is the default choice. At the hard limit,
+or while a failed allocation still waits, the Host sticks with that choice.
 
 Suppose one session holds 10 MiB and another holds 8 MiB. The first keeps
 sending. The second still has 3 MiB of the same output in its queue after

@@ -200,7 +200,17 @@ test "under memory pressure a sealed resume needs no parking allocation for byte
         const bytes = record.bytes();
         const channel = pair.b.sealed.?;
 
+        // Refuse the first byte, then give the channel enough room to
+        // keep it. No complete record has arrived to clear the wait.
+        _ = channel.trimInbound(b.allocator);
+        const full = limit.allocated();
+        try limit.setLimits(.{ .soft = 1, .hard = full, .limit = full });
+        try expectError(error.OutOfMemory, b.feedBytes(pair.b, bytes[0..1]));
+        try std.testing.expect(b.progressMemory(0) > 0);
+        try b.setMemoryLimits(refusingFrom(limit.allocated()));
         try b.feedBytes(pair.b, bytes[0..1]);
+        try expectEqual(-1, b.progressMemory(glowcap.driver.core.transport_close_ms));
+        try std.testing.expect(limit.refusesNew());
         try std.testing.expectEqualSlices(u8, bytes[0..1], channel.staged.bytes());
         const held = limit.allocated();
         // Fill even the reserve above the hard limit. A resume can still
