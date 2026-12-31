@@ -104,18 +104,12 @@ export function Button({
 
 /** A boxed act that opens another site's page, in a tab of its own. */
 export function ButtonLink(
-	{ id, href, variant = "quiet", children }: {
-		id?: string;
-		href: string;
-		variant?: "primary" | "quiet";
-		children: ReactNode;
-	},
+	{ href, children }: { href: string; children: ReactNode },
 ) {
 	return (
 		<a
-			id={id}
 			className="button"
-			data-variant={variant}
+			data-variant="quiet"
 			data-size="normal"
 			href={href}
 			target="_blank"

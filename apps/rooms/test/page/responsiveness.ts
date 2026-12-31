@@ -8,7 +8,7 @@ import { takesPress } from "../support/takes_press.ts";
 import { awaitBubble, openDmTo, openLineMenu, say } from "./harness.ts";
 import { busyFieldKeepsKeyboard } from "./busy_keyboard.ts";
 import { MAX_MESSAGE_FILES } from "../../lib/limits.ts";
-import { memberProfileText } from "../../lib/text/conversation.ts";
+import { memberProfileText } from "../../lib/text/member_card.ts";
 
 async function watch(page: Page, who: string): Promise<void> {
 	await page.evaluate((who) => {

@@ -11,7 +11,7 @@ import {
 	serverTimedOut,
 	type ServerTroubleSaid,
 	serverUnreachable,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/server_trouble.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { Button, ButtonLink } from "../Button.tsx";
 import { Refusal } from "../Refusal.tsx";

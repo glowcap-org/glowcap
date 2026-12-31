@@ -1,6 +1,6 @@
 // Whether the reader can write in a conversation now.
 import { type Conv, type DmConv } from "../conversation.ts";
-import { directPeer } from "../directory.ts";
+import { directPeer, saidSession } from "../directory.ts";
 import { sessionPermits, type State } from "./projection.ts";
 import { roomPlace } from "./rooms.ts";
 
@@ -12,9 +12,10 @@ export function directOpening(state: Pick<State, "opening">, conv: DmConv): bool
 		(target?.kind === "direct" && target.directory === conv.dir && target.peer === conv.id);
 }
 
-/** Whether the person this line was opened with is on its directory now. */
+/** Whether the page shows the person this line was opened with as here. */
 export function peerHere(state: Pick<State, "dirs">, conv: DmConv): boolean {
-	return directPeer(state.dirs.get(conv.dir), conv.id, conv.peerRegistrationId) === "here";
+	const dir = state.dirs.get(conv.dir);
+	return saidSession(dir) === "connected" && directPeer(dir, conv.id, conv.peerRegistrationId) === "here";
 }
 
 /** Whether somebody else holds this peer's name in the directory now, so the

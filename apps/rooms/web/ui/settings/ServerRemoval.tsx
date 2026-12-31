@@ -9,7 +9,7 @@ import {
 	serverRemoveConfirm,
 	serverRemoveKeep,
 	serverRemoveSaid,
-} from "../../../lib/text/settings_panels.ts";
+} from "../../../lib/text/server_choice.ts";
 import { reloadNow } from "../boot.ts";
 import { Button } from "../Button.tsx";
 import { Confirm } from "../Confirm.tsx";

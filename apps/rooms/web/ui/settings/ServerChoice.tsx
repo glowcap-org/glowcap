@@ -9,14 +9,13 @@
 import { useEffect, useRef, useState } from "react";
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import {
-	serverAddressName,
 	serverTest,
 	serverTestAnswers,
 	serverTestAnswersKept,
 	settingsServerExample,
 	settingsServerHint,
-	settingsServerRefused,
-} from "../../../lib/text/settings.ts";
+} from "../../../lib/text/server_choice.ts";
+import { serverAddressName, settingsServerRefused } from "../../../lib/text/settings.ts";
 import { reloadNow } from "../boot.ts";
 import { Button } from "../Button.tsx";
 import { Field } from "../Field.tsx";
@@ -29,6 +28,9 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { useChangeGroup } from "../commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
+
+// The dialog's other act travels with its form, so opening Settings fetches neither.
+export { ServerRemoval } from "./ServerRemoval.tsx";
 
 export type RequestServerSave = (save: () => void) => void;
 

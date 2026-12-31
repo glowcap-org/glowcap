@@ -11,7 +11,16 @@ import {
 Deno.test("a browser is asked about the local network when a page reaches a more private space", async () => {
 	const spaces: Record<AddressSpace, string[]> = {
 		loopback: ["localhost", "app.localhost", "127.0.0.1", "127.1.2.3", "[::1]", "::1"],
-		local: ["10.0.0.8", "172.16.0.1", "172.31.9.9", "192.168.1.1", "169.254.1.1", "fd12::1", "fe80::1"],
+		local: [
+			"10.0.0.8",
+			"172.16.0.1",
+			"172.31.9.9",
+			"192.168.1.1",
+			"169.254.1.1",
+			"fd12::1",
+			"fe80::1",
+			"nas.local",
+		],
 		public: ["glowcap.org", "172.32.0.1", "11.0.0.1", "193.168.1.1", "2606:4700::1", "localhost.example"],
 	};
 	for (const [space, hosts] of Object.entries(spaces)) {

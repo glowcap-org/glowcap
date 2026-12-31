@@ -1,6 +1,6 @@
-//! The IRC identity a member chose, kept while they are away. A page that
-//! reloads returns on a new connection, so without this it would link again
-//! under the Rooms name. Only a peer the server proved has an entry, and
+//! The IRC identity a member is linked as, kept while they are away. A page
+//! that reloads returns on a new connection, so without this it would come
+//! back Rooms only. Only a peer the server proved has an entry, and
 //! only the server's memory holds one, because it can carry a password.
 use super::super::{model::network_key, registration::SaslPlain};
 use alloc::{collections::VecDeque, string::String};
@@ -11,7 +11,6 @@ pub const MAX_KEPT: usize = 256;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Choice {
 	pub irc_nick: String,
-	pub enabled: bool,
 	pub sasl: Option<SaslPlain>,
 }
 
@@ -26,7 +25,7 @@ struct Entry {
 pub(super) struct Kept(VecDeque<Entry>);
 
 impl Kept {
-	/// What `member` chose here, which counts as using it.
+	/// What `member` is linked as here, which counts as using it.
 	pub fn recall(&mut self, member: &str, network: &str) -> Option<&Choice> {
 		let network = network_key(network);
 		let at = self
@@ -48,7 +47,7 @@ impl Kept {
 			choice,
 		});
 	}
-	fn forget(&mut self, member: &str, network: &str) {
+	pub fn forget(&mut self, member: &str, network: &str) {
 		let network = network_key(network);
 		self.0
 			.retain(|entry| entry.member != member || entry.network != network);

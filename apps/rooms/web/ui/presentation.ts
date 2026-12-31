@@ -30,7 +30,7 @@ interface PresentationClock {
 	now(): number;
 	later(work: () => void, ms: number): () => void;
 }
-const clock: PresentationClock = {
+export const clock: PresentationClock = {
 	now: () => performance.now(),
 	later: (work, ms) => {
 		const timer = setTimeout(work, ms);

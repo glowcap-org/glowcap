@@ -3,7 +3,8 @@
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { serverHidden, serverOpen, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverHidden, serverOpen } from "../../lib/text/server_trouble.ts";
+import { serverTestAnswers } from "../../lib/text/server_choice.ts";
 
 export async function proveProxySignIn(browser: Browser, httpPort: number): Promise<void> {
 	const context = await browser.newContext();

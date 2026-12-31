@@ -64,11 +64,10 @@ export const PHASE_SAID: Record<SessionPhase, string> = {
 	disconnected: phaseDisconnected,
 };
 
-/** What the press that gets a reader into a room says, wherever it stands. The
- * two places with nothing to press say what they wait for. */
-export const ROOM_PRESS: Record<RoomWay, string> = {
+/** What the press that gets a reader into a room says, wherever it stands.
+ * There is none while the room's directory is not connected. */
+export const ROOM_PRESS: Record<Exclude<RoomWay, "away">, string> = {
 	joining: composerJoining,
-	away: phaseDisconnected,
 	join: composerJoin,
 	retry: composerRetryJoining,
 	access: composerRestoreAccess,

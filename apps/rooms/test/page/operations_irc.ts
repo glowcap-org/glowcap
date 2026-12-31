@@ -174,50 +174,17 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await tab.waitForSelector("#convcardWatch", { state: "detached" });
 	await tab.click("#convcardClose");
 	await tab.click("#roomReconnect");
-	const ownBridge = tab.locator('#members li[data-network="rooms-failed"]');
-	await ownBridge.waitFor({ timeout: 10_000 }).catch(() =>
-		fail("the member list did not distinguish the reader's failed IRC link")
-	);
-	const ownBridgeSaid = (await ownBridge.textContent()) ?? "";
-	if (
-		!ownBridgeSaid.includes("FAILED") || !ownBridgeSaid.includes("deadnet") ||
-		!ownBridgeSaid.includes("link failed")
-	) {
-		fail(`the failed IRC member row did not say its relationship: ${JSON.stringify(ownBridgeSaid)}`);
-	}
-	// The badge the bridge declares labels this control, so it reads as the
-	// service rather than as a hardcoded "IRC".
-	await ownBridge.getByRole("button", { name: "Manage your IRC identity" }).click();
-	await tab.waitForSelector("#convcardBridgePanel").catch(() =>
-		fail("the reader's member row did not open the bridge identity panel")
-	);
-	if ((await tab.getAttribute("#convcardBridgeTab", "aria-selected")) !== "true") {
-		fail("the member row opened room details somewhere other than the bridge identity tab");
-	}
-	// Pressing a declared action drives the whole rendered form: the button
-	// submits its scope and action through the session's bridge-form command to
-	// the live room, and the seat's reported state moves. Disconnecting from a
-	// failed IRC link is the one transition this fixture can prove, because the
-	// bridge's own IRC reach is unavailable to it. Disconnect takes a member off
-	// IRC, so the bridge marks it a confirmed act: the press opens a second step.
-	await tab.click("#convcardBridgeAct-disconnect");
-	await tab.locator("#convcardBridgeConfirm-disconnect").waitFor({ state: "visible", timeout: 10_000 })
-		.catch(() => fail("the destructive disconnect acted without a confirmation step"));
-	await tab.click("#convcardBridgeConfirm-disconnect");
-	await tab.waitForFunction(() => document.getElementById("convcardBridgeState")?.textContent?.includes("Rooms only"))
-		.catch(() => fail("disconnecting IRC did not leave the membership visibly Rooms-only"));
-	// A member off IRC reads the room, and the message box says so and opens
-	// the form that links them.
-	await tab.click("#convcardClose");
-	await tab.waitForFunction(
-		(said) =>
-			document.querySelector<HTMLTextAreaElement>("#line")?.disabled === true &&
-			document.getElementById("composerAvailability")?.textContent?.includes(said),
-		cannotSendOffBridge("IRC"),
-	).catch(() => fail("a member off IRC was offered a message box that IRC would refuse"));
+	// Joining the room puts nobody on IRC. The message box says so, and its
+	// button opens the form that links them.
+	await saysUnlinked(tab, "a member who never asked for IRC was not shown as off it");
 	await tab.getByRole("button", { name: composerLink("IRC") }).click();
-	await tab.waitForSelector("#convcardBridgePanel #convcardBridgeState")
-		.catch(() => fail("the message box's link press did not open the IRC identity form"));
+	await tab.click("#convcardBridgeAct-link");
+	await tab.locator("#convcardBridgePanel").getByText("Connection refused").waitFor({ timeout: 10_000 })
+		.catch(async () =>
+			fail(`a link that failed did not say why: ${await tab.locator("#convcardBridgePanel").textContent()}`)
+		);
+	const unlinked = (await tab.textContent("#convcardBridgeState")) ?? "";
+	if (!unlinked.includes("Rooms only")) fail(`a link that failed left the member elsewhere: ${unlinked}`);
 	// The bridge declares its form for the state it is in: over cleartext it
 	// refuses a SASL password, so the registered-account half is absent rather
 	// than offered and refused after the fact. It says why, rather than leaving a
@@ -309,17 +276,10 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await replacement.getByRole("button", { name: "Keep channel" }).click();
 	await replacement.getByRole("button", { name: "Open room" }).click();
 	await tab.click("#roomReconnect");
-	await tab.waitForFunction(
-		() => document.querySelector<HTMLTextAreaElement>("#line")?.disabled === false,
-		undefined,
-		{
-			timeout: 10_000,
-		},
-	).catch(() => fail("a recreated IRC bridge inherited the retired room's disabled membership"));
+	await tab.getByRole("button", { name: composerLink("IRC") }).click({ timeout: 10_000 })
+		.catch(() => fail("a recreated IRC bridge inherited the retired room's ended membership"));
 	// Over TLS the per-member registered-account login is offered: the half a
 	// cleartext connection withholds and explains.
-	const ownTls = tab.locator('#members li[data-network="rooms-failed"]');
-	await ownTls.getByRole("button", { name: "Manage your IRC identity" }).click();
 	await tab.waitForSelector("#convcardBridge-registered", { timeout: 10_000 })
 		.catch(() => fail("a TLS connection did not offer the per-member registered-account login"));
 	await tab.click("#convcardClose");
@@ -329,7 +289,7 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await connection.getByRole("button", { name: "Close connection…" }).click();
 	await connection.getByRole("button", { name: "Close connection", exact: true }).click();
 	await connection.waitFor({ state: "detached", timeout: 10_000 });
-	await stopsLinking(tab);
+	await linksAndStops(tab);
 	await tab.click("#settingsBtn");
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#holdingsTab");
@@ -337,17 +297,50 @@ export async function runIrcScene(tab: Page, ircSwiss: string): Promise<void> {
 	await removeCapability(tab, "#opsIrcToggle");
 }
 
-/** Linking to an IRC server that takes the connection and never answers can be
- * stopped, and leaves the form as it was. */
-async function stopsLinking(tab: Page): Promise<void> {
-	const silent = Deno.listen({ hostname: "127.0.0.1", port: 0 });
-	const taken: Deno.Conn[] = [];
+/** A member off IRC reads the room, and the message box says so. */
+async function saysUnlinked(tab: Page, otherwise: string): Promise<void> {
+	await tab.waitForFunction(
+		(said) =>
+			document.querySelector<HTMLTextAreaElement>("#line")?.disabled === true &&
+			document.getElementById("composerAvailability")?.textContent?.includes(said),
+		cannotSendOffBridge("IRC"),
+	).catch(() => fail(otherwise));
+}
+
+/** Answer one connection to a small IRC server, which lets every nick in but
+ * "patient", whom it never answers. */
+async function answerIrc(conn: Deno.Conn): Promise<void> {
+	const say = async (line: string) => void await conn.write(new TextEncoder().encode(`${line}\r\n`));
+	let nick = "";
+	let rest = "";
+	for await (const part of conn.readable.pipeThrough(new TextDecoderStream())) {
+		const lines = (rest + part).split("\r\n");
+		rest = lines.pop() ?? "";
+		for (const line of lines) {
+			const [command, first = ""] = line.split(" ");
+			if (command === "NICK") nick = first.replace(/^:/, "");
+			else if (nick === "patient") continue;
+			else if (command === "USER") await say(`:server 001 ${nick} :welcome`);
+			else if (command === "JOIN") {
+				await say(`:${nick}!u@host JOIN ${first}`);
+				await say(`:server 366 ${nick} ${first} :end`);
+			} else if (command === "PING") await say(`:server PONG server ${first}`);
+		}
+	}
+}
+
+/** A member stops a link IRC never answers, makes one it does, and takes
+ * themself off again. Joining the room does none of it for them. */
+async function linksAndStops(tab: Page): Promise<void> {
+	const irc = Deno.listen({ hostname: "127.0.0.1", port: 0 });
+	const answering: Promise<void>[] = [];
 	const taking = (async () => {
-		for await (const conn of silent) taken.push(conn);
+		// A connection the page's server drops ends its answers.
+		for await (const conn of irc) answering.push(answerIrc(conn).catch(() => {}));
 	})();
 	await tab.fill("#gatewayConnection-name", "hushnet");
 	await tab.fill("#gatewayConnection-host", "127.0.0.1");
-	await tab.fill("#gatewayConnection-port", String(silent.addr.port));
+	await tab.fill("#gatewayConnection-port", String(irc.addr.port));
 	await tab.fill("#gatewayConnection-nick", "proofbot");
 	await tab.fill("#gatewayConnection-realname", "Rooms proof bridge bot; admin: fixture-admin");
 	await tab.click("#gatewayConnection-tls");
@@ -362,15 +355,12 @@ async function stopsLinking(tab: Page): Promise<void> {
 	await tab.click("#roomReconnect");
 	await tab.click("#roomAbout");
 	await tab.click("#convcardBridgeTab");
-	// The link that began with the join takes nothing away when it stops, so it
-	// is cancelled without a question.
-	await tab.click("#convcardBridgeAct-cancel");
 	const off = () =>
 		tab.waitForFunction(() =>
 			document.getElementById("convcardBridgeState")?.textContent?.includes("Rooms only. ") === true &&
 			document.querySelector("#convcardBridgePanel form")?.getAttribute("aria-busy") === "false"
 		);
-	await off().catch(() => fail("cancelling did not stop the link that began by itself"));
+	await off().catch(() => fail("joining the room began an IRC link nobody asked for"));
 	await tab.fill("#convcardBridge-nick", "patient");
 	await tab.click("#convcardBridgeAct-link");
 	const stop = tab.locator("#convcardBridgeStop:enabled");
@@ -381,15 +371,44 @@ async function stopsLinking(tab: Page): Promise<void> {
 	await stop.click();
 	await off().catch(() => fail("stopping a link did not give the form back"));
 	if (await tab.inputValue("#convcardBridge-nick") !== "patient") fail("stopping a link lost the typed nick");
+	await tab.fill("#convcardBridge-nick", "prompt");
+	await tab.click("#convcardBridgeAct-link");
+	await tab.waitForFunction(() =>
+		document.getElementById("convcardBridgeState")?.textContent?.includes("are linked as <prompt>") === true &&
+		document.querySelector("#convcardBridgePanel form")?.getAttribute("aria-busy") === "false"
+	).catch(() => fail("a link IRC answered was not shown as made"));
 	await tab.click("#convcardClose");
-	await tab.click("#settingsUnsavedDiscard");
+	await tab.waitForFunction(() => document.querySelector<HTMLTextAreaElement>("#line")?.disabled === false)
+		.catch(() => fail("a member on IRC was not offered the message box"));
+	const own = tab.locator('#members li[data-network="rooms-linked"]');
+	const said = (await own.textContent({ timeout: 10_000 })) ?? "";
+	if (!said.includes("LINKED") || !said.includes("hushnet")) {
+		fail(`the linked member row did not say its relationship: ${JSON.stringify(said)}`);
+	}
+	// The badge the bridge declares labels this control, so it reads as the
+	// service rather than as a hardcoded "IRC".
+	await own.getByRole("button", { name: "Manage your IRC identity" }).click();
+	await tab.waitForSelector("#convcardBridgePanel")
+		.catch(() => fail("the reader's member row did not open the bridge identity panel"));
+	if ((await tab.getAttribute("#convcardBridgeTab", "aria-selected")) !== "true") {
+		fail("the member row opened room details somewhere other than the bridge identity tab");
+	}
+	// Disconnect takes a member off IRC, so the bridge marks it a confirmed act:
+	// the press opens a second step.
+	await tab.click("#convcardBridgeAct-disconnect");
+	await tab.locator("#convcardBridgeConfirm-disconnect").waitFor({ state: "visible", timeout: 10_000 })
+		.catch(() => fail("the destructive disconnect acted without a confirmation step"));
+	await tab.click("#convcardBridgeConfirm-disconnect");
+	await off().catch(() => fail("disconnecting IRC did not leave the membership visibly Rooms-only"));
+	await tab.click("#convcardClose");
+	await saysUnlinked(tab, "a member off IRC was offered a message box that IRC would refuse");
 	await tab.click("#settingsBtn");
 	await tab.waitForSelector("#settingsTitle");
 	await tab.click("#opsBtn");
 	await connection.getByRole("button", { name: "Close connection…" }).click();
 	await connection.getByRole("button", { name: "Close connection", exact: true }).click();
 	await connection.waitFor({ state: "detached", timeout: 10_000 });
-	silent.close();
+	irc.close();
 	await taking;
-	for (const conn of taken) conn.close();
+	await Promise.all(answering);
 }

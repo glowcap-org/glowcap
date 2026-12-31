@@ -1,6 +1,7 @@
 //! A small IRC server for the service scenarios. It registers any nick but
-//! "taken", which it refuses once the scenario says so, and reports each
-//! message it is sent.
+//! "taken", which it refuses once the scenario says so, and "ghost" after the
+//! first time, as when a closed connection still holds its nick. It reports
+//! each message it is sent.
 use super::cap;
 use glowcap::Session;
 use std::{cell::RefCell, rc::Rc};
@@ -76,7 +77,7 @@ pub(super) async fn start() -> Peer {
 							let message = rooms_application::server::irc::protocol::parse_line(line.trim_end()).unwrap();
 							let answer = match message.command.as_str() {
 								"NICK" => { nick = message.params[0].clone(); String::new() },
-								"USER" if nick == "taken" => {
+								"USER" if nick == "taken" || (nick == "ghost" && wire.borrow().iter().any(|(who, verb, _)| who == "ghost" && verb == "USER")) => {
 									registering.send(()).await.unwrap();
 									reject.notified().await;
 									format!(":server 433 * {nick} :nickname in use\r\n")

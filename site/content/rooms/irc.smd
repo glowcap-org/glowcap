@@ -36,9 +36,8 @@ channel twice.
 The bridge takes its settings as flags, and two-way mode reads its SASL
 password from `GLOWCAP_ROOMS_IRC_SASL_PASSWORD`. A directory can also bridge
 IRC networks set up on its admin page, where each member answers a form to
-speak under their own nickname. A durable session keeps that password only
-while a room still needs it, so the bridge can log in again after a restart.
-A browser tab asks again after a reload.
+speak under their own nickname. Nobody is on IRC until they link, and a server
+restart takes everyone off until they link again.
 
 # Join Rooms from an IRC client
 

@@ -412,15 +412,18 @@ row.
 
 - It uses their current nick, or an adapted one when the nick has characters
   IRC does not allow. They can log in to a registered account.
-- Credentials travel only over TLS and are held only next to that connection.
-  They never go into snapshots or the browser's saved state. A shared session
-  keeps them to log in again after a restart, and a browser asks again after a
-  reload.
+- Credentials travel only over TLS. They never go into snapshots or the
+  browser's saved state. [Bridge passwords](limitations.md#bridge-passwords)
+  says what is kept and what forgets it.
 - A refused login restores the member's previous identity.
 
-Being in a bridged room means being in the channel. `/me` crosses as an
-action in both directions, and a member's own messages echoed back by the
-channel are hidden. The channel's topic is the
+Joining a bridged room puts nobody on IRC. A member who has not linked reads the
+room and cannot post in it, and restarting the server takes everyone off IRC
+until they link again. A Rooms bot is linked by a person who opens its workspace
+to [post as the bot](web/deploy/members.md#post-as-a-bot).
+
+`/me` crosses as an action in both directions, and a member's own messages
+echoed back by the channel are hidden. The channel's topic is the
 room's subject, and a member who joins later hears it too. A topic that
 cannot be a subject, for example because it is too long, appears as a message.
 The room then has no subject.
@@ -593,6 +596,11 @@ Browser-to-browser WebRTC and the relay's TCP peers:
   by origin or page address. Unset, the list holds the published glowcap.org
   Rooms page, and setting it replaces that default, so name the page there to
   keep it.
+
+  List only pages you trust. When a login protects your server, a listed page
+  can use the relay and read `locator`, `ice` and link previews with the login
+  of anyone who opens it while signed in, if their browser sends that login from
+  another site. The published page can too, unless you replace the default.
 
   By default, `glowcap apps rooms deployment up` prints a link that
   opens the published page with your server. Listing your own page first

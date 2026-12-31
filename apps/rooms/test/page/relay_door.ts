@@ -16,7 +16,7 @@ import type { Browser, Page } from "playwright";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { HINT_RENDEZVOUS_RELAY } from "../support/relay_hint.ts";
 import { roomsIdentityDoors, roomsIdentityRoute } from "../support/routes.ts";
-import { memberProfileText } from "../../lib/text/conversation.ts";
+import { memberProfileText } from "../../lib/text/member_card.ts";
 import { routeRelay } from "../../lib/text/directory.ts";
 import { doorUnreachable } from "../../lib/text/failure.ts";
 import { joinOpenRoom } from "../../lib/text/join.ts";

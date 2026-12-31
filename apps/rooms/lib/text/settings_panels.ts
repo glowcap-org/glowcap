@@ -1,6 +1,6 @@
-// What the Session and Connection tabs say, and the server cards they open. It
-// loads with the tab or card that draws it. `holdings.ts` has the Holdings tab
-// and `settings.ts` holds what is drawn before a tab is open.
+// What the Connection tab and its server card say. It loads with the tab.
+// `session_settings.ts` has the Session tab, `holdings.ts` the Holdings tab, and
+// `settings.ts` what is drawn before a tab is open.
 //
 // Mostly operator-adjacent, so these stay precise. The subject is whoever is
 // reading, not the machinery.
@@ -10,16 +10,6 @@ import { serverModel, serverNeedDm } from "./session.ts";
 export const settingsCopyDirectory = "Copy the directory address";
 export const settingsCopyServer = "Copy the server address";
 export const settingsShareDirectory = "Lets anyone join this server’s rooms by name.";
-/** The Rooms server this browser is reached through, chosen on this device. */
-export const serverOfferTitle = "Use this Rooms server?";
-export const serverOfferSay = (host: string, local: boolean) =>
-	`This link asks Rooms to use the server at ${host}. People reach this browser through it, and it fetches link previews. Use it only if you started it or trust whoever runs it. Change it later in Settings, under Connection.${
-		local
-			? " Your browser may first ask to let this page reach a server on your computer or network. Allow it."
-			: ""
-	}`;
-export const serverOfferKeep = "Not now";
-export const serverOfferCommit = "Use this server";
 export const settingsRelayAway = (host: string) =>
 	`People can’t reach this browser through ${host} right now. Rooms keeps trying.`;
 /** Added when what answers there is no Rooms directory, which a wrong address
@@ -50,15 +40,6 @@ export const settingsDmRelayNeedsServer = `${serverNeedDm} This page has none.`;
 export const settingsDmUseFastest = "Switch to Fastest";
 export const settingsDmReload = "Saving reloads this window.";
 
-export const sessionLocalCopyLabel = "Continue with a local session copy";
-export const sessionLeaveLabel = "Leave current Rooms session";
-export const sessionCapabilityLabel = "Session link";
-export const sessionGoLocalSay =
-	"You work from a copy of the rooms and settings, and the shared session keeps running with your name. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
-export const sessionStayAttached = "Stay attached";
-export const sessionContinueLocally = "Continue locally";
-export const sessionStateFile = "State file";
-
 /** The Connection tab's headings. Its sentences are the share and direct
  * message entries above. */
 export const reachServerTitle = "Rooms server";
@@ -79,15 +60,6 @@ export const serverAddressRow = "Server address";
 export const serverManageAct = "Manage…";
 export const serverManage = "Manage server address";
 export const serverChangeAct = "Change…";
-export const serverRemoveAct = "Remove saved address…";
-export const serverRemoveConfirm = "Remove the saved address?";
-/** What removing the chosen server leaves: the page's own server, or none. */
-export const serverRemoveSaid = (served: boolean) =>
-	served
-		? "This page goes back to the server it came from, and reloads."
-		: "This page will have no Rooms server, so it reaches only addresses this browser can open on its own, and nobody reaches it. It reloads.";
-export const serverRemoveKeep = "Keep it";
-export const serverRemoveCommit = "Remove and reload";
 export const serverNoneTitle = "No Rooms server";
 export const serverNone = serverModel;
 export const reachAboutDirectory = "About…";
@@ -105,5 +77,3 @@ export const settingsHomeOption = (name: string, away: boolean): string => away 
 export const settingsHomeHintEmpty =
 	"Join a directory, then choose it here, so a room you join without an address opens there.";
 export const dmConnectionTitle = "Direct message connection";
-
-export const sessionStateSaved = (file: string) => `Saved ${file}.`;

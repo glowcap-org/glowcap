@@ -73,7 +73,7 @@ export function KitchenAnswers() {
 			</Sample>
 			<Sample
 				label={kitchenBesideControl}
-				note="The field, the bell, or the meter still owns the answer. Danger marks a refusal. Warning marks a standing condition the reader can fix. A long reason stays two lines here. More opens the rest."
+				note="Danger marks a refusal. Warning marks a standing condition the reader can fix. A long reason stays two lines here. More opens the rest."
 			>
 				<div className="kitchen-stack">
 					<p className="kitchen-note">A field that would not take the value</p>
@@ -127,9 +127,6 @@ export function KitchenAnswers() {
 						said="This server wants you to sign in."
 						next="Sign in on its own page, then come back and try again."
 					>
-						<Button variant="quiet">Try again</Button>
-					</Refusal>
-					<Refusal said="Rooms couldn’t read this link.">
 						<Button variant="quiet">Try again</Button>
 					</Refusal>
 				</div>
@@ -223,7 +220,7 @@ export function KitchenAnswers() {
 			</Sample>
 			<Sample
 				label="Waiting"
-				note="A ring turns where something is on its way: beside the words that say what is coming, or alone where a picture will stand."
+				note="A ring turns beside the words that say what is coming, or alone where a picture will stand."
 			>
 				<div className="link-preview-list message-link-previews">
 					<article className="link-preview-card loading">
@@ -236,7 +233,7 @@ export function KitchenAnswers() {
 			</Sample>
 			<Sample
 				label="Connection"
-				note="The rail's dot and the directory card share these four. Color and shape carry the phase. The words are for a reader who has neither."
+				note="The sidebar and the directory card share these four. Color and shape carry the phase, and the words say it for everyone else."
 			>
 				<Row>
 					{phases.map((phase) => (

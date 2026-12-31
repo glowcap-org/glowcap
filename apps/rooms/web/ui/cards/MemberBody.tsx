@@ -3,11 +3,10 @@
 
 import { useRef, useState } from "react";
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
+import { factThisIs, memberDirectMessages, memberProfileLabels } from "../../../lib/text/conversation.ts";
 import {
-	factThisIs,
 	memberAMember,
 	memberCanMessage,
-	memberDirectMessages,
 	memberGrantedBy,
 	memberManageBridgeIdentity,
 	memberMessageDirectly,
@@ -18,11 +17,10 @@ import {
 	memberNotReachable,
 	memberOf,
 	memberPresence,
-	memberProfileLabels,
 	memberProfileText,
 	memberYou,
 	memberYourNames,
-} from "../../../lib/text/conversation.ts";
+} from "../../../lib/text/member_card.ts";
 import { Button } from "../Button.tsx";
 import { useCommitments, useLeavePage } from "../commitment.tsx";
 import { useRoomsBrowser } from "../controller/browser.ts";

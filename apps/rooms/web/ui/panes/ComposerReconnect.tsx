@@ -120,6 +120,7 @@ export function useComposerReconnect(
 			<ComposerPress
 				id="dmReconnect"
 				busy={direct.busy}
+				waiting={direct.waiting}
 				busyLabel={directReconnecting}
 				field={field}
 				onPress={direct.reconnect}
@@ -145,11 +146,10 @@ export function useComposerReconnect(
 		return { press, why: "", wait: null, writing };
 	}
 	// A moderator can let a read-only reader post, and nothing here asks for it.
-	if (room == null || way == null || (held && way === "joining")) {
+	// While the directory is not connected, there is nothing to press.
+	if (room == null || way == null || way === "away" || (held && way === "joining")) {
 		return { press: null, why: "", wait: null, writing };
 	}
-	// Waiting on a directory that is not connected: there is nothing to press.
-	const waitsOnDirectory = way === "away";
 	// A new link is taken on the room card.
 	const restore = way === "access";
 	const recover = () => {
@@ -175,10 +175,8 @@ export function useComposerReconnect(
 		<ComposerPress
 			id="roomReconnect"
 			// The request is taken before the room's membership changes, so a
-			// join pressed here stays busy until the room joins. Waiting on a
-			// directory that is away is not in flight, so that press is disabled.
-			busy={!held && !waitsOnDirectory && (pressedHere || joiningNow)}
-			disabled={waitsOnDirectory}
+			// join pressed here stays busy until the room joins.
+			busy={!held && (pressedHere || joiningNow)}
 			waiting={held || (!restore && wait.seconds > 0)}
 			field={field}
 			onPress={recover}
@@ -197,11 +195,10 @@ export function useComposerReconnect(
 /** The press itself. A busy press keeps the keyboard, so when it goes with
  * the keyboard on it, the keyboard moves on to `field`. */
 export function ComposerPress(
-	{ id, busy, busyLabel, disabled = false, waiting = false, field, onPress, children }: {
+	{ id, busy, busyLabel, waiting = false, field, onPress, children }: {
 		id: string;
 		busy: boolean;
 		busyLabel?: string;
-		disabled?: boolean;
 		/** Barred through a wait. The press keeps the keyboard, and says so. */
 		waiting?: boolean;
 		field: RefObject<HTMLElement | null>;
@@ -219,7 +216,6 @@ export function ComposerPress(
 			type="button"
 			busy={busy}
 			busyLabel={busyLabel}
-			disabled={disabled}
 			aria-disabled={waiting || undefined}
 			onClick={onPress}
 		>

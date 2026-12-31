@@ -69,6 +69,8 @@ Deno.test("a room on its way is neither open nor closed, and is headed where its
 		patchDir(projection, home, { requestedNick: "" });
 		assertEquals(stands(), ["between", false], "they gave their name back");
 		patchDir(projection, home, { session: "disconnected" });
+		assertEquals(stands()[0], "between", "its directory may come back at once");
+		patchDir(projection, home, { overdue: true });
 		assertEquals(stands()[0], "closed", "its directory is not connected");
 	} finally {
 		projection.dispose();

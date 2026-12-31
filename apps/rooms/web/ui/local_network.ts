@@ -20,6 +20,7 @@ export type AddressSpace = "loopback" | "local" | "public";
 export function addressSpace(hostname: string): AddressSpace {
 	const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
 	if (host === "localhost" || host.endsWith(".localhost") || host === "::1") return "loopback";
+	if (host.endsWith(".local")) return "local";
 	const v4 = host.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
 	if (v4 != null) {
 		const [a, b] = [Number(v4[1]), Number(v4[2])];

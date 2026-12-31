@@ -10,7 +10,7 @@
 import { joinRefusal, type RoomConv, type RoomMembership } from "../conversation.ts";
 import type { PageProjection, State } from "./projection.ts";
 import { getConv, put } from "./convs.ts";
-import type { DirView } from "../directory.ts";
+import { type DirView, saidSession } from "../directory.ts";
 import { refusedName } from "../refused_name.ts";
 import { retireRoomLineIds } from "./items.ts";
 import type { RoomPolicy } from "../room_policy.ts";
@@ -41,7 +41,7 @@ export function roomPlace(state: Pick<State, "dirs" | "members">, room: RoomConv
 	const dir = state.dirs.get(room.dir);
 	switch (room.membership.state) {
 		case "joining":
-			return dir?.session === "disconnected" ? "away" : "joining";
+			return saidSession(dir) === "disconnected" ? "away" : "joining";
 		case "joined":
 			if (room.membership.seat?.watching) return "watching";
 			if (room.membershipKind === "observer") return "reads";
@@ -124,16 +124,17 @@ export function setRoomMembership(projection: PageProjection, key: string, next:
 		(last.state !== "joined" || next.state !== "joined" ||
 			(last.refused?.issue === next.refused?.issue && last.refused?.code === next.refused?.code))
 	) return;
-	if (next.state !== "joined") {
-		retireRoomLineIds(projection, key);
-		// A roster belongs to the membership that heard it. An ended one leaves
-		// the row and pane with nobody to count.
-		const { members } = projection.get();
-		if (members.has(key)) {
-			const rosters = new Map(members);
-			rosters.delete(key);
-			projection.set({ members: rosters });
-		}
-	}
+	if (next.state !== "joined") retireRoomLineIds(projection, key);
+	// Going back in shows who was here until the next seat says who is, or its
+	// directory's drop has lasted (`forgetRosters`). Anyone put out sees nobody.
+	if (next.state === "unavailable") forgetRosters(projection, [key]);
 	put(projection, { ...conv, membership: next });
+}
+
+/** Let go of who was in the rooms at `keys`. */
+export function forgetRosters(projection: PageProjection, keys: Iterable<string>): void {
+	const { members } = projection.get();
+	const rosters = new Map(members);
+	for (const key of keys) rosters.delete(key);
+	if (rosters.size !== members.size) projection.set({ members: rosters });
 }

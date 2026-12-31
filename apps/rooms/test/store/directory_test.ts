@@ -168,5 +168,7 @@ Deno.test("a missing person has left only once their directory's whole list says
 	list([{ name: "alice", registrationId: later }, { name: "me", registrationId: me }]);
 	assert(reads() === "left", "a newcomer by the same name was taken for the one who left");
 	dirs.patchDir(projection, home, { session: "reconnecting" });
+	assert(reads() === "left", "a drop that may end at once took back that somebody had left");
+	dirs.patchDir(projection, home, { overdue: true });
 	assert(reads() === "unknown", "a directory out of reach said somebody had left");
 });

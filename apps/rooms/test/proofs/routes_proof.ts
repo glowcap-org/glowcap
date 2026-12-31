@@ -44,7 +44,7 @@ import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
 import { joinOpenRoom } from "../../lib/text/join.ts";
-import { memberProfileText } from "../../lib/text/conversation.ts";
+import { memberProfileText } from "../../lib/text/member_card.ts";
 import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;

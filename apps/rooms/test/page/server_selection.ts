@@ -1,7 +1,8 @@
 // Choosing, testing, saving, and removing the Rooms server used by this browser.
 import type { Browser } from "playwright";
 import { fail } from "../support/fail.ts";
-import { serverHidden, serverTestAnswers } from "../../lib/text/settings.ts";
+import { serverHidden } from "../../lib/text/server_trouble.ts";
+import { serverTestAnswers } from "../../lib/text/server_choice.ts";
 import { serverConnected, serverNotConnected, settingsRelayAway } from "../../lib/text/settings_panels.ts";
 
 export async function proveServerConnection(browser: Browser, httpPort: number): Promise<void> {

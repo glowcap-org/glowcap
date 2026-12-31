@@ -7,7 +7,7 @@
 // which sections there are.
 
 import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../conversation.ts";
-import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView, saidSession } from "../directory.ts";
 import { dirWhere } from "../text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useRoomsState, useSessionPaused } from "../hooks.ts";
@@ -118,7 +118,7 @@ export function YourRooms(
 					here={activeKey === conv.key}
 					where={dirWhere(conv.dir, home, dirs)}
 					home={home}
-					phase={dirs.get(conv.dir)?.session ?? "disconnected"}
+					phase={saidSession(dirs.get(conv.dir))}
 					bridgedFrom={bridgedOrigin(dirs.get(conv.dir), conv.publicationId)}
 					onPick={onPick}
 					onLeave={onLeave}

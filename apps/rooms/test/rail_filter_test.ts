@@ -102,8 +102,10 @@ Deno.test("a row with no conversation behind it stays in view either way", () =>
 		requestedNick: "alice",
 		requestedAllocation: "exact",
 		nick: "alice",
+		saidNick: "alice",
 		slot: 0,
 		session: "connected",
+		overdue: false,
 		statusText: "",
 		standing: null,
 	};

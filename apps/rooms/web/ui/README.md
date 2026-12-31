@@ -345,6 +345,11 @@ The connection words separate a directory that never answered from one that answ
 - **Not connected**: the directory answered before and is still unreachable. Its card offers **Retry connection**, which
   starts a fresh reconnect window.
 
+Most drops end within a moment, so the page says these words only once one has lasted two seconds (`directory_drops.ts`).
+Whatever a press depends on reads `session` and stops at once. Whatever describes the connection reads `saidSession`, so
+the sidebar, composer, member list and Settings change together. What names the reader reads `saidNick`, which outlives a
+drop. The directory's own card describes it as it is.
+
 When a directory drops, the rooms you already joined stay in the sidebar and show **Not connected**. These words describe a
 directory. The roster lists current room members, and leaving removes that membership while their messages remain.
 Directory registration and a direct line have their own lifetimes, so leaving a room disconnects neither.

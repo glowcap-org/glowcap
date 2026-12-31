@@ -83,7 +83,7 @@ export const recoveryLinkRevoked =
 	"The saved link was revoked. Rejoining by name may reach a different room that uses the name now.";
 /** A spent invitation whose room name the directory lists as open to join. */
 export const recoverySpentListed =
-	"This invitation was already used or has ended. A room with this name is listed, and rejoining by name joins that room. It may not be the one you were invited to.";
+	"This invitation can’t be used again. Rejoining by name may reach a different room that uses the name now.";
 export const recoveryLinkLabel = "Current room link";
 /** Why a keepable link is not on offer: no archive peer is chosen, or the
  * chosen one is not connected. */

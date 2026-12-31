@@ -19,6 +19,7 @@ import { failureSaid } from "../../../lib/text/failure.ts";
 import { openingDirect } from "../../../lib/text/managed_session.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
 import { type Conv, type DmConv, type RoomConv, roomIssue } from "../conversation.ts";
+import { saidSession } from "../directory.ts";
 import { useRoomPlace, useRoomsState } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { sessionPermits, type State } from "../store/projection.ts";
@@ -60,22 +61,19 @@ export function useWriting(conv: Conv | null): Writing {
 	const phase = useRoomsState((state) => conv == null ? "closed" : writingPhase(state, conv));
 	const headed = useRoomsState((state) => conv != null && headedToWrite(state, conv));
 	const place = useRoomPlace(conv);
-	// A drop reports its directory as not connected at once, and most come back.
-	// So that is a look to settle on only once it has lasted.
-	const away = place === "away";
+	const between = phase === "between";
 	const waitShown = useProgress(
-		away || phase === "between",
+		between,
 		conv?.type === "dm" ? PRESENTATION.busy : PRESENTATION.connection,
-		away ? `${conv?.key} away` : conv?.key,
+		conv?.key,
 	);
-	const between = away ? !waitShown : phase === "between";
 	const why = useRoomsState((state) => {
-		if (conv == null || (phase === "between" && !waitShown)) return "";
+		if (conv == null || (between && !waitShown)) return "";
 		return said(state, conv) ||
-			(phase === "open" ? "" : dirStanding(state.dirs.get(conv.dir)?.session ?? "disconnected"));
+			(phase === "open" ? "" : dirStanding(saidSession(state.dirs.get(conv.dir))));
 	});
 	const [settled, setSettled] = useState<Settled | null>(null);
-	const now: Settled = { key: conv?.key ?? "", tall: phase === "between" ? headed : phase === "open", place, why };
+	const now: Settled = { key: conv?.key ?? "", tall: between ? headed : phase === "open", place, why };
 	if (
 		!between &&
 		(settled?.key !== now.key || settled.tall !== now.tall || settled.place !== place || settled.why !== why)
@@ -93,7 +91,7 @@ function said(state: Readonly<State>, conv: Conv): string {
 	switch (conv.type) {
 		case "directory": {
 			const dir = state.dirs.get(conv.dir);
-			return dir == null || dir.session === "connected" ? "" : dir.statusText;
+			return dir == null || saidSession(dir) === "connected" ? "" : dir.statusText;
 		}
 		case "dm":
 			return directSaid(state, conv);

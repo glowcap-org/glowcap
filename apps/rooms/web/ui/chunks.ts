@@ -122,6 +122,10 @@ export function loadEstablished(): Promise<typeof import("./established.tsx")> {
 	return import("./established.tsx");
 }
 
+/** How the sidebar's rows make room. The lists work without it, so it comes once
+ * they are drawn. */
+export const loadRowHeights = kept(() => import("./sidebar/row_heights.ts"));
+
 export const loadSettingsHoldings = kept(() => import("./settings/Holdings.tsx"));
 
 /** The Connection tab, which loads inside the open dialog as its siblings do. */
@@ -180,7 +184,8 @@ export const loadIntroductionForm = kept(() => import("./cards/IntroductionForm.
 /** The form that chooses a name, for an act that needs one. */
 export const loadNameForm = kept(() => import("./panes/NameForm.tsx"));
 
-/** The form that chooses a Rooms server, in the dialog that asks for one. */
+/** The form that chooses a Rooms server and the act that removes a chosen one, in
+ * the dialog that asks for one. */
 export const loadServerChoice = kept(() => import("./settings/ServerChoice.tsx"));
 
 /** The opened view of a live object, with the kinds it draws. */

@@ -168,3 +168,13 @@ export const sessionDataName = "Session data";
 
 export const sessionMoveRefused = (why: string): string => couldnt("move this browser’s session", why);
 export const accessHoldRefused = (why: string): string => couldnt("add that access", why);
+
+export const sessionLocalCopyLabel = "Continue with a local session copy";
+export const sessionLeaveLabel = "Leave current Rooms session";
+export const sessionCapabilityLabel = "Session link";
+export const sessionGoLocalSay =
+	"You work from a copy of the rooms and settings, and the shared session keeps running with your name. Rooms here are read-only until you join under a name of your own. Coming back needs the link again.";
+export const sessionStayAttached = "Stay attached";
+export const sessionContinueLocally = "Continue locally";
+export const sessionStateFile = "State file";
+export const sessionStateSaved = (file: string) => `Saved ${file}.`;

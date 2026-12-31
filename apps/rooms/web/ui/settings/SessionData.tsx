@@ -7,7 +7,6 @@
 // lead says so once so nobody exports a file expecting their history in it.
 
 import { useEffect, useRef, useState } from "react";
-import { sessionStateFile, sessionStateSaved } from "../../../lib/text/settings_panels.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { saveAs } from "../download.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -41,6 +40,8 @@ import {
 	sessionDataSharedAdminLead,
 	sessionDataSharedLead,
 	sessionDataSharedTitle,
+	sessionStateFile,
+	sessionStateSaved,
 } from "../../../lib/text/session_settings.ts";
 import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
 import { Button } from "../Button.tsx";

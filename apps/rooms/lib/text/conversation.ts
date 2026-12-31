@@ -221,38 +221,20 @@ export const unsentGoneWithAccess =
 export const unsentGoneInPause =
 	"A conversation ended while your access was paused, and what you hadn’t sent there went with it.";
 
-/** The directory card. */
-export function directoryRoomsCount(rooms: number): string {
-	return rooms === 1 ? "1 room" : `${rooms} rooms`;
-}
-export function directoryDirectCount(lines: number): string {
-	return lines === 1 ? "1 direct message" : `${lines} direct messages`;
-}
-export const directoryNothingOpen = "Nothing is open on it.";
-export function directoryThisCloses(what: string): string {
-	return `This closes ${what}.`;
-}
-export const directoryAnd = " and ";
 export function directoryLeaveLabel(name: string): string {
 	return `Leave ${name}`;
 }
-export function directoryLeaveAsk(name: string): string {
-	return `Leave ${name}?`;
-}
-export const directoryLeaveNameGoesBack = "You give up your nickname on this directory. Someone else can claim it.";
 export const directoryLeaveKeep = "Stay";
-export const directoryLeaveCommit = "Leave";
-export const directoryRetrying = "Retrying…";
-export const directoryRetry = "Retry connection";
-export const directoryRetryStop = "Stop retrying";
-export const directoryLeaveDoor = "Leave this directory…";
+
+/** What a card says of a directory, on its own card and on a room's. */
+export const directoryNameNotGranted = "Not granted yet";
 export const directoryNoNameYet = "Not yet: no name granted here";
 export const directoryReachable = "Others can reach you here";
-export const directoryNameNotGranted = "Not granted yet";
-export const directoryRoomsYouAreIn = "Rooms you’re in";
+export function directoryRoomsCount(rooms: number): string {
+	return rooms === 1 ? "1 room" : `${rooms} rooms`;
+}
 export const directoryRoomsNone = "None";
-export const directoryGrantedNameNote =
-	"A directory grants your name only while you’re connected, and only on that directory.";
+export const directoryRoomsYouAreIn = "Rooms you’re in";
 
 /** The roster beside a room. */
 export function rosterManageIdentity(badge: string): string {
@@ -328,49 +310,12 @@ export function memberAway(standing: string): string {
 	return `Away: ${standing}`;
 }
 export const memberProfileLabels = { "": "", person: "Person", bot: "Bot", assisted: "Person and assistant" } as const;
-export const memberYou = "You";
-export const memberAMember = "A member";
-export function memberOf(room: string): string {
-	return `A member of ${room}`;
-}
-export const memberYourNames = "Your names";
-export const memberNoNameYet = "No directory has granted you one yet";
-export const memberGrantedBy = "Granted by";
-export const memberNoDirectoryNamed = "No directory has granted this name";
 export const memberDirectMessages = "Direct messages";
 export const memberStanding = "Your standing";
-export const memberPresence = "Presence";
-export const memberNetwork = "Network";
 export const memberOffline = "Offline";
 export function memberAbout(name: string): string {
 	return `About ${name}`;
 }
-export const memberNoDirectoryNamedYou = "No directory has named you yet";
-export function memberCanMessage(name: string): string {
-	return `You can message ${name} here`;
-}
-export const memberNotReachable = "Not reachable on this directory";
-export function memberMessageDirectly(name: string): string {
-	return `Message ${name} directly`;
-}
-export function memberManageBridgeIdentity(bridge: string): string {
-	return `Manage your ${bridge} identity…`;
-}
-
-export const memberProfileText = {
-	introduction: "Introduction",
-	card: "Room introduction",
-	type: "Member type",
-	undeclared: "Unspecified",
-	add: "Introduce yourself",
-	edit: "Edit room profile",
-	scope: "Visible to members of this room. Clear both fields to remove it.",
-	singleLine: "Use a single line for your introduction.",
-	save: "Save profile",
-	saving: "Saving…",
-	cancel: "Cancel",
-	title: (room: string) => `Your profile in #${room}`,
-} as const;
 
 /** The names this sender has chosen to keep mentioning in a room. */
 export const roomAudienceText = {

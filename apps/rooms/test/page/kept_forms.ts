@@ -3,7 +3,7 @@
 // an answer to an agent is still in its field once the agent can be reached.
 import type { Page } from "playwright";
 import type { NoticesPage } from "./notices_fixture.tsx";
-import { memberProfileText } from "../../lib/text/conversation.ts";
+import { memberProfileText } from "../../lib/text/member_card.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { liveAnswerRefused } from "../../lib/text/live.ts";
 import {

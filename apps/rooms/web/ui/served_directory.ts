@@ -25,6 +25,10 @@ export async function showServedDirectory(page: RoomsPage): Promise<string | nul
 	return page.projection.get().server?.directory ?? null;
 }
 
+/** The read asked for last. One that ends after a later one was asked for is out
+ * of date, so only the last is kept. */
+let lastRead = 0;
+
 /** Ask the server which directory it serves, and keep what it said. It is read
  * as the page opens, once a server that was not answering is reached, while
  * its card shows it away, and when a reader asks again, so a blank
@@ -33,9 +37,10 @@ export async function showServedDirectory(page: RoomsPage): Promise<string | nul
 export async function readServedDirectory(projection: PageProjection): Promise<void> {
 	const held = projection.get().server;
 	if (held == null) return;
+	const turn = ++lastRead;
 	const read = await probeOutcome(held.base);
 	const now = projection.get().server;
-	if (now?.base !== held.base) return;
+	if (turn !== lastRead || now?.base !== held.base) return;
 	const said = read.kind === "said" ? read.said : null;
 	// A read that failed leaves the directory an earlier one named.
 	const directory = said?.kind === "answers" ? said.directory : said?.kind === "elsewhere" ? null : now.directory;

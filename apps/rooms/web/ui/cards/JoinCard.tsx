@@ -15,6 +15,7 @@ import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM, nickRefusal } from "../limits.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
+import { saidSession } from "../directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
 import { identifierField } from "../field.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
@@ -129,7 +130,8 @@ export const JoinCard = memo(function JoinCard() {
 	// A blank address means the home directory, or the page's own when there is
 	// no home. With neither, the address is the one answer that names anything.
 	const addressRequired = defaultDirectoryAddress == null;
-	const homeAway = homeDirectory != null && dirs.get(homeDirectory)?.session === "disconnected";
+	const home = homeDirectory == null ? undefined : dirs.get(homeDirectory);
+	const homeAway = home != null && saidSession(home) === "disconnected";
 	const served = directoryContext.served;
 	const asLink = typedRoomLink(address, room) !== null;
 	// What the world says about what has been asked for. Resolved on every

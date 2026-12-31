@@ -35,7 +35,7 @@ import type { DmMode } from "../dm_transport.ts";
 import { Button } from "../Button.tsx";
 import { Choice, Choices } from "../Choices.tsx";
 import { useCommitments } from "../commitment.tsx";
-import { dirId } from "../directory.ts";
+import { dirId, saidSession } from "../directory.ts";
 import { EntryAct, EntryActs } from "../EntryAct.tsx";
 import { Field } from "../Field.tsx";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
@@ -84,7 +84,7 @@ export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	/** The home directory while this tab holds it. */
 	const dir = homeDirectory === null ? undefined : dirs.get(homeDirectory);
-	const homeAway = dir?.session === "disconnected";
+	const homeAway = dir != null && saidSession(dir) === "disconnected";
 	// The directory this page's server hosts, offered as home when home is
 	// somewhere else: after a server is reset, the one press that moves home to
 	// the directory that answers.
@@ -125,7 +125,7 @@ export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 										<option key={held.id} value={held.id}>
 											{settingsHomeOption(
 												directoryName(held.id, null),
-												held.session === "disconnected",
+												saidSession(held) === "disconnected",
 											)}
 										</option>
 									))}

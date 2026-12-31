@@ -7,7 +7,7 @@
 
 import { type ReactNode, useRef } from "react";
 import { AddButton, type AddField, NamePanel } from "./NamePanel.tsx";
-import { animateRowHeights } from "./row_heights.ts";
+import { loadRowHeights, useArrived } from "../chunks.ts";
 
 /** One section of the rail.
  *
@@ -33,6 +33,7 @@ export function RailSection(
 	},
 ) {
 	const head = useRef<HTMLDivElement>(null);
+	const motion = useArrived(loadRowHeights);
 	return (
 		<div className={className ? "section " + className : "section"}>
 			<div className="section-head overline" ref={head}>
@@ -50,7 +51,7 @@ export function RailSection(
 					<NamePanel {...field} />
 				</div>
 			</div>
-			<ul id={listId} ref={animateRowHeights}>{children}</ul>
+			<ul id={listId} ref={motion?.animateRowHeights}>{children}</ul>
 		</div>
 	);
 }

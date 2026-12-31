@@ -73,13 +73,27 @@ export interface DirView {
 	requestedAllocation: "exact" | "automatic";
 	/** The nickname this live directory connection granted. */
 	nick: string;
+	/** The name the page says this reader goes by here: `nick`, or through a
+	 * drop the last one granted. `patchDir` keeps it. */
+	saidNick: string;
 	slot: number;
 	session: SessionPhase;
+	/** Whether the directory has been out of reach long enough to say so. Most
+	 * drops end sooner. `directory_drops.ts` sets it, and connecting clears it. */
+	overdue: boolean;
 	statusText: string;
 	/** The transport the live connection runs over, as the registered notice
 	 * named it, and empty before one has. */
 	transport: string;
 	standing: string | null;
+}
+
+/** What the page says of `dir`'s connection: a drop or a first dial shows once
+ * it is overdue, everywhere at the same moment. Whatever a press depends on
+ * reads `session`, which changes at once, and so does the directory's own
+ * card. */
+export function saidSession(dir: DirView | undefined): SessionPhase {
+	return dir == null ? "disconnected" : dir.overdue ? dir.session : "connected";
 }
 
 /** Whether the person a direct conversation was opened with is still on `dir`.
@@ -90,7 +104,7 @@ export interface DirView {
 export function directPeer(dir: DirView | undefined, name: string, registration: string): "here" | "left" | "unknown" {
 	if (dir == null) return "unknown";
 	if (dir.dmablePeers.get(name.toLowerCase())?.registrationId === registration) return "here";
-	return dir.session === "connected" && dir.listsAll && dir.dmablePeers.size > 0 ? "left" : "unknown";
+	return saidSession(dir) === "connected" && dir.listsAll && dir.dmablePeers.size > 0 ? "left" : "unknown";
 }
 
 export type SessionPhase = "connecting" | "connected" | "disconnected" | "reconnecting";

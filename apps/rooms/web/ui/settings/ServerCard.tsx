@@ -52,11 +52,11 @@ import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { arriving, loadServerChoice } from "../chunks.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
-import { ServerRemoval } from "./ServerRemoval.tsx";
 import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 
 // A page with no server draws the form as part of the tab, which waits for it.
 const ServerChoice = arriving(loadServerChoice, (module) => module.ServerChoice);
+const ServerRemoval = arriving(loadServerChoice, (module) => module.ServerRemoval);
 
 /** The registration's phase as a chip, with the known browser permission. */
 function phase(
@@ -98,6 +98,10 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	const fresh = away && !asked ? undefined : server?.read;
 	const trouble = readTrouble(fresh);
 	const cause = fresh?.kind === "said" ? fresh.said : null;
+	// The directory's own line keeps what was last heard while the server is
+	// asked again.
+	const unread = readTrouble(server?.read) != null;
+	const hostsNone = server?.read?.kind === "said" && server.read.said.kind === "elsewhere";
 	// The server's own reason is the better one, so the general one is said
 	// only when the server is slow to answer.
 	const slow = useProgress(away && !asked, PRESENTATION.connection);
@@ -142,9 +146,9 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 						</dd>
 						<dt>{serverFactDirectory}</dt>
 						<dd>
-							{directory == null && cause?.kind === "elsewhere"
+							{directory == null && hostsNone
 								? <span className="dirfact-why">{serverNoDirectory}</span>
-								: directory == null && trouble != null
+								: directory == null && unread
 								? <span className="dirfact-why">{serverDirectoryUnread}</span>
 								: (
 									<>
@@ -173,7 +177,9 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 							: "why" in trouble
 							? { said: trouble.why }
 							: troubleSaid(trouble)}
-						retry={{ busy: check.busy, run: () => void check.run() }}
+						// Rooms retries the relay by itself, and asking the server again
+						// does not hurry it.
+						retry={trouble == null ? undefined : { busy: check.busy, run: () => void check.run() }}
 					/>
 				)}
 				{server == null ? <ServerChoice requestSave={requestSave} /> : (

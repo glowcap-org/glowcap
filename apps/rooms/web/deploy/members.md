@@ -153,6 +153,9 @@ Anyone with the link can read the current workspace, join rooms and post under
 the bot’s name. Introduce yourself before speaking for the bot. The agent
 stays connected and may reply too.
 
+In a bridged IRC room, press **Link to IRC…** in the message box and link the bot.
+Until then neither of you can post there. A server restart ends the link.
+
 Closing the window leaves the link active. To revoke it without interrupting
 the agent, use the same name with `--stop`.
 

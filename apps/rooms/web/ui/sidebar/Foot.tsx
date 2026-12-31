@@ -10,7 +10,7 @@ import { useState } from "react";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { type DirId, dirMarkIn, type DirView } from "../directory.ts";
+import { type DirId, dirMarkIn, type DirView, saidSession } from "../directory.ts";
 import { useRoomsState, useSessionPermission } from "../hooks.ts";
 import { directoryName, footState } from "../text.ts";
 import { Avatar } from "../Avatar.tsx";
@@ -54,15 +54,16 @@ export function Foot(
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());
 	// Every directory that has granted a name, in the order this tab opened
 	// them; the page's own directory answers first while it has granted one.
-	const grants = [...dirs.values()].filter((held) => held.nick !== "");
+	const grants = [...dirs.values()].filter((held) => held.saidNick !== "");
 	const named = grants.find((held) => held.id === home) ?? grants[0];
 	if (named == null) return null;
-	const { nick: primary, session } = named;
+	const primary = named.saidNick;
+	const session = saidSession(named);
 	// Distinct names, not directories: two directories both granting "alice"
 	// agree, and a count that said otherwise would raise a question the title
 	// could not answer.
-	const others = new Set(grants.map((held) => held.nick)).size - 1;
-	const whoSaid = grants.map((held) => `${held.nick} on ${directoryName(held.id, home)}`).join(", ");
+	const others = new Set(grants.map((held) => held.saidNick)).size - 1;
+	const whoSaid = grants.map((held) => `${held.saidNick} on ${directoryName(held.id, home)}`).join(", ");
 	const foot = footState(session, standing);
 	// Whose grant this name is, drawn only when the reader can see the same
 	// mark elsewhere: one directory needs no colour to be told apart from, and
@@ -86,14 +87,15 @@ export function Foot(
 		? grants.map((grant) => {
 			const where = directoryName(grant.id, home);
 			return {
-				label: footReleaseName(grant.nick, where),
-				disabled: releasing.has(grant.id),
+				label: footReleaseName(grant.saidNick, where),
+				disabled: grant.nick === "" || releasing.has(grant.id),
 				onPick: () => {
 					if (releasing.has(grant.id)) return;
 					setReleasing((prior) => new Set(prior).add(grant.id));
 					void rooms.releaseNick(grant.id).then((why) => {
-						if (why !== "") browser.toast("failure", pressRefused(footReleaseName(grant.nick, where), why));
-						else browser.toast("success", footReleasedName(grant.nick, where));
+						if (why !== "") {
+							browser.toast("failure", pressRefused(footReleaseName(grant.saidNick, where), why));
+						} else browser.toast("success", footReleasedName(grant.saidNick, where));
 					}).finally(() =>
 						setReleasing((prior) => {
 							const next = new Set(prior);

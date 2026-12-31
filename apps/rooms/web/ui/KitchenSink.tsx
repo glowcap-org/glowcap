@@ -102,7 +102,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Buttons"
-				note="Three boxed variants at three sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait keeps saying what it is doing and is not a second press. The × beside it stops that wait, the same mark that stops a file send."
+				note="Three boxed variants at three sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait says what it is doing, and the × beside it stops it."
 			>
 				<Row>
 					<Button>Save</Button>
@@ -134,7 +134,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="A question"
-				note="Label, refusal, control, sentence, on one rhythm: what you must act on stands over the box, what only informs sits under it. Beside a field, the act stands level with the control at the field height. On a phone it drops under it. Inline lays a short list of knobs on one name column."
+				note="What you must act on stands over the box, and what only informs sits under it. An act beside a field stands level with it, and under it on a phone. Inline lays a short list on one name column."
 			>
 				<div className="kitchen-stack">
 					<Field id="kitchenFieldPlain" label="Display name" hint="Shown beside what you say.">
@@ -369,7 +369,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="A room's directory"
-				note="The caption every row carries: which directory the room is on, and how that directory is doing when it is not simply connected. It stays until that directory says otherwise, and pressing it opens what is known about that directory."
+				note="Which directory the room is on, and how it is doing once it has been out of reach for two seconds. Pressing it opens the directory."
 			>
 				<div className="kitchen-stage">
 					<Button variant="caption" className="rwhere">

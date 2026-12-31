@@ -97,7 +97,7 @@ function useThreadOf() {
 export function ThreadLines({ value, under }: LiveDrawn<Thread>) {
 	const { conv, history, column, room } = useThreadOf();
 	const dir = useConversationDirectory(conv);
-	const nick = dir?.nick ?? "";
+	const nick = dir?.saidNick ?? "";
 	const ignored = useRoomsState((state) => state.ignored);
 	const direct = conv?.type === "dm";
 	const shown = useMemo(() => threadPlace(value, direct), [value, direct]);

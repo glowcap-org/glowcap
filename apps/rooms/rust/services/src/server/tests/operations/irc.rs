@@ -21,6 +21,15 @@ fn member(value: Argument) -> Ref {
 		other => panic!("expected subscription, got {other:?}"),
 	}
 }
+/// Put `seat`'s member on IRC as `nick`.
+async fn link(session: &glowcap::Session, seat: &Ref, nick: &str) {
+	let answers = serde_json::json!({ "nick": nick }).to_string();
+	let answer = session
+		.send(seat, "submitBridgeForm", &["link".into(), answers.into()])
+		.await
+		.unwrap();
+	assert_eq!(answer, Argument::Void);
+}
 
 #[tokio::test]
 async fn host_irc_gateway_seats_two_channels_and_retires_exact_capabilities() {
@@ -141,6 +150,13 @@ async fn scenario() {
 				.await
 				.unwrap(),
 		);
+		// Nobody is on IRC until they ask, and then they are on every channel
+		// of the network.
+		if memberships.is_empty() {
+			let refused = session.send(&held, "post", &["unasked".into()]).await.unwrap_err();
+			assert!(refused.to_string().contains("Rooms only"), "{refused}");
+			link(&session, &held, "alice").await;
+		}
 		session
 			.send(&held, "post", &[format!("hello {channel}").into()])
 			.await
@@ -193,15 +209,7 @@ async fn scenario() {
 			.to_string()
 			.contains("Rooms only")
 	);
-	let linked = session
-		.send(
-			&memberships[1],
-			"submitBridgeForm",
-			&["link".into(), r#"{"nick":"bob"}"#.into()],
-		)
-		.await
-		.unwrap();
-	assert_eq!(linked, Argument::Void);
+	link(&session, &memberships[1], "bob").await;
 	for membership in &memberships {
 		session
 			.send(membership, "post", &["new identity".into()])
@@ -346,6 +354,7 @@ async fn scenario() {
 	);
 	irc.reject.notify_one();
 	assert!(changing.await.unwrap().is_err());
+	link(&session, &memberships[1], "alice").await;
 	session
 		.send(&memberships[1], "post", &["new incarnation".into()])
 		.await
