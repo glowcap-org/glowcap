@@ -1,6 +1,6 @@
-//! How the host and port an operator names are read. A cleartext listener is
-//! private only on loopback, a wildcard is a place to bind that nobody can
-//! dial, and a port is decimal digits.
+//! How the host, port and switches an operator names are read. A cleartext
+//! listener is private only on loopback, a wildcard is a place to bind that
+//! nobody can dial, and a port is decimal digits.
 use core::net::IpAddr;
 
 fn address(host: &str) -> Option<IpAddr> {
@@ -28,9 +28,32 @@ pub fn port(value: &str) -> Option<u16> {
 		.flatten()
 }
 
+/// Whether the switch `value` names is on, or none when it names neither.
+pub fn switch(value: &str) -> Option<bool> {
+	match value {
+		"1" | "true" | "yes" => Some(true),
+		"0" | "false" | "no" => Some(false),
+		_ => None,
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
+	#[test]
+	fn a_switch_is_on_off_or_refused() {
+		for (value, read) in [
+			("1", Some(true)),
+			("yes", Some(true)),
+			("false", Some(false)),
+			("0", Some(false)),
+		] {
+			assert_eq!(switch(value), read, "{value}");
+		}
+		for value in ["", "TRUE", "on", " 1"] {
+			assert_eq!(switch(value), None, "{value}");
+		}
+	}
 	#[test]
 	fn a_port_is_decimal_digits_within_range() {
 		for (value, read) in [("0", Some(0)), ("7000", Some(7000)), ("65535", Some(65535))] {

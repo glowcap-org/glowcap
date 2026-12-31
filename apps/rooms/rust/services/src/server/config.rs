@@ -144,12 +144,12 @@ impl Config {
 			})
 		};
 		let flag = |key: &str| -> Result<Option<bool>, Error> {
-			match value(key).as_deref() {
-				None => Ok(None),
-				Some("1" | "true" | "yes") => Ok(Some(true)),
-				Some("0" | "false" | "no") => Ok(Some(false)),
-				Some(other) => Err(Error::refused(format!("--{key} takes true or false, not {other:?}"))),
-			}
+			value(key)
+				.map(|named| {
+					rooms_application::host::switch(&named)
+						.ok_or_else(|| Error::refused(format!("--{key} takes true or false, not {named:?}")))
+				})
+				.transpose()
 		};
 		let transport =
 			Transport::parse(|key| named.get(key).cloned(), &env, Self::variable, "server").map_err(Error::refused)?;
@@ -187,18 +187,7 @@ impl Config {
 		)?;
 		Ok(Some(Self {
 			admission: rooms_application::admission::Settings::parse_from(
-				|key| {
-					value(key).map(|v| {
-						(
-							v,
-							if named.contains_key(key) {
-								rooms_application::admission::Source::Argument
-							} else {
-								rooms_application::admission::Source::Environment
-							},
-						)
-					})
-				},
+				|key| value(key).map(|v| (v, rooms_application::admission::Source::of(named.contains_key(key)))),
 				rooms_application::admission::DIRECTORY_ROWS,
 				1,
 			)

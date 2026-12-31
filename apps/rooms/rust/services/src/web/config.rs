@@ -94,6 +94,13 @@ const KEYS: &[&str] = &[
 ];
 /// The prefix that hands an option to the shared session.
 const SESSION: &str = "session-";
+/// The HTTP port the environment names, or 8080. A variable left empty names
+/// none, the way a Compose file passes one nobody set.
+pub(super) fn http_port(env: impl Fn(&str) -> Option<String>) -> String {
+	env("GLOWCAP_ROOMS_HTTP_PORT")
+		.filter(|port| !port.is_empty())
+		.unwrap_or_else(|| "8080".into())
+}
 impl Config {
 	/// The options whoever launches this front sets for it: where its
 	/// directory's executable is and how its browser assets were built.
@@ -189,19 +196,13 @@ impl Config {
 		let port = options
 			.remove("http-port")
 			.or_else(|| positional.first().cloned())
-			.or_else(|| env("GLOWCAP_ROOMS_HTTP_PORT"))
-			.unwrap_or_else(|| "8080".into());
+			.unwrap_or_else(|| http_port(&env));
 		let port = rooms_application::host::port(&port).ok_or("HTTP port must be an integer from 0 through 65535")?;
-		let prepared = match options.remove("prepared").as_deref() {
-			None | Some("0" | "false" | "no") => false,
-			Some("1" | "true" | "yes") => true,
-			Some(_) => return Err("--prepared takes a boolean".into()),
+		let mut switch = |name: &str| match options.remove(name) {
+			None => Ok(false),
+			Some(named) => rooms_application::host::switch(&named).ok_or_else(|| format!("--{name} takes a boolean")),
 		};
-		let no_browser_assets = match options.remove("no-browser-assets").as_deref() {
-			None | Some("0" | "false" | "no") => false,
-			Some("1" | "true" | "yes") => true,
-			Some(_) => return Err("--no-browser-assets takes a boolean".into()),
-		};
+		let (prepared, no_browser_assets) = (switch("prepared")?, switch("no-browser-assets")?);
 		let bind = options
 			.remove("http-bind")
 			.or_else(|| env("GLOWCAP_ROOMS_HTTP_BIND"))
@@ -234,6 +235,7 @@ impl Config {
 		let server = options
 			.remove("server")
 			.or_else(|| env("GLOWCAP_ROOMS_SERVER_BIN"))
+			.filter(|value| !value.is_empty())
 			.map(PathBuf::from)
 			.map(Ok)
 			.unwrap_or_else(|| {

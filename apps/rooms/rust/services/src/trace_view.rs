@@ -19,8 +19,7 @@ pub async fn run(
 	mut emit: impl FnMut(Output) -> Result<(), String> + 'static,
 ) -> Result<(), String> {
 	let mut state = env("GLOWCAP_ROOMS_STATE").map(PathBuf::from);
-	let port = env("GLOWCAP_ROOMS_HTTP_PORT").unwrap_or_else(|| "8080".into());
-	let mut address = format!("http://127.0.0.1:{port}");
+	let mut address = None;
 	let (mut link, mut json, mut print_link) = (None, false, false);
 	let mut discovered_channel = None;
 	for arg in args {
@@ -30,7 +29,7 @@ pub async fn run(
 			}
 			state = Some(path.into());
 		} else if let Some(url) = arg.strip_prefix("--url=") {
-			address = url.into();
+			address = Some(url.to_owned());
 		} else if matches!(arg.as_str(), "--json" | "--json=true") {
 			json = true;
 		} else if arg == "--json=false" {
@@ -49,6 +48,10 @@ pub async fn run(
 		Some(link) => link,
 		None => {
 			let state = state.ok_or("trace needs a capability or --state=<private-directory>")?;
+			let address = match address {
+				Some(address) => address,
+				None => crate::web::StatusQuery::local_address(&env)?,
+			};
 			let Some(locator) = crate::web::StatusQuery::trace_locator(&address).await? else {
 				return if print_link {
 					Ok(())
