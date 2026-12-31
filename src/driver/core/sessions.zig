@@ -604,7 +604,7 @@ pub fn retireSessionShell(self: *Host, session: *HostSession) void {
     // The export range is not given back here: `engine.Node.removePeer`
     // reclaims it from the peer that held it, so the draw and the return
     // sit on the same side of the boundary.
-    host_pump.removeHeldReleases(self, session);
+    if (session.flow.releases_held) self.held_releases.retire();
     _ = host_pump.requeueParkedNodeActions(self, session.peer_handle);
     session.served.deinit(&self.vat);
     session.flow.owns_peer = self.node.detachPeer(session.peer_handle) != null;

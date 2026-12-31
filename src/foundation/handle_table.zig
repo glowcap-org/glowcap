@@ -98,6 +98,86 @@ fn Table(comptime H: type, comptime V: type, comptime role: Role) type {
     return struct {
         const Self = @This();
 
+        /// A FIFO for work requested once per registration. The caller
+        /// deduplicates at the source and retires a pending request when
+        /// removing its row. The handle's generation lets us leave the dead
+        /// entry in place without retaining or waking its former owner.
+        pub const Pending = struct {
+            list: std.ArrayList(H) = .empty,
+            head: Index = 0,
+            retired: Index = 0,
+
+            pub fn deinit(self: *Pending, allocator: std.mem.Allocator) void {
+                self.list.deinit(allocator);
+                self.* = .{};
+            }
+
+            pub fn count(self: *const Pending) usize {
+                return self.list.items.len - self.head - self.retired;
+            }
+
+            pub fn ensureTotalCapacity(self: *Pending, allocator: std.mem.Allocator, rows: usize) !void {
+                // Leave space for churn. Otherwise at exactly full occupancy
+                // a single take and requeue can move every remaining row.
+                try self.list.ensureTotalCapacity(allocator, @min(row_limit, rows +| rows / 8));
+            }
+
+            pub fn push(self: *Pending, table: *const Self, handle: H) void {
+                std.debug.assert(table.contains(handle));
+                if (self.list.items.len == @min(row_limit, self.list.capacity)) {
+                    @branchHint(.unlikely);
+                    self.compact(table);
+                }
+                self.list.appendAssumeCapacity(handle);
+            }
+
+            /// Call once when removing a queued generation. A mirror must
+            /// follow the owner's retirement before it reuses that slot.
+            pub fn retire(self: *Pending) void {
+                std.debug.assert(self.count() != 0);
+                self.retired += 1;
+                if (self.count() == 0) self.reset();
+            }
+
+            /// As with getPtr, the value borrows its row until table growth.
+            pub fn take(self: *Pending, table: *Self) ?struct { handle: H, value: *V } {
+                while (self.head < self.list.items.len) {
+                    const handle = self.list.items[self.head];
+                    self.head += 1;
+                    if (table.getPtr(handle)) |value| return .{ .handle = handle, .value = value };
+                    self.retired -= 1;
+                }
+                self.reset();
+                return null;
+            }
+
+            fn reset(self: *Pending) void {
+                self.list.clearRetainingCapacity();
+                self.head = 0;
+                self.retired = 0;
+            }
+
+            fn compact(self: *Pending, table: *const Self) void {
+                if (self.head == self.list.items.len) return self.reset();
+                const rows = self.list.items;
+                const len = self.count();
+                if (self.retired == 0) {
+                    @memmove(rows[0..len], rows[self.head..]);
+                } else {
+                    var dest: usize = 0;
+                    for (rows[self.head..]) |handle| {
+                        if (!table.contains(handle)) continue;
+                        rows[dest] = handle;
+                        dest += 1;
+                    }
+                    std.debug.assert(dest == len);
+                }
+                self.list.shrinkRetainingCapacity(len);
+                self.head = 0;
+                self.retired = 0;
+            }
+        };
+
         pub const Row = struct {
             generation: Generation,
             /// The next free row while this row sits in an owner's free chain.

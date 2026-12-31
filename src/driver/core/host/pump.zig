@@ -29,7 +29,6 @@ pub const scheduleFeedResume = pump_schedule.scheduleFeedResume;
 pub const hasInternalWork = pump_schedule.hasInternalWork;
 pub const hasSessionWork = pump_schedule.hasSessionWork;
 pub const flushHeldReleases = pump_schedule.flushHeldReleases;
-pub const removeHeldReleases = pump_schedule.removeHeldReleases;
 pub const removeFreshSessionActions = pump_schedule.removeFreshSessionActions;
 pub const queueHostAction = pump_schedule.queueHostAction;
 pub const CondemnError = pump_condemn.CondemnError;

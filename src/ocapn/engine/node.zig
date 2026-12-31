@@ -70,7 +70,7 @@ const node_transports = @import("node/transports.zig");
 const crypto = @import("crypto");
 pub const PeerHandle = @import("peer_handle.zig").PeerHandle;
 
-const PeerSlot = peer_membership.Slot;
+const PeerTable = foundation.handle_table.Owner(PeerHandle, peer_membership.Slot);
 
 /// How a session's own signing key is obtained (ADR-0028).
 ///
@@ -127,7 +127,7 @@ pub const Node = struct {
     /// The driver's session worklist (`Peer.requestVisit`), at most one row per
     /// live Peer, in the seat its registration reserved. With no driver to take
     /// them, rows wait within that bound until their Peer is removed.
-    visits: fifo.ActionFifo(PeerHandle) = .{},
+    visits: PeerTable.Pending = .{},
     /// Optional Host-owned mapping between a Port-local export position and
     /// the exact local actor it names. This is node-wide because all Ports of
     /// one Host project the same Vat. Keeping it here spends no bytes per Peer.
@@ -161,7 +161,7 @@ pub const Node = struct {
     /// dies, and `routeReference` reads the missing peer to fail the route
     /// closed. Let the same handle reach a later session and the stale route
     /// would forward a redeemed capability onto it instead.
-    peers: foundation.handle_table.Owner(PeerHandle, PeerSlot) = .empty,
+    peers: PeerTable = .empty,
     /// The session `removePeer` is removing and its chain heads, held in that
     /// call's frame. Set only for the length of that call.
     removing: ?*const peer_membership.Removing = null,
@@ -296,7 +296,7 @@ pub const Node = struct {
         while (peer_it.next()) |s| {
             // Retire projection-owned gifts and scheduler dependencies before
             // the callbacks and tables they name disappear with the Node.
-            s.peer.detachNodeServices();
+            _ = peer_membership.detachServices(s.peer);
             if (s.ownership == .node_owned) {
                 s.peer.deinit();
                 self.allocator.destroy(s.peer);

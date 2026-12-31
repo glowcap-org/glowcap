@@ -95,6 +95,8 @@ pub const DialTarget = session_directory.DialTarget;
 /// draws are host effects). Free with `deinit`, which breaks every
 /// still-parked vow before the shells go.
 pub const Host = struct {
+    const SessionTable = foundation.handle_table.Mirror(engine.PeerHandle, *HostSession);
+
     allocator: std.mem.Allocator,
     /// The memory limit `allocator` counts through, when `initLimited`
     /// constructed this Host.
@@ -103,7 +105,7 @@ pub const Host = struct {
     opts: Options,
     /// One actor graph and turn scheduler for every session Port in this Host.
     vat: actors.Vat,
-    sessions: foundation.handle_table.Mirror(engine.PeerHandle, *HostSession) = .empty,
+    sessions: SessionTable = .empty,
     /// Aggregate pending-work count. Session close reads its own compact
     /// counter. Host close reads this O(1) authority instead of rescanning live
     /// sessions or adapter-owned operation rows on every progress turn.
@@ -217,7 +219,7 @@ pub const Host = struct {
     /// session's next message carries them, and `flushHeldReleases` sends
     /// them alone when the embedder is about to park. One slot is reserved
     /// for each live session.
-    held_releases: engine.ActionFifo(engine.PeerHandle) = .{},
+    held_releases: SessionTable.Pending = .{},
     /// At most one host-global continuation notice may be parked in `actions`.
     /// This is distinct from per-session flush deduplication because Node work
     /// may remain with no session that can represent its wake.

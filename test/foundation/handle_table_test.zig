@@ -219,3 +219,58 @@ test "failed mark reservation leaves no row visible and the same handle can retr
         }
     }
 }
+
+test "pending work follows live generations in FIFO order through reuse and compaction" {
+    const Owner = handle_table.Owner(Handle, usize);
+    const Mirror = handle_table.Mirror(Handle, usize);
+    const allocator = std.testing.allocator;
+    var owner: Owner = .empty;
+    defer owner.deinit(allocator);
+    var mirror: Mirror = .empty;
+    defer mirror.deinit(allocator);
+    var visits: Owner.Pending = .{};
+    defer visits.deinit(allocator);
+    var releases: Mirror.Pending = .{};
+    defer releases.deinit(allocator);
+
+    // For every subset, retire those seats and immediately reuse their
+    // indices. Unchanged rows lead the replacements, in request order.
+    var ids: [6]Handle = undefined;
+    try visits.ensureTotalCapacity(allocator, ids.len);
+    try releases.ensureTotalCapacity(allocator, ids.len);
+    for (&ids, 0..) |*id, i| {
+        id.* = try owner.mint(allocator, i);
+        try mirror.reserve(allocator, id.*);
+        mirror.placeReserved(id.*, i);
+    }
+    for (0..1 << ids.len) |mask| {
+        var removed: [ids.len]bool = undefined;
+        for (&removed, 0..) |*flag, i| flag.* = (mask >> @intCast(i)) & 1 != 0;
+        for (ids) |id| {
+            visits.push(&owner, id);
+            releases.push(&mirror, id);
+        }
+        for (&ids, 0..) |*id, i| {
+            if (!removed[i]) continue;
+            try std.testing.expect(mirror.remove(id.*) and owner.remove(id.*));
+            visits.retire();
+            releases.retire();
+            id.* = try owner.mint(allocator, i);
+            mirror.placeReserved(id.*, i);
+            visits.push(&owner, id.*);
+            releases.push(&mirror, id.*);
+        }
+        for ([_]bool{ false, true }) |replaced| {
+            for (ids, 0..) |id, i| {
+                if (removed[i] != replaced) continue;
+                const visit = visits.take(&owner).?;
+                const release = releases.take(&mirror).?;
+                try std.testing.expectEqual(id, visit.handle);
+                try std.testing.expectEqual(id, release.handle);
+                try std.testing.expectEqual(i, visit.value.*);
+                try std.testing.expectEqual(i, release.value.*);
+            }
+        }
+        try std.testing.expect(visits.count() == 0 and releases.count() == 0);
+    }
+}

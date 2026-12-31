@@ -116,7 +116,7 @@ pub fn takeDirty(self: *Host) ?*HostSession {
 /// message carries them, or `flushHeldReleases` sends them at the park.
 pub fn holdReleases(self: *Host, session: *HostSession) void {
     if (session.flow.releases_held) return;
-    self.held_releases.pushReserved(session.peer_handle);
+    self.held_releases.push(&self.sessions, session.peer_handle);
     session.flow.releases_held = true;
 }
 
@@ -127,12 +127,12 @@ pub fn holdReleases(self: *Host, session: *HostSession) void {
 pub fn flushHeldReleases(self: *Host) !bool {
     try self.refuseReentry();
     var flushed = false;
-    // A pressured session keeps its queue position for another turn. Visit
-    // each original entry at most once, even when its window remains full.
-    const count = self.held_releases.unpopped().len;
+    // Retry a pressured row at the tail, at most once per park.
+    const count = self.held_releases.count();
     for (0..count) |_| {
-        const peer_handle = self.held_releases.pop(self.allocator) orelse break;
-        const session = self.sessions.get(peer_handle) orelse continue;
+        const entry = self.held_releases.take(&self.sessions) orelse break;
+        const session = entry.value.*;
+        const peer_handle = entry.handle;
         session.flow.releases_held = false;
         if (session.isTerminating()) continue;
         // tolerant: a refusal for pressure keeps the row, and any other one is
@@ -153,20 +153,6 @@ pub fn flushHeldReleases(self: *Host) !bool {
         flushed = true;
     }
     return flushed;
-}
-
-/// Remove a dying shell's held-release row before its membership bit
-/// disappears. Release is uncommon, so the linear removal needs no index.
-pub fn removeHeldReleases(self: *Host, session: *HostSession) void {
-    if (!session.flow.releases_held) return;
-    var offset: usize = 0;
-    while (offset < self.held_releases.unpopped().len) : (offset += 1) {
-        if (self.held_releases.unpopped()[offset] != session.peer_handle) continue;
-        _ = self.held_releases.removeUnpopped(offset);
-        session.flow.releases_held = false;
-        return;
-    }
-    unreachable;
 }
 
 /// Retract the embedder notifications a session-open transaction published

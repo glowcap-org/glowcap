@@ -161,16 +161,23 @@ pub fn freeDetached(self: *Node, detached: *engine.Peer) void {
     self.allocator.destroy(detached);
 }
 
-/// The next session that asked for a visit (`Peer.requestVisit`), or null. A
-/// take keeps the queue's storage, and a Peer holds one seat at most.
+/// The next live registration that asked for a visit.
 pub fn takeVisit(self: *Node) ?PeerHandle {
-    const peer_handle = self.visits.pop(self.allocator) orelse return null;
-    self.peers.getPtr(peer_handle).?.peer.visit_requested = false;
-    return peer_handle;
+    const entry = self.visits.take(&self.peers) orelse return null;
+    entry.value.peer.visit_requested = false;
+    return entry.handle;
 }
 
 pub fn hasVisit(self: *const Node) bool {
-    return self.visits.peek() != null;
+    return self.visits.count() != 0;
+}
+
+/// A borrowed Peer can outlive its registration, even on Node teardown.
+pub fn detachServices(live: *engine.Peer) bool {
+    live.detachNodeServices();
+    const pending = live.visit_requested;
+    live.visit_requested = false;
+    return pending;
 }
 
 /// End a session's membership as `removePeer` does. A Peer the Node owned is
@@ -188,13 +195,9 @@ pub fn detachPeer(self: *Node, peer_handle: PeerHandle) ?*engine.Peer {
     Internal.retireInlinePassableRecipientBatchesForPeer(self, peer_handle);
     // Receiver-side dependencies must leave while the services back-pointer
     // is valid. This also makes an adopted peer safe to deinit later.
-    live.detachNodeServices();
+    const pending = detachServices(live);
     var removed = self.peers.fetchRemove(peer_handle) orelse return null;
-    if (removed.peer.visit_requested) {
-        removed.peer.visit_requested = false;
-        const waiting = std.mem.findScalar(PeerHandle, self.visits.unpopped(), peer_handle).?;
-        _ = self.visits.removeUnpopped(waiting);
-    }
+    if (pending) self.visits.retire();
     const removing: Removing = .{ .peer = peer_handle, .chains = &removed.chains };
     self.removing = &removing;
     defer self.removing = null;

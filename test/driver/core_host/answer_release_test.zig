@@ -96,6 +96,14 @@ test "core host: answer releases ride the next message or leave at the park" {
     try std.testing.expect((try session.takeOutbound()) == null);
     try std.testing.expectEqual(baseline_answers, peer.session_state.outbound_answers.len());
     try drainWithoutPark(&client);
+
+    // Releasing the session before the next park retires its work too.
+    const third = try client.send(session, opened.widget, .{ .verb = "poke", .args = &.{} });
+    try client.vowRelease(third);
+    try std.testing.expectEqual(1, client.held_releases.count());
+    try client.releaseSession(session);
+    try std.testing.expectEqual(0, client.held_releases.count());
+    try std.testing.expect(!try client.flushHeldReleases());
 }
 
 test "session accounting: a long suffix of unwritten releases costs no owed frame" {
