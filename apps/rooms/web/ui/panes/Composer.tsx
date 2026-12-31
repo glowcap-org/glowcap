@@ -286,8 +286,8 @@ export function Composer(
 	const unavailable = join.why || closedWhy;
 	const placeholder = enabled ? addressee : "";
 	// An empty field gives its row up, and its send, while there is nothing to
-	// write here. A connection Rooms restores by itself keeps both, so a drop
-	// moves nothing.
+	// write here. A connection on its way back keeps both, so a short drop moves
+	// nothing. One that is not coming back yet gives them up.
 	const folded = !enabled && !interrupts && draft === "" && join.closed;
 	useComposerFit({ field, band: bar, draft, enabled, placeholder });
 

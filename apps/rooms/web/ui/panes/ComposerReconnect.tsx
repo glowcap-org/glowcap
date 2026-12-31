@@ -21,7 +21,7 @@ import { Button } from "../Button.tsx";
 import { type Conv, roomIssue, watcherRefused } from "../conversation.ts";
 import { useRoomsBrowser } from "../controller/browser.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { useRoomPlace, useSessionPermission } from "../hooks.ts";
+import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
 import { PRESENTATION, useProgress } from "../presentation.ts";
 import { roomWay } from "../store/rooms.ts";
 import { ROOM_PRESS } from "../text.ts";
@@ -69,9 +69,10 @@ export function joinPressShown(joiningNow: boolean, progressShown: boolean, star
  * gone to another conversation by then, or put a list over this one, hears it
  * as a notice naming the room.
  * `wait` counts down a wait that holds the join, which bars the press.
- * `closed` says there is nothing to write here: the reader may only read, or
- * the conversation is at a stop until they press, or runs the join they pressed
- * here. One that Rooms is taking back by itself is not closed. */
+ * `closed` says there is nothing to write here: the reader may only read, the
+ * directory is not connected, or the conversation is at a stop until they press,
+ * or runs the join they pressed here. One on its way back by itself is not
+ * closed. */
 export function useComposerReconnect(
 	conv: Conv | null,
 	field: RefObject<HTMLElement | null>,
@@ -85,6 +86,9 @@ export function useComposerReconnect(
 	const direct = useDirectAttempt(conv);
 	const room = conv?.type === "room" ? conv : null;
 	const place = useRoomPlace(conv);
+	const directoryAway = useRoomsState((state) =>
+		conv != null && state.dirs.get(conv.dir)?.session === "disconnected"
+	);
 	const wait = useJoinWait(room?.dir ?? "", room?.id ?? "");
 	// A watcher joins from here, choosing a name first if they have none.
 	const way = place == null ? null : place === "watching" ? "join" : roomWay(place);
@@ -148,10 +152,10 @@ export function useComposerReconnect(
 		room == null || way == null ||
 		!joinPressShown(joiningNow, joiningProgress, startedHere)
 	) {
-		return { press: null, why: "", wait: null, closed: false };
+		return { press: null, why: "", wait: null, closed: directoryAway };
 	}
 	// Waiting on a directory that is not connected: there is nothing to press.
-	const directoryAway = way === "away";
+	const waitsOnDirectory = way === "away";
 	// A new link is taken on the room card.
 	const restore = way === "access";
 	const recover = () => {
@@ -180,8 +184,8 @@ export function useComposerReconnect(
 			// The request is taken before the room's membership changes, so a
 			// join pressed here stays busy until the room joins. Waiting on a
 			// directory that is away is not in flight, so that press is disabled.
-			busy={!directoryAway && (pressedHere || joiningNow)}
-			disabled={directoryAway}
+			busy={!waitsOnDirectory && (pressedHere || joiningNow)}
+			disabled={waitsOnDirectory}
 			waiting={!restore && wait.seconds > 0}
 			field={field}
 			onPress={recover}
@@ -193,7 +197,7 @@ export function useComposerReconnect(
 		press,
 		why: refusal?.room === room.key ? refusal.why : refused,
 		wait: restore ? null : wait.said,
-		closed: !directoryAway && (pressedHere || !joiningNow),
+		closed: directoryAway || pressedHere || !joiningNow,
 	};
 }
 

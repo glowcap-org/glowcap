@@ -28,9 +28,10 @@ Visual rules:
   sidebar header's teal-to-orange fade never changes, and orange controls stay orange.
 - Wrapped prose never ends with a single word on its last line, and a card heading breaks into even halves.
 - A change moves what it displaces. The rows above a line that lands slide to their new places and the line rises with
-  them, the welcome card grows from the size it had, a member who arrives fades into the list, and a count rolls to its
-  new figure. Nothing waits for a move: the log is laid out and scrolled at once, and only the drawing follows. A reader
-  who asked for less motion is shown each change where it ends, and so is a page that is out of sight.
+  them, the welcome card grows from the size it had, a member who arrives fades into the list, a sidebar row opens and
+  closes the room it takes, and a count rolls to its new figure. Nothing waits for a move: the log is laid out and
+  scrolled at once, and only the drawing follows. A reader who asked for less motion is shown each change where it ends,
+  and so is a page that is out of sight.
 - What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
   in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
   once.
