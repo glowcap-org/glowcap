@@ -404,7 +404,9 @@ holds.
 
 - A connection with no channels opens no socket.
 - A channel appears beside the Rooms conversations as `network/#channel`, and
-  IRC members appear as `irc/<nick>`.
+  IRC members appear as `irc/<nick>`. The member list holds
+  <!-- value rust/application/src/server/irc/roster.rs ROSTER_LIMIT -->256<!-- /value -->
+  of them. In a larger channel, everyone's messages still arrive.
 - Removing a channel takes down only that channel. Closing a connection
   deletes the network and every channel under it.
 

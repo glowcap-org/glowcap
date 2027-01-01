@@ -10,7 +10,7 @@ import type { ConversationOpening } from "./openings.ts";
 import { listedRoom } from "./named_room.ts";
 import { openingNamed } from "./naming.ts";
 import type { RoomConv } from "../../state/chat/conversation.ts";
-import { convByPersistId, roomInvitationEnded } from "../../state/all.ts";
+import { convByPersistId, roomEntranceEnded } from "../../state/all.ts";
 import type { RoomsStore } from "../../state/store.ts";
 import { roomCalled } from "../../content/text.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
@@ -63,9 +63,9 @@ export async function goInto(
 	// asked again whatever seat it holds.
 	if (row.reconnect === wanted && isIn(store, row, watching)) return;
 	const view = shownRoom(store, id);
-	// A spent invitation admits nobody again, so its room is entered through
-	// the directory's listing of the name.
-	if (view != null && roomInvitationEnded(view)) return await enterListed(session, row, watching);
+	// A revoked link or a spent invitation admits nobody again, so the room is
+	// entered through the directory's listing of the name.
+	if (view != null && roomEntranceEnded(view)) return await enterListed(session, row, watching);
 	// The session reports a retried join as under way, which takes down what
 	// the last try said.
 	if (row.reconnect === wanted) return await session.requests.retryMembership(id);

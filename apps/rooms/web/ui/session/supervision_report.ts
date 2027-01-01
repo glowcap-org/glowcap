@@ -8,7 +8,7 @@ import { sessionNotices as text } from "../../../lib/text/session_notices.ts";
 import { type ActionRefusal, admissionRefusal, clearRefusal, remaining } from "../state/action_refusals.ts";
 import { joinRefusalKeys, rememberJoinRefusal } from "../state/joining/refused_joins.ts";
 import { projectedError, roomsErrorIn } from "../../../lib/error_codes.ts";
-import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_data.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_codes.ts";
 import { refusedName } from "../state/rooms/refused_name.ts";
 import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
 

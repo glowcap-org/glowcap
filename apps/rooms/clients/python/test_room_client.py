@@ -14,7 +14,7 @@ add_bindings_path()
 
 from _protocol_gen import ARRIVE, DEPART, MEMBERSHIP_ENDED, PUBLICATION_FIELDS, ROOM_SENDER, STAY  # noqa: E402
 from glowcap import BreakCause, BreakOrigin, BreakReason, GlowcapError, Session, VowBroken  # noqa: E402
-from room_client import MAX_UNREAD_LINES, Room, _read_presence, _room, _watch_room_event  # noqa: E402
+from room_client import MAX_UNREAD_LINES, Room, _read_presence, _room, _watch_room_event, flattened  # noqa: E402
 from rooms_cli import enter_or_open, error_code  # noqa: E402
 from rooms_codes import NO_SUCH_ROOM, ROOM_EXISTS  # noqa: E402
 
@@ -103,6 +103,10 @@ class TerminalClientContractTests(unittest.TestCase):
         self.assertIsNone(presence(["Ada"] * 257))
         for invalid in ("HERE", "🦉" * 17, "Ada\u202e"):
             self.assertIsNone(presence(["Ada", invalid]))
+
+    def test_a_printed_line_carries_no_terminal_controls(self) -> None:
+        self.assertEqual(flattened("Eve: \x1b[2J\nAda: hi\u202e"), "Eve:  [2J Ada: hi ")
+        self.assertEqual(flattened("Ève 🦉\u200d李"), "Ève 🦉\u200d李")
 
     def test_unread_lines_stop_at_the_named_ceiling(self) -> None:
         room = Room(Mock(spec_set=Session))

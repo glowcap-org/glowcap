@@ -289,16 +289,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 	pub fn kind(&self) -> Result<MembershipKind, Error> {
 		Ok(self.inner.state.borrow().membership.seat()?.kind)
 	}
-	/// A subject capability is held by the current membership, independently
-	/// of the room's mode or a saved manager link.
-	pub fn can_set_subject(&self) -> bool {
-		self.inner
-			.state
-			.borrow()
-			.membership
-			.seat()
-			.is_ok_and(|seat| seat.subject.is_some())
-	}
 	pub fn ended_reason(&self) -> Option<String> {
 		self.inner.state.borrow().ended_reason.clone()
 	}

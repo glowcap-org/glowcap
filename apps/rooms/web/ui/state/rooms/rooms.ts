@@ -19,7 +19,7 @@ import {
 	NO_SUCH_ROOM,
 	NOT_ROOM_MEMBER,
 	ROOM_RETIRED,
-} from "../../../../lib/generated/failure_data.ts";
+} from "../../../../lib/generated/failure_codes.ts";
 
 /** Where the reader stands in a room. Every surface that says or offers
  * something about it reads this one answer. In the room:
@@ -57,7 +57,7 @@ export function roomPlace(state: Pick<State, "dirs" | "members">, room: RoomConv
 			const out = stopped == null || stopped === NOT_ROOM_MEMBER;
 			const gone = stopped === NO_SUCH_ROOM || stopped === ROOM_RETIRED;
 			const linkless = room.held && room.linkToken == null;
-			if (stopped === INVITATION_ENDED || (linkless && (out || gone))) return "access";
+			if (roomEntranceEnded(room) || (linkless && (out || gone))) return "access";
 			return out || refusedName(stopped) != null ? "join" : "retry";
 		}
 	}
@@ -67,17 +67,18 @@ export function roomWay(place: RoomPlace): RoomWay | null {
 	return place === "posts" || place === "reads" || place === "watching" || place === "unlinked" ? null : place;
 }
 
-/** Whether `conv`'s join was refused because its invitation was spent, so
- * only a new invitation or link can bring it back. The membership report
- * marks it so (`supervisionReport`). */
-export function roomInvitationEnded(conv: RoomConv): boolean {
-	return joinRefusal(conv) === INVITATION_ENDED;
+/** Whether `conv` has no way in left: its link was revoked, or its join was
+ * refused because its invitation was spent, which the membership report marks
+ * (`supervisionReport`). Only a new link or invitation, or its directory's
+ * listing, can bring it back. */
+export function roomEntranceEnded(conv: RoomConv): boolean {
+	return !conv.entrance || joinRefusal(conv) === INVITATION_ENDED;
 }
-/** Whether a room whose invitation was spent can be entered by name instead:
- * its directory lists a room of that name that anyone may join. Only the
- * listing this page holds is read, so an unread directory answers no. */
-export function spentInvitationListed(conv: RoomConv, dir: Pick<DirView, "liveRooms"> | undefined): boolean {
-	if (!roomInvitationEnded(conv) || dir == null) return false;
+/** Whether a room with no way in left can be entered by name instead: its
+ * directory lists a room of that name that anyone may join. Only the listing
+ * this page holds is read, so an unread directory answers no. */
+export function endedEntranceListed(conv: RoomConv, dir: Pick<DirView, "liveRooms"> | undefined): boolean {
+	if (!roomEntranceEnded(conv) || dir == null) return false;
 	const named = [...dir.liveRooms.values()].filter((live) => live.name === conv.id);
 	return named.length === 1 && named[0].offers != null;
 }

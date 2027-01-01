@@ -10,7 +10,8 @@
 ;;   (define d (room-connect "127.0.0.1:9099"))
 ;;   (define room (room-subscribe (directory-session d) (dir-enter d "general") "alice"))
 ;;   (room-say room "hello")
-;;   (for ([msg (in-room room)]) (printf "~a: ~a\n" (message-sender msg) (message-text msg)))
+;;   (for ([msg (in-room room)])
+;;     (displayln (flattened (format "~a: ~a" (message-sender msg) (message-text msg)))))
 ;;   (room-leave room)
 ;;
 ;; The Goblins verbs (`spawn`, `<-`, `on`, `methods`) work as they do in
@@ -545,6 +546,10 @@
     (check-false (marked (make-list (+ MAX-ROOM-OFFLINE 1) "Ada")))
     (for ([invalid (in-list (list "HERE" (make-string 17 #\🦉) "Ada\u202e"))])
       (check-false (marked (list "Ada" invalid)))))
+
+  (test-case "a printed line carries no terminal controls"
+    (check-equal? (flattened "Eve: \e[2J\nAda: hi\u202e") "Eve:  [2J Ada: hi ")
+    (check-equal? (flattened "Ève 🦉\u200d李") "Ève 🦉\u200d李"))
 
   (test-case "every presence tail the table declares reads back as presence"
     (for ([t (in-list ROOM-TAILS)] #:when (room-tail-effect t))

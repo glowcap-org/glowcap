@@ -182,7 +182,8 @@ moderators.
   one. Passing the manager on gives the other holder management too, and you
   keep yours.
 - Revoking an entry link blocks later admission through every old copy, and
-  members who already subscribed stay.
+  members who already subscribed stay. In a private room, a member who leaves
+  or loses their connection then needs a new link to come back.
 - An entry link lets its holder in to post. Moderating a room leaves a link
   told while it was open working, so revoke the link to close that way in.
 - The current manager can unregister the room. That retires its public

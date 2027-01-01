@@ -2,7 +2,7 @@
 // message box says when they cannot. One provider follows it for the page, so
 // the title, the welcome card and the message box move together.
 import { createContext, type ReactNode, useContext, useState } from "react";
-import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_data.ts";
+import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_codes.ts";
 import {
 	cannotSendBridgeReadOnly,
 	cannotSendDmClosed,
@@ -167,7 +167,9 @@ function directSaid(state: Readonly<State>, conv: DmConv): string {
 			return cannotSendDmClosed;
 		case "uncertain":
 			return reported(state, conv);
-		default:
+		case "live":
+			return "";
+		case "introducing":
 			return peerReplaced(state, conv) ? cannotSendRegistrationEnded : "";
 	}
 }

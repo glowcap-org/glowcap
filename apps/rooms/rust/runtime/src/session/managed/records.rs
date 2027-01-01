@@ -1,7 +1,7 @@
 //! The runtime projects typed held fields into the application's record codec.
 use glowcap::{
 	Ref, Result,
-	loam::{self, BoundResource, Call, GraphField, GraphPage, Invocation, PageSchema},
+	loam::{self, BoundResource, Call, GraphField, GraphPage, Invocation, PageSchema, ReferenceRequest},
 };
 use rooms_application::content::session::{custody, records, workspace};
 use rooms_application::failure::FailureCode;
@@ -40,6 +40,30 @@ impl Field {
 pub struct Location {
 	pub page: usize,
 	pub field: usize,
+}
+impl Location {
+	/// Ask the runtime to restore the reference held here for this turn.
+	pub fn restore(self) -> Result<ReferenceRequest> {
+		let page = self.graph_page()?;
+		Ok(ReferenceRequest::RestorePage {
+			page,
+			field: self.field,
+		})
+	}
+	/// The same request, with the address that reaches the reference again.
+	pub fn restore_with_uri(self) -> Result<ReferenceRequest> {
+		let page = self.graph_page()?;
+		Ok(ReferenceRequest::RestorePageWithUri {
+			page,
+			field: self.field,
+		})
+	}
+	/// Its page within the prepared graph, whose pages follow the root's own.
+	fn graph_page(self) -> Result<usize> {
+		self.page
+			.checked_sub(1)
+			.ok_or_else(|| loam::refusal("invalid custody page"))
+	}
 }
 macro_rules! roles {
 	($($role:ident),*) => {

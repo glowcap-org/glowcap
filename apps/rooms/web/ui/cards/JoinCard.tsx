@@ -15,7 +15,6 @@ import { SurfaceShown } from "../behavior/async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM } from "../../../lib/generated/application_data.ts";
-import { nickRefusal } from "../rust/nickname.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
 import { saidSession } from "../state/rooms/directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
@@ -93,7 +92,7 @@ import {
 	roomFieldLabel,
 } from "../../../lib/text/join.ts";
 import { Said } from "../controls/Said.tsx";
-import { suggestedNickname } from "../rust/application.ts";
+import { nickRefusal, suggestedNickname } from "../rust/application.ts";
 import { useUnsavedForm } from "../behavior/commitment.tsx";
 import { JOIN_FORM } from "../behavior/change_groups.ts";
 import { type JoinError, movedOn, stillAsked, type Waits } from "./join_card_error.ts";

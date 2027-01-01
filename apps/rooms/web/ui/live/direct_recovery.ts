@@ -1,5 +1,5 @@
 // One retry sequence for the selected reciprocal direct route.
-import type { LaterScheduler } from "../session/following.ts";
+import type { AfterClock } from "../browser/after_clock.ts";
 import { PRESENTATION } from "../behavior/presentation.ts";
 
 export interface DirectRecoveryRead {
@@ -44,7 +44,7 @@ export function updateDirectRecovery(
 export function directRecovery(
 	read: () => Promise<DirectRecoveryRead>,
 	selected: () => boolean,
-	later: LaterScheduler,
+	clock: AfterClock,
 	publish: (event: DirectRecoveryEvent, result?: DirectRecoveryRead) => void,
 	report: (error: unknown) => void,
 ) {
@@ -64,7 +64,7 @@ export function directRecovery(
 			if (!active()) return;
 			if (result.retry && attempt < 3) {
 				publish("pending", result);
-				cancelWait = later(() => void recover(attempt + 1, requested), 300 * (attempt + 1));
+				cancelWait = clock.after(300 * (attempt + 1), () => void recover(attempt + 1, requested));
 				return;
 			}
 			phase = result.retry ? "retry" : "done";
@@ -83,9 +83,9 @@ export function directRecovery(
 			if (phase !== "new" || !selected()) return;
 			phase = "running";
 			publish("starting");
-			cancelWait = later(() => {
+			cancelWait = clock.after(PRESENTATION.connection, () => {
 				if (active()) publish("checking");
-			}, PRESENTATION.connection);
+			});
 			void recover(0);
 		},
 		retry() {

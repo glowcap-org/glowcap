@@ -202,9 +202,7 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 			}
 			let post = state.room.prepare_post(id, asked).map_err(|e| e.reason())?;
 			let line = post.line;
-			let sent = state
-				.posts
-				.post(&session, post, state.room.channel(), state.room.line_bytes());
+			let sent = state.posts.post(&session, post, state.room.channel());
 			match sent {
 				Ok(_) => state.demand(),
 				Err(_) => state.room.abandon_post(line),

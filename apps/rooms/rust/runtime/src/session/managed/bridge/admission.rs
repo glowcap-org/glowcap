@@ -48,15 +48,6 @@ pub(in crate::session::managed) fn request(args: &[Argument]) -> Result<(Request
 	}
 	Ok((request, secrets))
 }
-fn restore(location: records::Location) -> Result<ReferenceRequest> {
-	Ok(ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| loam::refusal("invalid bridge custody page"))?,
-		field: location.field,
-	})
-}
 pub(in crate::session::managed) fn references(
 	input: Invocation<'_>,
 	record: &content::MetadataRecord,
@@ -73,13 +64,14 @@ pub(in crate::session::managed) fn references(
 			.rev()
 			.find(|witness| witness.room.text().as_str() == room.as_str())
 			.ok_or_else(|| loam::refusal("original bridge witness is absent"))?;
-		return Ok(vec![restore(
+		return Ok(vec![
 			record
 				.custody
 				.session_access(witness.source)
 				.ok_or_else(|| loam::refusal("original bridge source custody is absent"))?
-				.reference,
-		)?]);
+				.reference
+				.restore()?,
+		]);
 	}
 	let (request, _) = request(input.args)?;
 	if let Some(receipt) = record
@@ -88,7 +80,7 @@ pub(in crate::session::managed) fn references(
 		.iter()
 		.find(|receipt| receipt.operation == request.operation)
 	{
-		return Ok(vec![restore(receipt.source.reference)?]);
+		return Ok(vec![receipt.source.reference.restore()?]);
 	}
 	if !request.selected(&record.intent) {
 		return Err(loam::refusal("original bridge seat or continuing access changed"));
@@ -112,7 +104,7 @@ pub(in crate::session::managed) fn references(
 				.custody
 				.get(key)
 				.ok_or_else(|| loam::refusal("bridge custody is absent"))?;
-			restore(records::location(&held))
+			records::location(&held).restore()
 		})
 		.collect()
 }

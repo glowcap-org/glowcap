@@ -330,6 +330,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 				callback,
 				registration: Text::new(registration.into())
 					.ok_or_else(|| refuse("peer registration is not admitted"))?,
+				nick: directory.nickname().clone(),
 				opening: Text::new(opening.into()).ok_or_else(|| refuse("opening is not admitted"))?,
 			});
 		}

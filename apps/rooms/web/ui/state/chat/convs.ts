@@ -9,7 +9,7 @@ import { type DirView, liveRoomKey } from "../rooms/directory.ts";
 import { openRoomPolicy } from "../rooms/room_policy.ts";
 import { roomIsListed, type RoomPolicy, roomPreset } from "../../../../lib/room/policy.ts";
 import type { RoomsStore, State } from "../store.ts";
-import { isSelf } from "../rooms/dirs.ts";
+import { dirNick, isSelf } from "../rooms/dirs.ts";
 import { layersAfter } from "../view/layers.ts";
 
 // ── Conversations ─────────────────────────────────────────────────────────
@@ -155,6 +155,7 @@ export function ensureRoom(store: RoomsStore, dir: DirId, name: string, identity
 		policy: identity.policy ?? openRoomPolicy(),
 		standing: null,
 		standingPending: false,
+		entrance: true,
 		held: false,
 		policyHeard: false,
 		...(identity.publicationId == null ? {} : { publicationId: identity.publicationId }),
@@ -209,6 +210,12 @@ export function emptyDirs(
 	return [...s.dirs.values()].filter((dir) => !busy.has(dir.id));
 }
 
+/** The reader's own name in `conv`: the one a direct conversation was opened
+ * under, and the one the directory grants anywhere else. */
+export function ownNick(store: RoomsStore, conv: Conv): string {
+	return (conv.type === "dm" ? conv.nick : "") || dirNick(store, conv.dir);
+}
+
 /** Rebuild one direct-conversation record without claiming its old live
  * introduction survived. A fresh send requires the same registration ID.
  * A later holder of the displayed nickname receives a new conversation. */
@@ -219,6 +226,7 @@ export function restoreDm(
 	peerRegistrationId: string,
 	persistId: string,
 	closed: boolean,
+	nick = "",
 ): DmConv | null {
 	if (isSelf(store, dir, peer)) return null;
 	const conv: DmConv = {
@@ -228,6 +236,7 @@ export function restoreDm(
 		persistId,
 		type: "dm",
 		peerRegistrationId,
+		nick,
 		line: { state: closed ? "closed" : "introducing" },
 	};
 	put(store, conv);

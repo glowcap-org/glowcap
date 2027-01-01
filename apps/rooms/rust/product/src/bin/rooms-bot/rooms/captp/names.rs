@@ -26,7 +26,7 @@ impl Names {
 				.as_slice()
 				.iter()
 				.find(|row| row.id == *id)
-				.and_then(|row| row.assigned_nick.as_ref().unwrap_or(&row.nick).text().as_str())
+				.and_then(|row| row.nickname().text().as_str())
 		};
 		for conversation in intent.conversations.as_slice() {
 			match conversation {

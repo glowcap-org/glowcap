@@ -121,18 +121,7 @@ impl Config {
 		Ok(Some(Self {
 			memory: rooms_glowcap::MemoryCeiling::parse(value("memory-ceiling").as_deref()).map_err(Error::refused)?,
 			admission: rooms_application::admission::Settings::parse_from(
-				|key| {
-					value(key).map(|v| {
-						(
-							v,
-							if named.contains_key(key) {
-								rooms_application::admission::Source::Argument
-							} else {
-								rooms_application::admission::Source::Environment
-							},
-						)
-					})
-				},
+				|key| value(key).map(|v| (v, rooms_application::admission::Source::of(named.contains_key(key)))),
 				rooms_application::admission::SESSION_ROWS,
 				rooms_application::admission::POOLED_AGGREGATE_SCALE,
 			)

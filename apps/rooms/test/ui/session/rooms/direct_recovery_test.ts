@@ -53,6 +53,7 @@ function saved() {
 			access: "directory-access",
 			name: "old-name",
 			callback: "old-callback",
+			nick: "ada",
 			registration: "peer-registration",
 			opening: "old-opening",
 		},

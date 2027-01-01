@@ -4,7 +4,7 @@
 import { assert, assertEquals } from "../../../support/assert.ts";
 import { fixture } from "../../../support/session_acts.ts";
 import * as state from "../../../../web/ui/state/all.ts";
-import { NICK_TAKEN } from "../../../../lib/generated/failure_data.ts";
+import { NICK_TAKEN } from "../../../../lib/generated/failure_codes.ts";
 import { failureSaid } from "../../../../lib/text/failure.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
 import type { RoomInfo } from "../../../../lib/directory_publications.ts";

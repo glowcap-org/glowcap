@@ -27,7 +27,7 @@
 //! lines that arrive on it, [`open_direct`] and so every post and every new
 //! route reach the first, a replacement keeps both, and closing either
 //! leaves the other open.
-use super::{Conversation, Direct, DirectKind, Field, Id, Intent, Introduction, custody};
+use super::{Conversation, Direct, DirectKind, Directory, Field, Id, Intent, Introduction, custody};
 use crate::{
 	content::session::results,
 	fields::{List, Text},
@@ -180,6 +180,16 @@ pub fn reopened_direct<'a>(intent: &'a Intent, directory: &str, registration: &s
 }
 
 impl Direct {
+	/// The name the reader's lines go out under. It is the one the two were
+	/// introduced by, so giving that name back to the directory leaves the
+	/// conversation as it was. A row that names none uses the directory's.
+	pub fn own_nick<'a>(&'a self, directory: &'a Directory) -> &'a Text<32> {
+		self.introduction
+			.as_ref()
+			.map(|introduction| &introduction.nick)
+			.filter(|nick| nick.text().as_str() != Some(""))
+			.unwrap_or_else(|| directory.nickname())
+	}
 	/// Close the conversation a lost connection carried, and clear its inbox,
 	/// route, and lines.
 	pub fn retire_connection(&mut self) {
@@ -364,6 +374,7 @@ pub fn adopt_direct(
 		name,
 		callback,
 		registration: Text::new(start.registration.into()).ok_or(DirectRefusal::Arguments)?,
+		nick: before.nickname().clone(),
 		opening: Text::new(start.opening.into()).ok_or(DirectRefusal::Arguments)?,
 	};
 	if let Some(open) = open_direct(current, start.directory, start.registration) {

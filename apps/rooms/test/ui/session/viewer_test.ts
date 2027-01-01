@@ -382,10 +382,10 @@ Deno.test("managed workspace selection rejects a different gesture while origina
 		free() {},
 	});
 	const session = new RoomsSession(application, custody, custody, () => {});
-	const first = session.selectWorkspace("original");
+	const first = session.selection.select("original");
 	let refusal: unknown = null;
 	try {
-		await session.selectWorkspace("replacement");
+		await session.selection.select("replacement");
 	} catch (error) {
 		refusal = error;
 	}

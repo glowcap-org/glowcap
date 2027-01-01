@@ -44,6 +44,7 @@ function room(id: string): RoomConv {
 		standing: null,
 		standingPending: false,
 		held: false,
+		entrance: true,
 		policyHeard: true,
 	};
 }
@@ -56,6 +57,7 @@ function line(id: string): DmConv {
 		key: "dm:" + id,
 		dir: home,
 		peerRegistrationId: registrationId(id === "alice" ? 1 : 2),
+		nick: "sam",
 		line: { state: "live" },
 	};
 }

@@ -88,6 +88,10 @@ pub enum Source {
 	Embedding,
 }
 impl Source {
+	/// Where an option came from when an argument wins over the environment.
+	pub fn of(argument: bool) -> Self {
+		if argument { Self::Argument } else { Self::Environment }
+	}
 	fn name(self) -> &'static str {
 		match self {
 			Self::Default => "default",

@@ -4,6 +4,8 @@ import { useState } from "react";
 import {
 	recoveryLinkLabel,
 	recoveryLinkRevoked,
+	recoveryLinkRevokedListed,
+	recoveryLinkRevokedManaged,
 	recoveryPrivateNeedsLink,
 	recoveryPrivateSaved,
 	recoveryRejoinByName,
@@ -11,7 +13,11 @@ import {
 	recoveryUseCurrent,
 	roomRecoveryTitle,
 } from "../../../lib/text/conversation_card.ts";
-import { conversationJoiningRoom, conversationRoomDirectoryAway } from "../../../lib/text/conversation.ts";
+import {
+	cannotSendNotInRoom,
+	conversationJoiningRoom,
+	conversationRoomDirectoryAway,
+} from "../../../lib/text/conversation.ts";
 import { composerJoinRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useJoinWait } from "../controls/ActionFeedback.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
@@ -20,7 +26,7 @@ import { useSessionActs } from "../session/acts.ts";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";
 import { joinStop, type RoomConv, roomIssue } from "../state/chat/conversation.ts";
-import { roomInvitationEnded, roomWay, spentInvitationListed } from "../state/rooms/rooms.ts";
+import { endedEntranceListed, roomEntranceEnded, roomWay } from "../state/rooms/rooms.ts";
 import { useRoomPlace, useRoomsState } from "../state/use_state.ts";
 import { ROOM_PRESS } from "../content/text.ts";
 import { useChangeGroup } from "../behavior/commitment.tsx";
@@ -34,14 +40,10 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 	const way = place == null ? null : roomWay(place);
 	const joining = way === "joining";
 	const away = way === "away";
-	const spent = roomInvitationEnded(conv);
-	// A spent invitation has one way on: by name when the directory lists the
-	// name as open to join, and by a new link otherwise.
-	const byName = useRoomsState((state) => spentInvitationListed(conv, state.dirs.get(conv.dir)));
-	const linked = spent ? !byName : conv.held;
-	// Going in without a new link. A link its reader had was revoked when no
-	// join stopped, so a public room is found by its name alone.
-	const named = byName || (!conv.held && way === "join" && joinStop(conv) == null);
+	// A room with no way in left has one way on: by name when the directory
+	// lists the name as open to join, and by a new link otherwise.
+	const byName = useRoomsState((state) => endedEntranceListed(conv, state.dirs.get(conv.dir)));
+	const linked = roomEntranceEnded(conv) ? !byName : conv.held;
 	const { save: recover, settling } = useFormSave(async () => {
 		const why = await acts.recoverRoom(conv.key, linked ? link : undefined);
 		if (why === "") setLink("");
@@ -74,15 +76,17 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 			>
 				<p className="hint">
 					{byName
-						? recoverySpentListed
+						? conv.entrance ? recoverySpentListed : recoveryLinkRevokedListed
 						: joining
 						? conversationJoiningRoom
 						: away
 						? conversationRoomDirectoryAway
+						: !conv.entrance
+						? conv.managerToken == null ? recoveryLinkRevoked : recoveryLinkRevokedManaged
 						: joinStop(conv) != null
 						? roomIssue(conv)
 						: !conv.held
-						? recoveryLinkRevoked
+						? cannotSendNotInRoom
 						: conv.linkToken == null
 						? recoveryPrivateNeedsLink
 						: recoveryPrivateSaved}
@@ -120,7 +124,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 								? ROOM_PRESS.joining
 								: !again || (way === "access" && !byName)
 								? recoveryUseCurrent
-								: named
+								: byName
 								? recoveryRejoinByName
 								: ROOM_PRESS[way ?? "join"]}
 						</Button>

@@ -210,13 +210,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			.get(coordinate)
 			.ok_or_else(|| refuse("reader custody is absent"))?;
 		let location = records::location(&target);
-		return Ok(vec![ReferenceRequest::RestorePageWithUri {
-			page: location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid recipe page"))?,
-			field: location.field,
-		}]);
+		return Ok(vec![location.restore_with_uri()?]);
 	}
 	Ok(vec![restore_page(record, coordinate)?])
 }
@@ -227,13 +221,7 @@ fn restore_page(record: &MetadataRecord, coordinate: custody::Coordinate) -> Res
 		.get(coordinate)
 		.ok_or_else(|| refuse("reader custody is absent"))?;
 	let location = records::location(&target);
-	Ok(ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid reader custody page"))?,
-		field: location.field,
-	})
+	location.restore()
 }
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	if input.verb == "archive-issuer-reader" {

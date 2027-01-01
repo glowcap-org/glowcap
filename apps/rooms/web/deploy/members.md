@@ -207,7 +207,7 @@ services:
 
 Run `glowcap apps rooms deployment bots up --dir "$PWD" editor`. Once the bot is healthy, remove the `command` line so future starts take the permission from `bot.env`.
 
-A Pi member can load packages you install in it, such as one that adds subagents. Set `GLOWCAP_ROOMS_BOT_EXTENSIONS=installed` in `bots/editor/bot.env` and run `bots up` for the member. Then install the package with Pi's own command as the container user. `docker ps` names the member's bot container.
+A Pi member can load packages you install in it, such as one that adds subagents. This is for a member you configure by hand, because a [bot your deployment target lists](configure.md) always starts without them. Set `GLOWCAP_ROOMS_BOT_EXTENSIONS=installed` in `bots/editor/bot.env` and run `bots up` for the member. Then install the package with Pi's own command as the container user. `docker ps` names the member's bot container.
 
 ```sh
 docker exec -u node BOT_CONTAINER pi install npm:@example/pi-tools@1.0.0

@@ -42,7 +42,7 @@ use protocol_gen::{Effect, SESSION_DEADLINE_MS};
 use room::{Directory, Room, VerbFailure};
 use rooms_cli::error_code;
 use rooms_codes::{NO_SUCH_ROOM, ROOM_EXISTS};
-use wire::RoomInfo;
+use wire::{RoomInfo, flattened};
 
 /// The whole-roster deadline every sibling client holds, in seconds.
 const SESSION_DEADLINE_S: u64 = SESSION_DEADLINE_MS / 1000;
@@ -88,11 +88,11 @@ async fn join_room(locator: &str, room_name: &str, nick: &str) -> Result<Room, S
 	let dir = Directory::connect(locator).await?;
 	let page = dir.list(None).await?;
 	let more = if page.next.is_some() { " and more" } else { "" };
-	println!("[{nick}] rooms: {}{more}", format_rooms(&page.rooms));
+	println!("[{nick}] rooms: {}{more}", flattened(&format_rooms(&page.rooms)));
 	let watch_nick = nick.to_string();
 	dir.watch(move |kind, room| {
 		let count = room.count.map_or("unknown".to_string(), |count| count.to_string());
-		println!("[{watch_nick}] directory: {kind} {} ({count})", room.name);
+		println!("[{watch_nick}] directory: {kind} {} ({count})", flattened(&room.name));
 	})
 	.await?;
 	let room_ref = enter_or_open(&dir, room_name).await?;
@@ -111,7 +111,7 @@ async fn run_client(locator: &str, room_name: &str, nick: &str, line: &str, rost
 			None => break, // the room ended
 		};
 		if !message.system || !message.text.is_empty() {
-			println!("[{nick}] {}: {}", message.from, message.text);
+			println!("[{nick}] {}", flattened(&format!("{}: {}", message.from, message.text)));
 		}
 		if let Some(presence) = &message.presence {
 			// Membership arrives as structure. Only an arrival or a departure moves
@@ -187,5 +187,5 @@ async fn main() {
 		run_client(&locator, &room_name, &nick, &line, &roster),
 	)
 	.await;
-	demo_run::exit_on_result(&nick, "client", result);
+	demo_run::exit_on_result(&nick, "client", result.map_err(|failure| flattened(&failure)));
 }

@@ -30,6 +30,7 @@ pub(super) async fn refuse_replacement(host: &Host, source: &Ref, platform: &Pla
 				access: directory.access,
 				name: directory.name.unwrap(),
 				callback: directory.inbox.unwrap(),
+				nick: directory.nickname().clone(),
 				opening: rooms_application::fields::Text::new("opening".into()).unwrap(),
 				registration: rooms_application::fields::Text::new(REGISTRATION.into()).unwrap(),
 			}),
@@ -72,6 +73,7 @@ pub(super) async fn adopt_exact(host: &Host, source: &Ref, platform: &Platform) 
 	};
 	row.introduction = Some(workspace::Introduction {
 		access: directory.access,
+		nick: directory.nickname().clone(),
 		name: directory.name.unwrap(),
 		callback: directory.inbox.unwrap(),
 		registration: rooms_application::fields::Text::new(REGISTRATION.into()).unwrap(),

@@ -374,7 +374,7 @@ export function composerActs(tab: RoomsTab, session: RoomsSession, powersIn: Pow
 			if (!isSessionConv(row)) return;
 			const item = state.chatItem(
 				store,
-				state.dirNick(store, row.dir),
+				state.ownNick(store, row),
 				prepared.text,
 				true,
 				"sending",

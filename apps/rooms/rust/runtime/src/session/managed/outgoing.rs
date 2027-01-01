@@ -61,15 +61,6 @@ pub(super) struct Capture<P: Tasks> {
 	post: bool,
 	upload: bool,
 }
-fn restore(location: records::Location) -> Result<ReferenceRequest> {
-	Ok(ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| loam::refusal("invalid outgoing custody page"))?,
-		field: location.field,
-	})
-}
 pub(super) fn references(
 	input: Invocation<'_>,
 	record: &records::Reading,
@@ -96,12 +87,13 @@ pub(super) fn references(
 				.map(|file| Coordinate::new(custody::Role::SourceBlob, file.source)),
 		)
 		.map(|key| {
-			restore(records::location(
+			records::location(
 				&record
 					.custody
 					.get(key)
 					.ok_or_else(|| loam::refusal("outgoing source custody is absent"))?,
-			))
+			)
+			.restore()
 		})
 		.collect()
 }
@@ -179,10 +171,8 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		{
 			return Err(loam::refusal("outgoing line custody is full"));
 		}
-		let from = directory
-			.assigned_nick
-			.as_ref()
-			.unwrap_or(&directory.nick)
+		let from = direct
+			.own_nick(directory)
 			.text()
 			.as_str()
 			.filter(|from| rooms_application::room::inbox::valid_nick(from))

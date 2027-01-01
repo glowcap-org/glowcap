@@ -174,13 +174,13 @@ Deno.test("a workspace selection the session refused is freed and the next selec
 	} as unknown as RoomsManagedApplication;
 	const session = new RoomsSession(application, custody, custody, () => {});
 	try {
-		const outcome: unknown = await session.selectWorkspace("original").then(() => null, (error: unknown) => error);
+		const outcome: unknown = await session.selection.select("original").then(() => null, (error: unknown) => error);
 		assert(outcome instanceof SubmissionRefused, "the session's refusal is the caller's");
 		assertEquals(outcome.message, REFUSED);
 		assertEquals(freed, 1, "a refused selection is not held");
 		// Nothing is held, so a different selection is a fresh gesture, not a
 		// replacement the retained one refuses.
-		await session.selectWorkspace("replacement");
+		await session.selection.select("replacement");
 		assertEquals([preparations, freed], [2, 2]);
 	} finally {
 		await session.close();

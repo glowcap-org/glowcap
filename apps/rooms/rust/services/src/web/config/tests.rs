@@ -23,6 +23,22 @@ fn http_listens_on_loopback_until_an_operator_names_an_interface() {
 }
 
 #[test]
+fn an_empty_variable_names_nothing() {
+	let emptied = |key: &str| {
+		["GLOWCAP_ROOMS_HTTP_PORT", "GLOWCAP_ROOMS_SERVER_BIN"]
+			.contains(&key)
+			.then(String::new)
+	};
+	let config = Config::parse([], emptied).unwrap().unwrap();
+	assert_eq!(config.port, 8080);
+	assert_eq!(config.server.file_name().unwrap(), "rooms-server");
+	assert_eq!(
+		super::super::StatusQuery::local_address(emptied).unwrap(),
+		"http://127.0.0.1:8080"
+	);
+}
+
+#[test]
 fn http_policy_stays_at_its_owner_and_arguments_override_environment() {
 	let config = Config::parse(
 		[

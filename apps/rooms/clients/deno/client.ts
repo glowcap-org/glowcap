@@ -36,6 +36,7 @@ import { enterOrOpen } from "../../lib/peer/enter_room.ts";
 import { MEMBERSHIP_ENDED, NOTIFY, POST, ROOM_SENDER, SESSION_DEADLINE_MS, SUBSCRIBE } from "./protocol_gen.ts";
 import { dialDirectory, type RoomsDirectoryDial } from "../../lib/peer/locator.ts";
 import { isUriLocator } from "../../lib/doors.ts";
+import { flattened } from "../../lib/limits.ts";
 import { cleartextOf, openRoomsRuntime } from "../../lib/peer/runtime.ts";
 import { Reachability } from "@glowcap/iroh";
 
@@ -66,11 +67,13 @@ export async function runClient(
 	const live = await dir.list();
 	const more = live.next === null ? "" : " and more";
 	console.log(
-		`[${nick}] rooms: ${
-			live.rooms.length ? live.rooms.map((r) => `${r.name} (${r.count})`).join(", ") : "(none yet)"
-		}${more}`,
+		flattened(
+			`[${nick}] rooms: ${
+				live.rooms.length ? live.rooms.map((r) => `${r.name} (${r.count})`).join(", ") : "(none yet)"
+			}${more}`,
+		),
 	);
-	await dir.watch((e) => console.log(`[${nick}] directory: ${e.kind} ${e.name} (${e.count})`));
+	await dir.watch((e) => console.log(flattened(`[${nick}] directory: ${e.kind} ${e.name} (${e.count})`)));
 	const room = await enterOrOpen(dir, roomName);
 
 	const chatLines: string[] = [];
@@ -100,7 +103,7 @@ export async function runClient(
 		if (verb !== NOTIFY) throw new Error(`inbox has no method ${verb}`);
 		const from = typeof args[0] === "string" ? args[0] : "?";
 		const text = typeof args[1] === "string" ? args[1] : "";
-		if (from !== ROOM_SENDER || text !== "") console.log(`[${nick}] ${from}: ${text}`);
+		if (from !== ROOM_SENDER || text !== "") console.log(flattened(`[${nick}] ${from}: ${text}`));
 		if (args[2] === MEMBERSHIP_ENDED) {
 			// The room's last word to this inbox (a steward's kick, say): no more
 			// lines will reach it, so the roster wait cannot complete.
@@ -208,7 +211,7 @@ if (import.meta.main) {
 		Deno.exit(0);
 	} catch (err) {
 		console.error(
-			`client ${nick} failed: ${err instanceof Error ? err.message : err}`,
+			flattened(`client ${nick} failed: ${err instanceof Error ? err.message : err}`),
 		);
 		Deno.exit(1);
 	}

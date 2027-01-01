@@ -40,9 +40,11 @@ function brokenAttachedSession() {
 	const session = {
 		readBeforeSending: () => Promise.resolve(current),
 		readNow: () => Promise.resolve(current),
-		selectWorkspace: (uri: string | null) => {
-			calls.push(["selectWorkspace", uri]);
-			return Promise.resolve();
+		selection: {
+			select: (uri: string | null) => {
+				calls.push(["select", uri]);
+				return Promise.resolve();
+			},
 		},
 		requests: {
 			run: (...args: unknown[]) => {
@@ -89,7 +91,7 @@ for (const move of ["leaveRoomsSession", "useLocalRoomsSession", "attachRoomsSes
 				? await app.attachRoomsSession("ocapn://other")
 				: await app[move]();
 			assertEquals(why, "");
-			assertEquals(calls, [["selectWorkspace", uri], ["close"]]);
+			assertEquals(calls, [["select", uri], ["close"]]);
 			assertEquals(reloads(), 1);
 		});
 	});
@@ -146,7 +148,7 @@ Deno.test("a selection that does not land puts the tab's choice back", async () 
 			const app = createAppActs(tab, () => {}, () => "/", () => Promise.reject(new Error("unused")));
 			assertEquals(await app.useLocalRoomsSession(), "");
 			assertEquals(workspaceChosen(), true);
-			session.selectWorkspace = () => Promise.reject(new Error("the session refused"));
+			session.selection.select = () => Promise.reject(new Error("the session refused"));
 			assert((await app.leaveRoomsSession()) !== "", "the refusal is the move's own");
 			assertEquals(workspaceChosen(), true, "the next load opens the session this tab still holds");
 			assertEquals(reloads(), 1, "only the first move left the page");
@@ -181,7 +183,7 @@ Deno.test("an attached session that cannot read its own saved data is said besid
 	await withPageGlobals(async (reloads) => {
 		const tab = new RoomsTab();
 		const { session } = brokenAttachedSession();
-		session.selectWorkspace = () => Promise.reject(unreadable());
+		session.selection.select = () => Promise.reject(unreadable());
 		tab.session = session;
 		const app = createAppActs(
 			tab,
