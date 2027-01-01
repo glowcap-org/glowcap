@@ -136,7 +136,7 @@ INPUTS = (
     "apps/rooms/test/session/operator_test.ts",
     "apps/rooms/web/ui/behavior/end_scroll.ts",
     "apps/rooms/web/ui/state/joining/joining.ts",
-    "apps/rooms/web/ui/ops/operator_retiring.ts",
+    "apps/rooms/web/ui/operations/operator_retiring.ts",
     "apps/rooms/web/ui/session/operations/operator_batch.ts",
     "bindings/proofs/loam_browser/check.mjs",
     "bindings/proofs/loam_browser/rust/src/lib.rs",

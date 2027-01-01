@@ -202,7 +202,7 @@ The directory reads only the [operator review](application/src/server/operations
 It answers that review to diagnostics and operator links alike, and takes repair
 requests from operator links only. When adding a field, decide who can read it
 before making it public. Keep
-the [browser reader](../web/ui/ops/deployment/report.ts) and controller
+the [browser reader](../web/ui/operations/deployment/report.ts) and controller
 on the same contract. If an older reader would misunderstand what it can
 approve, give the review a new format identifier and document the upgrade.
 

@@ -18,8 +18,8 @@ import { separateWorkspace, sessionUnreadableSay } from "../../lib/text/saved_wo
 import { sessionDeleteCommit, sessionDeleteSay } from "../../lib/text/session.ts";
 import type { RoomsStore } from "../../web/ui/state/store.ts";
 import type { AppActs } from "../../web/ui/state/app_acts.ts";
-import type { SavedWorkspaceControls } from "../../web/ui/panes/SessionSetup.tsx";
-const { SessionSetup, SessionUnreadable, SetupAdvanced } = await import("../../web/ui/panes/SessionSetup.tsx");
+import type { SavedWorkspaceControls } from "../../web/ui/setup/SessionSetup.tsx";
+const { SessionSetup, SessionUnreadable, SetupAdvanced } = await import("../../web/ui/setup/SessionSetup.tsx");
 const { noteSessionOpenFailure } = await import("../../web/ui/state/view/chrome.ts");
 const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
@@ -30,7 +30,7 @@ const app = new Proxy({} as AppActs, {
 	get: () => () => {},
 });
 
-const { SavedWorkspaces } = await import("../../web/ui/panes/SavedWorkspaces.tsx");
+const { SavedWorkspaces } = await import("../../web/ui/setup/SavedWorkspaces.tsx");
 
 function setupTree(store: RoomsStore | null, choices?: string[]): ReactNode {
 	const inner = createElement(

@@ -216,7 +216,7 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 			!startup.includes("import.meta.hot.accept"),
 			"page startup must reload instead of opening a second Host",
 		);
-		const setup = await fetch(`http://127.0.0.1:${port}/panes/SessionSetup.tsx`);
+		const setup = await fetch(`http://127.0.0.1:${port}/setup/SessionSetup.tsx`);
 		assertEquals(setup.status, 200);
 		assert((await setup.text()).includes("import.meta.hot.accept"), "component edits must retain Fast Refresh");
 

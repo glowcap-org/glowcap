@@ -9,7 +9,7 @@
 import { memo, useCallback, useId, useMemo, useState } from "react";
 import { BOT_KIND } from "../../../lib/application_data.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { RowChange } from "../panes/log_row.ts";
+import { RowChange } from "../message/log_row.ts";
 import type { Wanted } from "../session/following.ts";
 import { botKind } from "./bot/kind.ts";
 import { useFollowedFrame } from "./followed_frame.ts";

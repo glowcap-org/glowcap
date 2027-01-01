@@ -21,8 +21,8 @@ const { openDir, patchDir, setDmable } = await import("../web/ui/state/rooms/dir
 const { RoomsStoreProvider } = await import("../web/ui/state/use_state.ts");
 const { AppActsProvider } = await import("../web/ui/state/app_acts.ts");
 const { SessionActsProvider } = await import("../web/ui/session/acts.ts");
-const { useComposerReconnect } = await import("../web/ui/panes/ComposerReconnect.tsx");
-const { WritingProvider } = await import("../web/ui/panes/writing.tsx");
+const { useComposerReconnect } = await import("../web/ui/chat/composer/ComposerReconnect.tsx");
+const { WritingProvider } = await import("../web/ui/chat/writing.tsx");
 
 const home = dirId("127.0.0.1:1");
 const peer = registrationId(1);
@@ -158,7 +158,7 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 });
 
 Deno.test("a room's join pressed in the composer stays there, busy, until the join has run", async () => {
-	const { ComposerPress, followStartedJoin } = await import("../web/ui/panes/ComposerReconnect.tsx");
+	const { ComposerPress, followStartedJoin } = await import("../web/ui/chat/composer/ComposerReconnect.tsx");
 	const { composerJoining } = await import("../lib/text/controls.ts");
 	// The press is held until its join is seen to run and to end.
 	const pressed = { room: "#general", issue: "ended", seen: false };

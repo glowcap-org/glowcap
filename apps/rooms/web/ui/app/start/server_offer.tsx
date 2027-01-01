@@ -21,7 +21,7 @@ export async function answerServerOffer(store: RoomsStore, screen: Screen): Prom
 	}
 	const base = offer.base;
 	if (base == null) return;
-	const [{ ServerOffer }] = await Promise.all([import("../../panes/ServerOffer.tsx"), markAssembled()]);
+	const [{ ServerOffer }] = await Promise.all([import("../../setup/ServerOffer.tsx"), markAssembled()]);
 	const use = await new Promise<boolean>((answer) =>
 		screen.ask(
 			<ServerOffer host={serverName(base)} local={reachesLocalNetwork(new URL(base))} onAnswer={answer} />,

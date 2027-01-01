@@ -63,7 +63,7 @@ function clock() {
 
 /** A composer in conversation "a", with what it sent and when. */
 async function composer() {
-	const { ComposerTyping } = await import("../../web/ui/composer/typing.ts");
+	const { ComposerTyping } = await import("../../web/ui/chat/composer/typing.ts");
 	const time = clock();
 	const sent: [number, string, boolean][] = [];
 	const typing = new ComposerTyping((conversation, on) => sent.push([time.now(), conversation, on]), time);
@@ -116,7 +116,7 @@ Deno.test("a draft that changes with no keystroke is not typing", async () => {
 });
 
 Deno.test("a composer speaks only for a draft that a line can follow", async () => {
-	const { composerSpeaks } = await import("../../web/ui/composer/typing.ts");
+	const { composerSpeaks } = await import("../../web/ui/chat/composer/typing.ts");
 	const store = new state.RoomsStore();
 	const room = state.ensureRoom(store, dirId("test-dir"), "typing-speaks", { persistId: "typing-speaks" });
 	const writing: Parameters<typeof composerSpeaks>[1] = {

@@ -131,6 +131,8 @@ pub fn checkRoomsLayerBans(
     }
 }
 
+const operations_dir = "operations";
+
 /// Modal and Operations controls share one visual grammar.
 ///
 /// A modal's `card-plane` supplies field and button geometry as well as its
@@ -150,6 +152,7 @@ pub fn checkRoomsControlSurfaces(
     defer dir.close(io);
     var walker = try dir.walk(gpa);
     defer walker.deinit();
+    var read_operations = false;
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, ".tsx")) continue;
         const path = try gpa.print("{s}/{s}", .{ ui_dir, entry.path });
@@ -191,7 +194,8 @@ pub fn checkRoomsControlSurfaces(
             at = @min(at + 1, code.len);
         }
 
-        if (!std.mem.startsWith(u8, entry.path, "ops/")) continue;
+        if (!std.mem.startsWith(u8, entry.path, operations_dir ++ "/")) continue;
+        read_operations = true;
         if (std.mem.find(u8, code, "<button") != null) {
             try appendViolation(
                 gpa,
@@ -217,6 +221,34 @@ pub fn checkRoomsControlSurfaces(
             }
         }
     }
+    if (!read_operations) {
+        try appendViolation(gpa, violations, "{s}/{s}: holds no component to check; when Operations moves, move `operations_dir` with it", .{ ui_dir, operations_dir });
+    }
+}
+
+test "Operations draws shared controls, and a moved folder is reported" {
+    const io = std.testing.io;
+    const gpa = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var violations: std.ArrayList([]const u8) = .empty;
+    defer {
+        for (violations.items) |item| gpa.free(item);
+        violations.deinit(gpa);
+    }
+    try tmp.dir.createDirPath(io, ui_dir ++ "/" ++ operations_dir);
+    try checkRoomsControlSurfaces(io, gpa, tmp.dir, &violations);
+    try std.testing.expectEqual(@as(usize, 1), violations.items.len);
+    try std.testing.expect(std.mem.find(u8, violations.items[0], "holds no component") != null);
+
+    try tmp.dir.writeFile(io, .{
+        .sub_path = ui_dir ++ "/" ++ operations_dir ++ "/Row.tsx",
+        .data = "<button /><input className=\"field\" /><select />",
+    });
+    try checkRoomsControlSurfaces(io, gpa, tmp.dir, &violations);
+    try std.testing.expectEqual(@as(usize, 3), violations.items.len);
+    try std.testing.expect(std.mem.find(u8, violations.items[1], "raw `<button`") != null);
+    try std.testing.expect(std.mem.find(u8, violations.items[2], "`<select`") != null);
 }
 
 /// The opening screen is drawn for states something writes, on an

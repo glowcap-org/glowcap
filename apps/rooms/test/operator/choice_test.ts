@@ -15,7 +15,7 @@ import {
 	listRow,
 	listRows,
 	onlyReferenceKind,
-} from "../../web/ui/ops/operator_choice.ts";
+} from "../../web/ui/operations/operator_choice.ts";
 import { fakeHandle } from "../support/attached_link.ts";
 
 const room = (name: string, more: Partial<StewardshipView>): StewardshipView => ({

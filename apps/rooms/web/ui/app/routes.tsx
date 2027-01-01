@@ -42,7 +42,7 @@ import * as state from "../state/all.ts";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
 import { Layout } from "./Layout.tsx";
-import { OpsRoute } from "../ops/OpsRoute.tsx";
+import { OpsRoute } from "../operations/OpsRoute.tsx";
 import { useCommitments } from "../behavior/commitment.tsx";
 import { coveringReload, handOffNow, reloadNow } from "../browser/opening_screen.ts";
 import { installRouting } from "./navigate.ts";
@@ -69,7 +69,7 @@ import {
 } from "../state/route_address.ts";
 import type { RoomsTabParts } from "../session/tab.ts";
 import { pagePath, routerBasename } from "../browser/base_path.ts";
-import { onOperations } from "../ops/address.ts";
+import { onOperations } from "../state/operations/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../../lib/text/page.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../../lib/text/session.ts";

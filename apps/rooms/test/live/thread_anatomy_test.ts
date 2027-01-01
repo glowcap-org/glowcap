@@ -40,11 +40,11 @@ import { Asked } from "../../web/ui/live/transcript/Asked.tsx";
 import { titleOf } from "../../web/ui/live/transcript/title.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
-import { WritingProvider } from "../../web/ui/panes/writing.tsx";
+import { WritingProvider } from "../../web/ui/chat/writing.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
-import { Composer } from "../../web/ui/panes/Composer.tsx";
-import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
-import { Log } from "../../web/ui/panes/Log.tsx";
+import { Composer } from "../../web/ui/chat/composer/Composer.tsx";
+import { type ConversationParts, ConversationPartsContext } from "../../web/ui/message/conversation_parts.ts";
+import { Log } from "../../web/ui/chat/Log.tsx";
 import { SessionProvider } from "../../web/ui/session/context.tsx";
 import type { StopWord } from "../../web/ui/session/following.ts";
 import type { RoomsSession } from "../../web/ui/session/session.ts";
@@ -89,9 +89,7 @@ const viewer = fakeHandle<RoomsSession>({
 	drafts: fakeHandle<RoomsSession["drafts"]>({ failure: () => undefined }),
 });
 
-const column: ConversationColumn = {
-	publications: null,
-	publishSessions: () => {},
+const parts: ConversationParts = {
 	Log,
 	Composer,
 };
@@ -209,8 +207,8 @@ function onPage(
 						SessionActsProvider,
 						{ value: fakeHandle<SessionActs>({}) },
 						h(
-							ConversationColumnContext.Provider,
-							{ value: column },
+							ConversationPartsContext.Provider,
+							{ value: parts },
 							h(
 								SessionProvider,
 								{ value: viewer },

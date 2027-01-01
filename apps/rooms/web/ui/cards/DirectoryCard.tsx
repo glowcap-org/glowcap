@@ -26,7 +26,7 @@ import { Icon } from "../controls/icons.tsx";
 import { Surface } from "../behavior/async_action.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
 import { useCloseForm } from "../behavior/commitment.tsx";
-import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
+import { DIRECTORY_STANDING } from "../behavior/change_groups.ts";
 
 /** The directory card's body, which loads inside its open dialog. */
 const loadDirectoryBody = kept(() => import("./DirectoryBody.tsx"));

@@ -466,17 +466,17 @@ test "bans: a Rooms page reloads, and a proof spawns, through the one owner" {
     defer t.deinit();
     const io = std.testing.io;
     try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/browser");
-    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/settings");
+    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/setup");
     try t.tmp.dir.createDirPath(io, "apps/rooms/test/support");
     for ([_][2][]const u8{
         .{ "apps/rooms/web/ui/browser/base_path.ts", "export const reloadPage = () => location.reload();\n" },
-        .{ "apps/rooms/web/ui/settings/ServerCard.tsx", "location.reload();\n" },
+        .{ "apps/rooms/web/ui/setup/ServerCard.tsx", "location.reload();\n" },
         .{ "apps/rooms/test/support/children.ts", "const env = { ...Deno.env.toObject() };\n" },
         .{ "apps/rooms/test/page_proof.ts", "spawn({ env: Deno.env.toObject() });\n" },
     }) |file| try t.tmp.dir.writeFile(io, .{ .sub_path = file[0], .data = file[1] });
     try t.run(&(rooms.page_reloads ++ rooms.proof_child_environment));
     try t.expectMessages(&.{
-        "apps/rooms/web/ui/settings/ServerCard.tsx: contains `location.reload(` — " ++ rooms.page_reloads[0].why,
+        "apps/rooms/web/ui/setup/ServerCard.tsx: contains `location.reload(` — " ++ rooms.page_reloads[0].why,
         "apps/rooms/test/page_proof.ts: contains `Deno.env.toObject()` — " ++ rooms.proof_child_environment[0].why,
     });
 }

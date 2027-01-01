@@ -3,7 +3,7 @@ type: static
 description: The limits of the Rooms application itself, one short section each, and what to do inside them.
 audience: human
 sources:
-  - resource: /apps/rooms/web/ui/panes/SessionSetup.tsx
+  - resource: /apps/rooms/web/ui/setup/SessionSetup.tsx
   - resource: /apps/rooms/rust/application/src/
   - resource: /apps/rooms/rust/services/src/
 ---

@@ -15,17 +15,17 @@ import { type SessionActs, SessionActsProvider } from "../../web/ui/session/acts
 import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/state/chat/conversation.ts";
 import { ensureRoom } from "../../web/ui/state/chat/convs.ts";
 import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
-import { WritingProvider } from "../../web/ui/panes/writing.tsx";
+import { WritingProvider } from "../../web/ui/chat/writing.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
-import { Log } from "../../web/ui/panes/Log.tsx";
-import { Composer } from "../../web/ui/panes/Composer.tsx";
+import { Log } from "../../web/ui/chat/Log.tsx";
+import { Composer } from "../../web/ui/chat/composer/Composer.tsx";
 import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
-import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
+import { type ConversationParts, ConversationPartsContext } from "../../web/ui/message/conversation_parts.ts";
 import type { RoomsSession } from "../../web/ui/session/session.ts";
 import { openDir, patchDir } from "../../web/ui/state/rooms/dirs.ts";
 import { RoomsStore } from "../../web/ui/state/store.ts";
@@ -106,9 +106,7 @@ export const HISTORY: readonly Item[] = [
 	line(49, "ann", "", { place: inThread, act: act("answer", '{"entry":8,"answer":{"choice":0,"text":""}}') }),
 ];
 
-export const column: ConversationColumn = {
-	publications: null,
-	publishSessions: () => {},
+export const parts: ConversationParts = {
 	Log,
 	Composer,
 };
@@ -155,8 +153,8 @@ export function onPage(
 						SessionActsProvider,
 						{ value: fakeHandle<SessionActs>(acts) },
 						h(
-							ConversationColumnContext.Provider,
-							{ value: column },
+							ConversationPartsContext.Provider,
+							{ value: parts },
 							h(
 								SessionProvider,
 								{ value: viewer },

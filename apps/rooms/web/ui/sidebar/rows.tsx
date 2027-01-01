@@ -15,7 +15,7 @@ import { useConversationMembers, useRoomPlace, useSessionPermission } from "../s
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
-import { onOperations } from "../ops/address.ts";
+import { onOperations } from "../state/operations/address.ts";
 import { dirCaptionSaid, dirStanding, type DirWhere, phaseWord, roomCalled } from "../content/text.ts";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";

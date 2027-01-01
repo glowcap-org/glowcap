@@ -18,7 +18,7 @@ const types = await import("../../web/ui/state/chat/conversation.ts");
 const { isUnsent } = types;
 const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
-const { addFiles } = await import("../../web/ui/composer/files.ts");
+const { addFiles } = await import("../../web/ui/chat/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 
 Deno.test("parallel attachment progress is one immutable store update", () => {
