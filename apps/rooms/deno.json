@@ -43,7 +43,7 @@
     // dep react: The UI library for the Rooms web client.
     "react": "npm:react@19.3.1",
     // dep @types/react: React's types for the type checker.
-    "@types/react": "npm:@types/react@19.3.3",
+    "@types/react": "npm:@types/react@19.3.4",
     // dep @types/react-dom: React DOM's types for the type checker.
     "@types/react-dom": "npm:@types/react-dom@19.3.0",
     "react/jsx-runtime": "npm:react@19.3.1/jsx-runtime",
@@ -52,18 +52,18 @@
     "react-dom/client": "npm:react-dom@19.3.1/client",
     "react-dom/server": "npm:react-dom@19.3.1/server",
     // dep react-router: Routes between Rooms views.
-    "react-router": "npm:react-router@8.5.4",
+    "react-router": "npm:react-router@8.5.5",
     // dep zustand: Holds Rooms client state.
-    "zustand": "npm:zustand@5.1.0",
-    "zustand/vanilla": "npm:zustand@5.1.0/vanilla",
-    "zustand/react/shallow": "npm:zustand@5.1.0/react/shallow",
+    "zustand": "npm:zustand@5.1.1",
+    "zustand/vanilla": "npm:zustand@5.1.1/vanilla",
+    "zustand/react/shallow": "npm:zustand@5.1.1/react/shallow",
     // dep zod: Validates Rooms data in the browser, clients, and tests.
     "zod": "npm:zod@4.6.7",
     "zod/mini": "npm:zod@4.6.7/mini",
     // dep vite: Builds and serves the Rooms web client.
-    "vite": "npm:vite@8.4.2",
+    "vite": "npm:vite@8.4.6",
     // dep @vitejs/plugin-react: Vite's React support.
-    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@6.3.1",
+    "@vitejs/plugin-react": "npm:@vitejs/plugin-react@6.4.0",
     // dep @deno/vite-plugin: Lets Vite resolve Deno imports.
     "@deno/vite-plugin": "npm:@deno/vite-plugin@2.0.4",
     // dep oxlint: Checks that each React hook lists the values it reads.
@@ -73,7 +73,7 @@
     // dep playwright: Drives the browser tests.
     "playwright": "npm:playwright@1.66.1",
     // dep es-module-lexer: Reads import graphs in Rooms bundle tests.
-    "es-module-lexer": "npm:es-module-lexer@3.0.5/minimal",
+    "es-module-lexer": "npm:es-module-lexer@3.0.6/minimal",
     // dep @std/jsonc: Reads the Rooms project manifest in browser package tests.
     "@std/jsonc": "jsr:@std/jsonc@1.0.3"
   },
