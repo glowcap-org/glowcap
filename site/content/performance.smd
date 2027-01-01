@@ -344,7 +344,9 @@ We call the same eight conversations at each database size. The call
 reads a version from the conversation header. An **awake** actor has
 it in memory. An **asleep** actor reloads it from LMDB, which may still
 have the page in the operating system's cache. Neither call reads the
-messages. Each edit includes a synchronous database commit.
+messages.
+
+Each edit includes a synchronous database commit.
 The restart test opens the database again and calls one actor.
 [Workload details](https://github.com/glowcap-org/glowcap/blob/main/bench/loam/README.md)
 explain how the test counts records read.
