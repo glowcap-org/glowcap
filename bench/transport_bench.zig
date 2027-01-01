@@ -459,8 +459,9 @@ const loop_conns: usize = 16;
 /// throughput window thus excludes the per-endpoint bind and connect, which would
 /// otherwise dominate it.
 const LoopSync = struct {
-    ready: std.atomic.Value(usize) = std.atomic.Value(usize).init(0),
-    go: std.atomic.Value(bool) = std.atomic.Value(bool).init(false),
+    warm: std.atomic.Value(usize) = .init(0),
+    ready: std.Io.Event = .unset,
+    go: std.Io.Event = .unset,
 };
 
 /// One throughput client: bind its own iroh endpoint, dial the server by id
@@ -475,7 +476,10 @@ fn loopClient(
     warmup: usize,
     calls: usize,
     sync: *LoopSync,
-) anyerror!void {
+) anyerror!i128 {
+    // Release the coordinator even if a client never reaches the barrier.
+    // Its future carries the error, so this run cannot publish a rate.
+    errdefer sync.ready.set(io);
     var endpoint: Endpoint = undefined;
     try endpoint.init(io, allocator, null);
     defer endpoint.deinit();
@@ -492,13 +496,15 @@ fn loopClient(
         if (!call_shapes.expected(.greet, call_shapes.readReply(.greet, try call_shapes.callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
     }
 
-    _ = sync.ready.fetchAdd(1, .acq_rel);
-    while (!sync.go.load(.acquire)) try std.Thread.yield();
+    if (sync.warm.fetchAdd(1, .acq_rel) + 1 == loop_conns) sync.ready.set(io);
+    sync.go.waitUncancelable(io);
 
     for (0..calls) |_| {
         _ = arena_state.reset(.retain_capacity);
         if (!call_shapes.expected(.greet, call_shapes.readReply(.greet, try call_shapes.callOnce(session, greeter, .greet, arena)))) return error.WrongReply;
     }
+    // Take the reading before the deferred session and endpoint teardown.
+    return nowNs(io);
 }
 
 /// Aggregate round-trip throughput when one Server thread serves `loop_conns`
@@ -530,16 +536,18 @@ fn benchIrohLoop(io: std.Io, allocator: std.mem.Allocator, warmup: usize, calls:
 
     // Every client connected and warm: open the gate and time the overlapped
     // calls. A client that fails before the barrier ends the wait early.
-    while (first_err == null and sync.ready.load(.acquire) < started) try std.Thread.yield();
+    if (first_err == null) sync.ready.waitUncancelable(io);
     const t0 = nowNs(io);
-    sync.go.store(true, .release);
+    sync.go.set(io);
+    var t1 = t0;
 
     for (futures[0..started]) |*f| {
-        if (f.await(io)) |_| {} else |err| {
+        if (f.await(io)) |finished| {
+            t1 = @max(t1, finished);
+        } else |err| {
             if (first_err == null) first_err = err;
         }
     }
-    const t1 = nowNs(io);
 
     done.store(true, .release);
     const served = serving.await(io);

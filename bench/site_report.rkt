@@ -20,7 +20,7 @@
 (require racket/string racket/list racket/format racket/system racket/port racket/file "site_chart.rkt" "site_sessions.rkt" "site_machine.rkt")
 
 (provide report-path parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-iroh
-         parse-langs-md parse-loam parse-live sessions-region
+         rpc-medians parse-langs-md parse-loam parse-live sessions-region
          svg-bars legend html-table thousands splice PERF COMPARED
          codec-region peer-region frameview-region goblins-region snapshot-region iroh-region langs-region loam-region
          capnp-rpc-region glance-region)
@@ -259,11 +259,11 @@
      (glance-card "per-connection-footprint" (format "~a B" (commas (cadr idle)))
                   "of protocol state for each idle connection")
      (glance-card "encrypted-transport-round-trip" (commas (hash-ref iroh 'loop_rps))
-                  (format "encrypted round trips a second over ~a iroh connections on one thread" (hash-ref iroh 'loop_conns)))
+                  (format "encrypted round trips a second over ~a iroh connections on one server loop" (hash-ref iroh 'loop_conns)))
      (glance-card "cost-through-each-language-binding" (format "~a ms" (r1 (list-ref zig 6)))
                   "from starting the Zig client to its first finished task")
      (glance-card "persistent-actors-in-loam" (format "~a µs" (r1 (/ (car (list-ref big 2)) 1000.0)))
-                  (format "median time to load and call one of ~a actors in LMDB" (commas (car big)))))
+                  (format "median time to reload a recent actor header with ~a conversations in LMDB" (commas (car big)))))
     "\n")
    "\n</div>"))
 
@@ -330,7 +330,7 @@
                  (list (list "TCP (cleartext)" (r1 (us (g "tcp" 'p50))) (r1 (us (g "tcp" 'p99))) (commas (g "tcp" 'rps)))
                        (list "iroh, one stream" (r1 (us (g "iroh" 'p50))) (r1 (us (g "iroh" 'p99))) (commas (g "iroh" 'rps))))
                  (if loop-rps
-                     (list (list (format "iroh, ~a connections on one thread" loop-conns) "—" "—" (commas loop-rps)))
+                     (list (list (format "iroh, ~a connections" loop-conns) "—" "—" (commas loop-rps)))
                      '()))))
   (string-append
    (legend (list "TCP (cleartext baseline)" TEAL) (list "iroh (encrypted QUIC)" AMBER))
@@ -339,9 +339,18 @@
     (figure "Throughput (round trips a second, higher is better)." tput))
    (if loop-fig
        (panel loop-fig
-              (format "<p class=\"bench-note\">On one stream the client waits for each reply before sending the next call. With ~a connections on one thread, it can make progress on one while another waits.</p>" loop-conns))
+              (format "<p class=\"bench-note\">On one stream the client waits for each reply before sending the next call. One server loop handles ~a clients in parallel. The clients and iroh runtime use additional threads.</p>" loop-conns))
        "")
    table))
+
+;; Keep the whole middle run for each call, so its p99 and rate still
+;; describe the same sample as its median.
+(define (rpc-medians runs)
+  (for/hash ([key (in-hash-keys (car runs))])
+    (define ordered (sort (for/list ([h runs]) (hash-ref h key))
+                          < #:key (lambda (row) (hash-ref row 'p50))))
+    (values key (hash-set (cadr ordered) 'range
+                          (list (hash-ref (car ordered) 'p50) (hash-ref (last ordered) 'p50))))))
 
 ;; glowcap's `tcp` calls, under its Syrup codec and under its Cap'n Proto
 ;; codec, beside the same calls in the Cap'n Proto C++ reference library and
@@ -362,7 +371,11 @@
               (for/list ([i (in-list impls)])
                 (list (car i) (caddr i) (list (us one-core (key i call)) (us two-core (key i call)))))
               tenth))
-  (define (cell h i call) (format "~a µs" (tenth (us h (key i call)))))
+  (define (cell h i call)
+    (define k (key i call))
+    (define span (hash-ref (hash-ref h k) 'range))
+    (format "~a µs (~a–~a)" (tenth (us h k))
+            (tenth (/ (car span) 1000.0)) (tenth (/ (cadr span) 1000.0))))
   (define (legend* impls) (apply legend (for/list ([i (in-list impls)]) (list (car i) (caddr i)))))
   (string-append
    (legend* impls)
@@ -397,10 +410,10 @@
                          thousands))
   (string-append
    (legend (list "Goblins" TEAL) (list "glowcap binding" AMBER) (list "glowcap binding + time-travel" GREEN))
-   (charts (figure "Latency (p50 ms, lower is better)." lat)
-           (figure "Throughput (req/s, higher is better)." tput))
+   (charts (figure "Median time per workflow (ms)." lat)
+           (figure "Completed workflows per second." tput))
    (html-table '("suite" "Goblins p50 (ms)" "glowcap p50 (ms)" "glowcap with snapshots p50 (ms)"
-                 "Goblins req/s" "glowcap req/s" "glowcap with snapshots req/s")
+                 "Goblins workflows/s" "glowcap workflows/s" "glowcap with snapshots workflows/s")
                (for/list ([s suites])
                  (list s (~r (val s 'goblins car) #:precision 2) (~r (val s 'glowcap car) #:precision 2)
                        (~r (val s 'glowcap-tt car) #:precision 2)
@@ -591,25 +604,30 @@
   (define snap-g (parse-goblins-snapshot (run "racket bench/goblins/snapshot.rkt 2>&1")))
   (define (tcp-pinned row pin)
     (run (format "zig build bench-transports -Doptimize=fast -- --transport=tcp --row=~a --pin=~a 2>&1" row pin)))
-  ;; One measurement serves the transport table and the comparison's
-  ;; one-core-each group, so the two pages report the same figure.
-  (define tcp-greet-each (tcp-pinned "greet" each-core))
-  ;; iroh's runtime starts its own threads, and a pin would confine them all
-  ;; to the pinned core.
+  ;; Rotate the three build commands through each position. The reference
+  ;; command runs C++ and Rust together. Each glowcap codec runs both calls.
+  (define (rpc-runs pin)
+    (define (glowcap codec)
+      (string-append (tcp-pinned (string-append "greet" codec) pin)
+                     (tcp-pinned (string-append "report" codec) pin)))
+    (define groups
+      (list (lambda () (run (format "zig build bench-capnp -Doptimize=fast -- --pin=~a 2>&1" pin)))
+            (lambda () (glowcap ""))
+            (lambda () (glowcap " --codec=capnp"))))
+    (rpc-medians
+     (for/list ([i (in-range (length groups))])
+       (parse-iroh (apply string-append
+                          (for/list ([measure (append (drop groups i) (take groups i))])
+                            (measure)))))))
+  (define one-core (rpc-runs (format "~a,~a" (car cores) (car cores))))
+  (define two-core (rpc-runs each-core))
+  ;; Reuse the same TCP greet sample in both reports.
   (define iroh (parse-iroh (string-append
-    tcp-greet-each
     (run "zig build bench-transports -Doptimize=fast -- --transport=iroh --row=greet 2>&1")
     (run "zig build bench-transports -Doptimize=fast -- --transport=iroh-loop 2>&1"))))
+  (hash-set! iroh "tcp" (hash-ref two-core "tcp"))
   (define loam (parse-loam (run "zig build bench-loam -Doptimize=fast -- --ordinary-only 2>&1")))
-  (define capnp
-    (for/list ([pin (list (format "~a,~a" (car cores) (car cores)) each-core)])
-      (parse-iroh (string-append
-                   (run (format "zig build bench-capnp -Doptimize=fast -- --pin=~a 2>&1" pin))
-                   (if (equal? pin each-core) tcp-greet-each (tcp-pinned "greet" pin))
-                   (tcp-pinned "report" pin)
-                   (tcp-pinned "greet --codec=capnp" pin)
-                   (tcp-pinned "report --codec=capnp" pin)))))
-  (define langs-run (run (format "zig build bench-langs -Doptimize=fast -- --pin=~a 2>&1" each-core)))
+  (define langs-run (run (format "zig build bench-langs -Doptimize=fast -- --require-all --pin=~a 2>&1" each-core)))
   (define langs (parse-langs-md (file->string (report-path 'langs langs-run))))
   (printf "rendering + splicing into ~a and ~a...\n" PERF COMPARED) (flush-output)
   (unless (equal? source (source-stamp))
@@ -625,7 +643,7 @@
                           (cons "iroh" (iroh-region iroh))
                           (cons "loam" (loam-region loam))))
   (splice-file COMPARED (list (cons "stamp" stamp)
-                              (cons "capnp-rpc" (capnp-rpc-region (car capnp) (cadr capnp)))
+                              (cons "capnp-rpc" (capnp-rpc-region one-core two-core))
                               (cons "goblins" (goblins-region goblins))
                               (cons "snapshot" (snapshot-region snap-p snap-g))))
   (printf "done. validate with: zig build site\n"))

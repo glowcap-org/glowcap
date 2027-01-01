@@ -45,8 +45,9 @@ warmup count, since runtimes differ in startup and memory behavior.
 
 Before cold-start sampling, the orchestrator tries to compile the Racket client
 scripts to bytecode. This keeps source compilation from dominating the
-Racket-binding row. The step is best-effort: if it fails, the run continues and
-the source-load cost stays in the measurement.
+Racket-binding row. Without `raco` the client loads source. A compilation
+failure stops the run. The site uses `--require-all` so a skipped client
+cannot disappear from the published comparison.
 
 ## Metrics
 

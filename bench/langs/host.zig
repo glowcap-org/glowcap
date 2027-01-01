@@ -32,21 +32,24 @@ const opts: driver.SessionOptions = .{
 };
 
 /// One task: capability minted by `create`, driven through assign, complete,
-/// and status. State is a single `done` flag held in the behavior, so `status`
-/// answers the bytes `done` after `complete` and `open` before it.
+/// and status. The final answer must also witness the one-way assignment.
 const Task = struct {
-    done: bool = false,
+    state: enum { open, assigned, done } = .open,
 
     pub fn handle(self: *Task, ht: *driver.HostTurn, selector: ?[]const u8, args: driver.Args) !driver.Value {
         defer ht.releaseArguments(args);
         const verb = selector orelse return error.NoSuchMethod;
-        if (std.mem.eql(u8, verb, "assign")) return .{ .bytes = "assigned" };
+        if (std.mem.eql(u8, verb, "assign")) {
+            self.state = .assigned;
+            return .{ .bytes = "assigned" };
+        }
         if (std.mem.eql(u8, verb, "complete")) {
-            self.done = true;
+            if (self.state != .assigned) return error.NotAssigned;
+            self.state = .done;
             return .{ .bytes = "done" };
         }
         if (std.mem.eql(u8, verb, "status")) {
-            return .{ .bytes = if (self.done) "done" else "open" };
+            return .{ .bytes = if (self.state == .done) "done" else "open" };
         }
         return error.NoSuchMethod;
     }

@@ -167,11 +167,13 @@
       (check-equal? (hash-ref (hash-ref one "tcp+capnp") 'p50) 10100)
       (check-equal? (hash-ref (hash-ref one "tcp:report") 'p50) 15000)
       (check-equal? (hash-ref (hash-ref one "capnp-cpp:report") 'p50) 15700)
-      (define region (capnp-rpc-region one two))
+      (define middle (rpc-medians (list two one (parse-iroh (capnp-out 11000 11000 19200)))))
+      (check-equal? (hash-ref (hash-ref middle "tcp") 'p50) 11000)
+      (check-equal? (hash-ref (hash-ref middle "tcp") 'range) '(10000 14200))
+      (define region (capnp-rpc-region middle (rpc-medians (list two two two))))
       (check-true (regexp-match? #px"Cap'n Proto Rust" region))
-      ;; One table row per implementation and codec, one column per call and pinning.
-      (check-true (regexp-match? #px"<td>glowcap, Syrup</td><td>10.0 µs</td><td>14.2 µs</td><td>15.0 µs</td><td>19.2 µs</td>" region))
-      (check-true (regexp-match? #px"<td>glowcap, Cap'n Proto codec</td><td>10.1 µs</td><td>14.3 µs</td><td>15.1 µs</td><td>19.3 µs</td>" region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Syrup</td><td>11.0 µs (10.0–14.2)</td><td>14.2 µs (14.2–14.2)</td>") region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Cap'n Proto codec</td><td>11.1 µs (10.1–14.3)</td>") region))
       (check-true (regexp-match? #px"class=\"bench-charts\"" region)))
     (test-case "glance"
       (define iroh (parse-iroh (string-append iroh-out "loop transport=iroh conns=16 calls_each=1000 aggregate_rps=54365 mode=fast\n")))

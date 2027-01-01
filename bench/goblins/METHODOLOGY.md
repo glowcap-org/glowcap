@@ -19,7 +19,9 @@ run a server, connect a client, fetch a capability, call it, and close.
 When an application returns a new capability, Goblins uses `spawn` and glowcap
 uses `session-spawn` to export it.
 
-One measured unit is one synchronous send-and-settle cycle. glowcap pumps its
+One unit runs a complete application workflow. Echo makes one call,
+registry and mint make two each, and taskboard makes four. Each call
+settles before the next starts. glowcap pumps its
 sans-I/O peer through `session-send`. Goblins awaits an eventual send on its
 vat. The Goblins driver reuses its settlement channel, so the harness adds no
 per-call allocation on only one side.

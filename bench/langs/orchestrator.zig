@@ -19,7 +19,7 @@
 //! site report keep their Racket orchestration. This one stands on the Zig
 //! toolchain so the Zig-only smoke runs with nothing else installed.
 //!
-//!   orchestrator <host-exe> <zig-client-exe> [--smoke] [--client=NAME] [--port=N]
+//!   orchestrator <host-exe> <zig-client-exe> [--smoke] [--require-all] [--client=NAME] [--port=N]
 
 const std = @import("std");
 const Io = std.Io;
@@ -52,7 +52,6 @@ pub const Kind = enum { zig, rust, deno, python, racket, goblins };
 
 pub const ClientDef = struct {
     name: []const u8,
-    runtime: []const u8,
     kind: Kind,
 };
 
@@ -65,12 +64,12 @@ pub const Skip = struct {
 // Roster order is report order; it also fixes the language-palette assignment
 // (see paletteColor), so the Goblins reference stays visually apart.
 const roster = [_]ClientDef{
-    .{ .name = "zig", .runtime = "zig", .kind = .zig },
-    .{ .name = "rust", .runtime = "rust", .kind = .rust },
-    .{ .name = "deno", .runtime = "deno", .kind = .deno },
-    .{ .name = "python", .runtime = "cpython", .kind = .python },
-    .{ .name = "racket", .runtime = "racket-cs", .kind = .racket },
-    .{ .name = "goblins-ref", .runtime = "racket-cs/goblins", .kind = .goblins },
+    .{ .name = "zig", .kind = .zig },
+    .{ .name = "rust", .kind = .rust },
+    .{ .name = "deno", .kind = .deno },
+    .{ .name = "python", .kind = .python },
+    .{ .name = "racket", .kind = .racket },
+    .{ .name = "goblins-ref", .kind = .goblins },
 };
 
 /// One measured client's results. Latency/throughput/connection fields hold the
@@ -79,6 +78,7 @@ const roster = [_]ClientDef{
 pub const Row = struct {
     name: []const u8,
     runtime: []const u8,
+    warmup: []const u8,
     p50: []const u8 = "-",
     p99: []const u8 = "-",
     p999: []const u8 = "-",
@@ -128,12 +128,15 @@ pub fn main(init: std.process.Init) !void {
     const zig_client = args.next() orelse return fail("missing <zig-client-exe>");
 
     var smoke = false;
+    var require_all = false;
     var client_filter: ?[]const u8 = null;
     var pinned_port: ?u16 = null;
     var pin: ?affinity.Pair = null;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) {
             smoke = true;
+        } else if (std.mem.eql(u8, arg, "--require-all")) {
+            require_all = true;
         } else if (std.mem.startsWith(u8, arg, "--client=")) {
             client_filter = arg["--client=".len..];
         } else if (std.mem.startsWith(u8, arg, "--port=")) {
@@ -184,6 +187,7 @@ pub fn main(init: std.process.Init) !void {
     for (skipped.items) |s|
         try out(io, "bench-langs: skipping {s} ({s})\n", .{ s.def.name, s.why.reason() });
 
+    if (require_all and present.items.len != roster.len) return error.IncompleteRoster;
     try availability_mod.precompileRacket(&ctx, present.items);
 
     var rows: std.ArrayList(Row) = .empty;
@@ -196,25 +200,28 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn fail(message: []const u8) error{Usage} {
-    std.debug.print("usage: orchestrator <host-exe> <zig-client-exe> [--smoke] [--client=NAME] [--port=N]\n  ({s})\n", .{message});
+    std.debug.print("usage: orchestrator <host-exe> <zig-client-exe> [--smoke] [--require-all] [--client=NAME] [--port=N]\n  ({s})\n", .{message});
     return error.Usage;
 }
 
 // ── Per-client driving ───────────────────────────────────────────────────────
 fn benchOne(ctx: *Ctx, def: ClientDef) !Row {
-    var row = Row{ .name = def.name, .runtime = def.runtime };
-
     // Each window gets a fresh host so one language's connection burst never
     // bleeds server heap into the next row's memory figure.
-    {
+    var row: Row = latency: {
         var host = try startHost(ctx);
         defer host.kill(ctx.io);
         const line = try runMetric(ctx, def, "latency", host.port, ctx.lat_n);
-        row.p50 = jf(line, "\"p50_ms\"") orelse "-";
-        row.p99 = jf(line, "\"p99_ms\"") orelse "-";
-        row.p999 = jf(line, "\"p999_ms\"") orelse "-";
-        row.mean = jf(line, "\"mean_ms\"") orelse "-";
-    }
+        break :latency .{
+            .name = def.name,
+            .runtime = jf(line, "\"runtime\"") orelse return error.MissingClientMetric,
+            .warmup = jf(line, "\"warmup_n\"") orelse return error.MissingClientMetric,
+            .p50 = jfDash(line, "\"p50_ms\""),
+            .p99 = jfDash(line, "\"p99_ms\""),
+            .p999 = jfDash(line, "\"p999_ms\""),
+            .mean = jfDash(line, "\"mean_ms\""),
+        };
+    };
     {
         var host = try startHost(ctx);
         defer host.kill(ctx.io);
