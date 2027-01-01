@@ -44,7 +44,6 @@ when another task waits for the session to shut down.
 > import { noise, provider } from "@glowcap/tcp";
 > import { Runtime } from "@glowcap/runtime";
 >
-> // Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
 > const peerKey = "<128 lowercase hex characters from the server>";
 > const partner = noise.locator(peerKey, "127.0.0.1", 9099);
 >
@@ -107,26 +106,26 @@ when another task waits for the session to shut down.
 > 	providers: [provider({ socks: "/run/tor/socks" })],
 > });
 > ```
-> **clear-keyed-tcp**
+> **clear-tcp**
 > ```ts
-> import { clearKeyed, provider } from "@glowcap/tcp";
+> import { clear, provider } from "@glowcap/tcp";
 > import { Runtime } from "@glowcap/runtime";
 >
 > // Key designator, cleartext CapTP. Partners dial the public key; the host:port is a hint.
 > const peerKey = "<64 lowercase hex characters from the server>";
-> const partner = clearKeyed.locator(peerKey, "127.0.0.1", 9099);
+> const partner = clear.locator(peerKey, "127.0.0.1", 9099);
 >
-> await using runtime = await Runtime.open({ providers: [provider({ profiles: [clearKeyed] })] });
+> await using runtime = await Runtime.open({ providers: [provider({ profiles: [clear] })] });
 > ```
-> **clear-keyed-relay**
+> **clear-relay**
 > ```ts
 > import { Runtime } from "@glowcap/runtime";
-> import { clearKeyed, provider } from "@glowcap/relay";
+> import { clear, provider } from "@glowcap/relay";
 >
 > // The key names the peer; the hint names the relay that can reach it.
 > const peerKey = "<64 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
-> const partner = clearKeyed.locator(peerKey, relayUrl);
+> const partner = clear.locator(peerKey, relayUrl);
 >
 > await using runtime = await Runtime.open({
 > 	providers: [provider({ relayUrl })],
@@ -170,7 +169,7 @@ reply breaks too, so failures surface on the calls you await.
 
 `listen` binds a port and returns a `Server`. Iterate it to accept each
 `Session`, publish an actor by name with `publish`, and dispatch calls to it
-with `serve`. Keyed and Noise listeners take a 32-byte seed so the listener keeps the same key across
+with `serve`. `clear-tcp` and `noise-tcp` listeners take a 32-byte seed so the listener keeps the same key across
 restarts. iroh binds a node id instead of a host and port.
 
 ```=html
@@ -182,7 +181,6 @@ restarts. iroh binds a node id instead of a host and port.
 > import type { Argument } from "@glowcap/runtime";
 > import { noise } from "@glowcap/tcp";
 >
-> // Same bind as clear-keyed-tcp; Noise_XK seals every accepted CapTP stream.
 > const seed = crypto.getRandomValues(new Uint8Array(32));
 > await using server = await noise.listen("127.0.0.1", 9099, { seed });
 > ```
@@ -220,14 +218,14 @@ restarts. iroh binds a node id instead of a host and port.
 > });
 > // To restore this service later, save server.serviceKey in your secret store.
 > ```
-> **clear-keyed-tcp**
+> **clear-tcp**
 > ```ts
 > import type { Argument } from "@glowcap/runtime";
-> import { clearKeyed } from "@glowcap/tcp";
+> import { clear } from "@glowcap/tcp";
 >
 > // Key designator, cleartext CapTP. Reuse a 32-byte seed to keep the same key.
 > const seed = crypto.getRandomValues(new Uint8Array(32));
-> await using server = await clearKeyed.listen("127.0.0.1", 9099, { seed });
+> await using server = await clear.listen("127.0.0.1", 9099, { seed });
 > ```
 > **tcp**
 > ```ts

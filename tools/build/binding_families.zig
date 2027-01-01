@@ -1,6 +1,6 @@
 //! The per-binding client families: one emitter over every `bindings-*`
 //! aggregate: Goblins interop/listen/handoff/gift, iroh loop/handoff/redeem/
-//! reachability, and clear-keyed-tcp restart, with rows ordered deno → python →
+//! reachability, and clear-tcp restart, with rows ordered deno → python →
 //! rust → racket wherever a language is present. Zig one-off drivers stay
 //! in the goblins family module.
 
@@ -251,76 +251,76 @@ const goblins_gift_clients = [_]BindingClientRow{
     },
 };
 
-// Clear-keyed-tcp restart proof (ADR-0028): happy path, squatter refusal, same-
+// Clear-tcp restart proof (ADR-0028): happy path, squatter refusal, same-
 // seed fresh-port restart. No iroh companion needed.
-const clear_keyed_tcp_restart_clients = [_]BindingClientRow{
+const clear_tcp_restart_clients = [_]BindingClientRow{
     .{
-        .step_name = "deno-clear-keyed-tcp-restart",
-        .description = "Clear-keyed-tcp restart proof: the Deno binding (happy, squatter, restart)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_tcp_restart/deno_client.ts" },
+        .step_name = "deno-clear-tcp-restart",
+        .description = "Clear-tcp restart proof: the Deno binding (happy, squatter, restart)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_tcp_restart/deno_client.ts" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "python-clear-keyed-tcp-restart",
-        .description = "Clear-keyed-tcp restart proof: the Python binding (happy, squatter, restart)",
-        .argv = &.{ "python3", "bindings/proofs/clear_keyed_tcp_restart/python_client.py" },
+        .step_name = "python-clear-tcp-restart",
+        .description = "Clear-tcp restart proof: the Python binding (happy, squatter, restart)",
+        .argv = &.{ "python3", "bindings/proofs/clear_tcp_restart/python_client.py" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "rust-clear-keyed-tcp-restart",
-        .description = "Clear-keyed-tcp restart proof: the Rust binding (happy, squatter, and restart cases, needs cargo)",
-        .argv = &.{ "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async", "--example", "clear_keyed_tcp_restart" },
+        .step_name = "rust-clear-tcp-restart",
+        .description = "Clear-tcp restart proof: the Rust binding (happy, squatter, and restart cases, needs cargo)",
+        .argv = &.{ "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "async", "--example", "clear_tcp_restart" },
         .posture = .{ .deterministic = 30 },
         .dashdash_before_args = true,
     },
     .{
-        .step_name = "racket-clear-keyed-tcp-restart",
-        .description = "Clear-keyed-tcp restart proof: the Racket binding (happy, squatter, and restart cases, needs racket)",
-        .argv = &.{ "racket", "-y", "bindings/proofs/clear_keyed_tcp_restart/racket_client.rkt" },
+        .step_name = "racket-clear-tcp-restart",
+        .description = "Clear-tcp restart proof: the Racket binding (happy, squatter, and restart cases, needs racket)",
+        .argv = &.{ "racket", "-y", "bindings/proofs/clear_tcp_restart/racket_client.rkt" },
         .posture = .{ .deterministic = 30 },
     },
 };
 
-// Clear-keyed-relay rendezvous proof (ADR-0034): the binding cold-dials a
+// Clear-relay rendezvous proof (ADR-0034): the binding cold-dials a
 // registered non-listening peer by key designator through the reference
 // relay's rendezvous bridge, the core classifies the locator as the
 // rendezvous dial shape, and the host's configured relay mapping opens it.
 // The shared harness stands up the relay and the registered Deno peer.
-const clear_keyed_relay_rendezvous_clients = [_]BindingClientRow{
+const clear_relay_rendezvous_clients = [_]BindingClientRow{
     .{
-        .step_name = "deno-clear-keyed-relay-rendezvous",
-        .description = "Clear-keyed-relay rendezvous cold-dial proof: the Deno binding dials a registered peer through the reference relay (needs deno)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--", "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/deno_client.ts" },
+        .step_name = "deno-clear-relay-rendezvous",
+        .description = "Clear-relay rendezvous cold-dial proof: the Deno binding dials a registered peer through the reference relay (needs deno)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--", "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/deno_client.ts" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "python-clear-keyed-relay-rendezvous",
-        .description = "Clear-keyed-relay rendezvous cold-dial proof: the Python binding dials a registered peer through the reference relay (needs deno + uv)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--", "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/proofs/clear_keyed_relay_rendezvous/python_client.py" },
+        .step_name = "python-clear-relay-rendezvous",
+        .description = "Clear-relay rendezvous cold-dial proof: the Python binding dials a registered peer through the reference relay (needs deno + uv)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--", "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/proofs/clear_relay_rendezvous/python_client.py" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "racket-clear-keyed-relay-rendezvous",
-        .description = "Clear-keyed-relay rendezvous cold-dial proof: the Racket binding dials a registered peer through the reference relay (needs deno + racket)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--", "racket", "-y", "bindings/proofs/clear_keyed_relay_rendezvous/racket_client.rkt" },
+        .step_name = "racket-clear-relay-rendezvous",
+        .description = "Clear-relay rendezvous cold-dial proof: the Racket binding dials a registered peer through the reference relay (needs deno + racket)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--", "racket", "-y", "bindings/proofs/clear_relay_rendezvous/racket_client.rkt" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "rust-clear-keyed-relay-rendezvous",
-        .description = "Clear-keyed-relay rendezvous cold-dial proof: the Rust binding dials a registered peer through the reference relay (needs deno + cargo)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--", "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "relay", "--example", "clear_keyed_relay_rendezvous", "--" },
+        .step_name = "rust-clear-relay-rendezvous",
+        .description = "Clear-relay rendezvous cold-dial proof: the Rust binding dials a registered peer through the reference relay (needs deno + cargo)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--", "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "relay", "--example", "clear_relay_rendezvous", "--" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "zig-clear-keyed-relay-register",
-        .description = "Clear-keyed-relay register proof: the Zig glowcap CLI registers at the reference relay (no listening socket) and answers a cold dial (needs deno)",
-        .argv = &.{ "bash", "bindings/proofs/clear_keyed_relay_rendezvous/zig_register.sh" },
+        .step_name = "zig-clear-relay-register",
+        .description = "Clear-relay register proof: the Zig glowcap CLI registers at the reference relay (no listening socket) and answers a cold dial (needs deno)",
+        .argv = &.{ "bash", "bindings/proofs/clear_relay_rendezvous/zig_register.sh" },
         .posture = .{ .deterministic = 30 },
     },
     .{
-        .step_name = "zig-clear-keyed-relay-rendezvous",
-        .description = "Clear-keyed-relay rendezvous cold-dial proof: the Zig glowcap CLI dials a registered peer through the reference relay via GLOWCAP_RENDEZVOUS (needs deno)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--", "bash", "bindings/proofs/clear_keyed_relay_rendezvous/zig_client.sh" },
+        .step_name = "zig-clear-relay-rendezvous",
+        .description = "Clear-relay rendezvous cold-dial proof: the Zig glowcap CLI dials a registered peer through the reference relay via GLOWCAP_RENDEZVOUS (needs deno)",
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--", "bash", "bindings/proofs/clear_relay_rendezvous/zig_client.sh" },
         .posture = .{ .deterministic = 30 },
     },
 };
@@ -399,25 +399,25 @@ const wss_relay_clients = [_]BindingClientRow{
     .{
         .step_name = "deno-wss-relay",
         .description = "WSS relay success and exact TLS refusals through the Deno binding (needs deno)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--wss", "--", "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/deno_client.ts" },
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--wss", "--", "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/deno_client.ts" },
         .posture = .{ .deterministic = 30 },
     },
     .{
         .step_name = "python-wss-relay",
         .description = "WSS relay success and exact TLS refusals through the Python binding (needs deno + uv)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--wss", "--", "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/proofs/clear_keyed_relay_rendezvous/python_client.py" },
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--wss", "--", "uv", "run", "--project", "bindings/python", "--locked", "python3", "bindings/proofs/clear_relay_rendezvous/python_client.py" },
         .posture = .{ .deterministic = 30 },
     },
     .{
         .step_name = "rust-wss-relay",
         .description = "WSS relay success and exact TLS refusals through the Rust binding (needs deno + cargo)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--wss", "--", "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "relay", "--example", "clear_keyed_relay_rendezvous", "--" },
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--wss", "--", "cargo", "run", "--manifest-path", "bindings/rust/Cargo.toml", "--features", "relay", "--example", "clear_relay_rendezvous", "--" },
         .posture = .{ .deterministic = 30 },
     },
     .{
         .step_name = "racket-wss-relay",
         .description = "WSS relay success and exact TLS refusals through the Racket binding (needs deno + racket)",
-        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_keyed_relay_rendezvous/harness.ts", "--wss", "--", "racket", "-y", "bindings/proofs/clear_keyed_relay_rendezvous/racket_client.rkt" },
+        .argv = &.{ "deno", "run", "-A", "--unstable-ffi", "bindings/proofs/clear_relay_rendezvous/harness.ts", "--wss", "--", "racket", "-y", "bindings/proofs/clear_relay_rendezvous/racket_client.rkt" },
         .posture = .{ .deterministic = 30 },
     },
 };
@@ -477,16 +477,16 @@ const binding_families = [_]BindingFamily{
         .rows = &iroh_rows.iroh_redeem_clients,
     },
     .{
-        .aggregate_name = "bindings-clear-keyed-tcp-restart",
-        .aggregate_desc = "Per-binding clear-keyed-tcp restart proof: happy path, squatter refusal, same-seed fresh-port restart, every binding",
+        .aggregate_name = "bindings-clear-tcp-restart",
+        .aggregate_desc = "Per-binding clear-tcp restart proof: happy path, squatter refusal, same-seed fresh-port restart, every binding",
         .needs_iroh_abi = false,
-        .rows = &clear_keyed_tcp_restart_clients,
+        .rows = &clear_tcp_restart_clients,
     },
     .{
-        .aggregate_name = "bindings-clear-keyed-relay-rendezvous",
-        .aggregate_desc = "Per-consumer clear-keyed-relay rendezvous cold-dial proof: each language binding and the Zig CLI dial a registered non-listening peer through the reference relay's rendezvous bridge (needs deno + the runtimes)",
+        .aggregate_name = "bindings-clear-relay-rendezvous",
+        .aggregate_desc = "Per-consumer clear-relay rendezvous cold-dial proof: each language binding and the Zig CLI dial a registered non-listening peer through the reference relay's rendezvous bridge (needs deno + the runtimes)",
         .needs_iroh_abi = false,
-        .rows = &clear_keyed_relay_rendezvous_clients,
+        .rows = &clear_relay_rendezvous_clients,
     },
     .{
         .aggregate_name = "bindings-verb-spine",

@@ -47,7 +47,7 @@ fn expectRecv(backends: []const *Backend, owner: *Backend, fd: Backend.Fd, user_
     try std.testing.expectEqualStrings(expected, comp.borrowed.recvBytes() orelse "");
 }
 
-test "clear-keyed-relay completion listener accepts a dialer through its registration" {
+test "clear-relay completion listener accepts a dialer through its registration" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
@@ -143,7 +143,7 @@ fn dropThenExpectRegistration(io: Io, server: *ip.Server, done: *std.atomic.Valu
     try std.testing.expectEqualStrings(id, second.target);
 }
 
-test "clear-keyed-relay completion listener registers again after the relay drops it" {
+test "clear-relay completion listener registers again after the relay drops it" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())) return error.SkipZigTest;
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});

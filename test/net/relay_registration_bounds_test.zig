@@ -73,7 +73,7 @@ fn promoteLeg(backend: *AdmissionBackend) !void {
     try std.testing.expectEqual(before + 1, backend.registration.unaccepted_len);
 }
 
-test "clear-keyed-relay listener pauses registration at the unaccepted bound and resumes on an accept" {
+test "clear-relay listener pauses registration at the unaccepted bound and resumes on an accept" {
     var backend = try AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
         .url = "ws://127.0.0.1:1/relay",
         .entropy_seed = @splat(0x92),
@@ -118,7 +118,7 @@ test "clear-keyed-relay listener pauses registration at the unaccepted bound and
     try std.testing.expect(backend.registration.leg == null);
 }
 
-test "clear-keyed-relay registration leg waits at the relay under TCP keepalive" {
+test "clear-relay registration leg waits at the relay under TCP keepalive" {
     var backend = try AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
         .url = "ws://127.0.0.1:1/relay",
         .entropy_seed = @splat(0x94),
@@ -152,7 +152,7 @@ test "clear-keyed-relay registration leg waits at the relay under TCP keepalive"
     try std.testing.expectEqual(@as(i32, 0), (try awaitCompletion(&backend, 2)).result);
 }
 
-test "clear-keyed-relay listener replaces a registration leg the relay never answers" {
+test "clear-relay listener replaces a registration leg the relay never answers" {
     var backend = try AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
         .url = "ws://127.0.0.1:1/relay",
         .entropy_seed = @splat(0x93),

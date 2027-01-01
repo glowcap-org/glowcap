@@ -1,4 +1,4 @@
-//! `clear-keyed-relay` and `noise-relay` over `Inner`, the platform's own policy,
+//! `clear-relay` and `noise-relay` over `Inner`, the platform's own policy,
 //! as the transport policy `net.completion_resident.Resident` takes.
 //!
 //! Both relay symbols ride the same rendezvous socket. `noise-relay` is

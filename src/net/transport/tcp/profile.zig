@@ -1,12 +1,12 @@
 //! One netlayer resident for every TCP channel profile: plain `tcp`,
-//! key-addressed `clear-keyed-tcp`, and sealed `noise-tcp`.
+//! key-addressed `clear-tcp`, and sealed `noise-tcp`.
 //!
 //! The three symbols share one socket realization and differ only in locator
 //! posture. An address-designated profile publishes its bound `host:port` as
 //! the designator. A key-designated profile uses the responder's Ed25519
 //! public key as the designator and carries the bound socket address in the
 //! locator's `direct-addresses` hint. The transport symbol stays distinct
-//! because it selects channel semantics: `clear-keyed-tcp` is cleartext, while
+//! because it selects channel semantics: `clear-tcp` is cleartext, while
 //! `noise-tcp` makes the owning core Host run the sealed channel. Those
 //! semantics live in `driver_core`. Nothing here differs by them.
 

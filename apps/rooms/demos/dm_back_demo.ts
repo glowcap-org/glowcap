@@ -21,7 +21,7 @@
 
 import process from "node:process";
 import * as tcp from "@glowcap/tcp";
-import { formatPeerUri, TRANSPORT_CLEAR_KEYED_RELAY } from "@glowcap/runtime";
+import { formatPeerUri, TRANSPORT_CLEAR_RELAY } from "@glowcap/runtime";
 import { recordingReplyDm } from "../lib/peer/dm_reply.ts";
 import { inboxPublisher } from "../lib/peer/dm_inbox.ts";
 import { startServer } from "../test/support/installed_server.ts";
@@ -87,7 +87,7 @@ async function main(): Promise<void> {
 	const carolHost = roomsHost();
 	const carolRuntime = await openRoomsRuntime({ host: carolHost, cleartext: [tcp.plain] });
 	const carol = await Directory.connect(roomLocator, (locator) => dial(locator, carolRuntime));
-	await carol.register("carol", formatPeerUri(TRANSPORT_CLEAR_KEYED_RELAY, carolHost.designator()));
+	await carol.register("carol", formatPeerUri(TRANSPORT_CLEAR_RELAY, carolHost.designator()));
 	const line = await DirectMessage.open(carol, "bob", {
 		ready: (session, reply) => session.release(reply),
 		message: (text) => {

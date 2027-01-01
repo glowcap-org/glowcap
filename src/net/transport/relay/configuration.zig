@@ -144,7 +144,7 @@ const State = struct {
     value: Config,
 };
 
-/// Immutable deployment configuration shared by the keyed and Noise profile
+/// Immutable deployment configuration shared by the cleartext and Noise profile
 /// views. Listeners copy the route text they outlive. Channels never retain it.
 pub const Lease = struct {
     state: *State,

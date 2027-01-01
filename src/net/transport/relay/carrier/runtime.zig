@@ -101,7 +101,7 @@ pub const Lease = struct {
         return failure;
     }
 
-    /// Release the keyed and Noise owners as one transaction. A secure
+    /// Release the cleartext and Noise owners as one transaction. A secure
     /// refusal leaves both handles live, so provider close remains retryable.
     pub fn releaseOwnerPairOutcome(first: *Lease, second: *Lease) ?foundation.FailureChain {
         const state = first.state;

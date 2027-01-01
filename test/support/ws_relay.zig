@@ -1,4 +1,4 @@
-//! Minimal server-side WebSocket relay for the clear-keyed-relay loopback tests.
+//! Minimal server-side WebSocket relay for the clear-relay loopback tests.
 //!
 //! Test support (not a production module): the in-process stand-in for the
 //! reference relay's rendezvous contract (ADR-0033/0088). It accepts WebSocket
@@ -273,7 +273,7 @@ pub fn bridgeOneRendezvousObserved(
     try std.testing.expect(std.mem.startsWith(u8, reg.target, "/register?id="));
     const reg_id = reg.target["/register?id=".len..];
 
-    // Ping the parked registration; a proper clear-keyed-relay listener answers
+    // Ping the parked registration; a proper clear-relay listener answers
     // control frames while waiting for a dialer's bytes.
     try writeServerFrame(&reg, .ping, "hb");
     var pong_buf: [16]u8 = undefined;

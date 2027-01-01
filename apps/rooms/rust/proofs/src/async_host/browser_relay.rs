@@ -22,7 +22,7 @@ pub fn rooms_browser_relay_routes_contract() {
 	// the name's first 64 characters (ADR-0082).
 	let sealed = format!("{key}{}", "ab".repeat(32));
 	for (profile, designator) in [
-		(glowcap::TRANSPORT_CLEAR_KEYED_RELAY, key),
+		(glowcap::TRANSPORT_CLEAR_RELAY, key),
 		(glowcap::TRANSPORT_NOISE_RELAY, sealed.as_str()),
 	] {
 		for accepted in corpus["accepted"].as_array().unwrap() {

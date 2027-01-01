@@ -58,7 +58,7 @@ test "core host: two hosts complete the keyed handshake over fed bytes" {
     try std.testing.expectEqual(@as(usize, 0), dials.items.len);
 }
 
-test "core host: clear-keyed-tcp handshake leaves durable identity unauthenticated" {
+test "core host: clear-tcp handshake leaves durable identity unauthenticated" {
     const allocator = std.testing.allocator;
     const acceptor_seed = @as([32]u8, @splat(0x2b));
     var dialer = test_host.init(allocator, @as([32]u8, @splat(0x2a)), Host.Options.init(.unchecked, frame_cap));
@@ -67,10 +67,10 @@ test "core host: clear-keyed-tcp handshake leaves durable identity unauthenticat
     defer acceptor.deinit();
 
     const designator = crypto.SecretKey.fromSeed(acceptor_seed).publicKey().toDesignator();
-    const accepted = try publishAndOpenAccepted(&acceptor, "clear-keyed-tcp", designator[0..], "127.0.0.1:7777");
-    try dialer.ensureAdvertisedLocator("clear-keyed-tcp");
+    const accepted = try publishAndOpenAccepted(&acceptor, "clear-tcp", designator[0..], "127.0.0.1:7777");
+    try dialer.ensureAdvertisedLocator("clear-tcp");
     const dialed = try dialer.openDialedLocator(.{
-        .transport = "clear-keyed-tcp",
+        .transport = "clear-tcp",
         .designator = designator[0..],
         .hints = model.Hints.emptyFalse(),
     });
@@ -93,7 +93,7 @@ test "core host: a host that never listens still advertises its key on a key tra
     // There is exactly one legal value here and the host can derive it, so it
     // does (`sessions.advertisedDesignator`). Held over `webrtc` because that
     // is where it was found, and the same derivation serves `iroh`,
-    // `clear-keyed-tcp`, and `clear-keyed-relay`.
+    // `clear-tcp`, and `clear-relay`.
     const allocator = std.testing.allocator;
     const client_seed = @as([32]u8, @splat(0x7a));
     const server_seed = @as([32]u8, @splat(0x7b));
@@ -176,7 +176,7 @@ test "session identity: an old handoff certificate cannot resolve against a sess
     // reconnect actually produces and the one key reuse got wrong.
     //
     // Out of scope, and stated rather than implied: replaying a whole captured
-    // clear-keyed-TCP hello can revive its own static session claim on another
+    // clear-TCP hello can revive its own static session claim on another
     // cleartext connection. Fresh keys isolate *honest* reconnects; they do not
     // make a cleartext channel replay-safe, which ADR-0028 records.
     const allocator = std.testing.allocator;
@@ -267,7 +267,7 @@ test "core host: a claimed designator cannot condemn our own dial to it" {
     _ = try std.mem.print(&dialed_designator, "{x}", .{dialed.node.secretKey().publicKey().bytes});
 
     const keyed_locator: glowcap.ocapn.model.PeerLocator = .{
-        .transport = "clear-keyed-tcp",
+        .transport = "clear-tcp",
         .designator = &dialed_designator,
         .hints = glowcap.ocapn.model.Hints.emptyFalse(),
     };
@@ -277,7 +277,7 @@ test "core host: a claimed designator cannot condemn our own dial to it" {
         .value = .{ .string = "127.0.0.1:9200" },
     }};
     try us.setAdvertisedLocator(.{
-        .transport = "clear-keyed-tcp",
+        .transport = "clear-tcp",
         .designator = &our_designator,
         .hints = .{ .entries = &our_hint },
     });
@@ -297,7 +297,7 @@ test "core host: a claimed designator cannot condemn our own dial to it" {
     try std.testing.expectError(
         error.UnheldIdentity,
         claimant.setAdvertisedLocator(.{
-            .transport = "clear-keyed-tcp",
+            .transport = "clear-tcp",
             .designator = &dialed_designator,
             .hints = .{ .entries = &claimant_hint },
         }),
@@ -310,7 +310,7 @@ test "core host: a claimed designator cannot condemn our own dial to it" {
     var claim = try handshake_support.signedHelloFrame(
         allocator,
         claimant.node.secretKey(),
-        "clear-keyed-tcp",
+        "clear-tcp",
         &dialed_designator,
         glowcap.ocapn.model.Hints.emptyFalse(),
     );
@@ -438,7 +438,7 @@ test "onion identity: a dial authenticates the sturdyref target, not a durable C
     fetch.deinit();
 }
 
-test "partner identity: clear-keyed-tcp reports its claimed designator without authenticating it" {
+test "partner identity: clear-tcp reports its claimed designator without authenticating it" {
     const allocator = std.testing.allocator;
     var client = test_host.init(allocator, @as([32]u8, @splat(0x1a)), Host.Options.init(.unchecked, frame_cap));
     defer client.deinit();
@@ -449,10 +449,10 @@ test "partner identity: clear-keyed-tcp reports its claimed designator without a
     defer dials.deinit(allocator);
 
     const designator = keyedDesignator(server_seed);
-    const accepted = try publishAndOpenAccepted(&server, "clear-keyed-tcp", &designator, "127.0.0.1:7002");
-    try client.ensureAdvertisedLocator("clear-keyed-tcp");
+    const accepted = try publishAndOpenAccepted(&server, "clear-tcp", &designator, "127.0.0.1:7002");
+    try client.ensureAdvertisedLocator("clear-tcp");
     const dialed = try client.openDialedLocator(.{
-        .transport = "clear-keyed-tcp",
+        .transport = "clear-tcp",
         .designator = &designator,
         .hints = model.Hints.emptyFalse(),
     });
@@ -467,7 +467,7 @@ test "partner identity: clear-keyed-tcp reports its claimed designator without a
     const session_designator = (try crypto.PeerKey.fromSlice(seen.session_key)).toDesignator();
     try std.testing.expect(!std.mem.eql(u8, &session_designator, seen.designator));
 
-    // clear-keyed-tcp supplies no channel proof, so the claimed key remains
+    // clear-tcp supplies no channel proof, so the claimed key remains
     // unauthenticated.
     try std.testing.expectEqual(driver.core.DurableProvenance.unauthenticated, seen.provenance);
     try std.testing.expect(!seen.durableIdentityAuthenticated());

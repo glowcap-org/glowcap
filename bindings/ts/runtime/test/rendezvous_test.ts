@@ -1,6 +1,6 @@
 import { FakeWebSocket } from "../../test/fake_websocket.ts";
 import { registerRendezvous, type RendezvousTransport } from "../rendezvous.ts";
-import { TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "../locator.ts";
+import { TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY } from "../locator.ts";
 import type { Locator } from "../locator.ts";
 import { secondaryFailures } from "../errors.ts";
 import { assert, assertRejects, rejects } from "../../test/assert.ts";
@@ -71,7 +71,7 @@ function registration({
 }
 
 Deno.test("rendezvous registration admits clear and Noise profiles", async () => {
-	for (const transport of [TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY] as const) {
+	for (const transport of [TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY] as const) {
 		const { host, handle, sockets } = registration({ transport });
 		assert(handle.locator.transport === transport, "registration changed its profile");
 		assert(host.advertised?.transport === transport, "Host advertised another profile");

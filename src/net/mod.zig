@@ -92,7 +92,7 @@ pub const tls = struct {
     pub const transform = @import("tls/transform.zig");
 };
 
-/// The Zig TCP transport provider and its `plain`, `clear_keyed`, and `noise`
+/// The Zig TCP transport provider and its `plain`, `clear`, and `noise`
 /// profiles. The namespace owns their shared socket realization and fixed
 /// provider composition. Drivers consume it without enumerating the profiles.
 pub const tcp = @import("transport/tcp.zig");
@@ -154,7 +154,7 @@ pub const StreamStack = if (@import("builtin").target.os.tag == .linux or @impor
 else
     struct {};
 
-/// The relay provider and its `clear-keyed-relay` and `noise-relay` profiles. One
+/// The relay provider and its `clear-relay` and `noise-relay` profiles. One
 /// configured package owns both realizations, including locator construction,
 /// WebSocket rendezvous, registration, and readiness.
 pub const relay = @import("transport/relay.zig");

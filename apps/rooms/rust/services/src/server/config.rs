@@ -43,9 +43,9 @@ const TRACE_PORT: u16 = 9300;
 
 pub const HELP: &str = "rooms-server [--state=<directory>] [--transport=<transport>] [--listen=<transport>[,<name>=<value>...]]... [--history]
   --state=<directory>  keep the server document, history, and operator choices here across restarts
-  --transport=<transport>  the announced listener: tcp, clear-keyed-tcp, noise-tcp, iroh (default), clear-keyed-relay, noise-relay, or onion
-  --listen=<transport>[,<name>=<value>...]  also listen over tcp, clear-keyed-tcp, noise-tcp, iroh, clear-keyed-relay, noise-relay, or onion; repeatable, one per transport
-      tcp, clear-keyed-tcp, noise-tcp take bind, port, advertise; clear-keyed-relay, noise-relay take relay (or GLOWCAP_ROOMS_RELAY_URL)
+  --transport=<transport>  the announced listener: tcp, clear-tcp, noise-tcp, iroh (default), clear-relay, noise-relay, or onion
+  --listen=<transport>[,<name>=<value>...]  also listen over tcp, clear-tcp, noise-tcp, iroh, clear-relay, noise-relay, or onion; repeatable, one per transport
+      tcp, clear-tcp, noise-tcp take bind, port, advertise; clear-relay, noise-relay take relay (or GLOWCAP_ROOMS_RELAY_URL)
   --history  keep the last lines of each room
   --memory-ceiling=<bytes>  maximum Host memory for this run (default: service share of machine/container)
   --admission-scale=<1..100>  scale default work allowances (default: 1)
@@ -53,8 +53,8 @@ pub const HELP: &str = "rooms-server [--state=<directory>] [--transport=<transpo
   --admission-rows=<1..65536>  retained subject row cap (default: 8192)
   --admission-aggregate-scale=<1..100>  deployment pool multiplier (default: 1)
   --reachability=discovery|direct  iroh reachability (default: discovery)
-  --bind=<host> --port=<port> --announce-host=<host>  tcp, clear-keyed-tcp, noise-tcp listener options
-  --relay=<ws-url>  the relay a clear-keyed-relay or noise-relay listener registers at and peers dial (or GLOWCAP_ROOMS_RELAY_URL)
+  --bind=<host> --port=<port> --announce-host=<host>  tcp, clear-tcp, noise-tcp listener options
+  --relay=<ws-url>  the relay a clear-relay or noise-relay listener registers at and peers dial (or GLOWCAP_ROOMS_RELAY_URL)
   --relay-public=<ws-url>  the same relay as peers dial it, when a port forward or proxy gives it another address (or GLOWCAP_ROOMS_RELAY_PUBLIC_URL; default --relay)
   --onion-socks=<endpoint> --onion-control=<endpoint>  running Tor endpoints (or GLOWCAP_ONION_SOCKS/CONTROL)
   --port=<port>  onion local forward port; 0 chooses an ephemeral loopback port
@@ -335,9 +335,9 @@ mod tests {
 		let env = |key: &str| (key == "GLOWCAP_ROOMS_LISTEN").then(|| "noise-relay noise-tcp,port=0".to_owned());
 		let config = parse(&[], env).unwrap();
 		assert_eq!(config.listen.len(), 2);
-		let config = parse(&["--listen=clear-keyed-tcp"], env).unwrap();
+		let config = parse(&["--listen=clear-tcp"], env).unwrap();
 		assert_eq!(config.listen.len(), 1);
-		assert_eq!(config.listen[0].0, listeners::Transport::ClearKeyedTcp);
+		assert_eq!(config.listen[0].0, listeners::Transport::ClearTcp);
 	}
 
 	#[test]
@@ -360,7 +360,7 @@ mod tests {
 			&[
 				"--transport=noise-relay",
 				"--relay=wss://relay.example/relay",
-				"--listen=clear-keyed-relay",
+				"--listen=clear-relay",
 			],
 			|_| None,
 		)
@@ -404,7 +404,7 @@ mod tests {
 		assert!(refusal.contains("uses ws or wss"), "{refusal}");
 		let refusal = refused(&["--transport=quic"]);
 		assert!(
-			refusal.contains("tcp, clear-keyed-tcp, noise-tcp, iroh, clear-keyed-relay, noise-relay, onion"),
+			refusal.contains("tcp, clear-tcp, noise-tcp, iroh, clear-relay, noise-relay, onion"),
 			"{refusal}"
 		);
 	}

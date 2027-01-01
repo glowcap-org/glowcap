@@ -23,7 +23,7 @@ use rooms_application::server::operations::listeners::{ONION_NEEDS_TOR, TRANSPOR
 use rooms_testing::scratch::Scratch;
 use std::time::Duration;
 
-const CLEAR_KEYED_TCP: &str = glowcap::TRANSPORT_CLEAR_KEYED_TCP;
+const CLEAR_TCP: &str = glowcap::TRANSPORT_CLEAR_TCP;
 
 /// The policy crate names transports without a glowcap dependency. This
 /// pins its names to the transport symbols glowcap owns.
@@ -32,10 +32,10 @@ fn seat_transports_are_named_by_glowcaps_symbols() {
 	for transport in TRANSPORTS {
 		let symbol = match transport {
 			Transport::Tcp => glowcap::TRANSPORT_TCP,
-			Transport::ClearKeyedTcp => glowcap::TRANSPORT_CLEAR_KEYED_TCP,
+			Transport::ClearTcp => glowcap::TRANSPORT_CLEAR_TCP,
 			Transport::NoiseTcp => glowcap::TRANSPORT_NOISE_TCP,
 			Transport::Iroh => glowcap::TRANSPORT_IROH,
-			Transport::ClearKeyedRelay => glowcap::TRANSPORT_CLEAR_KEYED_RELAY,
+			Transport::ClearRelay => glowcap::TRANSPORT_CLEAR_RELAY,
 			Transport::NoiseRelay => glowcap::TRANSPORT_NOISE_RELAY,
 			Transport::Onion => glowcap::TRANSPORT_ONION,
 		};
@@ -151,10 +151,10 @@ async fn scenario() {
 		seats.iter().map(|row| text(row, 0).to_string()).collect::<Vec<_>>(),
 		[
 			"tcp",
-			CLEAR_KEYED_TCP,
+			CLEAR_TCP,
 			"noise-tcp",
 			"iroh",
-			"clear-keyed-relay",
+			"clear-relay",
 			"noise-relay",
 			"onion"
 		]
@@ -165,13 +165,13 @@ async fn scenario() {
 	assert_eq!(text(boot, 7), dial.designator);
 	assert!(boolean(boot, 8));
 	assert_eq!(text(seat(&seats, "onion"), 5), ONION_NEEDS_TOR);
-	assert_eq!(int(seat(&seats, CLEAR_KEYED_TCP), 6), 0);
-	let takes = rows(&seat(&seats, CLEAR_KEYED_TCP)[4]);
+	assert_eq!(int(seat(&seats, CLEAR_TCP), 6), 0);
+	let takes = rows(&seat(&seats, CLEAR_TCP)[4]);
 	assert_eq!(
 		takes.iter().map(|row| text(row, 0).to_string()).collect::<Vec<_>>(),
 		["bind", "port", "advertise"]
 	);
-	assert_eq!(text(&rows(&seat(&seats, "clear-keyed-relay")[4])[0], 1), "url");
+	assert_eq!(text(&rows(&seat(&seats, "clear-relay")[4])[0], 1), "url");
 
 	// Exact data before the registry: the refusals name what was wrong.
 	assert!(
@@ -205,7 +205,7 @@ async fn scenario() {
 			.contains("listener-unsupported")
 	);
 	assert!(
-		refused(&session, &admin, "up", &[Argument::String("clear-keyed-relay".into())])
+		refused(&session, &admin, "up", &[Argument::String("clear-relay".into())])
 			.await
 			.contains("registers at a relay")
 	);
@@ -215,7 +215,7 @@ async fn scenario() {
 			&admin,
 			"up",
 			&[
-				Argument::String("clear-keyed-relay".into()),
+				Argument::String("clear-relay".into()),
 				Argument::List(vec![pair("relay", Argument::String("ws://127.0.0.1:1/".into()))]),
 			],
 		)
@@ -241,7 +241,7 @@ async fn scenario() {
 			.contains("listeners has no method nope")
 	);
 
-	// A clear-keyed-tcp listener rides up beside the serving one, on the asked
+	// A clear-tcp listener rides up beside the serving one, on the asked
 	// port, and serves the same rooms.
 	let port = free_port();
 	let up = session
@@ -249,7 +249,7 @@ async fn scenario() {
 			&admin,
 			"up",
 			&[
-				Argument::String(CLEAR_KEYED_TCP.into()),
+				Argument::String(CLEAR_TCP.into()),
 				Argument::List(vec![
 					pair("bind", Argument::String("127.0.0.1".into())),
 					pair("port", Argument::Integer(i64::from(port))),
@@ -262,18 +262,15 @@ async fn scenario() {
 		Argument::List(cells) => cells,
 		other => panic!("a seat row, not {other:?}"),
 	};
-	assert_eq!(text(&row, 0), CLEAR_KEYED_TCP);
+	assert_eq!(text(&row, 0), CLEAR_TCP);
 	assert_eq!(int(&row, 6), 2);
 	assert!(!boolean(&row, 8));
 	let keyed = text(&row, 7).to_string();
-	assert!(
-		keyed.starts_with("ocapn://") && keyed.contains(".clear-keyed-tcp"),
-		"{keyed}"
-	);
+	assert!(keyed.starts_with("ocapn://") && keyed.contains(".clear-tcp"), "{keyed}");
 	assert!(keyed.contains(&format!("%3A{port}")), "{keyed}");
 	let kept = std::fs::read_to_string(temp.join("operations.json")).unwrap();
 	assert!(
-		kept.contains("\"clear-keyed-tcp\"") && kept.contains(&port.to_string()),
+		kept.contains("\"clear-tcp\"") && kept.contains(&port.to_string()),
 		"{kept}"
 	);
 	let via_keyed = runtime
@@ -299,7 +296,7 @@ async fn scenario() {
 			== 2
 	);
 	assert!(
-		refused(&session, &admin, "up", &[Argument::String(CLEAR_KEYED_TCP.into())])
+		refused(&session, &admin, "up", &[Argument::String(CLEAR_TCP.into())])
 			.await
 			.contains("listener-transport-held")
 	);
@@ -315,7 +312,7 @@ async fn scenario() {
 	assert!(
 		snapshot
 			.iter()
-			.any(|row| text(row, 0) == "session" && text(row, 1) == CLEAR_KEYED_TCP)
+			.any(|row| text(row, 0) == "session" && text(row, 1) == CLEAR_TCP)
 	);
 	assert!(!kinds.contains(&"trouble"), "{kinds:?}");
 	assert!(
@@ -349,7 +346,7 @@ async fn scenario() {
 	running.stop.send(()).unwrap();
 	running.task.await.unwrap().unwrap();
 
-	// The restart reuses the swiss numbers and replays the kept clear-keyed-tcp
+	// The restart reuses the swiss numbers and replays the kept clear-tcp
 	// seat on the same port; taking it down forgets it.
 	let again = start_with(temp.to_path_buf(), tcp(), asked).await;
 	assert_eq!(again.capabilities[0].swiss, listeners_swiss);
@@ -362,8 +359,8 @@ async fn scenario() {
 		.unwrap();
 	let admin = session.fetch(&listeners_swiss).await.unwrap();
 	let seats = list(&session, &admin).await;
-	let restored = seat(&seats, CLEAR_KEYED_TCP);
-	assert_ne!(int(restored, 6), 0, "the kept clear-keyed-tcp seat came back");
+	let restored = seat(&seats, CLEAR_TCP);
+	assert_ne!(int(restored, 6), 0, "the kept clear-tcp seat came back");
 	assert!(text(restored, 7).contains(&format!("%3A{port}")));
 	let restored_id = int(restored, 6);
 	assert_eq!(
@@ -374,9 +371,9 @@ async fn scenario() {
 		Argument::Void
 	);
 	let seats = list(&session, &admin).await;
-	assert_eq!(int(seat(&seats, CLEAR_KEYED_TCP), 6), 0);
+	assert_eq!(int(seat(&seats, CLEAR_TCP), 6), 0);
 	let kept = std::fs::read_to_string(temp.join("operations.json")).unwrap();
-	assert!(!kept.contains(CLEAR_KEYED_TCP), "{kept}");
+	assert!(!kept.contains(CLEAR_TCP), "{kept}");
 	assert!(
 		refused(&session, &admin, "down", &[Argument::Integer(restored_id)])
 			.await

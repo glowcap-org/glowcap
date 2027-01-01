@@ -8,8 +8,8 @@ default profile is ``noise-tcp``:
         session = await runtime.connect(locator)
 
 This module also owns the async listeners: :attr:`noise.listen` for the sealed
-profile, :attr:`clear_keyed.listen`, and :func:`glowcap.tcp.listen`. Each registers
-only its own profile. ``clear-keyed-tcp`` and plain ``tcp`` are cleartext with no peer
+profile, :attr:`clear.listen`, and :func:`glowcap.tcp.listen`. Each registers
+only its own profile. ``clear-tcp`` and plain ``tcp`` are cleartext with no peer
 proof, so each is an explicit opt-in.
 
 The archive also exports a blocking frame shuttle over one kernel socket, with
@@ -42,10 +42,10 @@ from ._constants import (
     BINDING_STREAM_READ_CHUNK_BYTES,
     HINT_DIRECT_ADDRESSES,
     RAW_TRANSPORT_DEFAULT_FRAME_CAP,
-    TCP_PROFILE_CLEAR_KEYED_TCP,
+    TCP_PROFILE_CLEAR_TCP,
     TCP_PROFILE_NOISE_TCP,
     TCP_PROFILE_TCP,
-    TRANSPORT_CLEAR_KEYED_TCP,
+    TRANSPORT_CLEAR_TCP,
     TRANSPORT_NOISE_TCP,
     TRANSPORT_TCP,
 )
@@ -71,7 +71,7 @@ __all__ = [
     "address_designator",
     "locator",
     "listen",
-    "clear_keyed",
+    "clear",
     "noise",
     "provider",
     "connector",
@@ -230,7 +230,7 @@ class _KeyAddressedProfile:
 
 
 plain = _PlainProfile()
-clear_keyed = _KeyAddressedProfile(TRANSPORT_CLEAR_KEYED_TCP, TCP_PROFILE_CLEAR_KEYED_TCP)
+clear = _KeyAddressedProfile(TRANSPORT_CLEAR_TCP, TCP_PROFILE_CLEAR_TCP)
 noise = _KeyAddressedProfile(TRANSPORT_NOISE_TCP, TCP_PROFILE_NOISE_TCP)
 
 _Profile = _PlainProfile | _KeyAddressedProfile
@@ -254,8 +254,8 @@ class Config:
     """Defaults inherited by every stream in the TCP provider package.
 
     ``profiles`` lists the profile values the provider registers: any of
-    :data:`plain`, :data:`clear_keyed`, and :data:`noise`. It defaults to ``(noise,)``.
-    Plain ``tcp`` and ``clear-keyed-tcp`` are cleartext with no peer proof, so each is
+    :data:`plain`, :data:`clear`, and :data:`noise`. It defaults to ``(noise,)``.
+    Plain ``tcp`` and ``clear-tcp`` are cleartext with no peer proof, so each is
     an explicit opt-in. The list limits which TCP profiles this provider
     registers. Other providers still dial their own transports. The raw
     :class:`TcpNetlayer` ``listen`` and ``connect`` verbs speak plain ``tcp`` and

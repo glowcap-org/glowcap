@@ -56,7 +56,7 @@ pub fn checkIrohLoopConvergence(
 /// build, the aggregate degrades to whichever rows remain, so the gap is
 /// invisible to `zig build check` unless something demands every step name
 /// explicitly. This holds the closed binding set (deno/python/rust/racket) the
-/// sibling `iroh_redeem_clients` and `clear_keyed_tcp_restart_clients` tables already
+/// sibling `iroh_redeem_clients` and `clear_tcp_restart_clients` tables already
 /// carry.
 pub fn checkIrohBindingAggregatesComplete(
     io: std.Io,

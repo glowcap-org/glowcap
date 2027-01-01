@@ -265,7 +265,7 @@ test "secure relay keeps upgrade primary ahead of TLS cleanup refusal" {
         allocator,
         io,
         url,
-        .clear_keyed,
+        .clear,
         &tls_runtime,
     );
     const identity = glowcap.crypto.SecretKey.fromSeed(
@@ -314,13 +314,13 @@ test "secure relay composes injected TLS below the one WebSocket upgrade" {
         url,
         &tls_runtime,
     );
-    try std.testing.expect(provider.clear_keyed_resident.configuration() == provider.noise_resident.configuration());
+    try std.testing.expect(provider.clear_resident.configuration() == provider.noise_resident.configuration());
     const identity = glowcap.crypto.SecretKey.fromSeed(
         @as([glowcap.crypto.seed_bytes]u8, @splat(0x73)),
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
-    var raw = switch (provider.clear_keyed_resident.dialRawOutcomeCancelable(.{
+    var raw = switch (provider.clear_resident.dialRawOutcomeCancelable(.{
         .transport = relay_net.transport_name,
         .designator = &designator,
     }, &stop)) {
@@ -329,7 +329,7 @@ test "secure relay composes injected TLS below the one WebSocket upgrade" {
     };
     const busy = provider.deinit() orelse return error.TestExpectedError;
     try std.testing.expectEqual(error.RelayCarrierBusy, busy.cause);
-    try std.testing.expect(provider.clear_keyed_resident.configuration() == provider.noise_resident.configuration());
+    try std.testing.expect(provider.clear_resident.configuration() == provider.noise_resident.configuration());
     try std.testing.expectEqual(@as(usize, 0), identity_tls.runtime_closed);
     try std.testing.expect(raw.close() == null);
     try accepted.await(io);
@@ -355,7 +355,7 @@ test "secure relay provider close is failure atomic across both profiles" {
 
     const failure = provider.deinit() orelse return error.TestExpectedError;
     try std.testing.expectEqual(error.InjectedTlsRuntimeClose, failure.cause);
-    try std.testing.expect(provider.clear_keyed_resident.configuration() == provider.noise_resident.configuration());
+    try std.testing.expect(provider.clear_resident.configuration() == provider.noise_resident.configuration());
     try std.testing.expect(provider.deinit() == null);
     try std.testing.expectEqual(@as(usize, 2), identity_tls.runtime_closed);
 }
@@ -380,7 +380,7 @@ test "relay configuration equivalence covers every initializer policy fact" {
         route,
         register,
         first_key,
-        .clear_keyed,
+        .clear,
     );
     defer std.debug.assert(baseline.deinit() == null);
     var same = try relay_net.Resident.initRegisteredProfile(
@@ -389,7 +389,7 @@ test "relay configuration equivalence covers every initializer policy fact" {
         route,
         register,
         first_key,
-        .clear_keyed,
+        .clear,
     );
     defer std.debug.assert(same.deinit() == null);
     try std.testing.expect(baseline.sameConfiguration(&same));
@@ -400,7 +400,7 @@ test "relay configuration equivalence covers every initializer policy fact" {
         "ws://relay.example/relay?green=%32&blue=1",
         register,
         first_key,
-        .clear_keyed,
+        .clear,
     );
     defer std.debug.assert(reordered.deinit() == null);
     try std.testing.expect(!baseline.sameConfiguration(&reordered));
@@ -411,7 +411,7 @@ test "relay configuration equivalence covers every initializer policy fact" {
         route,
         "ws://relay.example/other-register",
         first_key,
-        .clear_keyed,
+        .clear,
     );
     defer std.debug.assert(different_registration.deinit() == null);
     try std.testing.expect(!baseline.sameConfiguration(&different_registration));
@@ -422,12 +422,12 @@ test "relay configuration equivalence covers every initializer policy fact" {
         route,
         register,
         other_key,
-        .clear_keyed,
+        .clear,
     );
     defer std.debug.assert(different_identity.deinit() == null);
     try std.testing.expect(!baseline.sameConfiguration(&different_identity));
 
-    var dial_only = try relay_net.Resident.initProfile(allocator, io, route, .clear_keyed);
+    var dial_only = try relay_net.Resident.initProfile(allocator, io, route, .clear);
     defer std.debug.assert(dial_only.deinit() == null);
     try std.testing.expect(!baseline.sameConfiguration(&dial_only));
 

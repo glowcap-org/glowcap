@@ -52,7 +52,7 @@ pub const Event = union(enum) {
     ///
     /// A designator is half a name. The spec is explicit that a designator
     /// and a transport together are what tell two locations apart, so the
-    /// same key reached over `iroh` and over `clear-keyed-relay` is two locators.
+    /// same key reached over `iroh` and over `clear-relay` is two locators.
     /// The transport that carried the session decides how its
     /// name could have been proved.
     ///
@@ -68,7 +68,7 @@ pub const Event = union(enum) {
         /// netlayer, a key spelling or an address.
         designator: []const u8,
         /// OCapN: the locator's **Transport**, the netlayer symbol
-        /// (`tcp`, `clear-keyed-tcp`, `clear-keyed-relay`, `iroh`, `webrtc`,
+        /// (`tcp`, `clear-tcp`, `clear-relay`, `iroh`, `webrtc`,
         /// `inproc`). The spec requires designator and transport together
         /// to tell two locations apart, so neither travels alone.
         transport: []const u8,

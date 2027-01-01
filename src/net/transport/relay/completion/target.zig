@@ -40,7 +40,7 @@ pub const DialResolver = struct {
 pub fn relayProfile(transport: []const u8) ?model.transport.Metadata {
     const known = model.transport.parseKnown(transport) orelse return null;
     return switch (known) {
-        .clear_keyed_relay, .noise_relay => known.metadata(),
+        .clear_relay, .noise_relay => known.metadata(),
         else => null,
     };
 }

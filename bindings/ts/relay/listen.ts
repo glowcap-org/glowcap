@@ -15,7 +15,7 @@ import {
 	DriverServer,
 	type Host,
 	openDriverServer,
-	TRANSPORT_CLEAR_KEYED_RELAY,
+	TRANSPORT_CLEAR_RELAY,
 	TRANSPORT_NOISE_RELAY,
 } from "@glowcap/runtime/transport";
 import type { Codec, DriverLoop } from "@glowcap/runtime/transport";
@@ -68,8 +68,8 @@ function listenProfile(
 }
 
 /** Register the identity-addressed cleartext relay profile. */
-export function listenClearKeyed(options: RelayListenOptions): Promise<DriverServer> {
-	return listenProfile(TRANSPORT_CLEAR_KEYED_RELAY, options);
+export function listenClear(options: RelayListenOptions): Promise<DriverServer> {
+	return listenProfile(TRANSPORT_CLEAR_RELAY, options);
 }
 
 /** Register the Noise_XK-sealed relay profile. */

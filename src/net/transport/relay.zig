@@ -1,5 +1,5 @@
 //! The relay provider package. One configured provider realizes both the
-//! cleartext `clear-keyed-relay` and Noise-sealed `noise-relay` transport profiles.
+//! cleartext `clear-relay` and Noise-sealed `noise-relay` transport profiles.
 //! Relay route policy lives in `relay/route.zig`, reusable RFC 6455
 //! grammar in `websocket.zig`'s `client_protocol`, resident socket ownership in
 //! `relay/resident.zig`, and completion-only operation accounting and
@@ -99,7 +99,7 @@ fn Profile(comptime transport: model.transport.Known) type {
 }
 
 /// Identity-addressed cleartext over the relay provider package.
-pub const clear_keyed = Profile(.clear_keyed_relay);
+pub const clear = Profile(.clear_relay);
 
 /// Noise_XK-sealed streams over the relay provider package.
 pub const noise = Profile(.noise_relay);

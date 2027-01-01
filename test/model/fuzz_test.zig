@@ -87,7 +87,7 @@ test "fuzz: arbitrary text never crashes or leaks the locator parsers" {
         "ocapn://tcp.127.0.0.1:9001",
         "ocapn://tcp.localhost:1234/s/swiss-number",
         "ocapn://iroh.0123456789abcdef",
-        "ocapn://clear-keyed-tcp.127.0.0.1:9001?direct-addresses=1.2.3.4:5",
+        "ocapn://clear-tcp.127.0.0.1:9001?direct-addresses=1.2.3.4:5",
         "ocapn://inproc.node-a",
         // The shape that had to be refused by hand: one hint name twice.
         "ocapn://tcp.h:1?a=1&a=2",

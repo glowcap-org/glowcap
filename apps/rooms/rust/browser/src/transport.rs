@@ -125,7 +125,7 @@ pub(crate) fn no_server() -> rooms_runtime::Error {
 
 const FORWARDED_TRANSPORTS: &[&str] = &[
 	glowcap::TRANSPORT_TCP,
-	glowcap::TRANSPORT_CLEAR_KEYED_TCP,
+	glowcap::TRANSPORT_CLEAR_TCP,
 	glowcap::TRANSPORT_NOISE_TCP,
 	glowcap::TRANSPORT_IROH,
 	glowcap::TRANSPORT_ONION,

@@ -1,9 +1,9 @@
-import { TIMEOUT, TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
+import { TIMEOUT, TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 import type { Host, Locator } from "@glowcap/runtime";
 import routeCorpusJson from "../../../../test/net/fixtures/relay_routes.json" with { type: "json" };
 import { GlowcapError } from "@glowcap/runtime";
 import { connector } from "../transport.ts";
-import { clearKeyed, dialUrl, noise, routeFromLocator } from "../route.ts";
+import { clear, dialUrl, noise, routeFromLocator } from "../route.ts";
 import { assert, rejects } from "../../test/assert.ts";
 
 const DESIGNATOR = "ab".repeat(32);
@@ -20,15 +20,15 @@ const routeCorpus = routeCorpusJson as RouteCorpus;
 
 Deno.test("managed relay connector advertises clear and Noise profiles", () => {
 	const managed = connector();
-	assert(managed.supports(TRANSPORT_CLEAR_KEYED_RELAY), "clear relay profile disappeared");
+	assert(managed.supports(TRANSPORT_CLEAR_RELAY), "clear relay profile disappeared");
 	assert(managed.supports(TRANSPORT_NOISE_RELAY), "Noise relay profile was not composed");
 });
 
 Deno.test("relay locators admit bounded WSS routes before any I/O", async () => {
 	const route = "wss://relay.example.test/bridge?deployment=one";
-	const clear = clearKeyed.locator(DESIGNATOR, route);
+	const unsealed = clear.locator(DESIGNATOR, route);
 	const sealed = noise.locator(SEALED_DESIGNATOR, route);
-	assert(clear.transport === TRANSPORT_CLEAR_KEYED_RELAY, "keyed locator changed profiles");
+	assert(unsealed.transport === TRANSPORT_CLEAR_RELAY, "clear locator changed profiles");
 	assert(sealed.transport === TRANSPORT_NOISE_RELAY, "Noise locator changed profiles");
 	assert(routeFromLocator(sealed) === route, "locator route changed during validation");
 	assert(
@@ -83,7 +83,7 @@ Deno.test("a relay that never opens the socket ends the dial at its handshake bu
 	}
 	// No dial here reaches the Host.
 	const host: Host = Object.create(null);
-	const locator = clearKeyed.locator(DESIGNATOR, "wss://relay.example.test/");
+	const locator = clear.locator(DESIGNATOR, "wss://relay.example.test/");
 	const dial = (handshakeTimeoutMs: number | null, signal?: AbortSignal) =>
 		connector().connect(host, locator, { introducer: null, redeem: false, handshakeTimeoutMs, signal })
 			.then(() => null, (error) => error);
@@ -101,8 +101,8 @@ Deno.test("a relay that never opens the socket ends the dial at its handshake bu
 });
 
 Deno.test("relay routing refuses ambiguous and unbounded inputs", () => {
-	rejects(() => clearKeyed.locator("AB".repeat(32), "wss://relay.example.test/"), "64 lowercase hexadecimal");
-	rejects(() => clearKeyed.locator(SEALED_DESIGNATOR, "wss://relay.example.test/"), "64 lowercase hexadecimal");
+	rejects(() => clear.locator("AB".repeat(32), "wss://relay.example.test/"), "64 lowercase hexadecimal");
+	rejects(() => clear.locator(SEALED_DESIGNATOR, "wss://relay.example.test/"), "64 lowercase hexadecimal");
 	rejects(() => noise.locator(DESIGNATOR, "wss://relay.example.test/"), "128 lowercase hexadecimal");
 	assert(
 		dialUrl("wss://relay.example.test/", SEALED_DESIGNATOR) ===

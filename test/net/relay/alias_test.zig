@@ -18,7 +18,7 @@ test "relay alias selects only the configured endpoint and retains owned bytes" 
     var resident = try relay.Resident.initConfigured(std.testing.allocator, threaded.io(), .{
         .relay_url = internal_route,
         .relay_alias_url = alias,
-    }, .clear_keyed, null);
+    }, .clear, null);
     defer std.testing.expect(resident.deinit() == null) catch unreachable;
     @memset(alias, 'x');
     const config = resident.configuration();
@@ -58,7 +58,7 @@ test "relay alias changes provider equivalence and does not admit malformed peer
     var aliased = try relay.Resident.initConfigured(std.testing.allocator, threaded.io(), .{
         .relay_url = internal_route,
         .relay_alias_url = public_route,
-    }, .clear_keyed, null);
+    }, .clear, null);
     defer std.testing.expect(aliased.deinit() == null) catch unreachable;
     var plain = try relay.Resident.init(std.testing.allocator, threaded.io(), internal_route);
     defer std.testing.expect(plain.deinit() == null) catch unreachable;

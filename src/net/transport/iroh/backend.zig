@@ -37,7 +37,7 @@ const connRemoteKey = sidecar.connRemoteKey;
 /// Construct with `initBound` over a `Resident`'s endpoint, then
 /// `completion.Loop(Backend, DialResolver).initWithBackend`. `initBound` builds
 /// the ordinary platform backend. `initBoundWithPlatform` accepts a configured
-/// adapter such as clear-keyed-relay. Iroh and stopper readiness are ordinary
+/// adapter such as clear-relay. Iroh and stopper readiness are ordinary
 /// nonblocking recv operations on borrowed descriptors owned by the resident
 /// and wake channel respectively.
 pub fn CompletionBackend(comptime Platform: type) type {

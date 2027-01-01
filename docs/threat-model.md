@@ -27,7 +27,7 @@ identity and scale stop.
   sealed end to end, so they see ciphertext. On the two Noise transports an
   altered record closes the session
   ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md)). On
-  `tcp`, `clear-keyed-tcp`, and `clear-keyed-relay` they read and can alter every frame,
+  `tcp`, `clear-tcp`, and `clear-relay` they read and can alter every frame,
   and the signed hello proves only that a session key signed the location,
   which an observer can replay.
   A browser using an iroh gateway trusts that gateway with plaintext and the
@@ -152,7 +152,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Read by: the `ocapn://` parser in `model/`
 - Bounded by: `max_route_list_count` and `max_route_list_bytes` in `model/route_bundle.zig`, and `max_count` hints. A sturdyref a partner resolves is enlivened once and remembered, and `max_sturdyref_cache_entries` bounds that memory by evicting the oldest, since a miss costs one fetch and no correctness
 - Searched by: `model/fuzz_test.zig`
-- Refusal proved by: `model/uri_test.zig`, `net/clear_keyed_tcp_test.zig` and `net/noise_tcp_test.zig` (a designator of the wrong kind is refused before any I/O), `engine/sturdyref_test.zig` (`max_sturdyref_cache_entries` evicts the oldest entry past the cap)
+- Refusal proved by: `model/uri_test.zig`, `net/clear_tcp_test.zig` and `net/noise_tcp_test.zig` (a designator of the wrong kind is refused before any I/O), `engine/sturdyref_test.zig` (`max_sturdyref_cache_entries` evicts the oldest entry past the cap)
 
 **A third-party handoff: a give, a receive, a withdrawal**
 
@@ -330,7 +330,7 @@ traffic and waits for a way to break them.
 | iroh | Nothing between two glowcap peers, unless it also breaks ML-KEM-768. Every frame when the other end offers elliptic curves alone | Yes, a peer's id is an Ed25519 key | iroh, and glowcap for turning on what iroh offers |
 | WebRTC | Every frame, if the key agreement the two ends chose is elliptic-curve alone | Yes, if the certificate that signaling vouched for is an elliptic-curve key | the WebRTC implementation at each end |
 | onion | Every frame, if Tor's circuit key agreement is elliptic-curve alone | Yes, an onion address is an Ed25519 key | Tor |
-| `tcp`, `clear-keyed-tcp`, `clear-keyed-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
+| `tcp`, `clear-tcp`, `clear-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
 
 Session and handoff signatures are Ed25519 alone on every transport.
 
@@ -366,8 +366,8 @@ law states them.
   and its owner. For a Rooms bot run as `safe`, the
   [reach laws](../test/rooms/bot_reach_laws/LAWS.bend) prove what its agent
   can touch on its machine, whatever it is told.
-- **Confidentiality on a cleartext netlayer.** `tcp`, `clear-keyed-tcp`, and
-  `clear-keyed-relay` carry CapTP in the clear.
+- **Confidentiality on a cleartext netlayer.** `tcp`, `clear-tcp`, and
+  `clear-relay` carry CapTP in the clear.
 - **Memory inside the process.** A program linked with glowcap shares its
   address space. Capabilities limit what a peer can reach, and they cannot
   stop code in the same process from reading its memory.
@@ -423,7 +423,7 @@ law states them.
   that address is the program's to decide, above the host. On a transport
   that proves a key, a session reached this way serves later dials for that
   key only after it has proved it
-  (`engine/node/dial/exporter_cache_test.zig`). `clear-keyed-tcp` and `clear-keyed-relay`
+  (`engine/node/dial/exporter_cache_test.zig`). `clear-tcp` and `clear-relay`
   prove none. A session dialed there under a key's name serves later handoffs
   that name the key, wherever the first handoff pointed the dial.
 - **How long a relay lets a dialer hold a listener.** A listener keeps one

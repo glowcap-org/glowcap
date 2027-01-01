@@ -78,9 +78,9 @@ each deferred release once. If it returns `ErrorKind::WouldBlock`, let the
 outstanding callback or borrow finish and retry on this thread. A Host's
 `close` covers its own work. The final check covers every Runtime on the thread.
 
-The TCP provider registers `noise-tcp` alone. Plain `tcp` and `clear-keyed-tcp` send cleartext with no
+The TCP provider registers `noise-tcp` alone. Plain `tcp` and `clear-tcp` send cleartext with no
 peer proof, so each is an explicit opt-in:
-`tcp::Config { profiles: tcp::Profiles::TCP.with(tcp::Profiles::CLEAR_KEYED_TCP), ..Default::default() }`.
+`tcp::Config { profiles: tcp::Profiles::TCP.with(tcp::Profiles::CLEAR_TCP), ..Default::default() }`.
 A runtime without a locator's profile refuses the dial with `ErrorKind::InvalidArgument` and the
 transport-unavailable cause, so branch on the cause.
 
@@ -127,18 +127,18 @@ the loop keeps the server accepting the next one.
 the transports for its sessions. Close it with `Runtime::close`. Set the
 Runtime-wide handshake limit with `RuntimeConfig::with_handshake_timeout`.
 
-Dialing or listening over `iroh`, `noise-tcp`, `clear-keyed-tcp`, `tcp`, or a routed
+Dialing or listening over `iroh`, `noise-tcp`, `clear-tcp`, `tcp`, or a routed
 relay uses the socket-owning event loop in `libglowcap_driver`. A `Host`
 you supply must be idle, and it moves to that loop before its first network operation. If your
 code feeds bytes itself, install connectors instead.
 
-`tcp::listen`, `tcp::clear_keyed::listen`, and `tcp::noise::listen` return the same
+`tcp::listen`, `tcp::clear::listen`, and `tcp::noise::listen` return the same
 `tcp::Server`. Its `locator()` and `uri()` report what partners dial, and a
 `noise-tcp` locator includes both the durable key and the direct address.
 
 - `ListenerIdentity::Seed` preserves a keyed identity across restarts.
 - `ListenerIdentity::Host` shares an existing Host and its session directory.
-- `relay::clear_keyed::listen` and `relay::noise::listen` return `relay::Server` over
+- `relay::clear::listen` and `relay::noise::listen` return `relay::Server` over
   the same loop-owned lifecycle. Their locator carries the rendezvous route
   instead of a direct socket address.
 
@@ -306,13 +306,13 @@ exporter.
 | `loam` | Durable shared resources on the Host, stored in SQLite, LMDB, memory, or the browser. It implies `async`. | no |
 | `async` | Tokio `Session`, `Host`, and managed `Runtime`. | no |
 | `iroh` | Encrypted iroh transport and `iroh::Server`. It implies `async`. | no |
-| `relay` | `clear-keyed-relay`/`noise-relay` provider package and managed listeners. It implies `async`. | no |
+| `relay` | `clear-relay`/`noise-relay` provider package and managed listeners. It implies `async`. | no |
 | `webrtc` | WebRTC provider with application signaling, and the raw readiness and try-I/O ABI. It implies `async`. | no |
 
 The core value and locator types are always available, including
-`tcp::locator`, `tcp::clear_keyed::locator`, `tcp::noise::locator`, and
+`tcp::locator`, `tcp::clear::locator`, `tcp::noise::locator`, and
 `tcp::address_designator`. Constructing a TCP locator does not enable socket
-I/O. The `tcp` feature supplies the `tcp`, `clear-keyed-tcp`, and `noise-tcp` provider
+I/O. The `tcp` feature supplies the `tcp`, `clear-tcp`, and `noise-tcp` provider
 package and the blocking TCP handles. [Choosing a transport](https://glowcap.org/transports/choosing/)
 compares them.
 
@@ -475,7 +475,7 @@ The `browser` feature supplies `browser::open_websocket`, `websocket`, and
 - Closing retains a failure, waits for the browser close event or the shared
   deadline, then unregisters callbacks.
 
-`browser::relay::connector()` composes clear-keyed-relay and noise-relay from their
+`browser::relay::connector()` composes clear-relay and noise-relay from their
 locator-carried rendezvous hints. `dial_url` validates and renders the route
 without opening a socket. `accept` holds one registration for the supplied Host
 identity, then accepts a paired caller within its finite budget. The application

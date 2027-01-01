@@ -214,7 +214,7 @@ fn writeMessage(
             const version = start_session.captp_version orelse return Error.MalformedFrame;
             try writeString(sink, version.wireString());
             try signing.writePeerKey(sink, start_session.session_pubkey);
-            // The entry-carrying locator writer: a clear-keyed-tcp responder's
+            // The entry-carrying locator writer: a clear-tcp responder's
             // location carries its bound address as a `direct-addresses`
             // hint, and the empty spellings (`#f`/`{}`) stay byte-identical
             // through the `writeLocator` delegation.

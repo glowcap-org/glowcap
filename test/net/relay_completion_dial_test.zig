@@ -1,4 +1,4 @@
-//! The clear-keyed-relay completion adapter's dials, driven against the scriptable
+//! The clear-relay completion adapter's dials, driven against the scriptable
 //! platform in `test/support/relay_admission.zig`: a dial refused before
 //! construction leaves nothing behind, a relay hint needs a backend built with
 //! relay options, a connect failure keeps its cause and carrier phase, and the
@@ -19,7 +19,7 @@ const AdmissionBackend = admission.AdmissionBackend;
 const admissionBackend = admission.admissionBackend;
 const deinitAdmissionBackend = admission.deinitAdmissionBackend;
 
-test "clear-keyed-relay completion built without relay options refuses a dial that carries a relay hint" {
+test "clear-relay completion built without relay options refuses a dial that carries a relay hint" {
     var backend = try AdmissionBackend.init(std.testing.allocator, 8, 1, 64);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));
@@ -32,7 +32,7 @@ test "clear-keyed-relay completion built without relay options refuses a dial th
     try std.testing.expectEqual(@as(usize, 0), backend.pending_dials.count());
 }
 
-test "clear-keyed-relay refused dial releases construction state and reuses its handle" {
+test "clear-relay refused dial releases construction state and reuses its handle" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));
@@ -54,7 +54,7 @@ test "clear-keyed-relay refused dial releases construction state and reuses its 
     try std.testing.expectEqual(@as(usize, 1), backend.conns.count());
 }
 
-test "clear-keyed-relay completion preserves clear connect cause and carrier phase" {
+test "clear-relay completion preserves clear connect cause and carrier phase" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));
@@ -90,7 +90,7 @@ test "clear-keyed-relay completion preserves clear connect cause and carrier pha
     try std.testing.expectEqual(@as(usize, 1), backend.platform.recycle_calls);
 }
 
-test "clear-keyed-relay completion keeps its bounded address race full and joins losers" {
+test "clear-relay completion keeps its bounded address race full and joins losers" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));
@@ -119,7 +119,7 @@ test "clear-keyed-relay completion keeps its bounded address race full and joins
     try std.testing.expectEqual(@as(usize, 9), backend.platform.dial_submits);
 }
 
-test "clear-keyed-relay completion retains address failures in resolver order" {
+test "clear-relay completion retains address failures in resolver order" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const designator = @as([64]u8, @splat('a'));

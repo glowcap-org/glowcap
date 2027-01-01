@@ -110,8 +110,8 @@ test "a pinned peer opens when the partner's start-session carries exactly the e
 
     const designator1 = secret1.publicKey().toDesignator();
     const designator2 = secret2.publicKey().toDesignator();
-    const loc1: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = designator1[0..], .hints = model.Hints.emptyFalse() };
-    const loc2: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = designator2[0..], .hints = model.Hints.emptyFalse() };
+    const loc1: model.PeerLocator = .{ .transport = "clear-tcp", .designator = designator1[0..], .hints = model.Hints.emptyFalse() };
+    const loc2: model.PeerLocator = .{ .transport = "clear-tcp", .designator = designator2[0..], .hints = model.Hints.emptyFalse() };
     try p1.sendKeyedStartSession(loc1, secret1);
     try p2.sendKeyedStartSession(loc2, secret2);
 

@@ -22,11 +22,11 @@ export function dmBlockedWhile(phaseWord: string): string {
 
 /** How a connected directory is reached, by the transport its connection runs
  * over. Encrypted means the bytes are encrypted to the directory's own key. */
-export const routeClearKeyedRelay = "Through a relay, in the clear";
+export const routeClearRelay = "Through a relay, in the clear";
 export const routeNoiseRelay = "Encrypted, through a relay";
 export const routeIroh = "Encrypted, direct over iroh";
 export const routeNoiseTcp = "Encrypted, over TCP";
-export const routeClearKeyedTcp = "Over TCP to a named key, in the clear";
+export const routeClearTcp = "Over TCP to a named key, in the clear";
 export const routeTcp = "Over TCP, in the clear";
 export const routeOnion = "Over Tor";
 /** The same route when this browser's bytes reach it through the Rooms server

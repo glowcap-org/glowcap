@@ -3,7 +3,7 @@ import { assertEquals } from "@std/assert";
 import { LiveFeed, type LivePeerFactory } from "../connection.ts";
 import type { BrowserRuntime, GlowcapWebModule } from "../glowcap-web-api.ts";
 
-const STURDYREF = "ocapn://key.clear-keyed-tcp?h=127.0.0.1:1/s/swiss";
+const STURDYREF = "ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss";
 
 Deno.test("disconnect cancels its pending dial without reporting a connection failure", async () => {
 	let signal: AbortSignal | undefined;

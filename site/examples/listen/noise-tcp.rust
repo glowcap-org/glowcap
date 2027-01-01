@@ -1,6 +1,5 @@
 use glowcap::{tcp, Argument};
 
-// Same bind as clear-keyed-tcp; Noise_XK seals every accepted CapTP stream.
 let seed = [7u8; 32]; // replace with durable secret bytes across restarts
 let server = tcp::noise::listen(
     "127.0.0.1",

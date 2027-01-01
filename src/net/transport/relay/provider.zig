@@ -1,4 +1,4 @@
-//! Composition of the keyed and Noise relay profiles.
+//! Composition of the cleartext and Noise relay profiles.
 
 const std = @import("std");
 
@@ -12,7 +12,7 @@ const configuration = @import("configuration.zig");
 /// deployment rendezvous. Initialize only after the containing owner reaches
 /// its final address: each netlayer context points at an inline resident.
 pub const Provider = struct {
-    clear_keyed_resident: resident.Resident = undefined,
+    clear_resident: resident.Resident = undefined,
     noise_resident: resident.Resident = undefined,
     layers: [2]netlayer.Netlayer = undefined,
 
@@ -22,8 +22,8 @@ pub const Provider = struct {
         io: std.Io,
         relay_url: []const u8,
     ) resident.Resident.InitError!void {
-        self.clear_keyed_resident = try resident.Resident.initProfile(allocator, io, relay_url, .clear_keyed);
-        self.noise_resident = self.clear_keyed_resident.profileView(.noise);
+        self.clear_resident = try resident.Resident.initProfile(allocator, io, relay_url, .clear);
+        self.noise_resident = self.clear_resident.profileView(.noise);
         self.finishInit();
     }
 
@@ -37,14 +37,14 @@ pub const Provider = struct {
         relay_url: []const u8,
         tls: *tls_runtime.Runtime,
     ) resident.Resident.InitError!void {
-        self.clear_keyed_resident = try resident.Resident.initProfileWithTls(
+        self.clear_resident = try resident.Resident.initProfileWithTls(
             allocator,
             io,
             relay_url,
-            .clear_keyed,
+            .clear,
             tls,
         );
-        self.noise_resident = self.clear_keyed_resident.profileView(.noise);
+        self.noise_resident = self.clear_resident.profileView(.noise);
         self.finishInit();
     }
 
@@ -58,23 +58,23 @@ pub const Provider = struct {
         options: configuration.Options,
         tls: *tls_runtime.Runtime,
     ) resident.Resident.InitError!void {
-        self.clear_keyed_resident = try resident.Resident.initConfigured(allocator, io, options, .clear_keyed, tls);
-        self.noise_resident = self.clear_keyed_resident.profileView(.noise);
+        self.clear_resident = try resident.Resident.initConfigured(allocator, io, options, .clear, tls);
+        self.noise_resident = self.clear_resident.profileView(.noise);
         self.finishInit();
     }
 
     fn finishInit(self: *Provider) void {
         self.layers = .{
-            self.clear_keyed_resident.netlayer(),
+            self.clear_resident.netlayer(),
             self.noise_resident.netlayer(),
         };
     }
 
     pub fn deinit(self: *Provider) ?foundation.FailureChain {
-        if (self.clear_keyed_resident.carrier.releaseOwnerPairOutcome(
+        if (self.clear_resident.carrier.releaseOwnerPairOutcome(
             &self.noise_resident.carrier,
         )) |failure| return failure;
-        self.clear_keyed_resident.config.release();
+        self.clear_resident.config.release();
         self.noise_resident.config.release();
         self.* = undefined;
         return null;

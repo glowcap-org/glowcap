@@ -7,7 +7,7 @@ import asyncio
 from contextvars import ContextVar
 
 from glowcap import BreakCause, BreakOrigin, BreakReason, GlowcapError, Host, Locator, Runtime, tcp
-from glowcap._constants import BREAK_CONTEXT_FETCH, TRANSPORT_CLEAR_KEYED_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP
+from glowcap._constants import BREAK_CONTEXT_FETCH, TRANSPORT_CLEAR_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP
 from glowcap._transport import Connector
 
 _scenario_runtimes: ContextVar[list[Runtime] | None] = ContextVar("scenario_runtimes", default=None)
@@ -31,11 +31,7 @@ def run_managed(awaitable):
 
 
 # The profile each test locator's transport needs.
-_PROFILE_FOR_TRANSPORT = {
-    TRANSPORT_TCP: tcp.plain,
-    TRANSPORT_CLEAR_KEYED_TCP: tcp.clear_keyed,
-    TRANSPORT_NOISE_TCP: tcp.noise,
-}
+_PROFILE_FOR_TRANSPORT = {TRANSPORT_TCP: tcp.plain, TRANSPORT_CLEAR_TCP: tcp.clear, TRANSPORT_NOISE_TCP: tcp.noise}
 
 
 async def tcp_connect(partner, **kwargs):
@@ -70,7 +66,7 @@ async def _connector_install_is_transactional() -> None:
     def never(_host, _locator, _timeout, _introducer, _pending_dial):
         return None
 
-    first = Connector((TRANSPORT_TCP, TRANSPORT_CLEAR_KEYED_TCP), never)
+    first = Connector((TRANSPORT_TCP, TRANSPORT_CLEAR_TCP), never)
     second = Connector((TRANSPORT_NOISE_TCP, TRANSPORT_TCP), never)
     try:
         try:
@@ -80,7 +76,7 @@ async def _connector_install_is_transactional() -> None:
         else:
             raise AssertionError("conflicting connector set was accepted")
         assert host._connector_for(TRANSPORT_TCP) is None
-        assert host._connector_for(TRANSPORT_CLEAR_KEYED_TCP) is None
+        assert host._connector_for(TRANSPORT_CLEAR_TCP) is None
         assert host._connector_for(TRANSPORT_NOISE_TCP) is None
     finally:
         await host.close()

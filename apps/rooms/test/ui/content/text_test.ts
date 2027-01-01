@@ -1,6 +1,6 @@
 // The interface's general text derivations, kept exact without a DOM.
 
-import { TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_CLEAR_KEYED_TCP } from "@glowcap/abi";
+import { TRANSPORT_CLEAR_RELAY, TRANSPORT_CLEAR_TCP } from "@glowcap/abi";
 import { type DirId, dirId } from "../../../web/ui/rust/directory_id.ts";
 import { assertEquals } from "../../support/assert.ts";
 import {
@@ -85,11 +85,11 @@ Deno.test("a directory's card says what it is doing beside the phase", () => {
 Deno.test("a connected directory says how it is reached", () => {
 	assertEquals(dirConnection("connected", "", "noise-relay", true).route, "Encrypted, through a relay");
 	assertEquals(
-		dirConnection("connected", "", TRANSPORT_CLEAR_KEYED_RELAY, true).route,
+		dirConnection("connected", "", TRANSPORT_CLEAR_RELAY, true).route,
 		"Through a relay, in the clear",
 	);
 	assertEquals(
-		dirConnection("connected", "", TRANSPORT_CLEAR_KEYED_TCP, false).route,
+		dirConnection("connected", "", TRANSPORT_CLEAR_TCP, false).route,
 		"Over TCP to a named key, in the clear",
 	);
 	assertEquals(dirConnection("connected", "", "tcp", true).route, "Over TCP, in the clear, through the Rooms server");
@@ -104,7 +104,7 @@ Deno.test("a connected directory says how it is reached", () => {
 Deno.test("a direct message's path is the open line's transport", () => {
 	assertEquals(dmPath("webrtc"), "Browser to browser, encrypted");
 	assertEquals(dmPath("noise-relay"), "Through the Rooms server, encrypted end to end");
-	assertEquals(dmPath(TRANSPORT_CLEAR_KEYED_RELAY), "Through a relay, in the clear");
+	assertEquals(dmPath(TRANSPORT_CLEAR_RELAY), "Through a relay, in the clear");
 	assertEquals(dmPath("iroh"), "Encrypted, direct over iroh");
 	assertEquals(dmPath("carrier-pigeon"), "carrier-pigeon");
 });

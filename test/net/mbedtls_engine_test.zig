@@ -104,7 +104,7 @@ test "the public relay TLS module owns TLS beneath both profiles" {
     try std.testing.expectEqual(@as(usize, 1), summary.loaded);
     const layers = provider.netlayers();
     try std.testing.expectEqual(@as(usize, 2), layers.len);
-    try std.testing.expectEqualStrings("clear-keyed-relay", layers[0].transportName());
+    try std.testing.expectEqualStrings("clear-relay", layers[0].transportName());
     try std.testing.expectEqualStrings("noise-relay", layers[1].transportName());
     try std.testing.expect(provider.deinit() == null);
 }

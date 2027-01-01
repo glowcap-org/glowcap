@@ -1,4 +1,4 @@
-//! The clear-keyed-relay completion adapter's input bounds, driven against the
+//! The clear-relay completion adapter's input bounds, driven against the
 //! scriptable platform in `test/support/relay_admission.zig`. The HTTP
 //! upgrade reader refuses a response one byte past `max_upgrade_response_bytes`
 //! with `UpgradeResponseTooLarge`, and the retained read buffer refuses bytes
@@ -101,7 +101,7 @@ const upgrade_cases = [_]UpgradeCase{
     },
 };
 
-test "clear-keyed-relay upgrade refuses a response one byte past the cap and admits the cap" {
+test "clear-relay upgrade refuses a response one byte past the cap and admits the cap" {
     for (upgrade_cases) |case| try expectUpgradeCase(case);
 }
 
@@ -149,7 +149,7 @@ fn coalescedWire(tail_len: usize) ![]u8 {
     return wire;
 }
 
-test "clear-keyed-relay retained input is the read buffer plus the largest header and control prefix" {
+test "clear-relay retained input is the read buffer plus the largest header and control prefix" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     // `admissionBackend` sizes its single read buffer at 64 bytes.
@@ -209,7 +209,7 @@ fn expectRetainedInput(shape: ReadShape, over_limit: bool) !void {
     }
 }
 
-test "clear-keyed-relay admits the retained-input limit and refuses one byte more" {
+test "clear-relay admits the retained-input limit and refuses one byte more" {
     for ([_]ReadShape{ .lent, .split, .consumed_prefix }) |shape| {
         try expectRetainedInput(shape, false);
         try expectRetainedInput(shape, true);

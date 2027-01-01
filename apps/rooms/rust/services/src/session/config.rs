@@ -26,8 +26,8 @@ pub struct Config {
 }
 
 pub const HELP: &str = "rooms-session --state=<directory> [--transport=<transport>]
-  --transport=<transport>  tcp, clear-keyed-tcp, noise-tcp, iroh (default), clear-keyed-relay, noise-relay, or onion
-  --relay=<ws-url>  the relay a clear-keyed-relay or noise-relay listener registers at (or GLOWCAP_ROOMS_RELAY_URL)
+  --transport=<transport>  tcp, clear-tcp, noise-tcp, iroh (default), clear-relay, noise-relay, or onion
+  --relay=<ws-url>  the relay a clear-relay or noise-relay listener registers at (or GLOWCAP_ROOMS_RELAY_URL)
   --relay-public=<ws-url>  that relay as peers dial it, behind a port forward or proxy (or GLOWCAP_ROOMS_RELAY_PUBLIC_URL)
   --local-control  expose this session through <state>/control.sock
   --memory-ceiling=<bytes>  maximum Host memory for this run (default: service share of machine/container)
@@ -36,7 +36,7 @@ pub const HELP: &str = "rooms-session --state=<directory> [--transport=<transpor
   --admission-rows=<1..65536>  retained grant row cap (default: 4096)
   --admission-aggregate-scale=<1..100>  root/session pool multiplier (default: 8)
   --checkpoint=<Rooms JSON>  import capability-free managed workspace intent
-  --dial-transports=<name>[,<name>...]  install outgoing transports before restoration: noise-tcp, iroh, onion, webrtc, clear-keyed-tcp, tcp (tcp and clear-keyed-tcp are cleartext, and either adds noise-tcp)
+  --dial-transports=<name>[,<name>...]  install outgoing transports before restoration: noise-tcp, iroh, onion, webrtc, clear-tcp, tcp (tcp and clear-tcp are cleartext, and either adds noise-tcp)
   --ice-servers=<url,...>  STUN servers for webrtc dials, or a JSON list of ICE server records (default: a public STUN server)
   --readiness-file=<path>  write the session use link (default: <state>/use.sturdyref)
   Management is published separately in <state>/management.sturdyref

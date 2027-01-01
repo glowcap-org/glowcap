@@ -63,7 +63,7 @@ fn key_addressed_locator(transport: &str, designator: &str, host: &str, port: u1
 }
 
 /// Identity-addressed cleartext over this TCP package.
-pub mod clear_keyed {
+pub mod clear {
 	#[cfg(all(feature = "tcp", feature = "async"))]
 	use super::{ListenOptions, Profiles, Server};
 	use crate::Locator;
@@ -71,7 +71,7 @@ pub mod clear_keyed {
 	use crate::Result;
 
 	pub fn locator(designator: &str, host: &str, port: u16) -> Locator {
-		super::key_addressed_locator(crate::TRANSPORT_CLEAR_KEYED_TCP, designator, host, port)
+		super::key_addressed_locator(crate::TRANSPORT_CLEAR_TCP, designator, host, port)
 	}
 
 	/// Bind identity-addressed cleartext through this package's FFI provider.
@@ -80,8 +80,8 @@ pub mod clear_keyed {
 		crate::tcp_listen::listen(
 			bind_host,
 			port,
-			crate::TRANSPORT_CLEAR_KEYED_TCP,
-			Profiles::CLEAR_KEYED_TCP,
+			crate::TRANSPORT_CLEAR_TCP,
+			Profiles::CLEAR_TCP,
 			options,
 		)
 		.await
@@ -116,7 +116,7 @@ pub mod noise {
 
 #[cfg(test)]
 mod tests {
-	use super::{address_designator, clear_keyed, locator, noise};
+	use super::{address_designator, clear, locator, noise};
 
 	#[test]
 	fn ipv6_hosts_keep_their_brackets_in_every_locator() {
@@ -125,7 +125,7 @@ mod tests {
 		assert_eq!(address_designator("127.0.0.1", 4242), "127.0.0.1:4242");
 		assert_eq!(locator("::1", 4242).designator, "[::1]:4242");
 		assert_eq!(locator("127.0.0.1", 4242).designator, "127.0.0.1:4242");
-		for build in [clear_keyed::locator, noise::locator] {
+		for build in [clear::locator, noise::locator] {
 			let v6 = build("peer", "::1", 4242);
 			assert_eq!(
 				v6.string_hint(crate::HINT_DIRECT_ADDRESSES).expect("string hint"),

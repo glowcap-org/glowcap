@@ -4,7 +4,7 @@
   width="760"
   height="420"
   role="img"
-  aria-label="Three key-addressed paths: clear-keyed-tcp is cleartext on the wire, noise-tcp seals the same sockets with Noise_XK, and noise-relay runs that sealed channel through a relay that only forwards ciphertext."
+  aria-label="Three key-addressed paths: clear-tcp is cleartext on the wire, noise-tcp seals the same sockets with Noise_XK, and noise-relay runs that sealed channel through a relay that only forwards ciphertext."
 >
   <style>
     text { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); paint-order: stroke; stroke: var(--paper, #fff3df); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -15,7 +15,7 @@
     .ok { font-size: 12px; font-weight: 600; fill: var(--teal-deep, #1b5f66); }
     .lab { font-size: 12.5px; font-weight: 700; }
 
-    /* Motion: one 14s loop. clear-keyed-tcp draws cleartext, noise-tcp seals the
+    /* Motion: one 14s loop. clear-tcp draws cleartext, noise-tcp seals the
        same path, then noise-relay hops sealed bytes through a relay.
        Base styles are the finished static diagram. */
     .dot { visibility: hidden; }
@@ -219,9 +219,9 @@
     </marker>
   </defs>
 
-  <!-- Row 1: clear-keyed-tcp -->
+  <!-- Row 1: clear-tcp -->
   <g class="row1">
-    <text x="24" y="34" class="title">clear-keyed-tcp</text>
+    <text x="24" y="34" class="title">clear-tcp</text>
     <text x="164" y="34" class="warn lab1">cleartext</text>
     <rect x="24" y="52" width="110" height="52" rx="12" fill="var(--dia-warm-fill, #fdf4e3)" stroke="var(--dia-warm-rule, #ead9bb)"/>
     <text x="79" y="82" text-anchor="middle" class="chip">you</text>

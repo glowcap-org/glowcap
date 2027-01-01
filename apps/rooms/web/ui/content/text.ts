@@ -31,8 +31,8 @@ import {
 	phaseConnecting,
 	phaseDisconnected,
 	phaseReconnecting,
-	routeClearKeyedRelay,
-	routeClearKeyedTcp,
+	routeClearRelay,
+	routeClearTcp,
 	routeIroh,
 	routeNoiseRelay,
 	routeNoiseTcp,
@@ -41,8 +41,8 @@ import {
 	routeThroughServer,
 } from "../../../lib/text/directory.ts";
 import {
-	TRANSPORT_CLEAR_KEYED_RELAY,
-	TRANSPORT_CLEAR_KEYED_TCP,
+	TRANSPORT_CLEAR_RELAY,
+	TRANSPORT_CLEAR_TCP,
 	TRANSPORT_IROH,
 	TRANSPORT_NOISE_RELAY,
 	TRANSPORT_NOISE_TCP,
@@ -125,10 +125,10 @@ export interface DirConnection {
  * Which of them a browser opens by itself is `BROWSER_OWN_DOORS`. */
 const ROUTE_SAID: ReadonlyMap<string, string> = new Map([
 	[TRANSPORT_NOISE_RELAY, routeNoiseRelay],
-	[TRANSPORT_CLEAR_KEYED_RELAY, routeClearKeyedRelay],
+	[TRANSPORT_CLEAR_RELAY, routeClearRelay],
 	[TRANSPORT_IROH, routeIroh],
 	[TRANSPORT_NOISE_TCP, routeNoiseTcp],
-	[TRANSPORT_CLEAR_KEYED_TCP, routeClearKeyedTcp],
+	[TRANSPORT_CLEAR_TCP, routeClearTcp],
 	[TRANSPORT_TCP, routeTcp],
 	[TRANSPORT_ONION, routeOnion],
 ]);

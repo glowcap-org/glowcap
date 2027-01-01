@@ -50,8 +50,8 @@ no alternate stack per archive on every thread.
 | `libglowcap_net_transport_iroh` | `glowcap_net_transport_iroh.h` | Optional encrypted QUIC transport. |
 | `libglowcap_net_transport_webrtc` | `glowcap_net_transport_webrtc.h` | Optional WebRTC DataChannel transport. |
 | `libglowcap_net_transport_onion` | `glowcap_net_transport_onion.h` | Tor onion services, through a Tor daemon you already run. The one transport the OCapN draft standardizes. |
-| `libglowcap_net_transport_relay` | `glowcap_net_transport_relay.h` | The `clear-keyed-relay` and end-to-end sealed `noise-relay` provider package, with pollable `ws` and `wss` carriers. |
-| `libglowcap_net_transport_tcp` | `glowcap_net_transport_tcp.h` | The complete TCP transport archive: `noise-tcp`, `clear-keyed-tcp`, and testing `tcp`, plus low-level blocking framed connections for a byte-fed Host. |
+| `libglowcap_net_transport_relay` | `glowcap_net_transport_relay.h` | The `clear-relay` and end-to-end sealed `noise-relay` provider package, with pollable `ws` and `wss` carriers. |
+| `libglowcap_net_transport_tcp` | `glowcap_net_transport_tcp.h` | The complete TCP transport archive: `noise-tcp`, `clear-tcp`, and testing `tcp`, plus low-level blocking framed connections for a byte-fed Host. |
 | `libglowcap_net_transport_inproc` | `glowcap_net_transport_inproc.h` | In-process connections for tests and local scenarios. |
 
 Create a Context with `glowcap_context_new` or `glowcap_context_new_with_allocator`

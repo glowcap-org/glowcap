@@ -137,7 +137,7 @@ impl Host {
 	}
 
 	/// A Host whose retained Ed25519 identity is reconstructed from `seed`.
-	/// This keeps a clear-keyed-TCP designator stable across a rebind while each
+	/// This keeps a clear-TCP designator stable across a rebind while each
 	/// session still receives a fresh signing key (ADR-0028).
 	/// Omitted profile options use the generated C ABI defaults.
 	pub fn from_seed(seed: [u8; 32]) -> Result<Host> {
@@ -205,7 +205,7 @@ impl Host {
 	}
 
 	/// The canonical key designator (64 lowercase hex digits) for this host's
-	/// identity seed: what a clear-keyed-tcp locator names as its designator.
+	/// identity seed: what a clear-tcp locator names as its designator.
 	pub fn designator(&self) -> Result<String> {
 		let mut out = [0u8; 64];
 		// SAFETY: `self.shared.seed` is the Host's `[u8; 32]` identity seed, live for the call, and the callee reads

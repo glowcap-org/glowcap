@@ -137,7 +137,7 @@ class _PublicationMixin(HostMixinBase):
 
     def designator(self) -> str:
         """The canonical key designator (64 lowercase hex digits) for this
-        node's identity seed: what a clear-keyed-tcp locator names as its
+        node's identity seed: what a clear-tcp locator names as its
         designator (ADR-0028)."""
         out = (ctypes.c_ubyte * 64)()
         buf, ptr = _byte_buf(self._seed)

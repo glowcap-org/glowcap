@@ -1,7 +1,7 @@
 //! Relay archive provider composition for the async driver loop.
 //!
 //! One crate-private `Runtime` owns the archive runtime and installs one
-//! provider package that advertises both `clear-keyed-relay` and `noise-relay`. The
+//! provider package that advertises both `clear-relay` and `noise-relay`. The
 //! generic driver and Host select the profile. This module only owns
 //! configuration and the archive lifetime, and [`provider`] is the one public
 //! way to compose it.
@@ -41,7 +41,7 @@ fn profile_locator(transport: &str, designator: &str, relay_url: &str) -> Locato
 }
 
 fn route_from_locator(locator: &Locator) -> Result<&str> {
-	if locator.transport != crate::TRANSPORT_CLEAR_KEYED_RELAY && locator.transport != crate::TRANSPORT_NOISE_RELAY {
+	if locator.transport != crate::TRANSPORT_CLEAR_RELAY && locator.transport != crate::TRANSPORT_NOISE_RELAY {
 		return Err(crate::Error::with_detail(
 			crate::sys::ERR_INVALID_ARGUMENT,
 			format!("relay provider cannot realize transport {:?}", locator.transport),
@@ -51,11 +51,11 @@ fn route_from_locator(locator: &Locator) -> Result<&str> {
 }
 
 /// Identity-addressed cleartext over the relay provider package.
-pub mod clear_keyed {
+pub mod clear {
 	use crate::Locator;
 
 	pub fn locator(designator: &str, relay_url: &str) -> Locator {
-		super::profile_locator(crate::TRANSPORT_CLEAR_KEYED_RELAY, designator, relay_url)
+		super::profile_locator(crate::TRANSPORT_CLEAR_RELAY, designator, relay_url)
 	}
 
 	/// Register the identity-addressed cleartext relay profile and accept
@@ -66,7 +66,7 @@ pub mod clear_keyed {
 		register_url: &str,
 		options: super::ListenOptions<'_>,
 	) -> crate::Result<super::Server> {
-		super::listen_relay_profile(crate::TRANSPORT_CLEAR_KEYED_RELAY, relay_url, register_url, options).await
+		super::listen_relay_profile(crate::TRANSPORT_CLEAR_RELAY, relay_url, register_url, options).await
 	}
 }
 
@@ -309,7 +309,7 @@ impl Drop for Runtime {
 	}
 }
 
-/// Install the shared clear-keyed-relay/noise-relay package into the loop, then
+/// Install the shared clear-relay/noise-relay package into the loop, then
 /// release the constructor lease: the driver's provider lease is the
 /// runtime's lifetime authority from here on.
 fn install_provider(lp: &crate::driver_loop::LoopShared, config: Config<'_>) -> Result<()> {
@@ -324,7 +324,7 @@ fn install_provider(lp: &crate::driver_loop::LoopShared, config: Config<'_>) -> 
 	}
 }
 
-/// Configure this archive's clear-keyed-relay/noise-relay package for a generic
+/// Configure this archive's clear-relay/noise-relay package for a generic
 /// [`crate::Runtime::connect`] operation.
 pub fn provider(config: Config<'_>) -> crate::driver_loop::Provider {
 	let relay_url = config.relay_url.to_owned();

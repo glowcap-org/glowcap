@@ -200,7 +200,7 @@ pub const DesignatorScheme = model.transport.DesignatorScheme;
 /// it. A table here would be a second authority for one fact, free to drift from
 /// the vtable that produces the value.
 /// The locator hint entry name that carries dial addresses when the
-/// designator is a key (`clear-keyed-tcp`, `iroh`). Same literal as
+/// designator is a key (`clear-tcp`, `iroh`). Same literal as
 /// `model.transport.hint_direct_addresses` / `net.netlayer.hint_direct_addresses`.
 pub const hint_direct_addresses = model.transport.hint_direct_addresses;
 

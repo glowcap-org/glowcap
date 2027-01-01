@@ -13,7 +13,7 @@ const net = glowcap.net;
 const partner_close = [_]u8{ 0x88, 0 };
 const ping = [_]u8{ 0x89, 0 };
 
-test "clear-keyed-relay close is clean when the driver wrote our close and a later pong cannot be written" {
+test "clear-relay close is clean when the driver wrote our close and a later pong cannot be written" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .sends = &.{ .blocked, .sent, .failed }, .ended = true };
     carrier.script(&.{});
@@ -59,11 +59,11 @@ fn closeLostInDriverFlush(ending: Ending) !?foundation.FailureChain {
     return stream.failure;
 }
 
-test "clear-keyed-relay close is clean when the driver's flush loses our close and the partner's close follows" {
+test "clear-relay close is clean when the driver's flush loses our close and the partner's close follows" {
     try std.testing.expect(try closeLostInDriverFlush(.partner_close) == null);
 }
 
-test "clear-keyed-relay close fails with the driver's lost write first when the stream ends" {
+test "clear-relay close fails with the driver's lost write first when the stream ends" {
     const failure = (try closeLostInDriverFlush(.end_of_stream)).?;
     try std.testing.expectEqual(error.SendFailed, failure.cause);
     try std.testing.expectEqual(@as(u16, 0), failure.secondary_count);
@@ -101,15 +101,15 @@ fn replyAfterCloseFails(door: Door) !void {
     try std.testing.expect(stream.lost_close == null);
 }
 
-test "clear-keyed-relay blocking flush drops a pong after our close that cannot be written" {
+test "clear-relay blocking flush drops a pong after our close that cannot be written" {
     try replyAfterCloseFails(.blocking);
 }
 
-test "clear-keyed-relay nonblocking flush drops a pong after our close that cannot be written" {
+test "clear-relay nonblocking flush drops a pong after our close that cannot be written" {
     try replyAfterCloseFails(.nonblocking);
 }
 
-test "clear-keyed-relay read of the partner's close between two tryClose calls drops our lost close" {
+test "clear-relay read of the partner's close between two tryClose calls drops our lost close" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .fail_write = true };
     carrier.script(&.{});
@@ -126,7 +126,7 @@ test "clear-keyed-relay read of the partner's close between two tryClose calls d
     try std.testing.expect(stream.failure == null);
 }
 
-test "clear-keyed-relay stream destroyed before its close finishes reports our lost close first" {
+test "clear-relay stream destroyed before its close finishes reports our lost close first" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .fail_write = true };
     carrier.script(&.{});
@@ -138,7 +138,7 @@ test "clear-keyed-relay stream destroyed before its close finishes reports our l
     try std.testing.expectEqual(@as(u16, 0), failure.secondary_count);
 }
 
-test "clear-keyed-relay close holds our close as lost when its re-entry flush fails" {
+test "clear-relay close holds our close as lost when its re-entry flush fails" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .sends = &.{ .blocked, .failed } };
     carrier.script(&.{});
@@ -194,7 +194,7 @@ fn closeAtDeadline(carrier: *fixture.Backpressure) !?foundation.FailureChain {
     return conn.closeGracefully(0);
 }
 
-test "clear-keyed-relay close at the deadline fails with our lost close first and the timeout after it" {
+test "clear-relay close at the deadline fails with our lost close first and the timeout after it" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .fail_write = true };
     carrier.script(&.{});
@@ -205,7 +205,7 @@ test "clear-keyed-relay close at the deadline fails with our lost close first an
     try std.testing.expectEqual(@as(u16, 1), failure.secondary_count);
 }
 
-test "clear-keyed-relay close at the deadline is the timeout alone when nothing was lost" {
+test "clear-relay close at the deadline is the timeout alone when nothing was lost" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer) };
     carrier.script(&.{});
@@ -215,7 +215,7 @@ test "clear-keyed-relay close at the deadline is the timeout alone when nothing 
     try std.testing.expectEqual(@as(u16, 0), failure.secondary_count);
 }
 
-test "clear-keyed-relay taking the failure hands out our lost close once and destroy adds nothing" {
+test "clear-relay taking the failure hands out our lost close once and destroy adds nothing" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .fail_write = true };
     carrier.script(&.{});
@@ -268,23 +268,23 @@ fn failedFlushWhileOpen(door: OpenDoor) !void {
     try std.testing.expect(stream.takeFailure() == null);
 }
 
-test "clear-keyed-relay blocking flush on an open session fails with the write and keeps its bytes" {
+test "clear-relay blocking flush on an open session fails with the write and keeps its bytes" {
     try failedFlushWhileOpen(.flush);
 }
 
-test "clear-keyed-relay nonblocking flush on an open session fails with the write and keeps its bytes" {
+test "clear-relay nonblocking flush on an open session fails with the write and keeps its bytes" {
     try failedFlushWhileOpen(.try_flush_pending);
 }
 
-test "clear-keyed-relay application write on an open session fails with the flush's write and keeps its bytes" {
+test "clear-relay application write on an open session fails with the flush's write and keeps its bytes" {
     try failedFlushWhileOpen(.try_write_some);
 }
 
-test "clear-keyed-relay blocking pong on an open session fails the read with the write and keeps its bytes" {
+test "clear-relay blocking pong on an open session fails the read with the write and keeps its bytes" {
     try failedFlushWhileOpen(.blocking_pong);
 }
 
-test "clear-keyed-relay blocking flush that loses our close holds it and the partner's close drops it" {
+test "clear-relay blocking flush that loses our close holds it and the partner's close drops it" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = fixture.Backpressure.failingWriter(&buffer) };
     carrier.script(&.{});
@@ -307,7 +307,7 @@ test "clear-keyed-relay blocking flush that loses our close holds it and the par
     try std.testing.expect(stream.failure == null);
 }
 
-test "clear-keyed-relay close fails with the held failure first when the stream ends and our close cannot be written" {
+test "clear-relay close fails with the held failure first when the stream ends and our close cannot be written" {
     var buffer: [64]u8 = undefined;
     var carrier: fixture.Backpressure = .{ .writer = .fixed(&buffer), .sends = &.{ .blocked, .failed } };
     carrier.script(&.{});

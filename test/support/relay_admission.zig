@@ -1,4 +1,4 @@
-//! The fake-platform admission harness the clear-keyed-relay completion adapter
+//! The fake-platform admission harness the clear-relay completion adapter
 //! tests drive: a scriptable platform backend whose dial, send, close, and
 //! receive arms can be told to fail or park, plus the WebSocket upgrade that
 //! opens a connection against it. Shared by the completion-adapter suites and
@@ -402,7 +402,7 @@ pub fn secureBackend(owner: *net.tls.runtime_owner.Owner) !AdmissionBackend {
     );
 }
 
-/// The clear-keyed-relay dial target the secure fixtures use.
+/// The clear-relay dial target the secure fixtures use.
 pub fn secureRelayTarget() AdmissionBackend.ConnectTarget {
     return .{ .relay = .{ .designator = &secure_designator, .relay = null } };
 }

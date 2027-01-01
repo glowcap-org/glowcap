@@ -14,8 +14,8 @@
  */
 
 import {
-	TRANSPORT_CLEAR_KEYED_RELAY,
-	TRANSPORT_CLEAR_KEYED_TCP,
+	TRANSPORT_CLEAR_RELAY,
+	TRANSPORT_CLEAR_TCP,
 	TRANSPORT_INPROC,
 	TRANSPORT_IROH,
 	TRANSPORT_NOISE_RELAY,
@@ -64,8 +64,8 @@ type TransportRow = ReferenceEntry & {
 	 * trusted to help.
 	 *
 	 * Two axes, not one, which is why this is declared and not derived from
-	 * `standing`. A cleartext netlayer is unauthenticated, and `clear-keyed-tcp` and
-	 * `clear-keyed-relay` are cleartext, so both answer no here. They are still rated
+	 * `standing`. A cleartext netlayer is unauthenticated, and `clear-tcp` and
+	 * `clear-relay` are cleartext, so both answer no here. They are still rated
 	 * above testing, because dialing a key demands that key and refuses a peer
 	 * claiming another, so on a network nobody can sit in the middle of, the
 	 * demand does bind an identity. That conditional is the whole content of
@@ -77,7 +77,7 @@ type TransportRow = ReferenceEntry & {
 	 * that proof.
 	 *
 	 * It sits beside the sentence that explains it so the two cannot disagree
-	 * quietly, which they did: these rows told a reader that `clear-keyed-tcp` proved
+	 * quietly, which they did: these rows told a reader that `clear-tcp` proved
 	 * its peer for as long as the credential behind that claim existed, and went
 	 * on saying it afterwards.
 	 *
@@ -119,7 +119,7 @@ export const TRANSPORT_ROWS: Record<TransportOption, TransportRow> = {
 		says: "The name is a key, and the Noise handshake proves the far end " +
 			"holds it. The channel is encrypted end to end, so nobody on the path " +
 			"can read the frames.",
-		aside: "Same sockets as clear-keyed-tcp, sealed. Glowcap to glowcap only.",
+		aside: "Same sockets as clear-tcp, sealed. Glowcap to glowcap only.",
 	},
 	[TRANSPORT_NOISE_RELAY]: {
 		standing: "production",
@@ -137,7 +137,7 @@ export const TRANSPORT_ROWS: Record<TransportOption, TransportRow> = {
 			"treat the circuit as a channel-authenticated peer proof.",
 		aside: "It is the netlayer the OCapN draft standardizes and Goblins ships.",
 	},
-	[TRANSPORT_CLEAR_KEYED_TCP]: {
+	[TRANSPORT_CLEAR_TCP]: {
 		standing: "trusted-network",
 		authenticatesPeer: false,
 		says: "The name is a key, and dialing it demands the peer claim that " +
@@ -145,7 +145,7 @@ export const TRANSPORT_ROWS: Record<TransportOption, TransportRow> = {
 			"claim, though, and the frames are cleartext, so somebody on the path " +
 			"can answer in its place.",
 	},
-	[TRANSPORT_CLEAR_KEYED_RELAY]: {
+	[TRANSPORT_CLEAR_RELAY]: {
 		standing: "trusted-network",
 		authenticatesPeer: false,
 		says: "The same demand on the dialed key, refused the same way when it " +

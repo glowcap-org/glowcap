@@ -1,4 +1,4 @@
-//! The clear-keyed-relay resident and listener lifecycle: retained URL
+//! The clear-relay resident and listener lifecycle: retained URL
 //! configuration, the complete netlayer contract, a stalled initial
 //! registration owned asynchronously, close waking a parked readiness wait,
 //! and a stalled replacement recovered without invalidating the locator.
@@ -29,7 +29,7 @@ const relay_support = @import("harness.zig");
 const startSession = relay_support.startSession;
 const serveRegistered = relay_support.serveRegistered;
 
-test "clear-keyed-relay resident owns retained URL configuration" {
+test "clear-relay resident owns retained URL configuration" {
     var threaded = Io.Threaded.init(std.testing.allocator, .{});
     defer threaded.deinit();
     var url_storage = "ws://127.0.0.1:80/r".*;
@@ -50,10 +50,10 @@ test "relay resident profile selects the complete netlayer contract" {
         allocator,
         threaded.io(),
         "ws://127.0.0.1:8000/relay",
-        .clear_keyed,
+        .clear,
     );
     defer _ = clear.deinit();
-    try std.testing.expectEqualStrings(model.transport.clear_keyed_relay, clear.netlayer().transportName());
+    try std.testing.expectEqualStrings(model.transport.clear_relay, clear.netlayer().transportName());
 
     var sealed_resident = try relay_net.Resident.initProfile(
         allocator,
@@ -69,7 +69,7 @@ test "relay resident profile selects the complete netlayer contract" {
     defer _ = provider.deinit();
     const layers = provider.netlayers();
     try std.testing.expectEqual(@as(usize, 2), layers.len);
-    try std.testing.expectEqualStrings(model.transport.clear_keyed_relay, layers[0].transportName());
+    try std.testing.expectEqualStrings(model.transport.clear_relay, layers[0].transportName());
     try std.testing.expectEqualStrings(model.transport.noise_relay, layers[1].transportName());
 }
 
@@ -135,7 +135,7 @@ fn confirmRegistration(leg: *ws_relay.Leg) !void {
     try std.testing.expectEqualStrings("ready", pong.payload);
 }
 
-test "clear-keyed-relay listener readiness clears idle hints and retains unclaimed arrivals" {
+test "clear-relay listener readiness clears idle hints and retains unclaimed arrivals" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -225,7 +225,7 @@ fn refuseInitialRegistration(io: Io, server: *ip.Server) !void {
     try writer.interface.flush();
 }
 
-test "clear-keyed-relay listener setup returns the exact registration refusal" {
+test "clear-relay listener setup returns the exact registration refusal" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -267,7 +267,7 @@ test "clear-keyed-relay listener setup returns the exact registration refusal" {
     try relay.await(io);
 }
 
-test "clear-keyed-relay listen owns a stalled initial registration asynchronously" {
+test "clear-relay listen owns a stalled initial registration asynchronously" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -319,7 +319,7 @@ test "clear-keyed-relay listen owns a stalled initial registration asynchronousl
     try relay.await(io);
 }
 
-test "clear-keyed-relay listener close wakes and joins a parked readiness wait" {
+test "clear-relay listener close wakes and joins a parked readiness wait" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
@@ -395,7 +395,7 @@ fn serveOneRegistrationThenStallReplacement(
     try wait.untilFlag(io, wait.default_deadline_ms, release);
 }
 
-test "clear-keyed-relay listener recovers a stalled replacement without invalidating its locator" {
+test "clear-relay listener recovers a stalled replacement without invalidating its locator" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();

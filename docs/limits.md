@@ -256,7 +256,7 @@ separate run gave these peaks.
 | Transport | Most bytes queued | Most messages queued |
 | --- | ---: | ---: |
 | RTCDataChannel | 272,664 | 63 |
-| `clear-keyed-relay` | 272,979 | 126 |
+| `clear-relay` | 272,979 | 126 |
 | Noise relay | 270,965 | 63 |
 
 The cleartext relay used twice as many queue entries for nearly the same

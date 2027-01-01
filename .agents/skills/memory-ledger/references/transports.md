@@ -68,11 +68,11 @@ and stream costs.
   independent <!-- value ../../../../src/net/completion/loop/configuration.zig default_outbound_high_water_bytes bytes -->64 KiB<!-- /value --> default is replaceable without changing admission or pool
   sizing.
 - **Completion-adapter transport staging**: iroh `enqueue_outbound` and
-  clear-keyed-relay `queueFrame`. The Loop's submitted send is
+  clear-relay `queueFrame`. The Loop's submitted send is
   a borrow, while both foreign async engines must own bytes past the call.
   - iroh copies the admitted prefix into one queue whose queued plus in-flight
     bytes share `NB_BUFFER_BOUND`.
-  - Clear-keyed-relay keeps the external write borrowed through its one completion and
+  - Clear-relay keeps the external write borrowed through its one completion and
     copies and masks one bounded WebSocket chunk at a time into
     `RelayConn.ws_out`, as RFC 6455 requires. The unsent tail is a subslice of
     the Loop-owned borrow, including while a Pong owns the wrapped send seat: a
@@ -126,7 +126,7 @@ and stream costs.
   connection holds none. Reads cost no copy here: the resident lends its held
   pool receive through the borrowed-read group.
 - **Wrapped-backend ready-queue reservation**: the onion, noise, and
-  clear-keyed-relay completion adapters (`ReadyQueue.ensureUnusedCapacity` before
+  clear-relay completion adapters (`ReadyQueue.ensureUnusedCapacity` before
   each poll turn).
   - Consuming one inner completion may terminate a connection whose external
     connect, recv, and send seats each owe a record, and onion's close
@@ -210,7 +210,7 @@ and stream costs.
   drained records carry ids while the sidecar verbs take handles. Rows enter
   at `finishConnect` or `finishAccept`, free at `closeConnection`, and adapter
   teardown sweeps stragglers. No byte payload crosses the table.
-- **Clear-keyed-relay configuration and carrier lease**: `clear_keyed_relay.Resident`
+- **Clear-relay configuration and carrier lease**: `clear_relay.Resident`
   copies its relay, registration and optional dial alias URLs into one block
   because parsed `RelayUrl` fields are retained views. The completion backend's
   registration (`registration.State`) copies its URL the same way and keeps a
@@ -219,7 +219,7 @@ and stream costs.
   I/O per resident. Each listener and admitted channel retains one
   pointer-sized lease, so the last release follows their close barriers. There
   is no per-dial config copy.
-- **Clear-keyed-relay receive projection**: the completion adapter lends ordinary
+- **Clear-relay receive projection**: the completion adapter lends ordinary
   WebSocket payload directly from the wrapped backend's shared recv buffer,
   preserving its token so recycle returns to the actual owner.
   - Only a split header or control frame, upgrade residue, or the next-frame tail

@@ -44,7 +44,7 @@ def _ipv6_hosts_keep_their_brackets_in_every_locator() -> None:
     assert tcp.address_designator("127.0.0.1", 4242) == "127.0.0.1:4242"
     assert tcp.locator("::1", 4242).designator == "[::1]:4242"
     assert tcp.locator("127.0.0.1", 4242).designator == "127.0.0.1:4242"
-    for profile in (tcp.clear_keyed, tcp.noise):
+    for profile in (tcp.clear, tcp.noise):
         assert profile.locator("peer", "::1", 4242).hints == {glowcap.HINT_DIRECT_ADDRESSES: "[::1]:4242"}
         assert profile.locator("peer", "127.0.0.1", 4242).hints == {glowcap.HINT_DIRECT_ADDRESSES: "127.0.0.1:4242"}
     print("python test OK: IPv6 hosts keep their brackets in every TCP locator")

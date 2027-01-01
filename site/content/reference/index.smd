@@ -34,8 +34,8 @@ build checks that the headers match the implementation.
 | `libglowcap_net_transport_iroh` | [`glowcap_net_transport_iroh.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_iroh.h) | encrypted QUIC. It is optional and links a Rust library. |
 | `libglowcap_net_transport_webrtc` | [`glowcap_net_transport_webrtc.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_webrtc.h) | peer-to-peer WebRTC DataChannel. It is optional and links a Rust library. |
 | `libglowcap_net_transport_onion` | [`glowcap_net_transport_onion.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_onion.h) | Tor onion services over a daemon you run |
-| `libglowcap_net_transport_relay` | [`glowcap_net_transport_relay.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_relay.h) | the `clear-keyed-relay` and end-to-end sealed `noise-relay` transports |
-| `libglowcap_net_transport_tcp` | [`glowcap_net_transport_tcp.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_tcp.h) | the `noise-tcp`, `clear-keyed-tcp`, and testing `tcp` transports, plus low-level framed TCP endpoints |
+| `libglowcap_net_transport_relay` | [`glowcap_net_transport_relay.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_relay.h) | the `clear-relay` and end-to-end sealed `noise-relay` transports |
+| `libglowcap_net_transport_tcp` | [`glowcap_net_transport_tcp.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_tcp.h) | the `noise-tcp`, `clear-tcp`, and testing `tcp` transports, plus low-level framed TCP endpoints |
 | `libglowcap_net_transport_inproc` | [`glowcap_net_transport_inproc.h`](https://github.com/glowcap-org/glowcap/blob/main/include/glowcap_net_transport_inproc.h) | in-process byte pipes, no sockets |
 
 Each driver and transport header `#include`s `glowcap_ocapn.h`, declares only its own functions, and expects its archive to be linked alongside `libglowcap_ocapn`.

@@ -1,4 +1,4 @@
-//! Frames in flight through the clear-keyed-relay completion adapter: the close
+//! Frames in flight through the clear-relay completion adapter: the close
 //! choreography against partial and chunked application sends, ping and pong
 //! interleaving, inbound fragmentation order, receive cursors, and what
 //! cancellation may and may not un-queue. Driven against the same scriptable
@@ -22,7 +22,7 @@ const deinitAdmissionBackend = admission.deinitAdmissionBackend;
 const startUpgradeRelay = admission.startUpgradeRelay;
 const openAdmissionRelay = admission.openAdmissionRelay;
 
-test "clear-keyed-relay partial application send completes only after the frame drains" {
+test "clear-relay partial application send completes only after the frame drains" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -44,7 +44,7 @@ test "clear-keyed-relay partial application send completes only after the frame 
     try std.testing.expectEqual(@as(usize, 0), conn.ws_out.items.len);
 }
 
-test "clear-keyed-relay completion echoes a valid peer close before reporting EOF" {
+test "clear-relay completion echoes a valid peer close before reporting EOF" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -70,7 +70,7 @@ test "clear-keyed-relay completion echoes a valid peer close before reporting EO
     try std.testing.expectEqual(@as(i32, 0), completions[0].result);
 }
 
-test "clear-keyed-relay peer close takes priority over an application send deferred by pong" {
+test "clear-relay peer close takes priority over an application send deferred by pong" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -102,7 +102,7 @@ test "clear-keyed-relay peer close takes priority over an application send defer
     try std.testing.expect(completions[0].failure_origin != .terminal_io);
 }
 
-test "clear-keyed-relay local close releases an application send deferred by pong" {
+test "clear-relay local close releases an application send deferred by pong" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -119,7 +119,7 @@ test "clear-keyed-relay local close releases an application send deferred by pon
     try std.testing.expectEqual(@as(?u64, null), conn.external_send_ud);
 }
 
-test "clear-keyed-relay completion rejects an invalid peer close payload" {
+test "clear-relay completion rejects an invalid peer close payload" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -161,7 +161,7 @@ fn expectMaskedBinaryFrame(frame: []const u8, expected: []const u8) !void {
         try std.testing.expectEqual(want, got ^ mask[i % mask.len]);
 }
 
-test "clear-keyed-relay completion chunks one borrowed write behind one completion" {
+test "clear-relay completion chunks one borrowed write behind one completion" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -186,7 +186,7 @@ test "clear-keyed-relay completion chunks one borrowed write behind one completi
     try std.testing.expect(conn.ws_out.capacity <= frame_cap);
 }
 
-test "clear-keyed-relay completion sends zero bytes without a WebSocket frame" {
+test "clear-relay completion sends zero bytes without a WebSocket frame" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -199,7 +199,7 @@ test "clear-keyed-relay completion sends zero bytes without a WebSocket frame" {
     try std.testing.expectEqual(@as(i32, 0), completions[0].result);
 }
 
-test "clear-keyed-relay completion answers a retained ping between send chunks" {
+test "clear-relay completion answers a retained ping between send chunks" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -227,7 +227,7 @@ test "clear-keyed-relay completion answers a retained ping between send chunks" 
     try std.testing.expectEqual(@as(i32, payload.len), completions[0].result);
 }
 
-test "clear-keyed-relay completion answers a retained ping after a send that fits one frame" {
+test "clear-relay completion answers a retained ping after a send that fits one frame" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -248,7 +248,7 @@ test "clear-keyed-relay completion answers a retained ping after a send that fit
     try std.testing.expectEqual(@as(u8, 0x8a), conn.ws_out.items[0]);
 }
 
-test "clear-keyed-relay completion honors a retained close between send chunks" {
+test "clear-relay completion honors a retained close between send chunks" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -269,7 +269,7 @@ test "clear-keyed-relay completion honors a retained close between send chunks" 
     try std.testing.expectEqual(@as(usize, 0), conn.external_send_remainder.len);
 }
 
-test "clear-keyed-relay completion honors a close behind projected data between chunks" {
+test "clear-relay completion honors a close behind projected data between chunks" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -292,7 +292,7 @@ test "clear-keyed-relay completion honors a close behind projected data between 
     try std.testing.expectEqual(@as(u8, 0x88), conn.ws_out.items[0]);
 }
 
-test "clear-keyed-relay completion makes a later chunk submit failure terminal" {
+test "clear-relay completion makes a later chunk submit failure terminal" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -312,7 +312,7 @@ test "clear-keyed-relay completion makes a later chunk submit failure terminal" 
     try std.testing.expectEqual(@as(usize, 0), conn.external_send_remainder.len);
 }
 
-test "clear-keyed-relay does not prefetch an open connection without a receive seat" {
+test "clear-relay does not prefetch an open connection without a receive seat" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -324,7 +324,7 @@ test "clear-keyed-relay does not prefetch an open connection without a receive s
     try std.testing.expectEqual(@as(usize, 0), backend.platform.recv_submits);
 }
 
-test "clear-keyed-relay control send retains the receive seat through terminal failure" {
+test "clear-relay control send retains the receive seat through terminal failure" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -346,7 +346,7 @@ test "clear-keyed-relay control send retains the receive seat through terminal f
     try std.testing.expectEqual(@as(?u64, null), conn.external_recv_ud);
 }
 
-test "clear-keyed-relay app send during pong keeps the in-flight buffer stable" {
+test "clear-relay app send during pong keeps the in-flight buffer stable" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -376,7 +376,7 @@ test "clear-keyed-relay app send during pong keeps the in-flight buffer stable" 
     try std.testing.expectEqual(@as(i32, 7), completions[0].result);
 }
 
-test "clear-keyed-relay completion path enforces WebSocket fragmentation order" {
+test "clear-relay completion path enforces WebSocket fragmentation order" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -392,7 +392,7 @@ test "clear-keyed-relay completion path enforces WebSocket fragmentation order" 
     try std.testing.expect(completions[0].result < 0);
 }
 
-test "clear-keyed-relay completion path streams a valid fragmented binary message" {
+test "clear-relay completion path streams a valid fragmented binary message" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -412,7 +412,7 @@ test "clear-keyed-relay completion path streams a valid fragmented binary messag
     try std.testing.expect(!conn.fragmented);
 }
 
-test "clear-keyed-relay completion receive advances a cursor without shifting payload" {
+test "clear-relay completion receive advances a cursor without shifting payload" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -440,7 +440,7 @@ test "clear-keyed-relay completion receive advances a cursor without shifting pa
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay refused receive buffer growth retires the wire with the exact cause" {
+test "clear-relay refused receive buffer growth retires the wire with the exact cause" {
     var failing = FailingOnce.init(std.testing.allocator, std.math.maxInt(usize));
     var backend = try admissionBackend(failing.allocator());
     defer deinitAdmissionBackend(&backend);
@@ -477,7 +477,7 @@ test "clear-keyed-relay refused receive buffer growth retires the wire with the 
     failing.fail_index = std.math.maxInt(usize);
 }
 
-test "clear-keyed-relay retries wrapped-platform recv-buffer starvation" {
+test "clear-relay retries wrapped-platform recv-buffer starvation" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -508,7 +508,7 @@ test "clear-keyed-relay retries wrapped-platform recv-buffer starvation" {
     try std.testing.expectEqual(@as(u32, 0), backend.recv_retries.tail);
 }
 
-test "clear-keyed-relay canceled receive is not rearmed after buffer starvation" {
+test "clear-relay canceled receive is not rearmed after buffer starvation" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -531,7 +531,7 @@ test "clear-keyed-relay canceled receive is not rearmed after buffer starvation"
     try std.testing.expect(!conn.pending.get(.recv));
 }
 
-test "clear-keyed-relay canceled receive preserves a late platform payload" {
+test "clear-relay canceled receive preserves a late platform payload" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -558,7 +558,7 @@ test "clear-keyed-relay canceled receive preserves a late platform payload" {
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay cancellation removes an already queued receive retry" {
+test "clear-relay cancellation removes an already queued receive retry" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -584,7 +584,7 @@ test "clear-keyed-relay cancellation removes an already queued receive retry" {
     try std.testing.expect(!conn.pending.get(.recv));
 }
 
-test "clear-keyed-relay recv starvation after wrapped close still completes close" {
+test "clear-relay recv starvation after wrapped close still completes close" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);

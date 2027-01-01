@@ -253,7 +253,7 @@ const RegisterJob = struct {
     }
 };
 
-pub const clear_keyed_vtable: netlayer.Listener.VTable = vtable(.clear_keyed);
+pub const clear_vtable: netlayer.Listener.VTable = vtable(.clear);
 pub const noise_vtable: netlayer.Listener.VTable = vtable(.noise);
 
 pub fn vtable(comptime profile: ChannelProfile) netlayer.Listener.VTable {

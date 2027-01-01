@@ -314,7 +314,7 @@ pub fn addSiteRelayExamples(
 ) void {
     const examples = [_]struct { name: []const u8, path: []const u8 }{
         .{ .name = "site-example-dial-noise-relay", .path = "site/examples/dial/noise-relay.zig" },
-        .{ .name = "site-example-dial-clear-keyed-relay", .path = "site/examples/dial/clear-keyed-relay.zig" },
+        .{ .name = "site-example-dial-clear-relay", .path = "site/examples/dial/clear-relay.zig" },
         .{ .name = "site-example-listen-noise-relay", .path = "site/examples/listen/noise-relay.zig" },
     };
     for (examples) |example| {

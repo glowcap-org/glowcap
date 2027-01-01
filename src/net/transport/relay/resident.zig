@@ -1,10 +1,10 @@
 //! The relay transport's blocking resident: RFC 6455 WebSocket client legs
 //! over TCP sockets, so a Zig peer dials, and is dialed through, a relay's
 //! rendezvous (ADR-0034). The resident owns both byte-channel profiles:
-//! `clear-keyed-relay` and Host-sealed `noise-relay`.
+//! `clear-relay` and Host-sealed `noise-relay`.
 //!
 //! A locator can supply a `rendezvous-relay` hint in place of the deployment
-//! relay. The relay routes by Ed25519 key. With `clear-keyed-relay` that key
+//! relay. The relay routes by Ed25519 key. With `clear-relay` that key
 //! only names a destination. Even over `wss://`, the relay can read and
 //! change the stream. Only `noise-relay` seals it between peers.
 //!
@@ -73,7 +73,7 @@ const ListenConfig = netlayer.ListenConfig;
 
 /// The relay package's default clear profile. A resident or listener carries
 /// its selected profile when ownership-sensitive code needs the distinction.
-pub const transport_name = model.transport.clear_keyed_relay;
+pub const transport_name = model.transport.clear_relay;
 pub const FrameError = blocking_frame.FrameError;
 const RelayUrl = route.RelayUrl;
 pub const ChannelProfile = relay_profile.Channel;
@@ -112,7 +112,7 @@ pub const Resident = struct {
 
     /// Copy and parse `url` into a dial-only resident.
     pub fn init(allocator: std.mem.Allocator, io: std.Io, url: []const u8) InitError!Resident {
-        return initProfile(allocator, io, url, .clear_keyed);
+        return initProfile(allocator, io, url, .clear);
     }
 
     /// Copy and parse `url` into a dial-only resident for `profile`.
@@ -152,7 +152,7 @@ pub const Resident = struct {
         register_url: []const u8,
         public_key: crypto.PeerKey,
     ) InitError!Resident {
-        return initRegisteredProfile(allocator, io, relay_url, register_url, public_key, .clear_keyed);
+        return initRegisteredProfile(allocator, io, relay_url, register_url, public_key, .clear);
     }
 
     /// Parse a resident that dials and registers the selected relay profile.
@@ -211,7 +211,7 @@ pub const Resident = struct {
     /// state their later I/O needs.
     pub fn netlayer(self: *Resident) Netlayer {
         return .{ .ctx = self, .vtable = switch (self.profile) {
-            .clear_keyed => &clear_keyed_resident_vtable,
+            .clear => &clear_resident_vtable,
             .noise => &noise_resident_vtable,
         } };
     }
@@ -347,7 +347,7 @@ pub const RawListener = struct {
     }
 };
 
-const clear_keyed_resident_vtable: Netlayer.VTable = residentVtable(.clear_keyed);
+const clear_resident_vtable: Netlayer.VTable = residentVtable(.clear);
 const noise_resident_vtable: Netlayer.VTable = residentVtable(.noise);
 
 fn residentVtable(comptime profile: ChannelProfile) Netlayer.VTable {
@@ -424,7 +424,7 @@ fn finishListen(
     };
     if (!ready) return failedFinishedListen(attempt, error.BindFailed);
     return .{ .ready = .{ .ctx = attempt, .vtable = switch (self.profile) {
-        .clear_keyed => &listener_state.clear_keyed_vtable,
+        .clear => &listener_state.clear_vtable,
         .noise => &listener_state.noise_vtable,
     } } };
 }

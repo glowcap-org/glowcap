@@ -6,12 +6,12 @@ const model = @import("model");
 /// key-addressed rendezvous. Only `noise-relay` asks the owning Host to run the
 /// sealed channel before CapTP bytes move.
 pub const Channel = enum {
-    clear_keyed,
+    clear,
     noise,
 
     pub fn known(self: Channel) model.transport.Known {
         return switch (self) {
-            .clear_keyed => .clear_keyed_relay,
+            .clear => .clear_relay,
             .noise => .noise_relay,
         };
     }

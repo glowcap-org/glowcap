@@ -12,7 +12,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-/* The relay archive owns one shared runtime for clear-keyed-relay and noise-relay.
+/* The relay archive owns one shared runtime for clear-relay and noise-relay.
    The relay moves opaque WebSocket bytes and proves no peer identity;
    noise-relay is sealed and authenticated by the Host above this provider.
    Install the returned package into libglowcap_driver. Generic driver and
@@ -57,7 +57,7 @@ uint64_t glowcap_relay_archive_fingerprint(void);
 int32_t glowcap_relay_runtime_new(const GlowcapRelayConfig *config, GlowcapRelayRuntime **out_runtime);
 /* Create a relay runtime whose owned state uses `context`. */
 int32_t glowcap_relay_runtime_new_in(GlowcapContext *context, const GlowcapRelayConfig *config, GlowcapRelayRuntime **out_runtime);
-/* Fill `out_provider` with the shared clear-keyed-relay/noise-relay multiplexed package.
+/* Fill `out_provider` with the shared clear-relay/noise-relay multiplexed package.
    Install it once with glowcap_driver_add_provider; the driver retains its lease. */
 int32_t glowcap_relay_transport_provider(GlowcapRelayRuntime *runtime, GlowcapTransportProvider *out_provider);
 /* Release the caller's runtime reference. The provider lease keeps the runtime

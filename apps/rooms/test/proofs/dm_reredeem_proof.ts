@@ -15,7 +15,7 @@
 //
 // Run by `zig build check`, and alone as `zig build rooms-dm-reredeem`.
 
-import { formatPeerUri, TRANSPORT_CLEAR_KEYED_RELAY } from "@glowcap/runtime";
+import { formatPeerUri, TRANSPORT_CLEAR_RELAY } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
 import { recordingReplyDm } from "../../lib/peer/dm_reply.ts";
 import { inboxPublisher } from "../../lib/peer/dm_inbox.ts";
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
 	const carolHost = roomsHost();
 	const carolRuntime = await openRoomsRuntime({ host: carolHost, cleartext: [tcp.plain] });
 	const carol = await Directory.connect(roomLocator, (locator) => dial(locator, carolRuntime));
-	await carol.register("carol", formatPeerUri(TRANSPORT_CLEAR_KEYED_RELAY, carolHost.designator()));
+	await carol.register("carol", formatPeerUri(TRANSPORT_CLEAR_RELAY, carolHost.designator()));
 	const first = await carol.introduceVia("bob");
 	const second = await carol.introduceVia("bob");
 

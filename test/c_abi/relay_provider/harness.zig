@@ -24,7 +24,7 @@ pub fn keyedTable(provider: c.GlowcapTransportProvider) *const c.GlowcapMultiple
     for (provider.entries.?[0..provider.entry_count]) |entry| {
         const profile = entry.profile.?;
         const name = profile.transport_name.?[0..profile.transport_name_len];
-        if (std.mem.eql(u8, name, "clear-keyed-relay"))
+        if (std.mem.eql(u8, name, "clear-relay"))
             return @ptrCast(@alignCast(entry.implementation.?));
     }
     unreachable;
@@ -48,7 +48,7 @@ fn drain(
     return records[0..count];
 }
 
-/// Start one clear-keyed-relay dial to a fixed test identity.
+/// Start one clear-relay dial to a fixed test identity.
 pub fn startKeyedDial(table: *const c.GlowcapMultiplexedTransport, request_id: u64) !void {
     try std.testing.expectEqual(c.GLOWCAP_OK, keyedDialCode(table, request_id));
 }
@@ -59,7 +59,7 @@ pub fn keyedDialCode(table: *const c.GlowcapMultiplexedTransport, request_id: u6
         @as([glowcap.crypto.seed_bytes]u8, @splat(0x63)),
     );
     const designator = identity.publicKey().toDesignator();
-    const transport = "clear-keyed-relay";
+    const transport = "clear-relay";
     const locator: c.GlowcapLocatorView = .{
         .abi_version = c.GLOWCAP_LOCATOR_VIEW_ABI_VERSION,
         .struct_size = @sizeOf(c.GlowcapLocatorView),

@@ -1,7 +1,6 @@
 import { noise, provider } from "@glowcap/tcp";
 import { Runtime } from "@glowcap/runtime";
 
-// Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
 const peerKey = "<128 lowercase hex characters from the server>";
 const partner = noise.locator(peerKey, "127.0.0.1", 9099);
 

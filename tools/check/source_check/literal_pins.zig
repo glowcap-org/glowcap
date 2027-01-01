@@ -39,7 +39,7 @@ pub const pins = [_]Pin{
     },
     .{
         .what = "the listener transports a Rooms peer announces, as every help names them",
-        .literal = "tcp, clear-keyed-tcp, noise-tcp, iroh (default), clear-keyed-relay, noise-relay, or onion",
+        .literal = "tcp, clear-tcp, noise-tcp, iroh (default), clear-relay, noise-relay, or onion",
         .owner = "apps/rooms/rust/services/src/server/config.rs",
         .mirrors = &.{
             "apps/rooms/rust/services/src/session/config.rs",

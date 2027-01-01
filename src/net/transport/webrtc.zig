@@ -72,7 +72,7 @@ pub const sctp_receive_buffer_bytes: usize = data_channel_queue_bytes;
 /// resident exposes no address-based `Netlayer` vtable.
 pub const designator_scheme: net.netlayer.DesignatorScheme = known_transport.metadata().designator_scheme;
 
-/// The peer's Ed25519 designator length, the same key width clear-keyed-tcp and iroh
+/// The peer's Ed25519 designator length, the same key width clear-tcp and iroh
 /// name their peers by.
 pub const designator_len = crypto.PeerKey.designator_len;
 

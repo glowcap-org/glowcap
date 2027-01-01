@@ -29,7 +29,6 @@ carries offers, answers, and candidates between the peers.
 > ```scheme
 > (require glowcap/glowcap glowcap/glowcap-tcp)
 >
-> ;; Same TCP sockets as keyed dialing; Noise_XK seals the CapTP stream.
 > (define peer-key "<128 lowercase hex characters from the server>")
 > (define partner (noise-tcp-locator peer-key "127.0.0.1" 9099))
 >
@@ -87,24 +86,24 @@ carries offers, answers, and candidates between the peers.
 >   (open-runtime #:providers
 >                 (list (onion-provider #:socks "/run/tor/socks"))))
 > ```
-> **clear-keyed-tcp**
+> **clear-tcp**
 > ```scheme
 > (require glowcap/glowcap glowcap/glowcap-tcp)
 >
 > ;; Key designator, cleartext CapTP. Partners dial the public key; the host:port is a hint.
 > (define peer-key "<64 lowercase hex characters from the server>")
-> (define partner (clear-keyed-tcp-locator peer-key "127.0.0.1" 9099))
+> (define partner (clear-tcp-locator peer-key "127.0.0.1" 9099))
 >
 > (define runtime (open-runtime #:providers (list (tcp-provider))))
 > ```
-> **clear-keyed-relay**
+> **clear-relay**
 > ```scheme
 > (require glowcap/glowcap glowcap/glowcap-relay)
 >
 > ;; The key names the peer; the hint names the relay that can reach it.
 > (define peer-key "<64 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
-> (define partner (clear-keyed-relay-locator peer-key relay-url))
+> (define partner (clear-relay-locator peer-key relay-url))
 > (define runtime
 >   (open-runtime #:providers (list (relay-provider #:relay-url relay-url))))
 > ```
@@ -141,7 +140,7 @@ The iroh tab needs
 # Listen
 
 `(accept (listen …))` hands back the same `session` that `runtime-connect` returns.
-Keyed and Noise listeners take a 32-byte seed so the listener keeps the same
+`clear-tcp` and `noise-tcp` listeners take a 32-byte seed so the listener keeps the same
 key across restarts. iroh binds a node id instead of a host and port.
 
 ```=html
@@ -153,7 +152,6 @@ key across restarts. iroh binds a node id instead of a host and port.
 > (require glowcap/glowcap
 >          glowcap/glowcap-tcp)
 >
-> ;; Same bind as clear-keyed-tcp; Noise_XK seals every accepted CapTP stream.
 > (define seed (make-bytes 32 7)) ; Replace with durable secret bytes.
 > (define server (listen-noise-tcp "127.0.0.1" 9099 #:seed seed))
 > (printf "~a\n" (server-uri server)) ; hand this locator to partners
@@ -198,14 +196,14 @@ key across restarts. iroh binds a node id instead of a host and port.
 > (define host (onion-server-host server))
 > (define (accept-session) (onion-server-accept server))
 > ```
-> **clear-keyed-tcp**
+> **clear-tcp**
 > ```scheme
 > (require glowcap/glowcap
 >          glowcap/glowcap-tcp)
 >
 > ;; Key designator, cleartext CapTP. Persist the seed to keep the same key.
 > (define seed (make-bytes 32 7)) ; Replace with durable secret bytes.
-> (define server (listen-clear-keyed-tcp "127.0.0.1" 9099 #:seed seed))
+> (define server (listen-clear-tcp "127.0.0.1" 9099 #:seed seed))
 > (printf "~a\n" (server-uri server)) ; hand this locator to partners
 > (define host (server-host server))
 > (define (accept-session) (accept server))

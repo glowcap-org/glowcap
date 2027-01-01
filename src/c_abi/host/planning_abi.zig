@@ -3,7 +3,7 @@
 //! These records report core facts to an embedder. Opening sockets and choosing
 //! process policy remain outside this vocabulary leaf.
 
-/// GlowcapDialPlan.shape: open a TCP socket to host:port (tcp, clear-keyed-tcp).
+/// GlowcapDialPlan.shape: open a TCP socket to host:port (tcp, clear-tcp).
 pub const GLOWCAP_DIAL_SHAPE_HOST_PORT: u32 = 0;
 /// GlowcapDialPlan.shape: peer-id open (node-id designator + addresses + reach).
 /// Produced only by the `iroh` locator scheme. The tag names the open
@@ -14,7 +14,7 @@ pub const GLOWCAP_DIAL_SHAPE_PEER_ID: u32 = 1;
 /// handshake. The signaling reference arrives through the handoff mechanism
 /// (ADR-0035).
 pub const GLOWCAP_DIAL_SHAPE_SIGNALING: u32 = 2;
-/// GlowcapDialPlan.shape: rendezvous-bridged open (clear-keyed-relay). No dialable
+/// GlowcapDialPlan.shape: rendezvous-bridged open (clear-relay). No dialable
 /// address. The peer holds an inbound socket at a relay under its key
 /// designator, and the dialer opens the relay rendezvous leg its host is
 /// configured for (ADR-0034).

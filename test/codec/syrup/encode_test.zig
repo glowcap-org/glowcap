@@ -42,7 +42,7 @@ test "Syrup locator encoding uses typed locator and preserves empty false hints"
 }
 
 test "Syrup start-session carries hint entries canonically and signs over the same bytes" {
-    // A clear-keyed-tcp responder's location names its socket address in a
+    // A clear-tcp responder's location names its socket address in a
     // `direct-addresses` hint (ADR-0028), so the start-session encoder renders
     // hint entries as a canonical `{…}` dict, never dropping them, which
     // would put a different locator on the wire than the caller named, and
@@ -535,14 +535,14 @@ test "forDirectAddresses signs #f for empty, an entry for present — the exact 
 
     // The exact bytes a partner verifies the location signature over: the
     // trailing `f` is `#f`, never `{}`.
-    const loc_empty: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = "abc", .hints = empty };
+    const loc_empty: model.PeerLocator = .{ .transport = "clear-tcp", .designator = "abc", .hints = empty };
     const bytes_empty = try syrup.encodePeerLocatorRecord(allocator, loc_empty);
     defer allocator.free(bytes_empty);
-    try std.testing.expectEqualStrings("<10'ocapn-peer15'clear-keyed-tcp3\"abcf>", bytes_empty);
+    try std.testing.expectEqualStrings("<10'ocapn-peer9'clear-tcp3\"abcf>", bytes_empty);
 
     // Byte-identical to a hand-written `emptyFalse` locator, the helper
     // reproduces the signed spelling exactly, not a lookalike.
-    const loc_false: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = "abc", .hints = model.Hints.emptyFalse() };
+    const loc_false: model.PeerLocator = .{ .transport = "clear-tcp", .designator = "abc", .hints = model.Hints.emptyFalse() };
     const bytes_false = try syrup.encodePeerLocatorRecord(allocator, loc_false);
     defer allocator.free(bytes_false);
     try std.testing.expectEqualStrings(bytes_empty, bytes_false);
@@ -554,7 +554,7 @@ test "forDirectAddresses signs #f for empty, an entry for present — the exact 
     try std.testing.expectEqualStrings("direct-addresses", hinted.entries[0].name);
     try std.testing.expectEqualStrings("1.2.3.4:5", hinted.entries[0].value.string);
 
-    const loc_hinted: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = "abc", .hints = hinted };
+    const loc_hinted: model.PeerLocator = .{ .transport = "clear-tcp", .designator = "abc", .hints = hinted };
     const bytes_hinted = try syrup.encodePeerLocatorRecord(allocator, loc_hinted);
     defer allocator.free(bytes_hinted);
     try std.testing.expect(std.mem.find(u8, bytes_hinted, "direct-addresses") != null);

@@ -73,7 +73,7 @@ fn expectPollable(
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
-    const outcome = provider.resident(.clear_keyed).dialRawOutcomeCancelable(.{
+    const outcome = provider.resident(.clear).dialRawOutcomeCancelable(.{
         .transport = net.relay.transport_name,
         .designator = &designator,
     }, &stop);

@@ -93,7 +93,7 @@ is the same record in text form.
 The part before the transport name is the *designator*. An iroh
 address uses a node ID. A [Noise address]($link.page('transports/noise'))
 uses an Ed25519 public key and a fingerprint of an ML-DSA-87 key.
-The cleartext keyed transports use only the Ed25519 key.
+`clear-tcp` and `clear-relay` use the Ed25519 key as an address.
 
 | Locator | What it addresses |
 | --- | --- |

@@ -344,7 +344,7 @@ pub const Connection = struct {
     /// the bound is the net layer's job. A transport with no pollable fd (a
     /// userspace stream that multiplexes in its own loop) is unbounded even with
     /// a deadline, exactly as `waitReadable` reports: the timeout binds fd-backed
-    /// transports (tcp, clear-keyed-tcp). A refused wait returns its raw cause, as
+    /// transports (tcp, clear-tcp). A refused wait returns its raw cause, as
     /// `waitReadable` does.
     pub fn runUntil(
         self: *Connection,

@@ -418,7 +418,7 @@ test "listen --rendezvous reaches the background front, not just argv" {
     try parsed.setString("rendezvous-relay", "ws://127.0.0.1:1/relay");
     try std.testing.expectEqual(cli.exit_codes.ok, try cli.ocapn.cmdListen(&c, &parsed));
     try std.testing.expect(c.background_listener != null);
-    try std.testing.expect(std.mem.find(u8, capture.items, "clear-keyed-relay") != null);
+    try std.testing.expect(std.mem.find(u8, capture.items, "clear-relay") != null);
     try std.testing.expect(c.closeBackgroundListener() == null);
     try std.testing.expect(c.background_listener == null);
 

@@ -1,11 +1,11 @@
 import * as iroh from "@glowcap/iroh";
-import { Runtime, TRANSPORT_CLEAR_KEYED_TCP, TRANSPORT_IROH, TRANSPORT_TCP } from "@glowcap/runtime";
+import { Runtime, TRANSPORT_CLEAR_TCP, TRANSPORT_IROH, TRANSPORT_TCP } from "@glowcap/runtime";
 import type { Host } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
 import * as relay from "@glowcap/relay";
 import { roomsHost, roomsLocator } from "./locator.ts";
 
-type Cleartext = typeof tcp.plain | typeof tcp.clearKeyed;
+type Cleartext = typeof tcp.plain | typeof tcp.clear;
 
 /** The cleartext TCP profile a supplied locator names, for
  * `RoomsRuntimeOptions.cleartext`. A sealed or non-TCP locator names none. */
@@ -13,8 +13,8 @@ export function cleartextOf(locator: string): readonly Cleartext[] {
 	switch (roomsLocator(locator).transport) {
 		case TRANSPORT_TCP:
 			return [tcp.plain];
-		case TRANSPORT_CLEAR_KEYED_TCP:
-			return [tcp.clearKeyed];
+		case TRANSPORT_CLEAR_TCP:
+			return [tcp.clear];
 		default:
 			return [];
 	}

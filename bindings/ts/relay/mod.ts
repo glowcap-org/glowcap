@@ -28,20 +28,20 @@ export { denoIrohChannel, denoTcpChannel, type IrohReach } from "./deno_channels
 export { Rendezvous } from "./rendezvous.ts";
 export { connector, installProvider, provider, type RelayOptions, type TlsTrust } from "./transport.ts";
 export { dialUrl, routeFromLocator } from "./route.ts";
-export { listenClearKeyed, listenNoise, type RelayListenOptions } from "./listen.ts";
+export { listenClear, listenNoise, type RelayListenOptions } from "./listen.ts";
 
 /** The word `serve.ts` prints before its port once it is listening: the line a
  * harness waits for (`${RELAY_READY_MARKER} <port>`). */
 export const RELAY_READY_MARKER = "DENO-RELAY-READY";
 
-import { clearKeyed as clearKeyedRoute, noise as noiseRoute } from "./route.ts";
-import { listenClearKeyed as listenClearKeyedProfile, listenNoise as listenNoiseProfile } from "./listen.ts";
+import { clear as clearRoute, noise as noiseRoute } from "./route.ts";
+import { listenClear as listenClearProfile, listenNoise as listenNoiseProfile } from "./listen.ts";
 
 /** The identity-addressed cleartext relay profile: locator and registered
  * accept. */
-export const clearKeyed = {
-	...clearKeyedRoute,
-	listen: listenClearKeyedProfile,
+export const clear = {
+	...clearRoute,
+	listen: listenClearProfile,
 };
 
 /** The Noise_XK-sealed relay profile, the same way. */
@@ -53,16 +53,15 @@ export const noise = {
 /** This package's two profiles, in its own words (`ProfileInfo`). */
 export const profiles = [
 	{
-		transport: "clear-keyed-relay",
-		summary:
-			"Held sockets registered at a WebSocket relay, in the clear. Somebody reaches this peer through the relay, so it opens no port of its own.",
+		transport: "clear-relay",
+		summary: "Connect through a relay that can read and change messages, even over wss://.",
 		reference: "",
 		referenceName: "",
 		takes: [{ name: "relay", kind: "url", hint: "" }],
 	},
 	{
 		transport: "noise-relay",
-		summary: "The same relay pipe with the Noise_XK seal over it. The relay forwards only ciphertext.",
+		summary: "Connect through a relay. Noise verifies both peers and keeps messages private from the relay.",
 		reference: "https://noiseprotocol.org/",
 		referenceName: "Noise",
 		takes: [{ name: "relay", kind: "url", hint: "" }],

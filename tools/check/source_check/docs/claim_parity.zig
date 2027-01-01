@@ -112,8 +112,8 @@ fn indexOfInsensitive(haystack: []const u8, needle: []const u8) ?usize {
 }
 
 test "nthCell reads markdown table columns" {
-    const line = "| `clear-keyed-relay` | In-tree `check`. On-demand (`foo`) | still on demand. |";
-    try std.testing.expectEqualStrings("`clear-keyed-relay`", nthCell(line, 0).?);
+    const line = "| `clear-relay` | In-tree `check`. On-demand (`foo`) | still on demand. |";
+    try std.testing.expectEqualStrings("`clear-relay`", nthCell(line, 0).?);
     try std.testing.expectEqualStrings("In-tree `check`. On-demand (`foo`)", nthCell(line, 1).?);
     try std.testing.expectEqualStrings("still on demand.", nthCell(line, 2).?);
     try std.testing.expect(nthCell(line, 3) == null);

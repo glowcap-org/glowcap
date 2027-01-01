@@ -119,15 +119,15 @@ async def _released_session_handle_never_reenters_the_loop() -> None:
     not touch that handle again: the loop once wrapped the freed pointer in a
     second Session that stayed registered, and the loop's close then read the
     partner abort through it."""
-    honest = await tcp.clear_keyed.listen("127.0.0.1", 0, seed=bytes([0x72]) * 32)
+    honest = await tcp.clear.listen("127.0.0.1", 0, seed=bytes([0x72]) * 32)
     designator = honest.designator
     await honest.close()
-    squatter = await tcp.clear_keyed.listen("127.0.0.1", 0, seed=bytes([0x73]) * 32)
+    squatter = await tcp.clear.listen("127.0.0.1", 0, seed=bytes([0x73]) * 32)
     try:
-        async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.clear_keyed,)))]) as runtime:
+        async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.clear,)))]) as runtime:
             try:
                 await asyncio.wait_for(
-                    runtime.connect(tcp.clear_keyed.locator(designator, "127.0.0.1", squatter.port)), timeout=10
+                    runtime.connect(tcp.clear.locator(designator, "127.0.0.1", squatter.port)), timeout=10
                 )
             except GlowcapError:
                 pass
@@ -161,11 +161,11 @@ async def _raw_release_of_a_wrapped_handle_retires_its_session() -> None:
     """``session_release`` by raw handle on a handle a Session wraps releases
     it through that Session, so the wrapper retires with its handle and a
     second release is refused before any FFI call reads the pointer."""
-    listener = await tcp.clear_keyed.listen("127.0.0.1", 0, seed=bytes([0x74]) * 32)
+    listener = await tcp.clear.listen("127.0.0.1", 0, seed=bytes([0x74]) * 32)
     try:
-        async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.clear_keyed,)))]) as runtime:
+        async with Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.clear,)))]) as runtime:
             dialed = await asyncio.wait_for(
-                runtime.connect(tcp.clear_keyed.locator(listener.designator, "127.0.0.1", listener.port)), timeout=10
+                runtime.connect(tcp.clear.locator(listener.designator, "127.0.0.1", listener.port)), timeout=10
             )
             accepted = await asyncio.wait_for(listener.__anext__(), timeout=10)
             key = accepted._key

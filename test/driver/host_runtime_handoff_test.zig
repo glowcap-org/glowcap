@@ -257,9 +257,9 @@ test "front door handoff: a give settles live inside call, and the redeemed capa
     try exporter_served;
 }
 
-test "front door handoff over clear-keyed-tcp: the give's hint survives the redeem dial (ADR-0018)" {
+test "front door handoff over clear-tcp: the give's hint survives the redeem dial (ADR-0018)" {
     // The tcp test above cannot see the redeem dial's `direct-addresses`
-    // hint, because address transports ignore it. Clear-keyed-tcp cannot dial
+    // hint, because address transports ignore it. Clear-tcp cannot dial
     // without it: the exporter's signed hello names its key as designator and
     // its bound `host:port` as the hint, the give carries both, and the
     // recipient's pump must hand both to the netlayer. This is the wire the
@@ -274,10 +274,10 @@ test "front door handoff over clear-keyed-tcp: the give's hint survives the rede
     const exporter_secret = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5b)));
     var done = std.atomic.Value(bool).init(false);
 
-    // Exporter: an owning Server on clear-keyed-tcp, signing with the key its
+    // Exporter: an owning Server on clear-tcp, signing with the key its
     // designator is. `Server.accept` advertises the bound address through the
     // listener's hint, and the give must carry that hint.
-    var exporter = try driver.listen(allocator, io, .{ .symbols = &.{.clear_keyed_tcp} }, model.transport.clear_keyed_tcp, .{ .designator = "127.0.0.1:0" }, .{ .keyed = exporter_secret }, opts);
+    var exporter = try driver.listen(allocator, io, .{ .symbols = &.{.clear_tcp} }, model.transport.clear_tcp, .{ .designator = "127.0.0.1:0" }, .{ .keyed = exporter_secret }, opts);
     defer exporter.deinit();
     var exporter_key_buf: [128]u8 = undefined;
     const exporter_designator = try allocator.dupe(u8, try exporter.localDesignator(&exporter_key_buf));
@@ -286,7 +286,7 @@ test "front door handoff over clear-keyed-tcp: the give's hint survives the rede
     defer allocator.free(exporter_hint);
     try std.testing.expect(exporter_hint.len > 0);
 
-    var gifter = try driver.listen(allocator, io, .{ .symbols = &.{ .tcp, .clear_keyed_tcp } }, model.transport.tcp, .{ .designator = "127.0.0.1:0" }, .ephemeral, opts);
+    var gifter = try driver.listen(allocator, io, .{ .symbols = &.{ .tcp, .clear_tcp } }, model.transport.tcp, .{ .designator = "127.0.0.1:0" }, .ephemeral, opts);
     defer gifter.deinit();
     const gifter_locator = try model.clonePeerLocator(allocator, try gifter.advertisedLocator());
     defer model.freePeerLocator(allocator, gifter_locator);
@@ -298,13 +298,13 @@ test "front door handoff over clear-keyed-tcp: the give's hint survives the rede
         wait.joinedUnwinding("exporter", exporter_future.await(io));
     };
     var gifter_joined = false;
-    var gifter_future = try io.concurrent(gifterServe, .{ gifter, model.transport.clear_keyed_tcp, exporter_designator, exporter_hint, &done });
+    var gifter_future = try io.concurrent(gifterServe, .{ gifter, model.transport.clear_tcp, exporter_designator, exporter_hint, &done });
     errdefer if (!gifter_joined) {
         done.store(true, .release);
         wait.joinedUnwinding("gifter", gifter_future.await(io));
     };
 
-    const recipient = try driver.connect(allocator, io, .{ .symbols = &.{ .tcp, .clear_keyed_tcp } }, .{
+    const recipient = try driver.connect(allocator, io, .{ .symbols = &.{ .tcp, .clear_tcp } }, .{
         .transport = model.transport.tcp,
         .designator = gifter_locator.designator,
         .hints = model.Hints.emptyFalse(),
@@ -346,8 +346,8 @@ test "driver Server can replace listener-derived reachability with deployment ro
     var server = try driver.listen(
         allocator,
         io,
-        .{ .symbols = &.{.clear_keyed_tcp} },
-        model.transport.clear_keyed_tcp,
+        .{ .symbols = &.{.clear_tcp} },
+        model.transport.clear_tcp,
         .{ .designator = "127.0.0.1:0" },
         .{ .keyed = secret },
         opts,
@@ -358,7 +358,7 @@ test "driver Server can replace listener-derived reachability with deployment ro
     const designator = try server.localDesignator(&designator_buf);
     var hints: [1]model.HintEntry = undefined;
     try server.setAdvertisedLocator(.{
-        .transport = net.tcp.clear_keyed.transport_name,
+        .transport = net.tcp.clear.transport_name,
         .designator = designator,
         .hints = model.Hints.forDirectAddresses("192.0.2.18:443", &hints),
     });
@@ -367,7 +367,7 @@ test "driver Server can replace listener-derived reachability with deployment ro
     try std.testing.expectEqualStrings(designator, advertised.designator);
     try std.testing.expectEqualStrings("192.0.2.18:443", advertised.hints.entries[0].value.string);
     try std.testing.expectError(error.InvalidAddress, server.setAdvertisedLocator(.{
-        .transport = net.tcp.clear_keyed.transport_name,
+        .transport = net.tcp.clear.transport_name,
         .designator = designator,
         .hints = model.Hints.forDirectAddresses("proxy.example:443", &hints),
     }));

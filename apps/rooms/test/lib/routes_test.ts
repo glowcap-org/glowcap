@@ -13,7 +13,7 @@ import { assert } from "../support/assert.ts";
 
 Deno.test("a browser with no Rooms server knows which doors it opens itself", () => {
 	// A relay door is one the browser's dial admits: a relay URL and the peer's
-	// name, 64 hex digits on clear-keyed-relay and 128 on noise-relay.
+	// name, 64 hex digits on clear-relay and 128 on noise-relay.
 	const key = "ab".repeat(32);
 	const sealed = key + "cd".repeat(32);
 	const relayDoor = `ocapn://${sealed}.noise-relay?${HINT_RENDEZVOUS_RELAY}=ws://relay.example/relay`;
@@ -82,8 +82,8 @@ Deno.test("a supplied locator names at most its own cleartext TCP profile", () =
 		"a bare address did not name the plain profile alone",
 	);
 	assert(
-		JSON.stringify(named("ocapn://node.clear-keyed-tcp?direct-addresses=127.0.0.1:9000")) ===
-			JSON.stringify([tcp.clearKeyed.profile]),
+		JSON.stringify(named("ocapn://node.clear-tcp?direct-addresses=127.0.0.1:9000")) ===
+			JSON.stringify([tcp.clear.profile]),
 		"a keyed locator did not name the keyed profile alone",
 	);
 	for (const sealed of ["ocapn://node.noise-tcp?direct-addresses=127.0.0.1:9000", "ocapn://node.iroh"]) {

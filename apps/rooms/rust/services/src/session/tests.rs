@@ -109,15 +109,12 @@ fn session_relay_alias_requires_a_configured_registry_and_resolves_environment()
 	assert_eq!(named(&[Dial::NoiseTcp]).tcp().profiles, Profiles::NOISE_TCP);
 	assert!(named(&[Dial::NoiseTcp]).dials(transports::Family::Tcp));
 	assert_eq!(
-		named(&[Dial::ClearKeyedTcp]).tcp().profiles,
-		Profiles::NOISE_TCP.with(Profiles::CLEAR_KEYED_TCP)
+		named(&[Dial::ClearTcp]).tcp().profiles,
+		Profiles::NOISE_TCP.with(Profiles::CLEAR_TCP)
 	);
 	assert!(
 		Config::parse(
-			[
-				"--state=place".into(),
-				"--dial-transports=clear-keyed-tcp,noise-tcp".into()
-			],
+			["--state=place".into(), "--dial-transports=clear-tcp,noise-tcp".into()],
 			|_| None
 		)
 		.is_ok()
@@ -129,7 +126,7 @@ fn session_relay_alias_requires_a_configured_registry_and_resolves_environment()
 	.expect("quic is not a transport a session dials");
 	assert_eq!(
 		unknown.to_string(),
-		"--dial-transports takes noise-tcp, iroh, onion, webrtc, clear-keyed-tcp, tcp, not \"quic\""
+		"--dial-transports takes noise-tcp, iroh, onion, webrtc, clear-tcp, tcp, not \"quic\""
 	);
 	let offered = format!("before restoration: {} (", Dial::ALL.map(Dial::name).join(", "));
 	assert!(
@@ -244,7 +241,7 @@ async fn managed_peer_tcp_use_and_restart_preserve_durable_identity() {
 }
 
 #[tokio::test]
-async fn a_sealed_session_dials_clear_keyed_tcp_once_its_operator_names_it() {
+async fn a_sealed_session_dials_clear_tcp_once_its_operator_names_it() {
 	rooms_testing::local_set::run_within(Duration::from_secs(10), async {
 		use glowcap::{BreakCause, BreakReason, ConnectOptions, Host, tcp};
 		let sealed = Transport::Tcp {
@@ -258,11 +255,11 @@ async fn a_sealed_session_dials_clear_keyed_tcp_once_its_operator_names_it() {
 			identity: tcp::ListenerIdentity::Host(other.clone()),
 			..Default::default()
 		};
-		let keyed = tcp::clear_keyed::listen("127.0.0.1", 0, options).await.unwrap();
+		let keyed = tcp::clear::listen("127.0.0.1", 0, options).await.unwrap();
 		let locator = keyed.locator().unwrap();
 		for (seed, named) in [(65, false), (66, true)] {
 			let host = Host::from_seed([seed; 32]).unwrap();
-			let names: Vec<_> = named.then_some(transports::Dial::ClearKeyedTcp).into_iter().collect();
+			let names: Vec<_> = named.then_some(transports::Dial::ClearTcp).into_iter().collect();
 			let needs = transports::Needs::configured(&names, None, None, None, vec![]).unwrap();
 			let mut keys = rooms_platform::serving::onion::KeyFile(None);
 			let opened = transports::Transports::open(&host, &sealed, &needs, &mut keys, None)
@@ -276,11 +273,11 @@ async fn a_sealed_session_dials_clear_keyed_tcp_once_its_operator_names_it() {
 				}
 			});
 			match dialed {
-				Ok(_) => assert!(named, "a session dialed clear-keyed-tcp its operator did not name"),
+				Ok(_) => assert!(named, "a session dialed clear-tcp its operator did not name"),
 				Err(error) => {
 					assert!(
 						!named,
-						"a session could not dial the clear-keyed-tcp its operator named: {error}"
+						"a session could not dial the clear-tcp its operator named: {error}"
 					);
 					assert_eq!(error.cause(), BreakCause::local(BreakReason::TransportUnavailable));
 				}

@@ -185,7 +185,7 @@ pub(crate) struct HostShared {
 	// That close returns them once it has released the Host.
 	retirement_failure: RefCell<Option<Error>>,
 	/// The 32-byte Ed25519 identity seed this host was minted with: retained
-	/// so a clear-keyed-tcp listener can derive its public designator without a
+	/// so a clear-tcp listener can derive its public designator without a
 	/// second identity (ADR-0028).
 	seed: [u8; 32],
 	// A Host allocated in a caller Context borrows that FFI policy. Rc makes

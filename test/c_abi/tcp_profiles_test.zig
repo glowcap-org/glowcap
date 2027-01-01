@@ -28,8 +28,8 @@ fn profileNames(provider: c.GlowcapTransportProvider, out: *[3][]const u8) []con
 test "a netlayer registers exactly the profiles its config names" {
     const cases = [_]struct { set: u32, names: []const []const u8 }{
         .{ .set = tcp.GLOWCAP_TCP_PROFILE_NOISE_TCP, .names = &.{"noise-tcp"} },
-        .{ .set = tcp.GLOWCAP_TCP_PROFILE_CLEAR_KEYED_TCP | tcp.GLOWCAP_TCP_PROFILE_NOISE_TCP, .names = &.{ "clear-keyed-tcp", "noise-tcp" } },
-        .{ .set = tcp.GLOWCAP_TCP_PROFILES_ALL, .names = &.{ "tcp", "clear-keyed-tcp", "noise-tcp" } },
+        .{ .set = tcp.GLOWCAP_TCP_PROFILE_CLEAR_TCP | tcp.GLOWCAP_TCP_PROFILE_NOISE_TCP, .names = &.{ "clear-tcp", "noise-tcp" } },
+        .{ .set = tcp.GLOWCAP_TCP_PROFILES_ALL, .names = &.{ "tcp", "clear-tcp", "noise-tcp" } },
     };
     for (cases) |case| {
         const config = configFor(case.set);
@@ -116,7 +116,7 @@ test "netlayers compose per profile and a different configuration installs nothi
     try expectConflict(failure);
     try std.testing.expect(try hasTransport(owned.raw, "noise-tcp"));
     try std.testing.expect(!try hasTransport(owned.raw, "tcp"));
-    try std.testing.expect(!try hasTransport(owned.raw, "clear-keyed-tcp"));
+    try std.testing.expect(!try hasTransport(owned.raw, "clear-tcp"));
     var operation_id: u64 = 0;
     try std.testing.expectEqual(
         c.GLOWCAP_ERR_INVALID_ARGUMENT,
@@ -128,7 +128,7 @@ test "netlayers compose per profile and a different configuration installs nothi
     failure = cdrv.GlowcapDriverFailure.init();
     try std.testing.expectEqual(c.GLOWCAP_OK, try addNetlayer(owned.raw, wider, &failure));
     try std.testing.expect(try hasTransport(owned.raw, "tcp"));
-    try std.testing.expect(!try hasTransport(owned.raw, "clear-keyed-tcp"));
+    try std.testing.expect(!try hasTransport(owned.raw, "clear-tcp"));
 
     // A package whose every profile is already served installs nothing.
     const plain_config = configFor(tcp.GLOWCAP_TCP_PROFILE_TCP);

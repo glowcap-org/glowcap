@@ -157,7 +157,7 @@ message is a bare negotiated-codec frame inside one outer Syrup byte string.
 The outer length supplies the boundary and the inner codec must consume the
 body exactly. A transport that already preserves message boundaries hands bare
 frames to the whole-frame API instead. The transport implementations are iroh,
-WebRTC, Noise-sealed TCP, Noise-sealed relay, onion, `clear-keyed-tcp`, `clear-keyed-relay`,
+WebRTC, Noise-sealed TCP, Noise-sealed relay, onion, `clear-tcp`, `clear-relay`,
 plain TCP, and in-process pipes
 ([ADR-0012](decisions/adr/ADR-0012-stream-framing-and-admission.md)).
 
@@ -392,8 +392,8 @@ no background runtime inside Python, Racket, Rust, or TypeScript.
 `libglowcap_driver` starts with no transports. The application installs
 provider packages through `glowcap_transport_provider.h`:
 
-- The TCP archive supplies `noise-tcp`, `clear-keyed-tcp`, and the testing `tcp`.
-- The relay archive supplies `clear-keyed-relay` and `noise-relay`.
+- The TCP archive supplies `noise-tcp`, `clear-tcp`, and the testing `tcp`.
+- The relay archive supplies `clear-relay` and `noise-relay`.
 - Onion, iroh, and WebRTC ship as separate archives. The driver uses them
   without naming what is inside.
 

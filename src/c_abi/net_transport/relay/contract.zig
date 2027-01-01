@@ -34,7 +34,7 @@ pub fn metadata(profile: Profile) model.transport.Metadata {
 }
 
 pub fn forTransport(transport: []const u8) ?Profile {
-    if (std.mem.eql(u8, transport, model.transport.clear_keyed_relay)) return .clear_keyed;
+    if (std.mem.eql(u8, transport, model.transport.clear_relay)) return .clear;
     if (std.mem.eql(u8, transport, model.transport.noise_relay)) return .noise;
     return null;
 }

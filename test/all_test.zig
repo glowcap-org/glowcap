@@ -387,7 +387,7 @@ comptime {
         _ = @import("driver/inproc_netlayer_test.zig");
         _ = @import("driver/onion_host_test.zig");
         _ = @import("driver/session_target_test.zig");
-        _ = @import("driver/clear_keyed_tcp_restart_test.zig");
+        _ = @import("driver/clear_tcp_restart_test.zig");
     }
     if (wanted(.model)) {
         _ = @import("model/fuzz_test.zig");
@@ -451,7 +451,7 @@ comptime {
         _ = @import("net/relay_completion_tls_close_test.zig");
         _ = @import("net/relay_completion_tls_test.zig");
         _ = @import("net/relay_completion_wire_test.zig");
-        _ = @import("net/clear_keyed_tcp_test.zig");
+        _ = @import("net/clear_tcp_test.zig");
         _ = @import("net/noise_tcp_test.zig");
         if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
             _ = @import("net/completion_loop_test.zig");

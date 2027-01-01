@@ -47,7 +47,7 @@
 
 (define (tcp-connector)
   (make-byte-connector
-   (list TRANSPORT-TCP TRANSPORT-CLEAR-KEYED-TCP)
+   (list TRANSPORT-TCP TRANSPORT-CLEAR-TCP)
    (lambda (m loc handshake-timeout-ms _introducer pending-dial)
      (define address
        (if (string=? (locator-transport loc) TRANSPORT-TCP)
@@ -55,7 +55,7 @@
            (hash-ref (locator-hints loc) HINT-DIRECT-ADDRESSES
                      (lambda ()
                        (raise-glowcap 'tcp-connector ERR-INVALID-ARGUMENT
-                                      "clear-keyed-tcp locator has no direct-addresses hint")))))
+                                      "clear-tcp locator has no direct-addresses hint")))))
      (define-values (host port) (designator-host-port address))
      (establish-dialed-locator-session
       m loc

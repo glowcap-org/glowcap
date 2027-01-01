@@ -182,7 +182,7 @@ refuse this operation. `session.partner_abort()` returns the `PartnerAbort`
 the partner sent before ending the session, or `None`, and stays readable after
 close.
 
-Under `Runtime` and `listen`, an `iroh`, `noise-tcp`, `clear-keyed-tcp`, or `tcp`
+Under `Runtime` and `listen`, an `iroh`, `noise-tcp`, `clear-tcp`, or `tcp`
 connection runs on glowcap's driver loop, one event loop in the C library that
 owns the sockets, moves frames, and releases finished sessions.
 Python loads the separate Host and driver libraries and steps the loop, while
@@ -190,15 +190,15 @@ asyncio waits on a file descriptor that signals when the loop has work.
 
 Pass `iroh.provider(config)`, `tcp.provider(config)`, or another transport
 package to choose a transport. `tcp.provider` registers `noise-tcp` alone. Plain `tcp` and
-`clear-keyed-tcp` send cleartext with no peer proof, so each is an explicit opt-in:
-`tcp.Config(profiles=(tcp.plain, tcp.clear_keyed))`.
+`clear-tcp` send cleartext with no peer proof, so each is an explicit opt-in:
+`tcp.Config(profiles=(tcp.plain, tcp.clear))`.
 
 A runtime without a locator's profile raises `GlowcapError` with code
 `ERR_INVALID_ARGUMENT` and the transport-unavailable `cause`, so branch on
 the cause. An empty `profiles` tuple is refused when the provider installs.
 
 The driver starts with no transports and installs the providers you pass. A
-routed `clear-keyed-relay` or `noise-relay` locator likewise loads the relay library
+routed `clear-relay` or `noise-relay` locator likewise loads the relay library
 and installs its provider.
 
 `Runtime.open(providers=[...])` or `Runtime.open(connectors=[...])` names the
@@ -218,7 +218,7 @@ out of the retry if it already succeeded.
 `Session`, `Runtime`, and `Host`. `PendingWork.FINISH` requires `grace_ms`, an
 integer number of milliseconds, or `None` to wait without a bound.
 
-`tcp.listen`, `tcp.clear_keyed.listen`, and `tcp.noise.listen` return the same
+`tcp.listen`, `tcp.clear.listen`, and `tcp.noise.listen` return the same
 `tcp.Server`. Its `locator` and `uri` are ready to hand to `Runtime.connect`.
 
 - Pass a 32-byte `seed` to keep the same identity (the designator in the
@@ -229,7 +229,7 @@ integer number of milliseconds, or `None` to wait without a bound.
   partners dial. glowcap puts it in the locator because it cannot infer
   reachability from the bind.
 
-`relay.clear_keyed.listen` and `relay.noise.listen` return the same `DriverServer`
+`relay.clear.listen` and `relay.noise.listen` return the same `DriverServer`
 shape over a registered relay route. Their `locator` and `uri` carry the
 durable key and the rendezvous relay that partners dial.
 
@@ -248,7 +248,7 @@ to their Host and can be used through any session on that Host.
 | `glowcap.onion` | Configured `listen` through a Tor daemon you run, plus raw Netlayer handles for a program that owns its own loop. |
 | `glowcap.iroh` | Optional encrypted QUIC and `listen`. |
 | `glowcap.webrtc` | Optional WebRTC dial and listen. See below. |
-| `glowcap.relay` | `clear-keyed-relay`/`noise-relay` provider composition and managed listeners. |
+| `glowcap.relay` | `clear-relay`/`noise-relay` provider composition and managed listeners. |
 
 [Choosing a transport](https://glowcap.org/transports/choosing/) compares them, and the pages for
 [iroh](https://glowcap.org/transports/iroh/), [WebRTC](https://glowcap.org/transports/webrtc/),
@@ -262,8 +262,9 @@ Hand each inbound offer to `server.provide_offer(designator, sdp)`.
 The application imports only the transport modules it composes. A TCP-only
 program never loads the iroh or WebRTC library.
 
-A `clear-keyed-relay` locator names a peer that opens no socket of its own. Instead,
-a relay holds inbound connections for it under its key.
+A peer can register at a relay without opening a listening port. Use
+`noise-relay` to keep messages private between peers. With `clear-relay`,
+the relay can read and change them.
 
 - Install `relay.provider(config)` on the Runtime to dial it. There is no
   extra package to install.

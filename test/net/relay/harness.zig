@@ -1,4 +1,4 @@
-//! Shared harness for the clear-keyed-relay proofs: the stub negotiating peer,
+//! Shared harness for the clear-relay proofs: the stub negotiating peer,
 //! its start-session frame, and the in-process relay serve loop that parks a
 //! registration and bridges one cold dial to it.
 

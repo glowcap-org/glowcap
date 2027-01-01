@@ -97,13 +97,13 @@ pub const Provider = struct {
 
     pub fn resident(self: *Provider, profile: net.relay.ChannelProfile) *net.relay.Resident {
         return switch (profile) {
-            .clear_keyed => &self.relay.clear_keyed_resident,
+            .clear => &self.relay.clear_resident,
             .noise => &self.relay.noise_resident,
         };
     }
 
     pub fn sameConfiguration(self: *const Provider, other: *const Provider) bool {
-        return self.relay.clear_keyed_resident.sameConfiguration(&other.relay.clear_keyed_resident);
+        return self.relay.clear_resident.sameConfiguration(&other.relay.clear_resident);
     }
 
     /// The relay carrier owns the transferred TLS runtime. Its combined owner

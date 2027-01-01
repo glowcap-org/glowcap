@@ -78,7 +78,7 @@ each link this session hands out is an access someone can pause or revoke.
 
 `transport::open` composes one glowcap `Runtime` around the application's
 Host. `WebFront::new` names the page's own `rooms-web` server and
-forwards complete TCP, keyed and Noise TCP, iroh, and onion locators through
+forwards `tcp`, `clear-tcp`, `noise-tcp`, iroh, and onion locators through
 it, keeping their routing hints. For iroh, the web server itself authenticates the
 remote QUIC peer, so that route relies on the deployment for its key proof.
 The other forwarded profiles are given no stand-in proof. Relay routes selected by
@@ -130,7 +130,7 @@ signaling, and ICE parts against the `rooms-web` directory in
 Chromium. It covers:
 
 - explicit dials and three-party handoffs
-- calls in both directions over keyed and Noise relay registrations
+- calls in both directions over cleartext and Noise relay registrations
 - TCP and iroh forwarding to distinct rooms
 - shutdown while an ICE request is pending
 

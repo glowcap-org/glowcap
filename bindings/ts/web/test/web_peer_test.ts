@@ -77,7 +77,7 @@ try {
 	// 3. Dial the keyed locator. The handshake verifies the host's key inside
 	//    the wasm session; a squatter would refuse here.
 	const session = await runtime.connect(
-		tcp.clearKeyed.locator(ready.designator, "127.0.0.1", ready.port),
+		tcp.clear.locator(ready.designator, "127.0.0.1", ready.port),
 	);
 	const sessionServing = session.serve();
 
@@ -131,7 +131,7 @@ try {
 	//    capnp host, so both codecs run inside the wasm peer on this proof.
 	const capnpRuntime = await runtime.openRuntime({ codec: "capnp" });
 	const capnpSession = await capnpRuntime.connect(
-		tcp.clearKeyed.locator(ready.capnpDesignator, "127.0.0.1", ready.capnpPort),
+		tcp.clear.locator(ready.capnpDesignator, "127.0.0.1", ready.capnpPort),
 	);
 	const capnpServing = capnpSession.serve();
 	const capnpGreeter = await capnpSession.fetch("greeter");
@@ -149,7 +149,7 @@ try {
 	await proveChromiumNoiseRelay();
 
 	console.log(
-		"PASS: a wasm browser peer held keyed and Noise-relay OCapN sessions " +
+		"PASS: a wasm browser peer held cleartext and Noise-relay OCapN sessions " +
 			"(fetch, call, a host callback, both codecs, CLI cold-dial, Chromium)",
 	);
 } finally {

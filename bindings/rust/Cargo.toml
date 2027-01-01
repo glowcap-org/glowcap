@@ -86,7 +86,7 @@ iroh = ["async"]
 # application's signaling. Implies `async` (the driver it rides).
 webrtc = ["async"]
 # Opt-in relay archive provider. Links the relay archive and composes its
-# clear-keyed-relay/noise-relay package into the generic driver loop.
+# clear-relay/noise-relay package into the generic driver loop.
 relay = ["async"]
 
 [dependencies]
@@ -191,11 +191,11 @@ required-features = ["iroh"]
 name = "iroh_redeem_posture"
 required-features = ["iroh"]
 
-# Clear-keyed-relay rendezvous cold-dial proof (ADR-0034): dials a registered
+# Clear-relay rendezvous cold-dial proof (ADR-0034): dials a registered
 # non-listening peer through the reference relay's rendezvous bridge. Run via
-# `zig build rust-clear-keyed-relay-rendezvous` (the harness supplies relay + peer).
+# `zig build rust-clear-relay-rendezvous` (the harness supplies relay + peer).
 [[example]]
-name = "clear_keyed_relay_rendezvous"
+name = "clear_relay_rendezvous"
 required-features = ["relay"]
 
 # Managed noise-relay listener proof across two Rust processes. Cargo discovers
@@ -205,10 +205,10 @@ required-features = ["relay"]
 name = "noise_relay_listen"
 required-features = ["relay"]
 
-# Clear-keyed-tcp restart proof (ADR-0028): happy path, squatter refusal, same-seed
-# fresh-port restart. Run via `zig build rust-clear-keyed-tcp-restart`.
+# Clear-tcp restart proof (ADR-0028): happy path, squatter refusal, same-seed
+# fresh-port restart. Run via `zig build rust-clear-tcp-restart`.
 [[example]]
-name = "clear_keyed_tcp_restart"
+name = "clear_tcp_restart"
 required-features = ["async", "tcp"]
 
 # Verb-spine behavior proof: promise, dial, listen, and GC walked against the

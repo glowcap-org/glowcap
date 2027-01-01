@@ -22,7 +22,7 @@ import { payloadOf, wireFrames } from "./wire-frames.ts";
  * connection proved the far side holds the key the locator named, which is
  * what makes the sturdyref worth keeping across a restart.
  *
- * A keyed cleartext netlayer would not do here. `clear-keyed-tcp` demands the
+ * A keyed cleartext netlayer would not do here. `clear-tcp` demands the
  * dialed key and refuses a peer that claims another, but nothing proves the
  * claim, so the identity a sturdyref rests on would be one anybody on the
  * path could answer for. The Reference's transport section says which

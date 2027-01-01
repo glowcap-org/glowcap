@@ -16,7 +16,7 @@
 // cold-dialed again.
 //
 // The dialing side has exactly one mechanism, and it is not here: a
-// `clear-keyed-relay` locator carries its relay route in its `rendezvous-relay`
+// `clear-relay` locator carries its relay route in its `rendezvous-relay`
 // hint, and the redeemer follows that hint. `@glowcap/relay`'s explicit
 // connector opens the hinted WebSocket and drives
 // `Session.establishDialedLocator` (the mirror of the `establishAccepted`
@@ -31,7 +31,7 @@ import type { Timer } from "./timer.ts";
 import { FirstFailure } from "./errors.ts";
 import { HANDSHAKE_TIMEOUT_MS, type HandshakeBudget } from "./pump.ts";
 import { type AcceptedTransport, Session } from "./session.ts";
-import { TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "./locator.ts";
+import { TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY } from "./locator.ts";
 import type { Locator } from "./locator.ts";
 import { type WebSocketByteChannel, webSocketChannel } from "./websocket.ts";
 import { DESIGNATOR_SCHEME_KEY } from "@glowcap/abi";
@@ -39,7 +39,7 @@ import { DESIGNATOR_SCHEME_KEY } from "@glowcap/abi";
 /** The two wire profiles the relay rendezvous can carry. Required at the API
  * boundary so registration, the Host's advertised locator, and accepted
  * sessions cannot silently disagree about whether the byte pipe is sealed. */
-export type RendezvousTransport = typeof TRANSPORT_CLEAR_KEYED_RELAY | typeof TRANSPORT_NOISE_RELAY;
+export type RendezvousTransport = typeof TRANSPORT_CLEAR_RELAY | typeof TRANSPORT_NOISE_RELAY;
 
 // How many inbound sockets to hold ready at once, so a burst of cold-dials does
 // not race a window where none is registered. A bridge consumes one; the pool
@@ -120,7 +120,7 @@ export function registerRendezvous<H extends RegistrationHost>(
 		accept(host: H, accepted: AcceptedTransport, budget: HandshakeBudget): Promise<Pick<Session, "serve">>;
 	},
 ): RendezvousHandle {
-	if (transport !== TRANSPORT_CLEAR_KEYED_RELAY && transport !== TRANSPORT_NOISE_RELAY) {
+	if (transport !== TRANSPORT_CLEAR_RELAY && transport !== TRANSPORT_NOISE_RELAY) {
 		throw new TypeError(`unsupported rendezvous transport ${transport}`);
 	}
 	const pool = opts.pool ?? DEFAULT_POOL;

@@ -1,7 +1,7 @@
 #lang racket/base
 ;; FFI TCP-provider listener surface. The driver owns provider sockets,
 ;; admission, handshakes, events, session release, and canonical locator
-;; metadata. `tcp`, `clear-keyed-tcp`, and `noise-tcp` share one server shape and one
+;; metadata. `tcp`, `clear-tcp`, and `noise-tcp` share one server shape and one
 ;; setup path; only their locator profile differs. The setup path itself is
 ;; `listen-loop.rkt`'s; this module owns the provider install and the bound
 ;; address a listener advertises.
@@ -25,7 +25,7 @@
 (provide (all-from-out "server-verbs.rkt")
          server-port
          listen
-         listen-clear-keyed-tcp
+         listen-clear-tcp
          listen-noise-tcp)
 
 (define (wildcard-address? host)
@@ -46,7 +46,7 @@
   (values (cadr match) (string->number (caddr match))))
 
 (define (identity-profile? transport)
-  (or (string=? transport TRANSPORT-CLEAR-KEYED-TCP)
+  (or (string=? transport TRANSPORT-CLEAR-TCP)
       (string=? transport TRANSPORT-NOISE-TCP)))
 
 (define (locator-direct-address who loc)
@@ -114,7 +114,7 @@
                       captp-version features advertised-host time-travel?
                       shared-host stream options))
 
-(define (listen-clear-keyed-tcp bind-host [port 0] #:seed [seed #f] #:codec [codec #f]
+(define (listen-clear-tcp bind-host [port 0] #:seed [seed #f] #:codec [codec #f]
                           #:captp-version [captp-version #f]
                           #:features [features #f]
                           #:advertised-host [advertised-host #f]
@@ -122,7 +122,7 @@
                           #:host [shared-host #f]
                           #:stream [stream (make-tcp-stream-options)]
                           #:options [options #f])
-  (listen-tcp-profile 'listen-clear-keyed-tcp TRANSPORT-CLEAR-KEYED-TCP TCP-PROFILE-CLEAR-KEYED-TCP bind-host port seed codec
+  (listen-tcp-profile 'listen-clear-tcp TRANSPORT-CLEAR-TCP TCP-PROFILE-CLEAR-TCP bind-host port seed codec
                       captp-version features advertised-host time-travel?
                       shared-host stream options))
 

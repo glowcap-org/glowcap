@@ -44,8 +44,8 @@ address vouches for the durable key:
 - [WebRTC]($link.page('transports/webrtc')) relies on its signaling service to
   vouch for the peer, so it is as strong as your trust in that service.
 
-A cleartext keyed route is not strong, because its key is only an address to
-dial and nothing proves it.
+Neither `clear-tcp` nor `clear-relay` qualifies. A peer can claim the key
+in either address without proving it holds the private key.
 
 The `alt-locators` hint lists weak fallbacks, such as a plain socket or an
 [onion]($link.page('transports/onion')) address. Tor proves an onion service

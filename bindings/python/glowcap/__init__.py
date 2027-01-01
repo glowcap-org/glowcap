@@ -35,7 +35,7 @@ a transport submodule loads its archive and no other. Compose what you need:
 The async :class:`Runtime` / :class:`Session` surface here is transport-neutral.
 Callers explicitly compose a transport's ``provider(config)``
 or ``connector(...)`` with :class:`Runtime`. No locator-shape dispatch or byte
-fallback occurs in this module. A ``tcp``, ``clear-keyed-tcp``, ``noise-tcp``,
+fallback occurs in this module. A ``tcp``, ``clear-tcp``, ``noise-tcp``,
 ``iroh``, or routed relay connection runs on the driver archive: one stepping
 loop owns the provider, pumping, and session release, parked on the asyncio
 reactor. A plain TCP application needs this core plus :mod:`glowcap.tcp`, which also
@@ -90,8 +90,8 @@ from ._constants import (
     LOCAL_TURN_BUDGET_DEFAULT,
     LOCAL_TURN_BUDGET_UNBOUNDED,
     OK,
-    TRANSPORT_CLEAR_KEYED_RELAY,
-    TRANSPORT_CLEAR_KEYED_TCP,
+    TRANSPORT_CLEAR_RELAY,
+    TRANSPORT_CLEAR_TCP,
     TRANSPORT_ID,
     TRANSPORT_INPROC,
     TRANSPORT_IROH,
@@ -212,13 +212,13 @@ __all__ = [
     # Transport symbols
     "TRANSPORT_TCP",
     "TRANSPORT_ID",
-    "TRANSPORT_CLEAR_KEYED_TCP",
+    "TRANSPORT_CLEAR_TCP",
     "TRANSPORT_ONION",
     "TRANSPORT_NOISE_TCP",
     "TRANSPORT_NOISE_RELAY",
     "TRANSPORT_INPROC",
     "TRANSPORT_IROH",
-    "TRANSPORT_CLEAR_KEYED_RELAY",
+    "TRANSPORT_CLEAR_RELAY",
     "TRANSPORT_WEBRTC",
     # Locator hint keys
     "HINT_ALT_LOCATORS",

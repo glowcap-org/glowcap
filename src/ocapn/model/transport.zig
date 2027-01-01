@@ -74,10 +74,10 @@ pub const Metadata = struct {
 pub const Known = enum {
     tcp,
     onion,
-    clear_keyed_tcp,
+    clear_tcp,
     inproc,
     iroh,
-    clear_keyed_relay,
+    clear_relay,
     webrtc,
     noise_tcp,
     noise_relay,
@@ -87,10 +87,10 @@ pub const Known = enum {
         return switch (self) {
             .tcp => .{ .symbol = "tcp", .designator_scheme = .address, .address_source = .designator, .dial_shape = .host_port },
             .onion => .{ .symbol = "onion", .designator_scheme = .address },
-            .clear_keyed_tcp => .{ .symbol = "clear-keyed-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port },
+            .clear_tcp => .{ .symbol = "clear-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port },
             .inproc => .{ .symbol = "inproc", .designator_scheme = .address },
             .iroh => .{ .symbol = "iroh", .designator_scheme = .key, .dial_shape = .peer_id },
-            .clear_keyed_relay => .{ .symbol = "clear-keyed-relay", .designator_scheme = .key, .dial_shape = .rendezvous },
+            .clear_relay => .{ .symbol = "clear-relay", .designator_scheme = .key, .dial_shape = .rendezvous },
             .webrtc => .{ .symbol = "webrtc", .designator_scheme = .key, .dial_shape = .signaling, .wire_framing = .message, .max_packet_bytes = 16 * 1024 },
             .noise_tcp => .{ .symbol = "noise-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port, .sealed_channel = true },
             .noise_relay => .{ .symbol = "noise-relay", .designator_scheme = .key, .dial_shape = .rendezvous, .sealed_channel = true },
@@ -177,7 +177,7 @@ pub const onion = Known.onion.metadata().symbol;
 
 /// Cleartext TCP. The Ed25519 key names the intended peer. It proves no
 /// identity. The socket address rides the `direct-addresses` hint (ADR-0028).
-pub const clear_keyed_tcp = Known.clear_keyed_tcp.metadata().symbol;
+pub const clear_tcp = Known.clear_tcp.metadata().symbol;
 
 /// In-process pipes: designator is a switchboard name, no sockets.
 pub const inproc = Known.inproc.metadata().symbol;
@@ -188,7 +188,7 @@ pub const iroh = Known.iroh.metadata().symbol;
 /// Cleartext relay rendezvous (ADR-0034). A peer holds a socket open at
 /// the relay under an Ed25519 key. The relay uses that key for routing,
 /// can read and change the stream, and provides no proof of peer identity.
-pub const clear_keyed_relay = Known.clear_keyed_relay.metadata().symbol;
+pub const clear_relay = Known.clear_relay.metadata().symbol;
 
 /// WebRTC DataChannel: designator is the peer's Ed25519 key, and the offer,
 /// answer, and ICE candidates that bring the channel up ride a signaling
@@ -210,7 +210,7 @@ pub const noise_relay = Known.noise_relay.metadata().symbol;
 pub const id = Known.id.metadata().symbol;
 
 /// Locator hint entry name that carries dial addresses when the designator is
-/// a key (`clear-keyed-tcp`, `iroh`).
+/// a key (`clear-tcp`, `iroh`).
 pub const hint_direct_addresses = "direct-addresses";
 
 /// Locator hint entry name carrying an ordered, pipe-separated list of complete

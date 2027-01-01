@@ -298,7 +298,7 @@ test "libglowcap_host: Context assigns distinct stable Host diagnostic identitie
     try std.testing.expectEqual(@as(u64, 2), second_id);
 }
 
-test "libglowcap_host: clear-keyed-tcp accept signs the published locator, or its own candidate when none is selected" {
+test "libglowcap_host: clear-tcp accept signs the published locator, or its own candidate when none is selected" {
     const crypto = glowcap.crypto;
 
     // No locator published: the accept-derived candidate (this host's key
@@ -310,7 +310,7 @@ test "libglowcap_host: clear-keyed-tcp accept signs the published locator, or it
     try expectOk(cd.glowcap_host_new(&seed_a, seed_a.len, frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &host_a));
     defer _ = cd.glowcap_host_release(host_a);
     var accepted_a: ?*cd.GlowcapHostSession = null;
-    try expectOk(openAcceptedKeyed(host_a, "clear-keyed-tcp", &designator_a, "127.0.0.1:9000", &accepted_a));
+    try expectOk(openAcceptedKeyed(host_a, "clear-tcp", &designator_a, "127.0.0.1:9000", &accepted_a));
     defer _ = cd.glowcap_host_session_release(accepted_a);
     var mf_a: c.GlowcapManagedFrame = undefined;
     try expectOk(takeOutbound(accepted_a, &mf_a));
@@ -330,12 +330,12 @@ test "libglowcap_host: clear-keyed-tcp accept signs the published locator, or it
     defer _ = cd.glowcap_host_release(host_b);
     var hint_entries: [1]model.HintEntry = undefined;
     try setAdvertisedLocator(host_b, .{
-        .transport = "clear-keyed-tcp",
+        .transport = "clear-tcp",
         .designator = &designator_b,
         .hints = model.Hints.forDirectAddresses(published_hint, &hint_entries),
     });
     var accepted_b: ?*cd.GlowcapHostSession = null;
-    try expectOk(openAcceptedKeyed(host_b, "clear-keyed-tcp", &designator_b, "10.9.9.9:1", &accepted_b));
+    try expectOk(openAcceptedKeyed(host_b, "clear-tcp", &designator_b, "10.9.9.9:1", &accepted_b));
     defer _ = cd.glowcap_host_session_release(accepted_b);
     var mf_b: c.GlowcapManagedFrame = undefined;
     try expectOk(takeOutbound(accepted_b, &mf_b));
@@ -397,7 +397,7 @@ test "libglowcap_host: a 64-byte seed gives every session its own signing key" {
 
 test "libglowcap_host: one PartnerIdentity reports session key, durable name, and provenance apart" {
     // ADR-0028 evidence item 11 at the C tier: the three facts are one struct
-    // and are not conflated. clear-keyed-tcp supplies no channel proof, so its
+    // and are not conflated. clear-tcp supplies no channel proof, so its
     // key-shaped designator remains unauthenticated.
     const crypto = glowcap.crypto;
 
@@ -413,7 +413,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     try expectOk(cd.glowcap_host_new(&server_seed, server_seed.len, frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &server));
     defer _ = cd.glowcap_host_release(server);
 
-    const transport = model.transport.clear_keyed_tcp;
+    const transport = model.transport.clear_tcp;
     try ensureAdvertisedLocator(client, transport);
     var hint_entries: [1]model.HintEntry = undefined;
     try setAdvertisedLocator(server, .{

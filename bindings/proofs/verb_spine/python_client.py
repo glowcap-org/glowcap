@@ -79,7 +79,7 @@ async def serve_once(server, served: list, name: str, behavior) -> None:
 
 async def run(peer_uri: str, dead_uri: str) -> None:
     # The runtime dials both profiles the scenes below listen on.
-    runtime = await Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.plain, tcp.clear_keyed)))])
+    runtime = await Runtime.open(providers=[tcp.provider(tcp.Config(profiles=(tcp.plain, tcp.clear)))])
     try:
         # ── dial-ok ──────────────────────────────────────────────────────────
         session = await runtime.connect(parse_locator(peer_uri))
@@ -177,11 +177,11 @@ async def run(peer_uri: str, dead_uri: str) -> None:
         # event names its listener. A loop that flattened accepts into one
         # queue would hand one listener's connection to the other's accept
         # loop, and the served answer would name the wrong side. A Host holds
-        # one listener per profile, so the second listener is the clear-keyed-tcp
+        # one listener per profile, so the second listener is the clear-tcp
         # profile of the same package. The listeners share the first one's
         # Host, and the runtime's own Host stays the dialer.
         a = await tcp.listen("127.0.0.1", 0)
-        b = await tcp.clear_keyed.listen("127.0.0.1", 0, host=a.host)
+        b = await tcp.clear.listen("127.0.0.1", 0, host=a.host)
         routed: list = []
         serving_a = asyncio.create_task(serve_once(a, routed, "side", lambda verb, args: "a"))
         serving_b = asyncio.create_task(serve_once(b, routed, "side", lambda verb, args: "b"))

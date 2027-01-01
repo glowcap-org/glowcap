@@ -1,4 +1,4 @@
-//! Bounds in the blocking clear-keyed-relay carrier, proven against the in-process
+//! Bounds in the blocking clear-relay carrier, proven against the in-process
 //! relay in `test/support/ws_relay.zig`. The upgrade reader refuses a response
 //! one byte past `max_upgrade_response_bytes` with `UpgradeRefused`. The
 //! nonblocking read hands the turn back after `max_frames_per_read` frames and

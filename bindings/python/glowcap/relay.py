@@ -1,7 +1,7 @@
 """Relay archive provider composition for the asyncio driver loop.
 
 One ``RelayRuntime`` installs one archive-owned package advertising both
-``clear-keyed-relay`` and ``noise-relay``. The driver selects the profile and owns
+``clear-relay`` and ``noise-relay``. The driver selects the profile and owns
 all connection, listener, readiness, and session lifetime after registration.
 """
 
@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from ._host import Host
     from ._server import DriverServer
 
-__all__ = ["RelayConfig", "RelayRuntime", "provider", "clear_keyed", "noise"]
+__all__ = ["RelayConfig", "RelayRuntime", "provider", "clear", "noise"]
 
 _RENDEZVOUS_RELAY_HINT = "rendezvous-relay"
 
@@ -84,7 +84,7 @@ class _Profile:
             raise
 
 
-clear_keyed = _Profile(_c.TRANSPORT_CLEAR_KEYED_RELAY)
+clear = _Profile(_c.TRANSPORT_CLEAR_RELAY)
 noise = _Profile(_c.TRANSPORT_NOISE_RELAY)
 
 
@@ -157,7 +157,7 @@ class RelayRuntime(_FfiHandleOwner):
 
 
 def provider(config: RelayConfig | str, register_url: str = "") -> Provider:
-    """Build the configured FFI clear-keyed-relay/noise-relay package."""
+    """Build the configured FFI clear-relay/noise-relay package."""
     if isinstance(config, str):
         config = RelayConfig(config, register_url)
 

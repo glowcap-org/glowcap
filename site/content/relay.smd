@@ -6,23 +6,15 @@
 .draft = false,
 ---
 
-A browser cannot listen on or dial a raw TCP or QUIC connection. The relay is
-a small WebSocket service that carries a browser's
-[CapTP]($link.page('concepts')) bytes to a peer that can open a socket.
+A browser can open a WebSocket, but it can’t listen for incoming TCP
+connections. A relay lets two browsers reach each other even when neither
+can accept a connection. It can also dial a TCP or iroh peer for a browser.
 
-# The relay only moves bytes
+For peers registered at the relay, use `noise-relay`. The relay can see
+when you send a message and how big it is. With `clear-relay`, it can
+also read and change the message, even over `wss://`. TLS ends at the relay.
 
-The CapTP handshake (`op:start-session`) and every message after it run
-between the browser and the far peer. On a cleartext path the relay can read or
-alter them, so use `noise-relay` when the relay must see only ciphertext. The
-Zig provider, the other language providers, and the browser connector all
-support `noise-relay`.
-
-# Reaching the other side
-
-The relay either dials a peer or connects to one registered with it.
-
-## [Dialing a far peer]($section.id('dialing-a-far-peer'))
+# [Dialing a far peer]($section.id('dialing-a-far-peer'))
 
 The browser names a target and the relay dials it. The Deno reference relay reads
 the target off the WebSocket's query: `?to=host:port` opens a TCP socket, and
@@ -35,54 +27,32 @@ WSS protects the browser-to-relay leg. It does not hide traffic from the
 relay. Use `noise-relay` to a peer registered under that transport when
 the relay must not read or alter the session.
 
-[The browser names the peer it wants. The relay dials it over tcp or iroh and pipes the two together. The keyed session runs end to end, and the relay only moves bytes.]($image.siteAsset('diagram-relay-dial.svg'))
+[The browser names the peer it wants. The relay dials it over tcp or iroh and pipes the two together. The relay forwards the replies to the browser.]($image.siteAsset('diagram-relay-dial.svg'))
 
 The app that hosts the relay sets the dial policy. [Rooms]($link.page('rooms'))
 pins its TCP target to its directory, so a TCP dial reaches the directory
 and nothing else. An iroh target may be any node that proves its key, so the app caps
 connections itself.
 
-## When both ends are browsers
+# When both ends are browsers
 
-Neither browser can be dialed, so one registers its key with
-the relay and leaves an inbound socket held there. A second browser, holding an
-introduction that names that key, dials it, and the relay bridges the dialer to
-the held socket. The room that made the introduction carries no part of the
-session
-([ADR-0034](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0034-browser-peers.md)).
+One browser registers its key and keeps a WebSocket open. When the
+second browser dials that key, the relay connects their sockets. The
+room that introduced them stays out of the conversation.
 
-[One browser registers and waits. The other redeems an introduction by dialing that identity. The relay bridges the held socket to the dialer, and the keyed session runs end to end between the two browsers.]($image.siteAsset('diagram-relay-rendezvous.svg'))
+[The first browser waits at the relay. The second reaches it by key.]($image.siteAsset('diagram-relay-rendezvous.svg'))
 
 # Bounded resources
 
-When one peer stops reading, the relay stops reading from the other. This
-backpressure caps the bytes in flight. An idle timeout
-reclaims silent sessions. A relayed connection costs buffers but no CapTP
-session state. The hosting app sets its own limits on live sessions and held registrations, as [Rooms]($link.page('rooms')) does. The relay
-counts bytes and sessions, never messages.
-
-# The same contract on every runtime
-
-`@glowcap/relay` is the Deno reference implementation. Python, Rust, and Racket forward,
-apply backpressure, and reclaim idle sessions the same way.
-
-# Locators
-
-A `clear-keyed-relay` locator names the waiting peer's key, and the dialing host
-reaches it through its configured relay URL
-([ADR-0034](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0034-browser-peers.md)).
-`noise-relay` uses the same registration path and encrypts the CapTP stream
-between the peers. A browser can also ask the relay to dial a TCP or iroh
-locator, as described under [Dialing a far peer]($link.ref('dialing-a-far-peer')).
-[Choosing a transport]($link.page('transports/choosing')) lists them all, and
-the [Noise guide]($link.page('transports/noise')) covers the sealed path.
+When one peer stops reading, the relay stops reading from the other.
+That limits how much it has to buffer. An idle timeout closes silent
+connections. The application running the relay sets the limits on
+open connections and waiting registrations.
 
 # Dial
 
-Choose `noise-relay` for an end-to-end sealed stream. Use `clear-keyed-relay` only
-when the relay and network are already trusted. Each tab stops once the
-runtime and locator are ready, and the binding page covers connect, fetch, and
-call.
+A locator can name a relay in its `rendezvous-relay` hint. If the hint
+is absent, glowcap uses the relay you configured.
 
 The snippets use `wss://` and trust the operating system's certificate store:
 Zig passes `.system`, and the
@@ -196,7 +166,7 @@ so none exercises a relay with a public certificate.
 >   (open-runtime #:providers (list (relay-provider #:relay-url relay-url))))
 > ```
 
-## Keyed
+## Cleartext
 
 > []($block.attrs('code-tabs'))
 > **Zig**
@@ -218,7 +188,7 @@ so none exercises a relay with a public certificate.
 >     };
 >     var entropy: [std.Random.DefaultCsprng.secret_seed_length]u8 = undefined;
 >     try io.randomSecure(&entropy);
->     const transports: glowcap.driver.Transports = .{ .symbols = &.{.clear_keyed_relay}, .relay = .{
+>     const transports: glowcap.driver.Transports = .{ .symbols = &.{.clear_relay}, .relay = .{
 >         .url = relay_url,
 >         .entropy_seed = entropy,
 >         .resolver_io = io,
@@ -226,7 +196,7 @@ so none exercises a relay with a public certificate.
 >     } };
 >     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
 >     const peer_key = "<64 lowercase hex characters from the server>";
->     const partner = glowcap.net.relay.clear_keyed.locator(peer_key, relay_url, &hint_storage);
+>     const partner = glowcap.net.relay.clear.locator(peer_key, relay_url, &hint_storage);
 >     const session = try glowcap.driver.connect(
 >         allocator,
 >         io,
@@ -239,12 +209,12 @@ so none exercises a relay with a public certificate.
 > **TypeScript**
 > ```ts
 > import { Runtime } from "@glowcap/runtime";
-> import { clearKeyed, provider } from "@glowcap/relay";
+> import { clear, provider } from "@glowcap/relay";
 >
 > // The key names the peer; the hint names the relay that can reach it.
 > const peerKey = "<64 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
-> const partner = clearKeyed.locator(peerKey, relayUrl);
+> const partner = clear.locator(peerKey, relayUrl);
 >
 > await using runtime = await Runtime.open({
 > 	providers: [provider({ relayUrl })],
@@ -252,7 +222,7 @@ so none exercises a relay with a public certificate.
 > ```
 > **Browser**
 > ```ts
-> import { clearKeyed, connector } from "@glowcap/relay";
+> import { clear, connector } from "@glowcap/relay";
 > import { init } from "@glowcap/web";
 >
 > const relayUrl = "wss://relay.example/relay";
@@ -261,7 +231,7 @@ so none exercises a relay with a public certificate.
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = clearKeyed.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = clear.locator("<64 lowercase hex characters>", relayUrl);
 > ```
 > **Python**
 > ```python
@@ -270,7 +240,7 @@ so none exercises a relay with a public certificate.
 > # The key names the peer; the hint names the relay that can reach it.
 > peer_key = "<64 lowercase hex characters from the server>"
 > relay_url = "wss://relay.example/relay"
-> partner = relay.clear_keyed.locator(peer_key, relay_url)
+> partner = relay.clear.locator(peer_key, relay_url)
 >
 > async with Runtime.open(providers=[relay.provider(relay_url)]) as runtime:
 > ```
@@ -281,7 +251,7 @@ so none exercises a relay with a public certificate.
 > // The key names the peer; the hint names the relay that can reach it.
 > let peer_key = "<64 lowercase hex characters from the server>";
 > let relay_url = "wss://relay.example/relay";
-> let partner = relay::clear_keyed::locator(peer_key, relay_url);
+> let partner = relay::clear::locator(peer_key, relay_url);
 > let runtime = Runtime::open(RuntimeConfig::providers([relay::provider(
 > 	relay::Config::dial_only(relay_url),
 > )]))
@@ -294,7 +264,7 @@ so none exercises a relay with a public certificate.
 > ;; The key names the peer; the hint names the relay that can reach it.
 > (define peer-key "<64 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
-> (define partner (clear-keyed-relay-locator peer-key relay-url))
+> (define partner (clear-relay-locator peer-key relay-url))
 > (define runtime
 >   (open-runtime #:providers (list (relay-provider #:relay-url relay-url))))
 > ```
@@ -312,9 +282,9 @@ Racket provide managed `noise-relay` listeners. Zig registers through
 from source. It uses the operating system's certificate store for `wss://`.
 A browser page registers through `@glowcap/web` instead.
 
-For `clear-keyed-relay`, use `resident(.clear_keyed)` in Zig, `clearKeyed.listen`
-in TypeScript, `clear_keyed.listen` in Python, `clear_keyed::listen` in Rust or
-`listen-clear-keyed-relay` in Racket. The relay can read and change the messages.
+For `clear-relay`, use `resident(.clear)` in Zig, `clear.listen`
+in TypeScript, `clear.listen` in Python, `clear::listen` in Rust or
+`listen-clear-relay` in Racket.
 
 ```=html
 <!-- site-examples:listen:relay GENERATED by `zig build gen-site-examples`; edits are overwritten -->

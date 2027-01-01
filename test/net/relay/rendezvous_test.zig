@@ -1,9 +1,9 @@
-//! The clear-keyed-relay headline loopback: register, get pinged in the park,
+//! The clear-relay headline loopback: register, get pinged in the park,
 //! cold dial the key designator through the relay's rendezvous leg, and
 //! fetch round-trip over the bridged WebSocket pair. A cold dial routed
 //! through the target's other relay, and malformed, typed, duplicate, and
 //! oversized relay hints refused. The live sibling against the Deno
-//! reference relay is `zig build zig-clear-keyed-relay-rendezvous`.
+//! reference relay is `zig build zig-clear-relay-rendezvous`.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -32,7 +32,7 @@ const relay_support = @import("harness.zig");
 const startSession = relay_support.startSession;
 const serveRegistered = relay_support.serveRegistered;
 
-test "clear-keyed-relay loopback: register, ping in the park, cold dial, fetch round-trip" {
+test "clear-relay loopback: register, ping in the park, cold dial, fetch round-trip" {
     const allocator = std.testing.allocator;
 
     var threaded = Io.Threaded.init(allocator, .{});
@@ -125,7 +125,7 @@ test "clear-keyed-relay loopback: register, ping in the park, cold dial, fetch r
     try relay_result;
 }
 
-test "clear-keyed-relay routes a cold dial through the target's other relay" {
+test "clear-relay routes a cold dial through the target's other relay" {
     const allocator = std.testing.allocator;
 
     var threaded = Io.Threaded.init(allocator, .{});
@@ -227,7 +227,7 @@ test "clear-keyed-relay routes a cold dial through the target's other relay" {
     try relay_result;
 }
 
-test "clear-keyed-relay refuses malformed, typed, duplicate, and oversized relay hints" {
+test "clear-relay refuses malformed, typed, duplicate, and oversized relay hints" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();

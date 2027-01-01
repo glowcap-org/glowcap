@@ -72,7 +72,7 @@ continuity, never durable identity.
 - `onion` is the one symbol the draft standardizes and Goblins ships. Wire
   onion locators stay bare except toward a peer known to be glowcap
   (ADR-0042).
-- `tcp`, `clear-keyed-tcp`, and `clear-keyed-relay` are cleartext with no peer proof.
+- `tcp`, `clear-tcp`, and `clear-relay` are cleartext with no peer proof.
   `inproc` is tests only. Never make `tcp` a default, example, or demo: use
   `iroh`. Choose `tcp` only to reach a peer that speaks nothing else, and say
   it is cleartext.

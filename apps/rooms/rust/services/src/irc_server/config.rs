@@ -2,7 +2,7 @@ use crate::session::Dial;
 use glowcap::Locator;
 use rooms_application::host::{loopback, wildcard};
 use std::{collections::BTreeMap, path::PathBuf};
-pub const HELP: &str = "rooms-irc-server --directory=<the address rooms-server printed> [--bind=127.0.0.1] [--port=6667]\n  --memory-ceiling=<bytes>  maximum Host memory for this run (default: IRC share)\n  --server-name=rooms.local --tls-cert=PATH --tls-key=PATH\n  --dm-transport=noise-tcp|iroh|tcp --dm-bind=127.0.0.1 --dm-announce-host=HOST --dm-port=0  (tcp is cleartext and binds loopback only)\n  --dial-transports=<name>[,<name>...]  also dial members on noise-tcp, iroh, clear-keyed-tcp, tcp (tcp and clear-keyed-tcp are cleartext)\n";
+pub const HELP: &str = "rooms-irc-server --directory=<the address rooms-server printed> [--bind=127.0.0.1] [--port=6667]\n  --memory-ceiling=<bytes>  maximum Host memory for this run (default: IRC share)\n  --server-name=rooms.local --tls-cert=PATH --tls-key=PATH\n  --dm-transport=noise-tcp|iroh|tcp --dm-bind=127.0.0.1 --dm-announce-host=HOST --dm-port=0  (tcp is cleartext and binds loopback only)\n  --dial-transports=<name>[,<name>...]  also dial members on noise-tcp, iroh, clear-tcp, tcp (tcp and clear-tcp are cleartext)\n";
 pub struct Config {
 	pub(super) memory: rooms_glowcap::MemoryCeiling,
 	pub(super) directory_text: String,
@@ -18,7 +18,7 @@ pub struct Config {
 }
 /// What `--dial-transports` offers here. An IRC client is no browser, and
 /// this server runs no onion proxy.
-const DIALS: [Dial; 4] = [Dial::NoiseTcp, Dial::Iroh, Dial::ClearKeyedTcp, Dial::Tcp];
+const DIALS: [Dial; 4] = [Dial::NoiseTcp, Dial::Iroh, Dial::ClearTcp, Dial::Tcp];
 pub(super) enum DirectListener {
 	Iroh,
 	Tcp {
@@ -244,14 +244,11 @@ mod tests {
 			profiles(&[iroh, "--dm-transport=tcp"]),
 			Profiles::NOISE_TCP.with(Profiles::TCP)
 		);
-		let named = format!("--dial-transports={}", glowcap::TRANSPORT_CLEAR_KEYED_TCP);
-		assert_eq!(
-			profiles(&[iroh, &named]),
-			Profiles::NOISE_TCP.with(Profiles::CLEAR_KEYED_TCP)
-		);
+		let named = format!("--dial-transports={}", glowcap::TRANSPORT_CLEAR_TCP);
+		assert_eq!(profiles(&[iroh, &named]), Profiles::NOISE_TCP.with(Profiles::CLEAR_TCP));
 		assert_eq!(
 			parse(&[iroh, "--dial-transports=iroh,onion"]).err().as_deref(),
-			Some("--dial-transports takes noise-tcp, iroh, clear-keyed-tcp, tcp, not \"onion\"")
+			Some("--dial-transports takes noise-tcp, iroh, clear-tcp, tcp, not \"onion\"")
 		);
 		// The sealed listener has one name, the one a locator carries.
 		assert_eq!(

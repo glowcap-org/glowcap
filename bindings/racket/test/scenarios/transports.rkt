@@ -625,7 +625,7 @@
         "tcp-locator: the IPv6 designator lost its brackets")
 (expect (equal? (locator-designator (tcp-locator "127.0.0.1" 4242)) "127.0.0.1:4242")
         "tcp-locator: the IPv4 designator changed spelling")
-(for ([build (in-list (list clear-keyed-tcp-locator noise-tcp-locator))])
+(for ([build (in-list (list clear-tcp-locator noise-tcp-locator))])
   (expect (equal? (hash-ref (locator-hints (build "peer" "::1" 4242)) HINT-DIRECT-ADDRESSES)
                   "[::1]:4242")
           "key-addressed locator: the IPv6 direct-addresses hint lost its brackets")

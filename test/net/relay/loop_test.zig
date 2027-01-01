@@ -1,4 +1,4 @@
-//! The clear-keyed-relay completion loop: a wrapped connect failure reclaimed
+//! The clear-relay completion loop: a wrapped connect failure reclaimed
 //! unopened, the evented cold dial fetching through the relay, and the dial
 //! and listen configuration refusals.
 
@@ -91,7 +91,7 @@ const FailedDialJournal = struct {
     }
 };
 
-test "clear-keyed-relay completion loop reclaims a wrapped connect failure unopened" {
+test "clear-relay completion loop reclaims a wrapped connect failure unopened" {
     const Loop = net.completion.Loop(AdmissionBackend, relay_net.DialResolver);
     var journal: FailedDialJournal = .{};
     const backend = try admissionBackend(std.testing.allocator);
@@ -143,7 +143,7 @@ fn runRelayLoopUntil(
     };
 }
 
-test "clear-keyed-relay completion loop: evented cold dial fetches through relay" {
+test "clear-relay completion loop: evented cold dial fetches through relay" {
     if (!(@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())) return error.SkipZigTest;
 
     const allocator = std.testing.allocator;
@@ -228,7 +228,7 @@ test "clear-keyed-relay completion loop: evented cold dial fetches through relay
     try std.testing.expect(done.load(.acquire));
 }
 
-test "clear-keyed-relay dial refuses a non-key designator and a listen without registration config" {
+test "clear-relay dial refuses a non-key designator and a listen without registration config" {
     const allocator = std.testing.allocator;
     var threaded = Io.Threaded.init(allocator, .{});
     defer threaded.deinit();

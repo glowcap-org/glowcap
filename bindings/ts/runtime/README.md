@@ -101,7 +101,7 @@ Listening:
 - `tcp.noise.listen` accepts an optional 32-byte durable seed. `Runtime.connect` routes its
   key-plus-address locator through the same driver loop on Deno.
 - All three TCP listeners (plain, keyed, and Noise) accept `ListenOptions` for `host`, `codec`,
-  and the optional `advertisedHost`. Keyed and Noise listeners also accept `seed`.
+  and the optional `advertisedHost`. `clear-tcp` and `noise-tcp` listeners also accept `seed`.
 - A wildcard bind requires `advertisedHost`, the name or address partners dial.
 - The driver accepts connections and limits concurrent handshakes.
 

@@ -1,4 +1,4 @@
-//! The clear-keyed-relay completion adapter's seats, buffers, and lifecycle, driven
+//! The clear-relay completion adapter's seats, buffers, and lifecycle, driven
 //! against the scriptable platform in `test/support/relay_admission.zig`:
 //! the measured per-connection footprint, construction refusals, recv-buffer
 //! recycling and starvation accounting, upgrade byte bounds, and release
@@ -30,7 +30,7 @@ const relay_connection_state_bytes: usize = 288;
 const relay_pending_dial_state_bytes: usize = 3896;
 const relay_resolver_job_state_bytes: usize = 1136;
 
-test "clear-keyed-relay completion connection state has a measured footprint" {
+test "clear-relay completion connection state has a measured footprint" {
     try std.testing.expectEqual(@as(usize, 8), AdmissionBackend.parallel_address_attempts);
     if (!builtin.optimize.runtimeSafety()) return error.SkipZigTest;
     try std.testing.expectEqual(relay_connection_state_bytes, AdmissionBackend.connection_state_bytes);
@@ -44,7 +44,7 @@ test "clear-keyed-relay completion connection state has a measured footprint" {
     );
 }
 
-test "clear-keyed-relay completion rejects send staging too small for control frames" {
+test "clear-relay completion rejects send staging too small for control frames" {
     try std.testing.expectError(
         error.InvalidSendStagingBytes,
         AdmissionBackend.initWithRelay(std.testing.allocator, 8, 1, 64, .{
@@ -55,7 +55,7 @@ test "clear-keyed-relay completion rejects send staging too small for control fr
     );
 }
 
-test "clear-keyed-relay refused send submission restores the frame queue and user-data seat" {
+test "clear-relay refused send submission restores the frame queue and user-data seat" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -72,7 +72,7 @@ test "clear-keyed-relay refused send submission restores the frame queue and use
     try std.testing.expect(conn.ws_out.items.len > 0);
 }
 
-test "clear-keyed-relay refused recv admission consumes no payload and installs no seat" {
+test "clear-relay refused recv admission consumes no payload and installs no seat" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -98,7 +98,7 @@ test "clear-keyed-relay refused recv admission consumes no payload and installs 
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay buffered work still services delegated platform completions" {
+test "clear-relay buffered work still services delegated platform completions" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -121,7 +121,7 @@ test "clear-keyed-relay buffered work still services delegated platform completi
     try std.testing.expect(backend.platform.pending_send == null);
 }
 
-test "clear-keyed-relay allocator pressure does not hide earned completions" {
+test "clear-relay allocator pressure does not hide earned completions" {
     var failing = std.testing.FailingAllocator.init(std.testing.allocator, .{ .resize_fail_index = 0 });
     var backend = try admissionBackend(failing.allocator());
     defer deinitAdmissionBackend(&backend);
@@ -148,7 +148,7 @@ test "clear-keyed-relay allocator pressure does not hide earned completions" {
     try std.testing.expectEqual(@as(u64, 27), completions[0].user_data);
 }
 
-test "clear-keyed-relay accepted close retries wrapped close refusal" {
+test "clear-relay accepted close retries wrapped close refusal" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -182,7 +182,7 @@ test "clear-keyed-relay accepted close retries wrapped close refusal" {
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
-test "clear-keyed-relay direct release retires a refused wrapped close" {
+test "clear-relay direct release retires a refused wrapped close" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -206,7 +206,7 @@ test "clear-keyed-relay direct release retires a refused wrapped close" {
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());
 }
 
-test "clear-keyed-relay reserves user completions before consuming a platform send" {
+test "clear-relay reserves user completions before consuming a platform send" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -233,7 +233,7 @@ test "clear-keyed-relay reserves user completions before consuming a platform se
     try std.testing.expectEqual(@as(?u64, null), conn.external_send_ud);
 }
 
-test "clear-keyed-relay records recv-buffer starvation without allocating" {
+test "clear-relay records recv-buffer starvation without allocating" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -254,7 +254,7 @@ test "clear-keyed-relay records recv-buffer starvation without allocating" {
     try std.testing.expectEqual(@as(u32, 1), backend.recv_retries.head);
 }
 
-test "clear-keyed-relay recycles delegated and relayed recv buffers to their owning pools" {
+test "clear-relay recycles delegated and relayed recv buffers to their owning pools" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
 
@@ -286,7 +286,7 @@ test "clear-keyed-relay recycles delegated and relayed recv buffers to their own
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay lends platform payload directly and copies only a coalesced tail" {
+test "clear-relay lends platform payload directly and copies only a coalesced tail" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -322,7 +322,7 @@ test "clear-keyed-relay lends platform payload directly and copies only a coales
     try std.testing.expectEqual(@as(usize, 0), conn.raw_in.items.len);
 }
 
-test "clear-keyed-relay releases burst spill capacity around a partial next header" {
+test "clear-relay releases burst spill capacity around a partial next header" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -340,7 +340,7 @@ test "clear-keyed-relay releases burst spill capacity around a partial next head
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay header-only platform read waits for payload instead of reporting EOF" {
+test "clear-relay header-only platform read waits for payload instead of reporting EOF" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -365,7 +365,7 @@ test "clear-keyed-relay header-only platform read waits for payload instead of r
     backend.recycleBorrowed(completions[0]);
 }
 
-test "clear-keyed-relay shares a terminal I/O failure while transferring the original borrow once" {
+test "clear-relay shares a terminal I/O failure while transferring the original borrow once" {
     for ([_]bool{ false, true }) |read_failed| {
         var backend = try admissionBackend(std.testing.allocator);
         defer deinitAdmissionBackend(&backend);
@@ -404,7 +404,7 @@ fn checkTransferredFailure(backend: *AdmissionBackend, first: u64, second: u64, 
     try std.testing.expectEqual(@as(u32, 73), backend.platform.last_recycled_token);
 }
 
-test "clear-keyed-relay reports wrapped transport EOF without turning it into failure" {
+test "clear-relay reports wrapped transport EOF without turning it into failure" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -425,7 +425,7 @@ test "clear-keyed-relay reports wrapped transport EOF without turning it into fa
     try std.testing.expectEqual(@as(usize, 1), backend.platform.shutdown_calls);
 }
 
-test "clear-keyed-relay upgrade bounds only HTTP bytes and preserves coalesced frame residue" {
+test "clear-relay upgrade bounds only HTTP bytes and preserves coalesced frame residue" {
     var backend = try AdmissionBackend.initWithRelay(
         std.testing.allocator,
         8,
@@ -471,7 +471,7 @@ test "clear-keyed-relay upgrade bounds only HTTP bytes and preserves coalesced f
     try std.testing.expectEqualSlices(u8, &.{ 0x82, 126, 0x13, 0x88 }, conn.raw_in.items[conn.raw_in_head..][0..4]);
 }
 
-test "clear-keyed-relay upgrade retention has no geometric capacity above received bytes" {
+test "clear-relay upgrade retention has no geometric capacity above received bytes" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     _ = try startUpgradeRelay(&backend);
@@ -486,7 +486,7 @@ test "clear-keyed-relay upgrade retention has no geometric capacity above receiv
     try std.testing.expectEqual(fragment.len, conn.upgrade_buf.capacity);
 }
 
-test "clear-keyed-relay repeated direct release and late close stay idempotent" {
+test "clear-relay repeated direct release and late close stay idempotent" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
@@ -504,7 +504,7 @@ test "clear-keyed-relay repeated direct release and late close stay idempotent" 
     try std.testing.expectEqual(@as(usize, 1), backend.platform.close_calls);
 }
 
-test "clear-keyed-relay closing state refuses new recv and send seats" {
+test "clear-relay closing state refuses new recv and send seats" {
     var backend = try admissionBackend(std.testing.allocator);
     defer deinitAdmissionBackend(&backend);
     const fd = try openAdmissionRelay(&backend);
