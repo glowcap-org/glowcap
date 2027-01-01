@@ -29,7 +29,7 @@ const access_id = value("id", "The access's id, as session access list shows it"
 const dialing = [_]Flag{
     value("relay-url", "Rendezvous relay this peer dials browser members through (a relay listener registers at its own relay option)"),
     value("relay-alias-url", "Advertised route to dial through the configured relay (same registry)"),
-    value("dial-transports", "Outgoing dial transports, comma separated: noise-tcp, iroh, onion, webrtc, and the cleartext tcp and keyed-tcp"),
+    value("dial-transports", "Outgoing dial transports, comma separated: noise-tcp, iroh, onion, webrtc, and the cleartext tcp and clear-tcp"),
     value("ice-servers", "STUN servers for webrtc dials (comma separated), or a JSON list of ICE server records"),
 };
 const start = selection ++ @import("commands.zig").transport ++ dialing;

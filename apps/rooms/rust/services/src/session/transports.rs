@@ -30,7 +30,7 @@ pub enum Dial {
 	Iroh,
 	Onion,
 	Webrtc,
-	KeyedTcp,
+	ClearTcp,
 	Tcp,
 }
 impl Dial {
@@ -39,7 +39,7 @@ impl Dial {
 		Self::Iroh,
 		Self::Onion,
 		Self::Webrtc,
-		Self::KeyedTcp,
+		Self::ClearTcp,
 		Self::Tcp,
 	];
 	pub const fn name(self) -> &'static str {
@@ -48,7 +48,7 @@ impl Dial {
 			Self::Iroh => glowcap::TRANSPORT_IROH,
 			Self::Onion => glowcap::TRANSPORT_ONION,
 			Self::Webrtc => glowcap::TRANSPORT_WEBRTC,
-			Self::KeyedTcp => glowcap::TRANSPORT_KEYED_TCP,
+			Self::ClearTcp => glowcap::TRANSPORT_CLEAR_TCP,
 			Self::Tcp => glowcap::TRANSPORT_TCP,
 		}
 	}
@@ -67,7 +67,7 @@ impl Dial {
 	}
 	const fn family(self) -> Family {
 		match self {
-			Self::NoiseTcp | Self::KeyedTcp | Self::Tcp => Family::Tcp,
+			Self::NoiseTcp | Self::ClearTcp | Self::Tcp => Family::Tcp,
 			Self::Iroh => Family::Iroh,
 			Self::Onion => Family::Onion,
 			Self::Webrtc => Family::Webrtc,
@@ -81,7 +81,7 @@ impl Dial {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Needs {
 	families: BTreeSet<Family>,
-	/// The TCP transports the operator named: `tcp`, `keyed-tcp`, `noise-tcp`.
+	/// The TCP transports the operator named: `tcp`, `clear-tcp`, `noise-tcp`.
 	tcp: BTreeSet<Dial>,
 	relay_url: Option<String>,
 	relay_alias_url: Option<String>,

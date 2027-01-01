@@ -382,7 +382,7 @@ INPUTS = (
     "test/loam/hosting/worker_test.zig",
     "test/model/equality_test.zig",
     "test/model/uri_test.zig",
-    "test/net/keyed_relay_completion_bounds_test.zig",
+    "test/net/relay_completion_bounds_test.zig",
     "test/net/netlayer_test.zig",
     "test/net/onion_control_test.zig",
     "test/net/onion_socks5_test.zig",

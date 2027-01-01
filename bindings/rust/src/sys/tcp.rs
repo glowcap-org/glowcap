@@ -28,8 +28,8 @@ pub struct GlowcapTcpConfig {
 
 /// The `GlowcapTcpConfig::profiles` bit for plain `tcp`.
 pub const TCP_PROFILE_TCP: u32 = crate::abi_constants_gen::TCP_PROFILE_TCP;
-/// The `GlowcapTcpConfig::profiles` bit for `keyed-tcp`.
-pub const TCP_PROFILE_KEYED_TCP: u32 = crate::abi_constants_gen::TCP_PROFILE_KEYED_TCP;
+/// The `GlowcapTcpConfig::profiles` bit for `clear-tcp`.
+pub const TCP_PROFILE_CLEAR_TCP: u32 = crate::abi_constants_gen::TCP_PROFILE_CLEAR_TCP;
 /// The `GlowcapTcpConfig::profiles` bit for `noise-tcp`.
 pub const TCP_PROFILE_NOISE_TCP: u32 = crate::abi_constants_gen::TCP_PROFILE_NOISE_TCP;
 /// Every profile bit.

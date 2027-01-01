@@ -1,7 +1,7 @@
 //! Rooms' stable peer authority over the binding's existing locator grammar.
 use glowcap::{
-	CaptpVersion, HINT_ALT_LOCATORS, HINT_VIA, HintValue, HintWireForm, Locator, TRANSPORT_ID, TRANSPORT_IROH,
-	TRANSPORT_KEYED_RELAY, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP, TRANSPORT_ONION,
+	CaptpVersion, HINT_ALT_LOCATORS, HINT_VIA, HintValue, HintWireForm, Locator, TRANSPORT_CLEAR_RELAY,
+	TRANSPORT_CLEAR_TCP, TRANSPORT_ID, TRANSPORT_IROH, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP, TRANSPORT_ONION,
 	TRANSPORT_TCP, TRANSPORT_WEBRTC,
 };
 
@@ -93,8 +93,8 @@ const ROUTE_ORDER: [&str; 4] = [
 const FALLBACK_ORDER: [&str; 4] = [
 	TRANSPORT_ONION,
 	TRANSPORT_TCP,
-	TRANSPORT_KEYED_TCP,
-	TRANSPORT_KEYED_RELAY,
+	TRANSPORT_CLEAR_TCP,
+	TRANSPORT_CLEAR_RELAY,
 ];
 
 /// The Host key a key-proving `route` names. A sealed route's designator is
@@ -473,7 +473,7 @@ mod tests {
 		// alone is not a sealed name.
 		assert!(super::identity_route(&key, &[proving.clone(), format!("ocapn://{key}.noise-relay")]).is_none());
 		assert!(super::identity_route(&key, &[proving, format!("ocapn://{key}{other}.noise-relay")]).is_some());
-		assert!(super::identity_route(&key, &[baseline, format!("ocapn://{key}.keyed-tcp")]).is_none());
+		assert!(super::identity_route(&key, &[baseline, format!("ocapn://{key}.clear-tcp")]).is_none());
 	}
 	#[test]
 	fn a_sealed_name_proves_its_key_and_a_key_proves_no_sealed_name() {
@@ -512,10 +512,10 @@ mod tests {
 				.unwrap();
 			assert_eq!(address.authority, identity, "{transport}");
 		}
-		let weak = super::Address::directory(&format!("ocapn://{key}.keyed-tcp"))
+		let weak = super::Address::directory(&format!("ocapn://{key}.clear-tcp"))
 			.unwrap()
 			.unwrap();
-		assert_eq!(weak.authority, format!("ocapn://{key}.keyed-tcp"));
+		assert_eq!(weak.authority, format!("ocapn://{key}.clear-tcp"));
 	}
 	#[test]
 	fn address_input_preserves_runtime_failures() {

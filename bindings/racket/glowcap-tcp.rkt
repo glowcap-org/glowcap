@@ -40,21 +40,21 @@
                   tcp-provider tcp-connector)
          (only-in "private/tcp-listen.rkt"
                   server? server-host server-locator server-uri server-port
-                  server-close! accept listen listen-keyed-tcp listen-noise-tcp)
+                  server-close! accept listen listen-clear-tcp listen-noise-tcp)
          "private/ffi-parent.rkt"
          "private/off-place.rkt"
          "private/seam.rkt"
          (only-in "private/turn.rkt" call-waiting refuse-wait-in-turn))
 
-(provide TCP-PROFILE-TCP TCP-PROFILE-KEYED-TCP TCP-PROFILE-NOISE-TCP
-         tcp-address-designator tcp-locator keyed-tcp-locator noise-tcp-locator
+(provide TCP-PROFILE-TCP TCP-PROFILE-CLEAR-TCP TCP-PROFILE-NOISE-TCP
+         tcp-address-designator tcp-locator clear-tcp-locator noise-tcp-locator
          tcp-provider tcp-connector
          make-tcp-keepalive (struct-out tcp-keepalive)
          make-tcp-stream-options (struct-out tcp-stream-options)
          make-tcp-config (struct-out tcp-config)
          make-tcp-options
          server? server-host server-locator server-uri server-port server-close!
-         accept listen listen-keyed-tcp listen-noise-tcp
+         accept listen listen-clear-tcp listen-noise-tcp
          make-netlayer netlayer-release! netlayer-listen netlayer-connect
          listener-port listener-readiness-fd listener-accept listener-release!
          connection-read-frame connection-write-frame! connection-release!
@@ -63,8 +63,8 @@
 (define (tcp-locator host port)
   (locator TRANSPORT-TCP (tcp-address-designator host port) (hash) 'boolean-false))
 
-(define (keyed-tcp-locator designator host port)
-  (locator TRANSPORT-KEYED-TCP designator
+(define (clear-tcp-locator designator host port)
+  (locator TRANSPORT-CLEAR-TCP designator
            (hash HINT-DIRECT-ADDRESSES (tcp-address-designator host port)) 'map))
 
 (define (noise-tcp-locator designator host port)

@@ -1,12 +1,12 @@
 //! Every first-party stream symbol on one completion backend, as one
 //! HostRuntime resident (ADR-0018).
 //!
-//! The adapters stack the way their dial targets allow: keyed-relay sits on
+//! The adapters stack the way their dial targets allow: clear-relay sits on
 //! the platform, whose socket addresses it dials. Onion over relay, `inproc`
 //! over onion, and foreign stream providers outermost. Each adapter passes
 //! the operations it does not own to the one it wraps, and each policy the
 //! symbols it does not own to its inner policy, so the one backend serves
-//! `tcp`, `keyed-tcp`, `noise-tcp`, `keyed-relay`, `noise-relay`, `onion`,
+//! `tcp`, `clear-tcp`, `noise-tcp`, `clear-relay`, `noise-relay`, `onion`,
 //! `inproc`, and any registered provider symbol. The Host seals the Noise
 //! symbols (ADR-0041). An adapter left unconfigured refuses its own symbols
 //! and costs nothing on the others.
@@ -15,7 +15,7 @@ const std = @import("std");
 
 const completion_resident = @import("completion_resident.zig");
 const tcp = @import("transport/tcp.zig");
-const relay = @import("transport/keyed_relay/completion.zig");
+const relay = @import("transport/relay/completion.zig");
 const onion = @import("transport/onion/completion.zig");
 const inproc = @import("transport/inproc/completion.zig");
 const external = @import("transport/external/completion.zig");

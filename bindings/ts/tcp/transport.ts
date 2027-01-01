@@ -41,7 +41,7 @@ import {
 	RAW_TRANSPORT_DEFAULT_FRAME_CAP,
 	releaseResultCode,
 	TCP_PROFILE_NOISE_TCP,
-	TRANSPORT_KEYED_TCP,
+	TRANSPORT_CLEAR_TCP,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_TCP,
 } from "@glowcap/abi";
@@ -63,11 +63,11 @@ export interface StreamOptions {
 }
 
 /** A transport name the TCP archive serves. */
-export type Profile = typeof TRANSPORT_TCP | typeof TRANSPORT_KEYED_TCP | typeof TRANSPORT_NOISE_TCP;
+export type Profile = typeof TRANSPORT_TCP | typeof TRANSPORT_CLEAR_TCP | typeof TRANSPORT_NOISE_TCP;
 
 /** Provider-wide TCP configuration, inherited by every dialed or accepted stream. A dial's `OperationOptions` can
  * override it. `profiles` lists the profile values the provider registers (`plain`, `keyed`, `noise`) and defaults to
- * `[noise]`. Plain `tcp` and `keyed-tcp` are cleartext with no peer proof, so each is an explicit opt-in. The list
+ * `[noise]`. Plain `tcp` and `clear-tcp` are cleartext with no peer proof, so each is an explicit opt-in. The list
  * limits which TCP profiles this provider registers, and other providers still dial their own transports. The raw
  * `Netlayer.listen` and `Netlayer.connect` verbs speak plain `tcp` and are independent of the list. The C library
  * refuses an empty list with `INVALID_ARGUMENT` when the netlayer is created, which is when a provider is installed. */
@@ -132,7 +132,7 @@ export function options(
 	value: OperationOptions = {},
 ): import("@glowcap/runtime").TransportOperationOptions {
 	return {
-		transports: [TRANSPORT_TCP, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_TCP],
+		transports: [TRANSPORT_TCP, TRANSPORT_CLEAR_TCP, TRANSPORT_NOISE_TCP],
 		data: encodeStreamOptions(value.stream),
 	};
 }

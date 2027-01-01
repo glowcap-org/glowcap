@@ -21,10 +21,10 @@ const Stack = if (stack_supported) net.StreamStack else void;
 
 pub const Transports = struct {
     /// The first-party symbols the runtime's stream stack serves: `tcp`,
-    /// `keyed-tcp`, `noise-tcp`, `keyed-relay`, `noise-relay`, `onion`, and
+    /// `clear-tcp`, `noise-tcp`, `clear-relay`, `noise-relay`, `onion`, and
     /// `inproc`. The Host seals the Noise symbols (ADR-0041).
     symbols: []const model.transport.Known = &.{},
-    /// The relay `keyed-relay` and `noise-relay` dial and register at.
+    /// The relay `clear-relay` and `noise-relay` dial and register at.
     relay: ?RelayOptions = null,
     /// Tor's endpoints for `onion`.
     onion: ?OnionConfig = null,
@@ -69,7 +69,7 @@ fn installStack(self: *HostRuntime, transports: Transports) !void {
 
 fn installSupported(self: *HostRuntime, transports: Transports) !void {
     for (transports.symbols) |symbol| switch (symbol) {
-        .tcp, .keyed_tcp, .noise_tcp, .keyed_relay, .noise_relay, .onion, .inproc => {},
+        .tcp, .clear_tcp, .noise_tcp, .clear_relay, .noise_relay, .onion, .inproc => {},
         .iroh, .webrtc, .id => return error.UnknownTransport,
     };
     const owned = try StackOwner.create(self.allocator, transports);

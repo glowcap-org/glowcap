@@ -17,7 +17,7 @@
  [#:when-loaded "relay-provider.rkt" (driver-loop-add-relay!)])
 
 (provide (all-from-out "server-verbs.rkt")
-         listen-keyed-relay
+         listen-clear-relay
          listen-noise-relay)
 
 ;; Both relay profiles are key-designated, so every listener keeps a durable
@@ -44,19 +44,19 @@
 ;; one listen, and the relay package defines no per-listen options: it accepts
 ;; only an empty value and refuses any other as an invalid argument when the
 ;; listener opens, so a TCP options value cannot be silently dropped here.
-(define (listen-keyed-relay relay-url register-url
+(define (listen-clear-relay relay-url register-url
                             #:seed [seed #f] #:codec [codec #f]
                             #:captp-version [captp-version #f]
                             #:features [features #f]
                             #:host [host #f]
                             #:trust-pem [trust-pem #f]
                             #:options [options #f])
-  (listen-relay-profile 'listen-keyed-relay TRANSPORT-KEYED-RELAY
+  (listen-relay-profile 'listen-clear-relay TRANSPORT-CLEAR-RELAY
                         relay-url register-url seed codec captp-version features
                         options host trust-pem))
 
 ;; Register this listener's durable key at the relay and accept
-;; Noise_XK-sealed sessions. The keywords are `listen-keyed-relay`'s.
+;; Noise_XK-sealed sessions. The keywords are `listen-clear-relay`'s.
 (define (listen-noise-relay relay-url register-url
                             #:seed [seed #f] #:codec [codec #f]
                             #:captp-version [captp-version #f]

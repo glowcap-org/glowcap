@@ -52,7 +52,7 @@ impl Channel {
 		self.pressure_shutdown = self.close.is_none()
 			&& matches!(
 				transport,
-				crate::TRANSPORT_TCP | crate::TRANSPORT_KEYED_TCP | crate::TRANSPORT_NOISE_TCP
+				crate::TRANSPORT_TCP | crate::TRANSPORT_CLEAR_TCP | crate::TRANSPORT_NOISE_TCP
 			)
 			&& matches!(self.writer, Writer::Stream(_));
 		self

@@ -69,7 +69,7 @@
 ;; The runtime dials both profiles the scenes below listen on.
 (define runtime
   (open-runtime
-   #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP TCP-PROFILE-KEYED-TCP))))))
+   #:providers (list (tcp-provider (make-tcp-config #:profiles (list TCP-PROFILE-TCP TCP-PROFILE-CLEAR-TCP))))))
 
 ;; ── dial-ok ──────────────────────────────────────────────────────────────────
 (define session (runtime-connect runtime (parse-locator peer-uri)))
@@ -189,10 +189,10 @@
 ;; names its listener. A loop that flattened accepts into one queue would hand
 ;; one listener's connection to the other's accept loop, and the served answer
 ;; would name the wrong side. A Host holds one listener per profile, so the
-;; second listener is the keyed-tcp profile of the same package. The listeners
+;; second listener is the clear-tcp profile of the same package. The listeners
 ;; share the first one's Host, and the runtime's own Host stays the dialer.
 (define a (listen "127.0.0.1" 0))
-(define b (listen-keyed-tcp "127.0.0.1" 0 #:host (server-host a)))
+(define b (listen-clear-tcp "127.0.0.1" 0 #:host (server-host a)))
 (define-values (serving-a published-a) (serve-side a "side" (sider "a")))
 (define-values (serving-b published-b) (serve-side b "side" (sider "b")))
 (for ([server (list b a)]

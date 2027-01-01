@@ -599,7 +599,7 @@ test "relay C listener cancellation and stop each settle through the route id" {
         @as([glowcap.crypto.seed_bytes]u8, @splat(0x65)),
     );
     const designator = identity.publicKey().toDesignator();
-    const transport = "keyed-relay";
+    const transport = "clear-relay";
 
     const routes = [_]u64{ 81, 82 };
     for (routes, 0..) |route_id, index| {

@@ -244,7 +244,7 @@ test "byte-fed iroh dial pin: a hello claiming another identity is refused; a sa
         var dials: std.ArrayList(ParkedDial) = .empty;
         defer dials.deinit(allocator);
 
-        // iroh accepts may omit direct-addresses (discovery); keyed-tcp may not.
+        // iroh accepts may omit direct-addresses (discovery); clear-tcp may not.
         try dialer.ensureAdvertisedLocator("iroh");
         try acceptor.setAdvertisedLocator(.{
             .transport = "iroh",
@@ -461,7 +461,7 @@ test "release cleanup OOM remains resumable through the action drain" {
 }
 
 test "a keyed dial to a malformed designator refuses without freeing it twice" {
-    // `keyed-tcp` pins the session to the key its designator names, so a
+    // `clear-tcp` pins the session to the key its designator names, so a
     // designator that is not canonical Ed25519 hex is refused after the shell
     // has been minted. The refusal path unwinds the mint, and the dialed
     // designator has exactly one owner, so this is a plain error rather than a
@@ -473,17 +473,17 @@ test "a keyed dial to a malformed designator refuses without freeing it twice" {
         .thread_policy = .unchecked,
     });
     defer host.deinit();
-    try host.ensureAdvertisedLocator("keyed-tcp");
+    try host.ensureAdvertisedLocator("clear-tcp");
 
     try std.testing.expectError(error.InvalidAddress, host.openDialedLocator(.{
-        .transport = "keyed-tcp",
+        .transport = "clear-tcp",
         .designator = "not-a-key",
         .hints = model.Hints.emptyFalse(),
     }));
 
     // The refusal left nothing behind: the same designator dials again.
     try std.testing.expectError(error.InvalidAddress, host.openDialedLocator(.{
-        .transport = "keyed-tcp",
+        .transport = "clear-tcp",
         .designator = "not-a-key",
         .hints = model.Hints.emptyFalse(),
     }));

@@ -1,4 +1,4 @@
-//! Minimal server-side WebSocket relay for the keyed-relay loopback tests.
+//! Minimal server-side WebSocket relay for the clear-relay loopback tests.
 //!
 //! Test support (not a production module): the in-process stand-in for the
 //! reference relay's rendezvous contract (ADR-0033/0088). It accepts WebSocket
@@ -13,7 +13,7 @@
 const std = @import("std");
 const glowcap = @import("glowcap");
 
-const keyed_relay = glowcap.net.relay;
+const relay_net = glowcap.net.relay;
 const Io = std.Io;
 const ip = Io.net;
 
@@ -97,7 +97,7 @@ pub fn serveUpgradeSized(leg: *Leg, response_bytes: ?usize) !void {
     }
     if (key_len == 0) return error.BadRequest;
     var accept: [28]u8 = undefined;
-    keyed_relay.acceptKey(&accept, key[0..key_len]);
+    relay_net.acceptKey(&accept, key[0..key_len]);
     const w = &leg.writer.interface;
     const head_fmt = "HTTP/1.1 101 Switching Protocols\r\n" ++
         "Upgrade: websocket\r\n" ++
@@ -118,7 +118,7 @@ pub fn serveUpgradeSized(leg: *Leg, response_bytes: ?usize) !void {
 
 /// One frame read off a client leg, unmasked into `payload_buf`.
 const ClientFrame = struct {
-    opcode: keyed_relay.Opcode,
+    opcode: relay_net.Opcode,
     payload: []const u8,
 };
 
@@ -154,7 +154,7 @@ pub fn readClientFrame(leg: *Leg, payload_buf: []u8) !ClientFrame {
 /// Stage one unmasked server frame without flushing the carrier and return the
 /// bytes it staged. Tests use this to prove several WebSocket frames delivered
 /// by one socket write.
-pub fn stageServerFrame(leg: *Leg, opcode: keyed_relay.Opcode, payload: []const u8) !usize {
+pub fn stageServerFrame(leg: *Leg, opcode: relay_net.Opcode, payload: []const u8) !usize {
     const w = &leg.writer.interface;
     var header: [10]u8 = undefined;
     header[0] = 0x80 | @as(u8, @backingInt(opcode));
@@ -176,7 +176,7 @@ pub fn stageServerFrame(leg: *Leg, opcode: keyed_relay.Opcode, payload: []const 
 }
 
 /// Write one unmasked server frame to a leg.
-pub fn writeServerFrame(leg: *Leg, opcode: keyed_relay.Opcode, payload: []const u8) !void {
+pub fn writeServerFrame(leg: *Leg, opcode: relay_net.Opcode, payload: []const u8) !void {
     _ = try stageServerFrame(leg, opcode, payload);
     const w = &leg.writer.interface;
     try w.flush();
@@ -273,12 +273,12 @@ pub fn bridgeOneRendezvousObserved(
     try std.testing.expect(std.mem.startsWith(u8, reg.target, "/register?id="));
     const reg_id = reg.target["/register?id=".len..];
 
-    // Ping the parked registration; a proper keyed-relay listener answers
+    // Ping the parked registration; a proper clear-relay listener answers
     // control frames while waiting for a dialer's bytes.
     try writeServerFrame(&reg, .ping, "hb");
     var pong_buf: [16]u8 = undefined;
     const pong = try readClientFrame(&reg, &pong_buf);
-    try std.testing.expectEqual(keyed_relay.Opcode.pong, pong.opcode);
+    try std.testing.expectEqual(relay_net.Opcode.pong, pong.opcode);
     try std.testing.expectEqualStrings("hb", pong.payload);
     if (probe) |p| if (p.registered) |registered| registered.store(true, .release);
 

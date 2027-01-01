@@ -325,7 +325,7 @@ established the break (`origin` is `local`, `partner`, or `unspecified`), its
 | `publication_absent` | The peer publishes nothing under that name. |
 | `unspecified` | Nothing established a reason. |
 
-A `keyed-relay` locator names a peer with no listening socket: a browser tab,
+A `clear-relay` locator names a peer with no listening socket: a browser tab,
 or any process that registered its identity at a relay instead.
 
 - The locator's `rendezvous-relay` hint carries the route to dial.
@@ -333,19 +333,19 @@ or any process that registered its identity at a relay instead.
 - The route may be `ws` or `wss`. WSS trusts the platform's root certificates
   by default. For a private deployment, set `GLOWCAP_RELAY_CA_FILE` to a PEM
   bundle of roots. The CLI reads it when a relay dial or listen starts.
-- `keyed-relay` carries cleartext CapTP frames and does not prove who
+- `clear-relay` carries cleartext CapTP frames and does not prove who
   answered. Use `noise-relay` to seal the path, which browsers accept too
   ([known limitations](boundaries.md#browser-reachability)).
 
 ```sh
 export GLOWCAP_RENDEZVOUS=wss://relay.example/relay
-glowcap --json ocapn call "ocapn://<key>.keyed-relay" greeter greet world
+glowcap --json ocapn call "ocapn://<key>.clear-relay" greeter greet world
 ```
 
 To be that kind of peer, register at a relay instead of binding a socket.
 Registration and dialing can use different relay endpoints, so give both. The
 listener keeps an inbound connection open at the registration endpoint and
-prints a `keyed-relay` locator that carries the dial route:
+prints a `clear-relay` locator that carries the dial route:
 
 ```sh
 glowcap --json ocapn listen \

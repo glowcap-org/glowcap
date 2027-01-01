@@ -2,7 +2,7 @@
 //!
 //! A `noise-tcp` locator names *who* in the designator (an Ed25519 key in
 //! canonical lowercase hex) and *where* in the `direct-addresses` hint (a
-//! `host:port`), the `keyed-tcp` grammar exactly, under the symbol that
+//! `host:port`), the `clear-tcp` grammar exactly, under the symbol that
 //! seals the wire (ADR-0041). These units pin the grammar's edges without a
 //! socket: the dial refusals that fire before any I/O (a non-key designator,
 //! a hint-less dial, a malformed hint), and the listener whose designator is
@@ -24,8 +24,8 @@ test "noise-tcp shares the keyed grammar and the sealed predicate covers both sy
     try std.testing.expectEqual(model.transport.DesignatorScheme.key, model.transport.Known.noise_tcp.metadata().designator_scheme);
     try std.testing.expect(model.transport.Known.noise_tcp.metadata().sealed_channel);
     try std.testing.expect(model.transport.Known.noise_relay.metadata().sealed_channel);
-    try std.testing.expect(!model.transport.Known.keyed_tcp.metadata().sealed_channel);
-    try std.testing.expect(!std.mem.eql(u8, net.tcp.noise.transport_name, net.tcp.keyed.transport_name));
+    try std.testing.expect(!model.transport.Known.clear_tcp.metadata().sealed_channel);
+    try std.testing.expect(!std.mem.eql(u8, net.tcp.noise.transport_name, net.tcp.clear.transport_name));
 }
 
 test "noise-tcp dial refuses a non-key designator and a hint-less key designator before any I/O" {

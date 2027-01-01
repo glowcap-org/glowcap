@@ -167,7 +167,7 @@ bind to loopback.
 The server dials members over `noise-tcp`, and over the transports its
 directory and its direct-message listener use. `--dial-transports` adds
 others, for example `--dial-transports=iroh` beside a TCP directory. A member
-whose address is on cleartext `tcp` or `keyed-tcp` is dialed only when one of
+whose address is on cleartext `tcp` or `clear-tcp` is dialed only when one of
 the three names that transport.
 
 ## Bounds

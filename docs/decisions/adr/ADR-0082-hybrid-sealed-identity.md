@@ -232,7 +232,7 @@ give to itself. A session's public key is not a secret. It is as private as
 the weakest session a certificate naming it crosses, and the rule for a
 repeated session key covers its disclosure.
 
-A name on `id`, `iroh`, `webrtc`, `keyed-tcp`, `keyed-relay`, or `onion`
+A name on `id`, `iroh`, `webrtc`, `clear-tcp`, `clear-relay`, or `onion`
 stays an Ed25519 key or an address and carries elliptic-curve assurance.
 
 ## Alternatives and consequences

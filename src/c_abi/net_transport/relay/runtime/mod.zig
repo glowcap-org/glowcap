@@ -51,13 +51,13 @@ pub const Payload = struct {
     }
 
     pub fn initProvider(self: *Payload) void {
-        self.profile_abi[@backingInt(Profile.keyed)] =
-            c.transport_provider.profileFromMetadata(profileMetadata(.keyed));
+        self.profile_abi[@backingInt(Profile.clear)] =
+            c.transport_provider.profileFromMetadata(profileMetadata(.clear));
         self.profile_abi[@backingInt(Profile.noise)] =
             c.transport_provider.profileFromMetadata(profileMetadata(.noise));
         self.multiplexed_transport = MultiplexedProjection.transport(&self.runtime);
-        self.entries[@backingInt(Profile.keyed)] = .{
-            .profile = &self.profile_abi[@backingInt(Profile.keyed)],
+        self.entries[@backingInt(Profile.clear)] = .{
+            .profile = &self.profile_abi[@backingInt(Profile.clear)],
             .execution_model = c.transport_provider.GLOWCAP_TRANSPORT_EXEC_MULTIPLEXED,
             .implementation = &self.multiplexed_transport,
         };

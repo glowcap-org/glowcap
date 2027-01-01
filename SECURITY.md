@@ -31,7 +31,7 @@ The core limits frame sizes, nesting depth and the space a peer can take
 in session tables. The [threat model](docs/threat-model.md) describes the
 limits and how we test them. Applications still need to make these choices.
 
-- Choose a transport. `tcp`, `keyed-tcp` and `keyed-relay` carry cleartext.
+- Choose a transport. `tcp`, `clear-tcp` and `clear-relay` carry cleartext.
   iroh, WebRTC, `noise-tcp`, `noise-relay` and `onion` encrypt session bytes.
 - Generate identity seeds with a secure random source and protect long-lived secrets.
 - Set finite handshake and settlement deadlines. With `.unbounded`, a peer can leave you waiting forever.

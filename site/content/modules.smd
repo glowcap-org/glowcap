@@ -56,7 +56,7 @@ you can test it without a host runtime.
   [iroh](https://www.iroh.computer/) QUIC, `noise-tcp`,
   [WebRTC]($link.page('transports/webrtc')),
   [onion]($link.page('transports/onion')), and the cleartext `tcp`,
-  `keyed-tcp`, and `inproc`, among others
+  `clear-tcp`, and `inproc`, among others
   ([Transports]($link.page('transports'))).
 - **loam** is optional storage for objects and the capabilities they hold.
   Its core does no I/O. An optional SQLite or LMDB module supplies the disk.

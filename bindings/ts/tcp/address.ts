@@ -1,4 +1,4 @@
-import { HINT_DIRECT_ADDRESSES, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP } from "@glowcap/abi";
+import { HINT_DIRECT_ADDRESSES, TRANSPORT_CLEAR_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP } from "@glowcap/abi";
 import type { Locator } from "@glowcap/runtime";
 
 /** Spell a TCP `host:port` designator, including IPv6 brackets. */
@@ -33,8 +33,8 @@ function keyAddressedLocator(
 	};
 }
 
-export function keyedLocator(designator: string, hostname: string, port: number): Locator {
-	return keyAddressedLocator(TRANSPORT_KEYED_TCP, designator, hostname, port);
+export function clearLocator(designator: string, hostname: string, port: number): Locator {
+	return keyAddressedLocator(TRANSPORT_CLEAR_TCP, designator, hostname, port);
 }
 
 export function noiseLocator(designator: string, hostname: string, port: number): Locator {

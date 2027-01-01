@@ -1,6 +1,6 @@
 //! The Zig TCP transport: one provider, three channel profiles.
 //!
-//! Plain `tcp`, identity-addressed `keyed-tcp`, and sealed `noise-tcp` share
+//! Plain `tcp`, identity-addressed `clear-tcp`, and sealed `noise-tcp` share
 //! one socket realization and differ only in locator posture and channel
 //! profile. Their composition belongs here, beside that implementation. A
 //! driver holds one `Provider` at a stable address and stores `netlayers()`.
@@ -18,12 +18,12 @@ const addressing = @import("tcp/addressing.zig");
 const profile = @import("tcp/profile.zig");
 const stream = @import("tcp/stream.zig");
 pub const plain = profile.Profile(.tcp);
-pub const keyed = profile.Profile(.keyed_tcp);
+pub const clear = profile.Profile(.clear_tcp);
 pub const noise = profile.Profile(.noise_tcp);
 
 // Plain TCP is the namespace's default profile. Its byte-stream primitives and
 // typed listener sit at `tcp.*` for the common case, while `tcp.plain` names
-// its resident beside `tcp.keyed`, `tcp.noise`, and `tcp.Provider`.
+// its resident beside `tcp.clear`, `tcp.noise`, and `tcp.Provider`.
 pub const Keepalive = stream.Keepalive;
 pub const StreamOptions = stream.StreamOptions;
 pub const RawConnection = stream.RawConnection;
@@ -50,7 +50,7 @@ pub const CompletionPolicy = @import("tcp/completion_policy.zig").Policy;
 /// The complete archive-owned TCP profile inventory. Zig and C projections
 /// consume this one declaration. Adding a profile cannot silently update only
 /// one surface.
-pub const profiles = [_]model.transport.Known{ .tcp, .keyed_tcp, .noise_tcp };
+pub const profiles = [_]model.transport.Known{ .tcp, .clear_tcp, .noise_tcp };
 
 /// Defaults inherited by every stream this provider dials or accepts. A direct
 /// TCP primitive still takes `StreamOptions` for a one-operation override. The
@@ -71,14 +71,14 @@ pub const OperationOptions = stream.OperationOptions;
 /// owner impossible and `destroy` names the one setup allocation explicitly.
 pub const Provider = struct {
     plain_resident: plain.Resident,
-    keyed_resident: keyed.Resident,
+    clear_resident: clear.Resident,
     noise_resident: noise.Resident,
 
     pub fn create(allocator: std.mem.Allocator, io: std.Io, config: Config) !*Provider {
         const self = try allocator.create(Provider);
         self.* = .{
             .plain_resident = .{ .io = io, .stream_options = config.stream },
-            .keyed_resident = .{ .io = io, .stream_options = config.stream },
+            .clear_resident = .{ .io = io, .stream_options = config.stream },
             .noise_resident = .{ .io = io, .stream_options = config.stream },
         };
         return self;
@@ -93,7 +93,7 @@ pub const Provider = struct {
     pub fn netlayers(self: *Provider) [profiles.len]netlayer.Netlayer {
         return .{
             self.plain_resident.netlayer(),
-            self.keyed_resident.netlayer(),
+            self.clear_resident.netlayer(),
             self.noise_resident.netlayer(),
         };
     }

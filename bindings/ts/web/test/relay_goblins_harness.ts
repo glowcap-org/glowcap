@@ -60,7 +60,7 @@ try {
 	});
 
 	// 4. Dial the vat through the relay. Goblins speaks plain `tcp` (not
-	// `keyed-tcp`), and `connect` completes the keyed `op:start-session`:
+	// `clear-tcp`), and `connect` completes the keyed `op:start-session`:
 	// reaching the next line means Goblins accepted our signed hello through
 	// the relay and we accepted its.
 	const locator = tcp.locator("127.0.0.1", goblinsPort);

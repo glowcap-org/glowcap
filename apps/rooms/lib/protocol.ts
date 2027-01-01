@@ -379,17 +379,11 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
  * caller that has not registered cannot be introduced at all: the directory reads
  * the asker's name off its registration, never from the message.
  *
- * `locator` is a claim, and how far the directory can stand behind it depends
- * on the registering connection. On a keyed transport (`keyed-tcp`, `iroh`,
- * `webrtc`, `keyed-relay`, `noise-relay`) the handshake has verified the
- * partner holds the key its designator names, so a locator naming a different
- * designator is refused `not-your-locator`. On an unkeyed transport nothing
- * checks it, so the directory repeats a claim it cannot vouch for until a
- * member who proves that key registers and takes it. The transport a member
- * reaches the directory over is not the one others reach the member over. A
- * browser peer arrives over relayed TCP while being reachable at a webrtc or
- * noise-relay designator. So this is not a property of the member's own
- * transport, and keying the directory's connections would close it. */
+ * A member can register a different route from the one it used to reach
+ * the directory. If the connection proved a durable identity, the directory
+ * refuses a different designator with `not-your-locator`. Otherwise the
+ * locator remains a claim until a member proves the key and takes it.
+ * A key in a cleartext address alone proves nothing. */
 export { REGISTER } from "./generated/protocol_data.ts";
 /** The method on the name capability `register` answers with: `voucher()`.
  *

@@ -12,7 +12,7 @@ import {
 	Host,
 	openDriverServer,
 	stringHint,
-	TRANSPORT_KEYED_TCP,
+	TRANSPORT_CLEAR_TCP,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_TCP,
 } from "@glowcap/runtime/transport";
@@ -24,7 +24,7 @@ import {
 	type ProfileValue,
 	type StreamOptions,
 } from "./transport.ts";
-import { INVALID_ARGUMENT, TCP_PROFILE_KEYED_TCP, TCP_PROFILE_NOISE_TCP, TCP_PROFILE_TCP } from "@glowcap/abi";
+import { INVALID_ARGUMENT, TCP_PROFILE_CLEAR_TCP, TCP_PROFILE_NOISE_TCP, TCP_PROFILE_TCP } from "@glowcap/abi";
 
 /** Configure a TCP listener and the Host shared by its accepted sessions. */
 export interface ListenOptions {
@@ -165,14 +165,14 @@ export function listenNoise(
 	);
 }
 
-export function listenKeyed(
+export function listenClear(
 	bindHost: string,
 	port: number,
 	options: KeyedListenOptions = {},
 ): Promise<Server> {
 	return listenProfile(
-		TRANSPORT_KEYED_TCP,
-		{ profile: TCP_PROFILE_KEYED_TCP },
+		TRANSPORT_CLEAR_TCP,
+		{ profile: TCP_PROFILE_CLEAR_TCP },
 		bindHost,
 		port,
 		options,

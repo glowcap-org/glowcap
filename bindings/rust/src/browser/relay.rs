@@ -1,4 +1,4 @@
-//! Browser realization of keyed-relay and noise-relay. Locator hints select
+//! Browser realization of clear-relay and noise-relay. Locator hints select
 //! the rendezvous endpoint. The Host owns framing, Noise and peer admission.
 use crate::{AcceptedTransport, ChannelDesignator, Connector, Error, Host, Locator, Result, Session, abi_constants::*};
 use std::time::Duration;
@@ -97,7 +97,7 @@ impl Registration {
 
 /// The relay profiles a browser opens by itself: a WebSocket to the relay a
 /// locator names, with no byte-channel server of its own between.
-pub const TRANSPORTS: [&str; 2] = [TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY];
+pub const TRANSPORTS: [&str; 2] = [TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY];
 
 /// Compose both relay profiles without linking an FFI transport archive.
 pub fn connector() -> Result<Connector> {
@@ -145,7 +145,7 @@ pub async fn accept(host: &Host, locator: &Locator, registration_url: &str, hand
 
 fn route(locator: &Locator) -> Result<Route<'_>> {
 	if !TRANSPORTS.contains(&locator.transport.as_str()) {
-		return Err(invalid("browser relay requires keyed-relay or noise-relay"));
+		return Err(invalid("browser relay requires clear-relay or noise-relay"));
 	}
 	let digits = if locator.transport == TRANSPORT_NOISE_RELAY {
 		128
@@ -159,7 +159,7 @@ fn route(locator: &Locator) -> Result<Route<'_>> {
 			.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 	{
 		return Err(invalid(
-			"relay designator must be lowercase hexadecimal: 64 characters on keyed-relay and 128 on noise-relay",
+			"relay designator must be lowercase hexadecimal: 64 characters on clear-relay and 128 on noise-relay",
 		));
 	}
 	Route::parse(locator.require_string_hint("rendezvous-relay")?)

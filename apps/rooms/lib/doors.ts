@@ -6,7 +6,7 @@
 // identity route into its doors needs the locator parser, so the tests that do
 // it hold their own (`test/support/routes.ts`).
 
-import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
+import { TRANSPORT_CLEAR_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 
 /** Whether `locator` is an `ocapn://` URI rather than a `hostname:port`. */
 export function isUriLocator(locator: string): boolean {
@@ -17,4 +17,4 @@ export function isUriLocator(locator: string): boolean {
  * doors, each naming its relay in the `rendezvous-relay` hint. Every other
  * transport reaches a directory through the Rooms server the page uses. The
  * browser's dial reads the same pair from `glowcap::browser::relay::TRANSPORTS`. */
-export const BROWSER_OWN_DOORS: ReadonlySet<string> = new Set([TRANSPORT_NOISE_RELAY, TRANSPORT_KEYED_RELAY]);
+export const BROWSER_OWN_DOORS: ReadonlySet<string> = new Set([TRANSPORT_NOISE_RELAY, TRANSPORT_CLEAR_RELAY]);

@@ -309,7 +309,7 @@ test "core host: opening dial: cached exporter proof permits reuse across transp
     const opening = try client.openDialedLocator(sturdyref.peer);
     try std.testing.expect(!opening.sessionOpen());
 
-    const transport = model.transport.keyed_tcp;
+    const transport = model.transport.clear_tcp;
     const accepted = try publishAndOpenAccepted(&client, transport, &client_key, "127.0.0.1:7832");
     try exporter.ensureAdvertisedLocator(transport);
     const dialed = try exporter.openDialedLocator(.hintless(transport, &client_key));

@@ -565,7 +565,7 @@ fn waitForConnection(box: *ListenerBox, timeout_ms: i32) net.netlayer.AcceptErro
 }
 
 /// This endpoint's direct addresses, the `hint_direct_addresses` value a partner
-/// dials with, published in the hello the way `keyed-tcp` publishes its bound
+/// dials with, published in the hello the way `clear-tcp` publishes its bound
 /// address.
 ///
 /// A key designator says who this peer is, not where it is, so a locator without

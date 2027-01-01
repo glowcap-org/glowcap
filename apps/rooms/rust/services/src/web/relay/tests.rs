@@ -59,7 +59,7 @@ fn tcp_admission_names_exact_endpoints_and_rejects_a_malformed_configuration() {
 	));
 	assert!(
 		relay
-			.target(&format!("ocapn://{key}.keyed-tcp?direct-addresses=127.0.0.1:22"))
+			.target(&format!("ocapn://{key}.clear-tcp?direct-addresses=127.0.0.1:22"))
 			.is_err()
 	);
 	assert!(
@@ -114,7 +114,7 @@ fn the_servers_own_shared_session_is_reached_by_key_or_relay_or_forwarded_tcp_an
 fn an_identity_route_location_owns_every_door_inside_it() {
 	let key = "cd".repeat(32);
 	let onion = format!("{}.onion", "b".repeat(56));
-	let keyed = format!("ocapn://{key}.keyed-tcp?direct-addresses=127.0.0.1%3A9301");
+	let keyed = format!("ocapn://{key}.clear-tcp?direct-addresses=127.0.0.1%3A9301");
 	let route = rooms_glowcap::routes::identity_route(
 		&key,
 		&[

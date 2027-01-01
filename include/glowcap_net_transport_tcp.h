@@ -26,7 +26,7 @@ extern "C" {
 #endif
 /* Orientation: the low-level endpoint API is blocking, cleartext TCP for
    a byte-fed GlowcapHost. The same archive also owns the
-   TCP provider package: tcp, keyed-tcp, and noise-tcp, chosen at creation.
+   TCP provider package: tcp, clear-tcp, and noise-tcp, chosen at creation.
    Read a frame with glowcap_tcp_conn_read_frame, feed its bytes to the Host, and
    write Host output with glowcap_tcp_conn_write_frame. The netlayer owns
    the I/O backend; create
@@ -68,10 +68,10 @@ typedef struct GlowcapTcpOperationOptions {
   GlowcapTcpStreamOptions stream;
 } GlowcapTcpOperationOptions;
 
-/* The `profiles` bits. tcp and keyed-tcp are cleartext with no peer proof.
+/* The `profiles` bits. tcp and clear-tcp are cleartext with no peer proof.
    noise-tcp seals the session and proves the peer's key. */
 #define GLOWCAP_TCP_PROFILE_TCP 1u
-#define GLOWCAP_TCP_PROFILE_KEYED_TCP 2u
+#define GLOWCAP_TCP_PROFILE_CLEAR_TCP 2u
 #define GLOWCAP_TCP_PROFILE_NOISE_TCP 4u
 #define GLOWCAP_TCP_PROFILES_ALL 7u
 
@@ -86,7 +86,7 @@ int32_t glowcap_tcp_netlayer_new(const GlowcapTcpConfig *config, GlowcapTcpNetla
    `context`, with the same required configuration. */
 int32_t glowcap_tcp_netlayer_new_in(GlowcapContext *context, const GlowcapTcpConfig *config, GlowcapTcpNetlayer **out_netlayer);
 /* Fill out_provider with this runtime's TCP package: the profiles its config
-   named among tcp, keyed-tcp, and noise-tcp. Install it once with
+   named among tcp, clear-tcp, and noise-tcp. Install it once with
    glowcap_driver_add_provider. The driver retains its own lease while it uses
    the provider. */
 int32_t glowcap_tcp_transport_provider(GlowcapTcpNetlayer *netlayer, GlowcapTransportProvider *out_provider);

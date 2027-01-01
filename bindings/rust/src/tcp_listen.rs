@@ -1,5 +1,5 @@
 //! The TCP-provider listen / accept surface: one [`Server`] across the `tcp`,
-//! `keyed-tcp`, and `noise-tcp` profiles.
+//! `clear-tcp`, and `noise-tcp` profiles.
 //!
 //! Every application listener binds through the driver archive
 //! (ADR-0024), including caller-supplied Hosts: a quiescent Host transfers to
@@ -12,7 +12,7 @@
 #[cfg(all(test, feature = "tcp"))]
 use crate::ConnectOptions;
 #[cfg(feature = "tcp")]
-use crate::abi_constants::{HINT_DIRECT_ADDRESSES, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP};
+use crate::abi_constants::{HINT_DIRECT_ADDRESSES, TRANSPORT_CLEAR_TCP, TRANSPORT_NOISE_TCP, TRANSPORT_TCP};
 #[cfg(feature = "tcp")]
 use crate::host::Host;
 #[cfg(feature = "tcp")]
@@ -42,7 +42,7 @@ pub struct Server {
 	bound: std::net::SocketAddr,
 }
 
-/// Listener options shared by the `tcp`, `keyed-tcp`, and `noise-tcp`
+/// Listener options shared by the `tcp`, `clear-tcp`, and `noise-tcp`
 /// profiles. `advertised_host` is required for a wildcard bind. The identity
 /// is a sum rather than two optional fields, so conflicting seed and Host
 /// authority is unrepresentable. [`ListenerIdentity::Host`] shares an existing
@@ -130,7 +130,7 @@ impl Server {
 fn direct_address(locator: &crate::Locator) -> Result<&str> {
 	match locator.transport.as_str() {
 		TRANSPORT_TCP => Ok(&locator.designator),
-		TRANSPORT_KEYED_TCP | TRANSPORT_NOISE_TCP => locator.string_hint(HINT_DIRECT_ADDRESSES)?.ok_or_else(|| {
+		TRANSPORT_CLEAR_TCP | TRANSPORT_NOISE_TCP => locator.string_hint(HINT_DIRECT_ADDRESSES)?.ok_or_else(|| {
 			crate::Error::with_detail(
 				crate::sys::ERR_INVALID_ARGUMENT,
 				format!(
@@ -165,7 +165,7 @@ fn advertised_direct_address(host: &str, port: u16) -> Result<String> {
 }
 
 /// Bind one TCP-provider profile. `transport` is the symbol the caller's
-/// `tcp::listen`, `tcp::keyed::listen`, or `tcp::noise::listen` names. The
+/// `tcp::listen`, `tcp::clear::listen`, or `tcp::noise::listen` names. The
 /// bind, admission, and server lifecycle are the same for all three, and the
 /// shared [`crate::server::bind_loop_listener`] spine runs them. This module
 /// owns only the two TCP-shaped steps: the resolved bind address the listener
@@ -525,8 +525,8 @@ mod tests {
 					super::listen(
 						"127.0.0.1",
 						0,
-						TRANSPORT_KEYED_TCP,
-						Profiles::KEYED_TCP,
+						TRANSPORT_CLEAR_TCP,
+						Profiles::CLEAR_TCP,
 						ListenOptions {
 							identity: ListenerIdentity::Host(host.clone()),
 							..ListenOptions::default()

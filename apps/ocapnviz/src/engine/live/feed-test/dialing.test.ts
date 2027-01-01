@@ -72,7 +72,7 @@ Deno.test("a retirement that fails after disconnect reaches the error listeners"
 			close: () => Promise.reject(failure),
 		});
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		factory,
 	);
 	const reported: EngineError[] = [];
@@ -95,7 +95,7 @@ Deno.test("a faulted drop is reported once with reconnect as its recovery; a cle
 				close: () => Promise.resolve(),
 			});
 		const feed = new LiveFeed(
-			"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+			"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 			factory,
 		);
 		const reported: EngineError[] = [];
@@ -132,7 +132,7 @@ Deno.test("a peer that arrives after disconnect is retired and its failure still
 			}, 0)
 		);
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		factory,
 	);
 	const reported: EngineError[] = [];
@@ -147,7 +147,7 @@ Deno.test("a peer that arrives after disconnect is retired and its failure still
 Deno.test("disconnect closes the exact peer once and a late close reaches nobody", async () => {
 	const controlled = controlledFactory();
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		controlled.factory,
 	);
 	let connected: string | null = null;
@@ -170,7 +170,7 @@ Deno.test("disconnect closes the exact peer once and a late close reaches nobody
 Deno.test("onConnectionChange: the unsubscribe releases the slot", async () => {
 	const controlled = controlledFactory();
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		controlled.factory,
 	);
 	let connected: string | null = null;
@@ -185,7 +185,7 @@ Deno.test("onConnectionChange: the unsubscribe releases the slot", async () => {
 Deno.test("records arrive through the hosted inbox callback", async () => {
 	const controlled = controlledFactory();
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		controlled.factory,
 	);
 	const seen: TimelineEvent[] = [];
@@ -212,7 +212,7 @@ Deno.test("records arrive through the hosted inbox callback", async () => {
 Deno.test("a malformed record is reported, not thrown", async () => {
 	const controlled = controlledFactory();
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		controlled.factory,
 	);
 	const errors: string[] = [];
@@ -243,7 +243,7 @@ Deno.test("a malformed record is reported, not thrown", async () => {
 Deno.test("old replay sequence numbers still form an authoritative snapshot", async () => {
 	const controlled = controlledFactory();
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 		controlled.factory,
 	);
 	const seen: TimelineEvent[] = [];
@@ -286,7 +286,7 @@ Deno.test({
 	async fn() {
 		const controlled = controlledFactory();
 		const feed = new LiveFeed(
-			"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+			"ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss",
 			controlled.factory,
 		);
 		const states: string[] = [];

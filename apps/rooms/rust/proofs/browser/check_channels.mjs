@@ -258,7 +258,7 @@ async function relayContract({ base }) {
 	const binding = await import("/rooms_contract_proofs.js");
 	binding.rooms_browser_relay_routes_contract();
 	const Original = globalThis.WebSocket;
-	for (const profile of ["keyed-relay", "noise-relay"]) {
+	for (const profile of ["clear-relay", "noise-relay"]) {
 		const sockets = [];
 		let admitted;
 		const ready = new Promise((resolve) => {

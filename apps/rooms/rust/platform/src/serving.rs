@@ -133,10 +133,10 @@ impl Family {
 	pub fn of(profile: Profile) -> Self {
 		match profile {
 			Profile::Tcp => Self::Tcp(TcpProfile::Plain),
-			Profile::KeyedTcp => Self::Tcp(TcpProfile::Keyed),
+			Profile::ClearTcp => Self::Tcp(TcpProfile::Keyed),
 			Profile::NoiseTcp => Self::Tcp(TcpProfile::Noise),
 			Profile::Iroh => Self::Iroh,
-			Profile::KeyedRelay => Self::Relay(relay::Profile::Keyed),
+			Profile::ClearRelay => Self::Relay(relay::Profile::Keyed),
 			Profile::NoiseRelay => Self::Relay(relay::Profile::Noise),
 			Profile::Onion => Self::Onion,
 		}
@@ -144,10 +144,10 @@ impl Family {
 	pub fn seat(self) -> Profile {
 		match self {
 			Self::Tcp(TcpProfile::Plain) => Profile::Tcp,
-			Self::Tcp(TcpProfile::Keyed) => Profile::KeyedTcp,
+			Self::Tcp(TcpProfile::Keyed) => Profile::ClearTcp,
 			Self::Tcp(TcpProfile::Noise) => Profile::NoiseTcp,
 			Self::Iroh => Profile::Iroh,
-			Self::Relay(relay::Profile::Keyed) => Profile::KeyedRelay,
+			Self::Relay(relay::Profile::Keyed) => Profile::ClearRelay,
 			Self::Relay(relay::Profile::Noise) => Profile::NoiseRelay,
 			Self::Onion => Profile::Onion,
 		}
@@ -285,10 +285,10 @@ impl Transport {
 	pub fn describe(&self) -> &'static str {
 		match self.profile() {
 			Profile::Tcp => "tcp (cleartext)",
-			Profile::KeyedTcp => "keyed-tcp (cleartext, dialed by key)",
+			Profile::ClearTcp => "clear-tcp (cleartext, dialed by key)",
 			Profile::NoiseTcp => "noise-tcp (Noise_XK sealed)",
 			Profile::Iroh => "iroh (encrypted QUIC)",
-			Profile::KeyedRelay => "keyed-relay (cleartext through a relay)",
+			Profile::ClearRelay => "clear-relay (cleartext through a relay)",
 			Profile::NoiseRelay => "noise-relay (Noise_XK sealed through a relay)",
 			Profile::Onion => "onion (Tor hidden service)",
 		}
@@ -316,7 +316,7 @@ pub fn tcp_config<'a>(named: impl IntoIterator<Item = &'a str>) -> glowcap::tcp:
 	for transport in named {
 		profiles = match transport {
 			glowcap::TRANSPORT_TCP => profiles.with(Profiles::TCP),
-			glowcap::TRANSPORT_KEYED_TCP => profiles.with(Profiles::KEYED_TCP),
+			glowcap::TRANSPORT_CLEAR_TCP => profiles.with(Profiles::CLEAR_TCP),
 			_ => profiles,
 		};
 	}
@@ -409,8 +409,8 @@ mod tests {
 			Profiles::NOISE_TCP.with(Profiles::TCP)
 		);
 		assert_eq!(
-			tcp_config([glowcap::TRANSPORT_KEYED_TCP]).profiles,
-			Profiles::NOISE_TCP.with(Profiles::KEYED_TCP)
+			tcp_config([glowcap::TRANSPORT_CLEAR_TCP]).profiles,
+			Profiles::NOISE_TCP.with(Profiles::CLEAR_TCP)
 		);
 	}
 
@@ -455,13 +455,13 @@ mod tests {
 			dialed.unwrap();
 			accepted.unwrap();
 
-			// The operator named plain `tcp` alone, so `keyed-tcp` stays undialed.
+			// The operator named plain `tcp` alone, so `clear-tcp` stays undialed.
 			let other = Host::from_seed([62; 32]).unwrap();
 			let options = tcp::ListenOptions {
 				identity: tcp::ListenerIdentity::Host(other.clone()),
 				..Default::default()
 			};
-			let keyed = tcp::keyed::listen("127.0.0.1", 0, options).await.unwrap();
+			let keyed = tcp::clear::listen("127.0.0.1", 0, options).await.unwrap();
 			let Err(refused) = runtime
 				.connect(&keyed.locator().unwrap(), ConnectOptions::default())
 				.await

@@ -21,14 +21,14 @@ If your messages need to stay private for years, see
 | `noise-tcp` | Untrusted | glowcap peers with a direct TCP route | Each peer proves it holds both private keys. Messages stay encrypted between the peers. Only glowcap peers have been tested. |
 | `noise-relay` | Untrusted | glowcap peers that need a relay | The peers verify each other directly. The relay sees timing and size, but cannot read the messages. |
 | `onion` | Untrusted | Connecting to Goblins as shipped, on the standardized path | Tor proves you reached the service you dialed and hides where both ends are. It proves this only to the dialing side, inside the Tor daemon, so glowcap does not treat it as proof of who the CapTP peer is. |
-| `keyed-tcp` | Trusted only | A stable key name on a network you already trust | Dialing demands that key, but nothing proves possession, and the frames are cleartext. |
-| `keyed-relay` | Trusted only | Peers through a relay, cleartext | The relay can read every frame. The remote peer can claim a key without proving it holds it. |
+| `clear-tcp` | Trusted only | Direct TCP inside a protected channel | The key names the destination. The peer can claim it without proving it. |
+| `clear-relay` | Trusted only | A relay you trust with the conversation | The relay can read and change messages. Neither peer proves its identity. |
 | `tcp` | Testing only | Cleartext testing against Goblins, through glowcap's adapter | The address identifies a socket. The connection provides neither authentication nor encryption. |
 | `inproc` | Testing only | Both peers in one process | Calls stay in the process. |
 
 # [Browser traffic]($section.id('browser-traffic'))
 
-A browser cannot open raw TCP or iroh QUIC. It has two choices:
+A browser can connect directly over WebRTC or open a WebSocket to a relay.
 
 - **[WebRTC]($link.page('transports/webrtc'))** opens a direct encrypted
   DataChannel, usually between two browsers. Both peers need a shared
@@ -43,21 +43,28 @@ A browser cannot open raw TCP or iroh QUIC. It has two choices:
 The relay is simpler to run. Add WebRTC when direct browser-to-browser
 traffic is worth the extra signaling and NAT work.
 
-# Similar transports
+# When is cleartext reasonable?
 
-- `keyed-tcp`, `noise-tcp`, and iroh all name a peer by key. `noise-tcp` and
-  iroh encrypt and authenticate. Only iroh adds discovery and NAT traversal.
-- iroh and WebRTC are both encrypted peer-to-peer channels. iroh is the non-browser
-  path. WebRTC is the browser path.
-- `tcp` and `keyed-tcp` use the same sockets. `tcp` names an address.
-  `keyed-tcp` names an identity and carries the address as a hint.
-- Three paths reach Goblins. `onion` is the transport the OCapN draft
-  standardizes and the one Goblins ships. `tcp` and `iroh` reach Goblins
-  through adapters glowcap provides: cleartext loopback, and encrypted QUIC.
+Use `noise-tcp` on a shared LAN. A private IP address tells you where to
+send a message. It tells you very little about who can read it.
 
-`id` bundles several of these routes under one durable key. It is a locator
-format rather than a transport.
-[Multi-home peers]($link.page('multihome')) explains it.
+If you already run an authenticated, encrypted tunnel between two hosts
+you control, `clear-tcp` can make sense. Check where the tunnel ends.
+If it ends at a gateway, the rest of the trip is in the clear. A tunnel
+that authenticates a host still leaves you to verify which application
+answered.
+
+With `clear-relay`, even `wss://` leaves the relay free to read and change
+the conversation. That includes any capabilities you pass. Use
+`noise-relay` to keep them between the two peers.
+
+# Why are there two cleartext TCP transports?
+
+`tcp` names a socket by host and port. We use it for loopback tests with
+[Spritely Goblins](https://spritely.institute/goblins/) through glowcap’s
+adapter. `clear-tcp` names a peer by public key and carries the socket
+address as a hint. The name can stay the same when the address changes.
+Neither transport verifies who answered.
 
 Setup lives on the [Noise]($link.page('transports/noise')),
 [iroh]($link.page('transports/iroh')),

@@ -83,7 +83,7 @@ Deno.test("a capture that fills through the feed tells its owner once and holds 
 	let full = 0;
 	const capture = async (ceilingChars: number) => {
 		const handle = startLiveMode({
-			sturdyref: "ocapn://node.keyed-tcp?h=127.0.0.1:9/s/swiss",
+			sturdyref: "ocapn://node.clear-tcp?h=127.0.0.1:9/s/swiss",
 			peerFactory: factory,
 			ceilingChars,
 			onFull: () => full++,
@@ -279,7 +279,7 @@ Deno.test("claimRecording: the claim owns its observations", () => {
 
 Deno.test("a saved recording holds no part of the link it was captured with", async () => {
 	const marker = "SECRET-SWISSNUM-MARKER";
-	const link = `ocapn://node.keyed-tcp?h=127.0.0.1:9/s/${marker}`;
+	const link = `ocapn://node.clear-tcp?h=127.0.0.1:9/s/${marker}`;
 	const records: Array<(line: string) => void> = [];
 	const factory: LivePeerFactory = (_ref, onRecord) => {
 		records.push(onRecord);

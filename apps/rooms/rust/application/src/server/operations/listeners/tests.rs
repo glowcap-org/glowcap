@@ -17,13 +17,25 @@ impl Environment for Env {
 }
 
 #[test]
+fn every_listener_has_one_name_in_configuration_the_cli_and_on_the_wire() {
+	for transport in TRANSPORTS {
+		let name = transport.name();
+		let saved = serde_json::to_value(transport).unwrap();
+		assert_eq!(saved, name);
+		assert_eq!(serde_json::from_value::<Transport>(saved).unwrap(), transport);
+		assert_eq!(Ask::parse(name).unwrap(), (transport, Ask::default()));
+		assert_eq!(Ask::read(&[t(name)]).unwrap(), (transport, Ask::default()));
+	}
+}
+
+#[test]
 fn an_up_is_read_exactly() {
 	let (transport, ask) = Ask::read(&[
-		t(Transport::KeyedTcp.name()),
+		t(Transport::ClearTcp.name()),
 		Value::List(vec![pair("port", Value::Integer(7)), pair("bind", t("::1"))]),
 	])
 	.unwrap();
-	assert_eq!(transport, Transport::KeyedTcp);
+	assert_eq!(transport, Transport::ClearTcp);
 	assert_eq!(ask.port, Some(7));
 	assert_eq!(ask.bind.as_deref(), Some("::1"));
 	let intent = ask.intent(transport);
@@ -51,7 +63,7 @@ fn an_up_is_read_exactly() {
 		"port is an integer between 0 and 65535"
 	);
 	assert_eq!(
-		refused(&[t("keyed-relay"), Value::List(vec![pair("relay", t(""))])]),
+		refused(&[t("clear-relay"), Value::List(vec![pair("relay", t(""))])]),
 		"relay is a non-empty string under 4 KiB"
 	);
 	assert_eq!(
@@ -86,7 +98,7 @@ fn a_declaration_reads_as_an_up_does() {
 		"the port listener option was supplied twice"
 	);
 	assert_eq!(refused("iroh,port=1"), "a iroh listener has no \"port\" option");
-	assert_eq!(refused("keyed-relay,relay="), "relay is a non-empty string under 4 KiB");
+	assert_eq!(refused("clear-relay,relay="), "relay is a non-empty string under 4 KiB");
 }
 
 #[test]
@@ -103,8 +115,8 @@ fn seats_admit_one_listener_per_transport_and_keep_the_announced_one() {
 		seats.admit(Transport::Onion, &env).unwrap_err().reason(),
 		format!("listener-unsupported: {ONION_NEEDS_TOR}")
 	);
-	seats.admit(Transport::KeyedTcp, &env).unwrap();
-	let id = seats.brought_up(Transport::KeyedTcp, "ocapn://k.keyed-tcp".into(), true);
+	seats.admit(Transport::ClearTcp, &env).unwrap();
+	let id = seats.brought_up(Transport::ClearTcp, "ocapn://k.clear-tcp".into(), true);
 	assert_eq!(
 		seats.take_down(boot).unwrap_err().code,
 		Some(FailureCode::ListenerServing)

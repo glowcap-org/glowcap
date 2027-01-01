@@ -80,7 +80,7 @@
 ;; the profile its listener registered and an adopted Host's loop agrees.
 (define (provider-for loc)
   (define profile
-    (cond [(equal? (locator-transport loc) TRANSPORT-KEYED-TCP) TCP-PROFILE-KEYED-TCP]
+    (cond [(equal? (locator-transport loc) TRANSPORT-CLEAR-TCP) TCP-PROFILE-CLEAR-TCP]
           [(equal? (locator-transport loc) TRANSPORT-NOISE-TCP) TCP-PROFILE-NOISE-TCP]
           [else TCP-PROFILE-TCP]))
   (tcp-provider (make-tcp-config #:profiles (list profile))))

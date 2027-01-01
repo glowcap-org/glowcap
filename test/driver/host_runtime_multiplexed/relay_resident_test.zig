@@ -15,7 +15,7 @@ const model = glowcap.ocapn.model;
 const driver = glowcap.driver;
 const net = glowcap.net;
 
-const RelayBackend = net.KeyedRelayBackend;
+const RelayBackend = net.RelayBackend;
 const RelayResident = net.completion_resident.Resident(RelayBackend, net.relay.ResidentPolicy(RelayBackend, net.tcp.CompletionPolicy(net.Backend)));
 
 const frame_cap = 4096;
@@ -149,7 +149,7 @@ fn exercise(transport: model.transport.Known, late_relay: bool) !void {
 
     relay_joined = true;
     try relay_future.?.await(io);
-    // A sealed symbol hands the relay ciphertext only; the keyed-relay run
+    // A sealed symbol hands the relay ciphertext only; the clear-relay run
     // proves the same probe sees the reply when it travels in the clear.
     try std.testing.expectEqual(!transport.metadata().sealed_channel, relay_saw_reply.load(.acquire));
 
@@ -164,8 +164,8 @@ fn retire(resident: *RelayResident) void {
     resident.deinit();
 }
 
-test "a relay completion resident accepts a keyed-relay dial through its registration" {
-    try exercise(.keyed_relay, false);
+test "a relay completion resident accepts a clear-relay dial through its registration" {
+    try exercise(.clear_relay, false);
 }
 
 test "noise-relay rides the relay residents, sealed and proved by the Host, through a ciphertext-only relay" {
@@ -173,5 +173,5 @@ test "noise-relay rides the relay residents, sealed and proved by the Host, thro
 }
 
 test "a relay registration refused at first retries on the runtime's own timer" {
-    try exercise(.keyed_relay, true);
+    try exercise(.clear_relay, true);
 }

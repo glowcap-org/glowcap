@@ -55,8 +55,8 @@ fn expectFreshKeyCrossedPair(transport: []const u8, proof: CrossedPairProof, del
     const a_designator = crypto.SecretKey.fromSeed(a_seed).publicKey().toDesignator();
     const b_designator = crypto.SecretKey.fromSeed(b_seed).publicKey().toDesignator();
 
-    const a_direct: []const u8 = if (std.mem.eql(u8, transport, "keyed-tcp")) "127.0.0.1:9200" else &.{};
-    const b_direct: []const u8 = if (std.mem.eql(u8, transport, "keyed-tcp")) "127.0.0.1:9201" else &.{};
+    const a_direct: []const u8 = if (std.mem.eql(u8, transport, "clear-tcp")) "127.0.0.1:9200" else &.{};
+    const b_direct: []const u8 = if (std.mem.eql(u8, transport, "clear-tcp")) "127.0.0.1:9201" else &.{};
     const a_accept = try publishAndOpenAccepted(&a, transport, a_designator[0..], a_direct);
     const b_accept = try publishAndOpenAccepted(&b, transport, b_designator[0..], b_direct);
     const a_dialed = try a.openDialedLocator(.{
@@ -148,7 +148,7 @@ fn expectFreshKeyCrossedPair(transport: []const u8, proof: CrossedPairProof, del
 }
 
 test "session identity: raw keyed transport cannot collapse crossed locator claims" {
-    try expectFreshKeyCrossedPair("keyed-tcp", .none, .frame, .{});
+    try expectFreshKeyCrossedPair("clear-tcp", .none, .frame, .{});
 }
 
 test "session identity: authenticated channel collapses a crossed pair to one shared survivor" {

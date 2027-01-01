@@ -22,7 +22,7 @@ specification and Goblins release.
 
 ## Transports and peer identity
 
-- **`tcp`, `keyed-tcp`, and `keyed-relay` are cleartext and unauthenticated.**
+- **`tcp`, `clear-tcp`, and `clear-relay` are cleartext and unauthenticated.**
   A key in a locator does not prove the peer holds that key. WSS to a relay
   does not protect CapTP from the relay operator. Use `noise-tcp`,
   `noise-relay`, iroh, or WebRTC with trusted signaling for deployment.

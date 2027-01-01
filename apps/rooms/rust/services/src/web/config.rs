@@ -48,7 +48,7 @@ pub const HELP: &str = concat!(
   --prepared  serve a prepared bundle without invoking browser build tools
   --no-browser-assets  serve Rooms endpoints without a browser bundle (development tooling)
   --server=<executable>  rooms-server binary (default: beside rooms-web)
-  --transport=<transport>  the supervised directory's announced listener: tcp, keyed-tcp, noise-tcp, iroh (default), keyed-relay, noise-relay, or onion
+  --transport=<transport>  the supervised directory's announced listener: tcp, clear-tcp, noise-tcp, iroh (default), clear-relay, noise-relay, or onion
       a relay transport registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or --relay names another, and --relay-public applies only with --relay
       --http-public names this server's own relay as browsers and peers dial it
   --listen=<transport>[,<name>=<value>...]  also listen over another transport, as rooms-server; repeatable
@@ -56,11 +56,11 @@ pub const HELP: &str = concat!(
       a relay listener registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or its relay option names another
   --state=<directory>  keep the directory identity and state across restarts
   --session-state=<directory>  also serve a durable shared session (or GLOWCAP_ROOMS_SESSION_STATE)
-  --session-transport=<transport>  the shared session's announced listener: tcp, keyed-tcp, noise-tcp, iroh (default), keyed-relay, noise-relay, or onion
+  --session-transport=<transport>  the shared session's announced listener: tcp, clear-tcp, noise-tcp, iroh (default), clear-relay, noise-relay, or onion
       a relay transport registers at this server's own relay unless GLOWCAP_ROOMS_RELAY_URL or --session-relay names another, and --session-relay-public applies only with --session-relay
   --session-<option>=<value>  any other rooms-session option, such as --session-bind or --session-reachability (or GLOWCAP_ROOMS_SESSION_<OPTION>)
   --history
-  --bind=<host> --port=<port> --announce-host=<host>  the directory's tcp, keyed-tcp, noise-tcp listener options
+  --bind=<host> --port=<port> --announce-host=<host>  the directory's tcp, clear-tcp, noise-tcp listener options
   --capabilities=all|<name>[,<name>...]  mint operator capabilities, as rooms-server (or GLOWCAP_ROOMS_CAPABILITIES)
   --http-admission-scale=<1..100> --http-admission-rows=<1..65536>
   --http-admission-rates=<class=burst/per-minute,...> --http-admission-aggregate-scale=<1..100>

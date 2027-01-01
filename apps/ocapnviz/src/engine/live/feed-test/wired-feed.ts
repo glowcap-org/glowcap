@@ -14,7 +14,7 @@ export async function wiredFeed(): Promise<{
 		records.push(onRecord);
 		return Promise.resolve({ closed: new Promise<void>(() => {}), close: () => Promise.resolve() });
 	};
-	const feed = new LiveFeed("ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss", factory);
+	const feed = new LiveFeed("ocapn://key.clear-tcp?h=127.0.0.1:1/s/swiss", factory);
 	const errors: string[] = [];
 	const seen: TimelineEvent[] = [];
 	feed.onError((e) => errors.push(e.detail));

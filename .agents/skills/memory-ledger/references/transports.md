@@ -68,11 +68,11 @@ and stream costs.
   independent <!-- value ../../../../src/net/completion/loop/configuration.zig default_outbound_high_water_bytes bytes -->64 KiB<!-- /value --> default is replaceable without changing admission or pool
   sizing.
 - **Completion-adapter transport staging**: iroh `enqueue_outbound` and
-  keyed-relay `queueFrame`. The Loop's submitted send is
+  clear-relay `queueFrame`. The Loop's submitted send is
   a borrow, while both foreign async engines must own bytes past the call.
   - iroh copies the admitted prefix into one queue whose queued plus in-flight
     bytes share `NB_BUFFER_BOUND`.
-  - Keyed-relay keeps the external write borrowed through its one completion and
+  - Clear-relay keeps the external write borrowed through its one completion and
     copies and masks one bounded WebSocket chunk at a time into
     `RelayConn.ws_out`, as RFC 6455 requires. The unsent tail is a subslice of
     the Loop-owned borrow, including while a Pong owns the wrapped send seat: a
@@ -83,7 +83,7 @@ and stream costs.
     bytes. The buffer tracks the bounded pending count, not the bytes ever
     received, and shrinks back to `NB_STEADY_BYTES` once drained. Iroh retains at
     most one `NB_STEADY_BYTES` spare after a drained burst.
-  - Relay send staging retains at most `RelayOptions.send_staging_bytes`, <!-- value ../../../../src/net/transport/keyed_relay/completion/options.zig default_send_staging_bytes bytes -->4 KiB<!-- /value --> by default including
+  - Relay send staging retains at most `RelayOptions.send_staging_bytes`, <!-- value ../../../../src/net/transport/relay/completion/options.zig default_send_staging_bytes bytes -->4 KiB<!-- /value --> by default including
     the frame header. A larger override is a per-connection memory commitment,
     not a frame-admission limit.
   - WSS copies ciphertext once into its fixed TLS record window and writes
@@ -126,7 +126,7 @@ and stream costs.
   connection holds none. Reads cost no copy here: the resident lends its held
   pool receive through the borrowed-read group.
 - **Wrapped-backend ready-queue reservation**: the onion, noise, and
-  keyed-relay completion adapters (`ReadyQueue.ensureUnusedCapacity` before
+  clear-relay completion adapters (`ReadyQueue.ensureUnusedCapacity` before
   each poll turn).
   - Consuming one inner completion may terminate a connection whose external
     connect, recv, and send seats each owe a record, and onion's close
@@ -210,7 +210,7 @@ and stream costs.
   drained records carry ids while the sidecar verbs take handles. Rows enter
   at `finishConnect` or `finishAccept`, free at `closeConnection`, and adapter
   teardown sweeps stragglers. No byte payload crosses the table.
-- **Keyed-relay configuration and carrier lease**: `keyed_relay.Resident`
+- **Clear-relay configuration and carrier lease**: `clear_relay.Resident`
   copies its relay, registration and optional dial alias URLs into one block
   because parsed `RelayUrl` fields are retained views. The completion backend's
   registration (`registration.State`) copies its URL the same way and keeps a
@@ -219,7 +219,7 @@ and stream costs.
   I/O per resident. Each listener and admitted channel retains one
   pointer-sized lease, so the last release follows their close barriers. There
   is no per-dial config copy.
-- **Keyed-relay receive projection**: the completion adapter lends ordinary
+- **Clear-relay receive projection**: the completion adapter lends ordinary
   WebSocket payload directly from the wrapped backend's shared recv buffer,
   preserving its token so recycle returns to the actual owner.
   - Only a split header or control frame, upgrade residue, or the next-frame tail

@@ -33,12 +33,12 @@ pub const GlowcapTraceEvent = extern struct {
     ///
     /// Half a name on its own. OCapN requires a designator and a transport
     /// together to tell two locations apart, so the same key reached over
-    /// `iroh` and over `keyed-relay` is two locators, and which one
+    /// `iroh` and over `clear-relay` is two locators, and which one
     /// carried the session decides how the name could have been proved.
     designator: ?[*]const u8,
     designator_len: usize,
     /// `GLOWCAP_TRACE_SESSION_OPEN`: the netlayer transport symbol this
-    /// session runs over (`tcp`, `keyed-tcp`, `keyed-relay`, `iroh`,
+    /// session runs over (`tcp`, `clear-tcp`, `clear-relay`, `iroh`,
     /// `webrtc`, `inproc`). Borrowed.
     transport: ?[*]const u8,
     transport_len: usize,

@@ -27,7 +27,7 @@ identity and scale stop.
   sealed end to end, so they see ciphertext. On the two Noise transports an
   altered record closes the session
   ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md)). On
-  `tcp`, `keyed-tcp`, and `keyed-relay` they read and can alter every frame,
+  `tcp`, `clear-tcp`, and `clear-relay` they read and can alter every frame,
   and the signed hello proves only that a session key signed the location,
   which an observer can replay.
   A browser using an iroh gateway trusts that gateway with plaintext and the
@@ -152,7 +152,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 - Read by: the `ocapn://` parser in `model/`
 - Bounded by: `max_route_list_count` and `max_route_list_bytes` in `model/route_bundle.zig`, and `max_count` hints. A sturdyref a partner resolves is enlivened once and remembered, and `max_sturdyref_cache_entries` bounds that memory by evicting the oldest, since a miss costs one fetch and no correctness
 - Searched by: `model/fuzz_test.zig`
-- Refusal proved by: `model/uri_test.zig`, `net/keyed_tcp_test.zig` and `net/noise_tcp_test.zig` (a designator of the wrong kind is refused before any I/O), `engine/sturdyref_test.zig` (`max_sturdyref_cache_entries` evicts the oldest entry past the cap)
+- Refusal proved by: `model/uri_test.zig`, `net/clear_tcp_test.zig` and `net/noise_tcp_test.zig` (a designator of the wrong kind is refused before any I/O), `engine/sturdyref_test.zig` (`max_sturdyref_cache_entries` evicts the oldest entry past the cap)
 
 **A third-party handoff: a give, a receive, a withdrawal**
 
@@ -232,7 +232,7 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
 
 **A WebSocket frame or relay upgrade response**
 
-- Read by: `parseHeaderBytes` and `UpgradeResponseValidator` in `net/websocket/client_protocol.zig`, through the keyed-relay blocking reader (`keyed_relay/blocking_frame.zig`, `keyed_relay/upgrade.zig`), the stream reader (`keyed_relay/stream.zig`), and `consumeUpgrade` in `keyed_relay/completion/dispatch.zig`. The relay URL and the `rendezvous-relay` hint are read by `RelayUrl.parse` and `relayHint` in `keyed_relay/route.zig`
+- Read by: `parseHeaderBytes` and `UpgradeResponseValidator` in `net/websocket/client_protocol.zig`, through the relay blocking reader (`relay/blocking_frame.zig`, `relay/upgrade.zig`), the stream reader (`relay/stream.zig`), and `consumeUpgrade` in `relay/completion/dispatch.zig`. The relay URL and the `rendezvous-relay` hint are read by `RelayUrl.parse` and `relayHint` in `relay/route.zig`
 - Bounded by:
   - The upgrade and the relay's address: `max_upgrade_response_bytes` caps the HTTP response, refused `UpgradeResponseTooLarge` by the completion reader and `UpgradeRefused` by the blocking one. A relay hostname's answer seats at most `max_resolved_addresses` addresses, and one more fails the dial `TooManyAddresses` at the resolve phase. Both carriers drain the answer while the lookup runs, so a long answer cannot park the resolver, and a lookup with no free unit of concurrency is refused instead of run inline
   - Frames: a header with a reserved bit, a mask, a text or unknown opcode, or a length not minimally encoded is refused `ProtocolViolation`, and so is a control frame past `max_control_payload` or split across fragments. A data payload is streamed and never sized from its header. `RelayInputOverflow` refuses raw bytes past `raw_in_limit`, the read buffer plus `steady_raw_in_bytes`. `max_frames_per_read` hands the turn back after that many frames in one read, so empty data frames and unsolicited pongs cannot hold the loop
@@ -240,19 +240,19 @@ says when it runs. "Refusal proved by" is the test that pins the refusal.
   - The close: a requested close on the completion carrier has `close_grace_ms` to send its WebSocket and TLS goodbye. After that the socket is shut down under it, and every close shuts the socket down as it submits the socket's close, so a relay that stops reading or stops answering cannot hold a closing connection's descriptor and slot
 - Searched by: the `frameHeader`, `closePayload`, and `upgrade` targets in `net/fuzz/websocket_client.zig`, run from `net/fuzz_test.zig`, which reach upgrade responses up to `max_upgrade_response_bytes` and not the refusal past it. The relay URL and hint parsers are not searched
 - Refusal proved by:
-  - Frame headers, close payloads, and the upgrade response grammar: `net/keyed_relay_frame_test.zig` (every malformed header shape, status codes and UTF-8 in a close reason, a response missing a required field or carrying an extension or subprotocol)
-  - Frames after the upgrade: `net/keyed_relay_completion_wire_test.zig` (an invalid close payload from the relay, and a fragment out of order)
-  - `max_upgrade_response_bytes`: `net/keyed_relay_completion_test.zig` proves the admitted side, where the cap counts HTTP bytes alone and a coalesced frame past it is kept. `net/keyed_relay_completion_bounds_test.zig` proves the refusal one byte past the cap, and `net/keyed_relay_bounds_test.zig` proves `UpgradeRefused` on the blocking carrier at the cap plus one
-  - `RelayInputOverflow`: `net/keyed_relay_completion_bounds_test.zig` (the retained-input limit at its last byte and one past it, for a lent read and for a later read)
-  - `max_frames_per_read`: `net/keyed_relay_bounds_test.zig` (the turn hands back once the budget is spent, and the buffered frames arrive on the next turn with no byte lost)
-  - `max_resolved_addresses`: `net/keyed_relay_bounds_test.zig` on the blocking carrier and `net/keyed_relay_completion_dns_test.zig` on the completion carrier (an answer of exactly the cap dials, and one more fails at the resolve phase)
-  - `max_unaccepted_registrations`: `net/keyed_relay_registration_bounds_test.zig`
-  - `close_grace_ms`: `net/keyed_relay/close_test.zig` (a close whose write stays in flight bounds the loop's sleep and is shut down once due, and a close whose goodbye cannot be sent shuts the socket down under a receive still armed). `net/keyed_relay_completion_tls_test.zig` proves a TLS close settles when the socket fails under it
-  - Relay URL and hint: `net/keyed_relay_url_test.zig` (unsupported or ambiguous endpoints and the route corpus), `net/keyed_relay/rendezvous_test.zig` (a hint of the wrong kind, a fragment, an oversized hint, and a duplicate are refused before any I/O)
+  - Frame headers, close payloads, and the upgrade response grammar: `net/relay_frame_test.zig` (every malformed header shape, status codes and UTF-8 in a close reason, a response missing a required field or carrying an extension or subprotocol)
+  - Frames after the upgrade: `net/relay_completion_wire_test.zig` (an invalid close payload from the relay, and a fragment out of order)
+  - `max_upgrade_response_bytes`: `net/relay_completion_test.zig` proves the admitted side, where the cap counts HTTP bytes alone and a coalesced frame past it is kept. `net/relay_completion_bounds_test.zig` proves the refusal one byte past the cap, and `net/relay_bounds_test.zig` proves `UpgradeRefused` on the blocking carrier at the cap plus one
+  - `RelayInputOverflow`: `net/relay_completion_bounds_test.zig` (the retained-input limit at its last byte and one past it, for a lent read and for a later read)
+  - `max_frames_per_read`: `net/relay_bounds_test.zig` (the turn hands back once the budget is spent, and the buffered frames arrive on the next turn with no byte lost)
+  - `max_resolved_addresses`: `net/relay_bounds_test.zig` on the blocking carrier and `net/relay_completion_dns_test.zig` on the completion carrier (an answer of exactly the cap dials, and one more fails at the resolve phase)
+  - `max_unaccepted_registrations`: `net/relay_registration_bounds_test.zig`
+  - `close_grace_ms`: `net/relay/close_test.zig` (a close whose write stays in flight bounds the loop's sleep and is shut down once due, and a close whose goodbye cannot be sent shuts the socket down under a receive still armed). `net/relay_completion_tls_test.zig` proves a TLS close settles when the socket fails under it
+  - Relay URL and hint: `net/relay_url_test.zig` (unsupported or ambiguous endpoints and the route corpus), `net/relay/rendezvous_test.zig` (a hint of the wrong kind, a fragment, an oversized hint, and a duplicate are refused before any I/O)
 
 **A TLS record**
 
-- Read by: the TLS engine in `net/tls/mbedtls.zig`, fed through `Transform.ciphertextDestination` and `Transform.commitCiphertext` in `net/tls/transform.zig`. `net/tls/pollable_stream.zig` and `keyed_relay/completion/tls.zig` both drive that transform
+- Read by: the TLS engine in `net/tls/mbedtls.zig`, fed through `Transform.ciphertextDestination` and `Transform.commitCiphertext` in `net/tls/transform.zig`. `net/tls/pollable_stream.zig` and `relay/completion/tls.zig` both drive that transform
 - Bounded by: `record_bytes`, the TLS 1.3 maximum record plus expansion, fixes each channel's ciphertext window, and neither carrier grows it with partner bytes. The window reclaims its consumed prefix first, and `TlsCiphertextLimit` refuses a record that still does not fit, surfacing as `TlsFailed`. mbedTLS holds one record's plaintext to `MBEDTLS_SSL_IN_CONTENT_LEN` in `net/tls/glowcap_mbedtls_config.h`. An engine that claims to have consumed more than it was offered is refused `EngineContractViolation`
 - Searched by: the `window` target in `net/fuzz/tls_transform.zig`, a drawn engine against every commit geometry
 - Refusal proved by:
@@ -330,7 +330,7 @@ traffic and waits for a way to break them.
 | iroh | Nothing between two glowcap peers, unless it also breaks ML-KEM-768. Every frame when the other end offers elliptic curves alone | Yes, a peer's id is an Ed25519 key | iroh, and glowcap for turning on what iroh offers |
 | WebRTC | Every frame, if the key agreement the two ends chose is elliptic-curve alone | Yes, if the certificate that signaling vouched for is an elliptic-curve key | the WebRTC implementation at each end |
 | onion | Every frame, if Tor's circuit key agreement is elliptic-curve alone | Yes, an onion address is an Ed25519 key | Tor |
-| `tcp`, `keyed-tcp`, `keyed-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
+| `tcp`, `clear-tcp`, `clear-relay` | Every frame, with nothing to break | These prove no peer identity | No fix. Use a sealed transport |
 
 Session and handoff signatures are Ed25519 alone on every transport.
 
@@ -366,8 +366,8 @@ law states them.
   and its owner. For a Rooms bot run as `safe`, the
   [reach laws](../test/rooms/bot_reach_laws/LAWS.bend) prove what its agent
   can touch on its machine, whatever it is told.
-- **Confidentiality on a cleartext netlayer.** `tcp`, `keyed-tcp`, and
-  `keyed-relay` carry CapTP in the clear.
+- **Confidentiality on a cleartext netlayer.** `tcp`, `clear-tcp`, and
+  `clear-relay` carry CapTP in the clear.
 - **Memory inside the process.** A program linked with glowcap shares its
   address space. Capabilities limit what a peer can reach, and they cannot
   stop code in the same process from reading its memory.
@@ -423,7 +423,7 @@ law states them.
   that address is the program's to decide, above the host. On a transport
   that proves a key, a session reached this way serves later dials for that
   key only after it has proved it
-  (`engine/node/dial/exporter_cache_test.zig`). `keyed-tcp` and `keyed-relay`
+  (`engine/node/dial/exporter_cache_test.zig`). `clear-tcp` and `clear-relay`
   prove none. A session dialed there under a key's name serves later handoffs
   that name the key, wherever the first handoff pointed the dial.
 - **How long a relay lets a dialer hold a listener.** A listener keeps one

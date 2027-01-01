@@ -55,7 +55,7 @@ export interface WebInitOptions extends WebRuntimeOptions {
 	 * WebSocket URL of a byte relay that dials it, e.g.
 	 * `` (loc) => `wss://example/relay?locator=${encodeURIComponent(loc)}` ``.
 	 * Without it, dialing an FFI-only locator refuses. Cold-dialing a
-	 * `keyed-relay` peer is not configured here: its locator carries the relay
+	 * `clear-relay` peer is not configured here: its locator carries the relay
 	 * route in its `rendezvous-relay` hint, which the `@glowcap/relay`
 	 * connector follows (ADR-0034). */
 	relayUrl?: (locator: string) => string;
@@ -199,7 +199,7 @@ function browserConnectors(
 ): Connector[] {
 	const wsUrl = options.wsUrl ?? ((host: string, port: number) => `ws://${host}:${port}/`);
 	const tcp = new runtimeApi.Connector(
-		[runtimeApi.TRANSPORT_TCP, runtimeApi.TRANSPORT_KEYED_TCP],
+		[runtimeApi.TRANSPORT_TCP, runtimeApi.TRANSPORT_CLEAR_TCP],
 		async (host, locator, request) => {
 			const address = locator.transport === runtimeApi.TRANSPORT_TCP
 				? locator.designator

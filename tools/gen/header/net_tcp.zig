@@ -67,7 +67,7 @@ const emitFn = E.emitFn;
 
 const profile_consts = [_][]const u8{
     "GLOWCAP_TCP_PROFILE_TCP",
-    "GLOWCAP_TCP_PROFILE_KEYED_TCP",
+    "GLOWCAP_TCP_PROFILE_CLEAR_TCP",
     "GLOWCAP_TCP_PROFILE_NOISE_TCP",
     "GLOWCAP_TCP_PROFILES_ALL",
 };
@@ -120,7 +120,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitDoc(&b, gpa,
         \\Orientation: the low-level endpoint API is blocking, cleartext TCP for
         \\a byte-fed GlowcapHost. The same archive also owns the
-        \\TCP provider package: tcp, keyed-tcp, and noise-tcp, chosen at creation.
+        \\TCP provider package: tcp, clear-tcp, and noise-tcp, chosen at creation.
         \\Read a frame with glowcap_tcp_conn_read_frame, feed its bytes to the Host, and
         \\write Host output with glowcap_tcp_conn_write_frame. The netlayer owns
         \\the I/O backend; create
@@ -165,7 +165,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
         \\  GlowcapTcpStreamOptions stream;
         \\} GlowcapTcpOperationOptions;
         \\
-        \\/* The `profiles` bits. tcp and keyed-tcp are cleartext with no peer proof.
+        \\/* The `profiles` bits. tcp and clear-tcp are cleartext with no peer proof.
         \\   noise-tcp seals the session and proves the peer's key. */
         \\
     );
@@ -175,7 +175,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try emitFn(&b, gpa, "glowcap_tcp_archive_fingerprint", &.{}, "Return the exact callable-surface fingerprint of this archive. A dynamic loader must compare it with the binding-generated GLOWCAP_TCP_ARCHIVE_FINGERPRINT before calling any other glowcap_tcp_* function.");
     try emitFn(&b, gpa, "glowcap_tcp_netlayer_new", &.{ "config", "out_netlayer" }, "Create the netlayer handle that owns the blocking I/O backend, allocating\nthrough the library allocator. `config` is required and supplies inherited\nstream defaults and the nonempty profile set the provider registers. Release with glowcap_tcp_netlayer_release after releasing\nevery endpoint made from it.");
     try emitFn(&b, gpa, "glowcap_tcp_netlayer_new_in", &.{ "context", "config", "out_netlayer" }, "Create a netlayer whose backend and per-connection buffers allocate through\n`context`, with the same required configuration.");
-    try emitFn(&b, gpa, "glowcap_tcp_transport_provider", &.{ "netlayer", "out_provider" }, "Fill out_provider with this runtime's TCP package: the profiles its config\nnamed among tcp, keyed-tcp, and noise-tcp. Install it once with\nglowcap_driver_add_provider. The driver retains its own lease while it uses\nthe provider.");
+    try emitFn(&b, gpa, "glowcap_tcp_transport_provider", &.{ "netlayer", "out_provider" }, "Fill out_provider with this runtime's TCP package: the profiles its config\nnamed among tcp, clear-tcp, and noise-tcp. Install it once with\nglowcap_driver_add_provider. The driver retains its own lease while it uses\nthe provider.");
     try emitFn(&b, gpa, "glowcap_tcp_netlayer_shutdown", &.{"netlayer"}, "Seal connect admission and request cancellation of a connect already in\nprogress, without freeing netlayer. Call this before joining a foreign thread\ninside glowcap_tcp_connect. Idempotent.");
     try emitFn(&b, gpa, "glowcap_tcp_netlayer_release", &.{"netlayer"}, "Release the caller's reference. If you only installed the provider, release\nwithout shutdown so the driver can keep using it. For raw I/O, stop new calls,\ninvoke shutdown, join outstanding calls and release your connections and\nlisteners first. Release must not race call initiation.");
     const optional_diagnostic_doc = "out_error/out_error_len optionally capture this call's diagnostic before an\noff-thread runtime regains control: omit all three diagnostic arguments, or\nprovide out_error_len. It receives the full length; out_error receives at most\nerror_cap - 1 bytes and is NUL-terminated when error_cap is nonzero.";

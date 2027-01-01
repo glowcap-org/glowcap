@@ -73,7 +73,7 @@ fn expectPollable(
     );
     const designator = identity.publicKey().toDesignator();
     var stop = std.atomic.Value(bool).init(false);
-    const outcome = provider.resident(.keyed).dialRawOutcomeCancelable(.{
+    const outcome = provider.resident(.clear).dialRawOutcomeCancelable(.{
         .transport = net.relay.transport_name,
         .designator = &designator,
     }, &stop);
@@ -223,7 +223,7 @@ fn expectCompletion(
     var owner_live = true;
     defer if (owner_live) releaseTlsOwner(&owner) catch unreachable;
 
-    var backend = try net.KeyedRelayBackend.initWithRelay(allocator, 64, 16, 4096, .{
+    var backend = try net.RelayBackend.initWithRelay(allocator, 64, 16, 4096, .{
         .url = url,
         .entropy_seed = @as([std.Random.DefaultCsprng.secret_seed_length]u8, @splat(0x93)),
         .tls_owner = owner,
@@ -239,7 +239,7 @@ fn expectCompletion(
     const designator = crypto.SecretKey.fromSeed(
         @as([crypto.seed_bytes]u8, @splat(0x6b)),
     ).publicKey().toDesignator();
-    const fd = try backend.startDial(1, .{ .keyed_relay = .{
+    const fd = try backend.startDial(1, .{ .relay = .{
         .designator = &designator,
         .relay = null,
     } });
@@ -394,7 +394,7 @@ fn validateCompletionTruncation(completion: net.completion.Completion) ?anyerror
 }
 
 fn waitCompletion(
-    backend: *net.KeyedRelayBackend,
+    backend: *net.RelayBackend,
     expected_user_data: u64,
 ) !net.completion.Completion {
     return waitCompletionWithin(backend, expected_user_data, 30);
@@ -403,7 +403,7 @@ fn waitCompletion(
 const close_poll_budget: usize = 10;
 
 fn waitCompletionWithin(
-    backend: *net.KeyedRelayBackend,
+    backend: *net.RelayBackend,
     expected_user_data: u64,
     poll_budget: usize,
 ) !net.completion.Completion {
@@ -419,7 +419,7 @@ fn waitCompletionWithin(
     return error.CompletionTimedOut;
 }
 
-fn drainRetirement(backend: *net.KeyedRelayBackend) !void {
+fn drainRetirement(backend: *net.RelayBackend) !void {
     var completions: [8]net.completion.Completion = undefined;
     for (0..30) |_| {
         if (backend.conns.count() == 0) return;
@@ -440,6 +440,6 @@ fn releaseTlsOwner(owner: *net.tls.runtime_owner.Owner) !void {
     };
 }
 
-fn syntheticFd(id: u32) net.KeyedRelayBackend.Fd {
+fn syntheticFd(id: u32) net.RelayBackend.Fd {
     return @bitCast(@as(u32, 0x8000_0000) | id);
 }

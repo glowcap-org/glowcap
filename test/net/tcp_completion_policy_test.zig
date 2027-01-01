@@ -38,7 +38,7 @@ test "tcp completion policy binds only the backend's interface" {
         .designator = "127.0.0.1:4243",
         .identity = sealedKey().name(),
     }));
-    try std.testing.expectError(error.InvalidAddress, Policy.listenTarget(&backend, model.transport.keyed_tcp, .{ .designator = "127.0.0.1:4243" }));
+    try std.testing.expectError(error.InvalidAddress, Policy.listenTarget(&backend, model.transport.clear_tcp, .{ .designator = "127.0.0.1:4243" }));
 }
 
 test "tcp completion policy dials every TCP profile by its own grammar" {
@@ -61,7 +61,7 @@ test "tcp completion policy dials every TCP profile by its own grammar" {
         .hints = model.Hints.emptyFalse(),
     }));
     try std.testing.expectError(error.UnknownTransport, Policy.resolve(.{
-        .transport = model.transport.keyed_relay,
+        .transport = model.transport.clear_relay,
         .designator = &designator,
         .hints = model.Hints.emptyFalse(),
     }));

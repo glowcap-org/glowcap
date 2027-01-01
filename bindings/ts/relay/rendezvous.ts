@@ -17,7 +17,7 @@ import { MAX_RELAY_WEBSOCKET_MESSAGE_BYTES, webSocketChannel } from "./ws_relay.
 import { FirstFailure } from "@glowcap/runtime/cleanup";
 import { isKeyDesignator, recordProcessBindingFailure } from "@glowcap/runtime/transport";
 
-/** A rendezvous table keyed by peer identity (the designator a `keyed-tcp` /
+/** A rendezvous table keyed by peer identity (the designator a `clear-tcp` /
  * iroh locator would name). Server-side state a relay embedder owns; the byte
  * plumbing stays in `webSocketChannel` / `webSocketRelay`, so this holds only
  * the identity→channels map. An embedder bridges a dialer by `take`-ing a held

@@ -180,7 +180,7 @@ typedef struct GlowcapTraceEvent {
     const uint8_t *designator;
     /* Length of designator. */
     size_t designator_len;
-    /* SESSION_OPEN: the locator's OCapN Transport, the netlayer symbol this session runs over (tcp, keyed-tcp, keyed-relay, iroh, webrtc, inproc). Borrowed. */
+    /* SESSION_OPEN: the locator's OCapN Transport, the netlayer symbol this session runs over (tcp, clear-tcp, clear-relay, iroh, webrtc, inproc). Borrowed. */
     const uint8_t *transport;
     /* Length of transport. */
     size_t transport_len;
@@ -474,7 +474,7 @@ size_t glowcap_host_designator_key_len(const uint8_t *transport, size_t transpor
    32-byte Ed25519 durable identity seed, the public half of the first half of
    the 64-byte buffer glowcap_host_new takes. CapTP session signing keys come
    from the second half (ADR-0028), not from this designator seed. Writes 64
-   bytes into out (out_len must be at least 64). Used by a keyed-tcp listener
+   bytes into out (out_len must be at least 64). Used by a clear-tcp listener
    whose locator designator is this durable identity (ADR-0028). */
 int32_t glowcap_host_designator_from_seed(const uint8_t *seed, size_t seed_len, uint8_t *out, size_t out_len);
 /* Derive the sealed designator (exactly 128 lowercase hex digits) from the same
@@ -658,13 +658,13 @@ int32_t glowcap_host_session_open_pending_dial(GlowcapHost *host, uint64_t ticke
    session-limit and release contract as the dialed half. */
 int32_t glowcap_host_session_open_accepted(GlowcapHost *host, const uint8_t *transport, size_t transport_len, uint32_t designator_scheme, const uint8_t *server_designator, size_t server_designator_len, const uint8_t *accepted_local_addr, size_t accepted_local_addr_len, GlowcapHostSession **out_session);
 
-/* GlowcapDialPlan.shape: open a TCP socket to host:port (tcp, keyed-tcp). */
+/* GlowcapDialPlan.shape: open a TCP socket to host:port (tcp, clear-tcp). */
 #define GLOWCAP_DIAL_SHAPE_HOST_PORT 0
 /* GlowcapDialPlan.shape: peer-id open (node-id designator + addresses + reach, from the iroh locator scheme). */
 #define GLOWCAP_DIAL_SHAPE_PEER_ID 1
 /* GlowcapDialPlan.shape: signaling-mediated open (webrtc); no dialable address, the channel comes up through offer/answer/ICE (ADR-0035). */
 #define GLOWCAP_DIAL_SHAPE_SIGNALING 2
-/* GlowcapDialPlan.shape: rendezvous-bridged open (keyed-relay); no dialable address, the dialer opens the relay rendezvous leg its host is configured for (ADR-0034). */
+/* GlowcapDialPlan.shape: rendezvous-bridged open (clear-relay); no dialable address, the dialer opens the relay rendezvous leg its host is configured for (ADR-0034). */
 #define GLOWCAP_DIAL_SHAPE_RENDEZVOUS 3
 /* GlowcapDialPlan.reach_kind (peer-id shape): the relay-less direct posture. */
 #define GLOWCAP_DIAL_REACH_DIRECT 0

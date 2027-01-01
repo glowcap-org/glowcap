@@ -4,5 +4,5 @@
 (require "private/relay-provider.rkt"
          "private/relay-listen.rkt")
 (provide relay-provider
-         keyed-relay-locator noise-relay-locator driver-loop-add-relay!
+         clear-relay-locator noise-relay-locator driver-loop-add-relay!
          (all-from-out "private/relay-listen.rkt"))

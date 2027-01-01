@@ -1,6 +1,6 @@
 """Internal ctypes loader for ``libglowcap_net_transport_relay``.
 
-The relay archive owns one provider runtime for both keyed-relay and
+The relay archive owns one provider runtime for both clear-relay and
 noise-relay. The generic driver consumes its provider package. This module
 does not expose or recreate multiplexed execution.
 """

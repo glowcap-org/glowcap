@@ -93,7 +93,7 @@ pub async fn listen(profile: Profile, address: &Address, host: &Host) -> Result<
 		relay_alias_url: address.public(),
 	};
 	match profile {
-		Profile::Keyed => relay::keyed::listen(reach, &register, options).await,
+		Profile::Keyed => relay::clear::listen(reach, &register, options).await,
 		Profile::Noise => relay::noise::listen(reach, &register, options).await,
 	}
 	.map_err(|error| Refusal::plain(error.to_string()))

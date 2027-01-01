@@ -130,7 +130,7 @@ Its actor vocabulary follows Racket and Goblins style: `spawn`, `$`, `<-`,
 | [`glowcap/glowcap-iroh`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-iroh.rkt) | Encrypted QUIC connections and `listen-iroh`. |
 | [`glowcap/glowcap-webrtc`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-webrtc.rkt) | WebRTC dial and listen with signaling you supply. |
 | [`glowcap/glowcap-onion`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-onion.rkt) | Tor connections through a daemon you run, with `listen-onion` and `connect-onion`. |
-| [`glowcap/glowcap-relay`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-relay.rkt) | Keyed and Noise relay connections and listeners. |
+| [`glowcap/glowcap-relay`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-relay.rkt) | Cleartext and Noise relay connections and listeners. |
 | [`glowcap/glowcap-tcp`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-tcp.rkt) | Noise, keyed, and plain TCP connections and listeners. |
 | [`glowcap/glowcap-inproc`](https://github.com/glowcap-org/glowcap/blob/main/bindings/racket/glowcap-inproc.rkt) | In-process connections. |
 
@@ -144,14 +144,14 @@ The wire codec is chosen for a host. `open-runtime` and every listener accept
 `#:codec`. The default is `'syrup`, and both peers must agree before using
 `'capnp`. Goblins interop uses CapTP 1.0 over Syrup.
 
-A `keyed-relay` locator names a peer that opens no socket of its own. A relay
-server holds its inbound connections under the peer's key. Install the provider with
+Use `noise-relay` to reach a peer without a listening port. With
+`clear-relay`, the relay can read and change messages. Install the provider with
 `(relay-provider #:relay-url url)`. A locator's `rendezvous-relay` hint names
 the route, and a locator without one goes through the configured URL. On a
 `wss` route the provider verifies the relay against its `#:trust-pem` or the
 system store. `runtime-connect` refuses a relay locator when no provider is installed.
 
-`listen-keyed-relay` and `listen-noise-relay` register the Host's durable key
+`listen-clear-relay` and `listen-noise-relay` register the Host's durable key
 and return the same server shape as the TCP listeners. `server-uri` renders the
 relay route partners use, and `accept` yields ordinary sessions. They take the
 TCP listeners' `#:seed`, `#:host`, `#:codec`, `#:captp-version`, and
@@ -165,12 +165,12 @@ Provider-backed `runtime-connect` and `listen` calls use glowcap's driver
 loop. This C library event loop owns the sockets and moves bytes for every
 accepted session. One Racket green thread waits for work, then steps the loop.
 
-- A bare `iroh`, `noise-tcp`, `keyed-tcp`, `tcp`, or routed relay dial creates
+- A bare `iroh`, `noise-tcp`, `clear-tcp`, `tcp`, or routed relay dial creates
   one loop per connection. `listen` binds the loop's listener, and a dial that
   shares a loop-backed server's Host runs on that same loop.
-- `(tcp-provider)` registers `noise-tcp` alone. Plain `tcp` and `keyed-tcp` send
+- `(tcp-provider)` registers `noise-tcp` alone. Plain `tcp` and `clear-tcp` send
   cleartext with no peer proof, so each is an explicit opt-in:
-  `(make-tcp-config #:profiles (list TCP-PROFILE-TCP TCP-PROFILE-KEYED-TCP))`.
+  `(make-tcp-config #:profiles (list TCP-PROFILE-TCP TCP-PROFILE-CLEAR-TCP))`.
   A runtime without a locator's profile refuses the dial with
   `ERR-INVALID-ARGUMENT` and the transport-unavailable cause, so branch on
   `(route-failure-from-cause (exn:fail:glowcap-cause e))`. An empty list is
@@ -187,7 +187,7 @@ accepted session. One Racket green thread waits for work, then steps the loop.
 all of those options, even if their values match. `runtime-close!` then shuts that
 Host down and waits.
 
-`listen`, `listen-keyed-tcp`, and `listen-noise-tcp` return the same kind of
+`listen`, `listen-clear-tcp`, and `listen-noise-tcp` return the same kind of
 server. `server-locator` is its canonical locator, `server-uri` renders that
 locator as text, and `server-port` returns the port the provider bound.
 
@@ -302,7 +302,7 @@ though the actor API uses the same words (`spawn`, `$`, `<-`).
   available only on the TCP and onion listeners, through the listener's
   `#:time-travel?` policy. Dialing sessions, iroh, and the relay listeners do
   not expose it.
-- `listen` and `listen-keyed-tcp` accept connections under the driver loop's
+- `listen` and `listen-clear-tcp` accept connections under the driver loop's
   limits.
 - A wildcard bind requires `#:advertised-host`, the name or address partners
   dial.

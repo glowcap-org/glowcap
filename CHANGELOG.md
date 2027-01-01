@@ -37,6 +37,11 @@ under **Session access** still work.
 
 ### Connecting to other peers
 
+`keyed-tcp` and `keyed-relay` are now `clear-tcp` and `clear-relay`.
+Update both peers, rebuild bindings and replace saved links for these two
+transports. The key names the destination. Anyone on the path can still
+read or change messages. Use `noise-tcp` or `noise-relay` for a sealed connection.
+
 Upgrade both ends of `noise-tcp` and `noise-relay` together. Replace saved
 addresses and sealed Rooms links. A [sealed peer name](docs/decisions/adr/ADR-0082-hybrid-sealed-identity.md)
 now has 128 hex digits, combining the Ed25519 key with a fingerprint of the

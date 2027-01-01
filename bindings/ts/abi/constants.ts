@@ -284,8 +284,8 @@ export const DURABLE_PROVENANCE_AUTHENTICATED_TRANSPORT = 0;
 export const DURABLE_PROVENANCE_UNAUTHENTICATED = 1;
 /** A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp). Mirrors `GLOWCAP_TCP_PROFILE_TCP`. */
 export const TCP_PROFILE_TCP = 1;
-/** A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp). Mirrors `GLOWCAP_TCP_PROFILE_KEYED_TCP`. */
-export const TCP_PROFILE_KEYED_TCP = 2;
+/** A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp). Mirrors `GLOWCAP_TCP_PROFILE_CLEAR_TCP`. */
+export const TCP_PROFILE_CLEAR_TCP = 2;
 /** A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp). Mirrors `GLOWCAP_TCP_PROFILE_NOISE_TCP`. */
 export const TCP_PROFILE_NOISE_TCP = 4;
 /** A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp). Mirrors `GLOWCAP_TCP_PROFILES_ALL`. */
@@ -491,7 +491,7 @@ export const HOST_ARCHIVE_FINGERPRINT = 3819382293348219081n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 2744601130443706053n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const TCP_ARCHIVE_FINGERPRINT = 13011422555497147544n;
+export const TCP_ARCHIVE_FINGERPRINT = 8981963557437021447n;
 /** The C contract fingerprint of `libglowcap_net_transport_inproc`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const INPROC_ARCHIVE_FINGERPRINT = 13869488421212082811n;
 /** The C contract fingerprint of `libglowcap_net_transport_onion`. The loader compares it with the library's own before the first call and refuses a stale companion. */
@@ -514,14 +514,14 @@ export const UNKNOWN_SWISSNUM_MESSAGE = "unknown swissnum";
 export const TRANSPORT_TCP = "tcp";
 /** The transport symbol of `onion` locators, whose designator is a dial address. */
 export const TRANSPORT_ONION = "onion";
-/** The transport symbol of `keyed-tcp` locators, whose designator is a peer key. */
-export const TRANSPORT_KEYED_TCP = "keyed-tcp";
+/** The transport symbol of `clear-tcp` locators, whose designator is a peer key. */
+export const TRANSPORT_CLEAR_TCP = "clear-tcp";
 /** The transport symbol of `inproc` locators, whose designator is a dial address. */
 export const TRANSPORT_INPROC = "inproc";
 /** The transport symbol of `iroh` locators, whose designator is a peer key. */
 export const TRANSPORT_IROH = "iroh";
-/** The transport symbol of `keyed-relay` locators, whose designator is a peer key. */
-export const TRANSPORT_KEYED_RELAY = "keyed-relay";
+/** The transport symbol of `clear-relay` locators, whose designator is a peer key. */
+export const TRANSPORT_CLEAR_RELAY = "clear-relay";
 /** The transport symbol of `webrtc` locators, whose designator is a peer key. */
 export const TRANSPORT_WEBRTC = "webrtc";
 /** Largest wire packet the `webrtc` transport carries, in bytes. */

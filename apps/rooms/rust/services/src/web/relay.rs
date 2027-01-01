@@ -44,7 +44,7 @@ pub(super) fn session_reach(link: &str) -> Option<SessionReach> {
 		.ok()?
 		.locator;
 	match locator.transport.as_str() {
-		glowcap::TRANSPORT_IROH | glowcap::TRANSPORT_KEYED_RELAY | glowcap::TRANSPORT_NOISE_RELAY => {
+		glowcap::TRANSPORT_IROH | glowcap::TRANSPORT_CLEAR_RELAY | glowcap::TRANSPORT_NOISE_RELAY => {
 			Some(SessionReach::Direct)
 		}
 		_ => tcp_endpoint(&locator).map(|(host, port)| SessionReach::Forwarded(Endpoint::Tcp { host, port })),
@@ -201,7 +201,7 @@ impl Relay {
 	}
 	pub fn upgrade(&self, mut request: Request<Incoming>, target: &str, rendezvous: bool) -> super::http::Reply {
 		// A rendezvous dial is the one path a page from another deployment may
-		// take: a `keyed-relay` locator carries its relay route in
+		// take: a `clear-relay` locator carries its relay route in
 		// its `rendezvous-relay` hint, and the redeemer follows that hint, so
 		// the Origin rule cannot apply. What bounds it instead is the registry's
 		// own per-identity claim rate.
@@ -549,12 +549,12 @@ async fn pump<A: AsyncRead + AsyncWrite + Unpin, B: AsyncRead + AsyncWrite + Unp
 }
 
 /// The TCP endpoint a locator names outright: a cleartext tcp designator, or
-/// the direct address a noise-tcp or keyed-tcp locator carries. Keyed
+/// the direct address a noise-tcp or clear-tcp locator carries. Keyed
 /// transports the relay reaches another way (iroh, onion) name none.
 fn tcp_endpoint(locator: &Locator) -> Option<(String, u16)> {
 	match locator.transport.as_str() {
 		glowcap::TRANSPORT_TCP => glowcap::designator_host_port(&locator.designator).ok(),
-		glowcap::TRANSPORT_NOISE_TCP | glowcap::TRANSPORT_KEYED_TCP => {
+		glowcap::TRANSPORT_NOISE_TCP | glowcap::TRANSPORT_CLEAR_TCP => {
 			match locator.hints.get(glowcap::HINT_DIRECT_ADDRESSES) {
 				Some(HintValue::String(address)) => glowcap::designator_host_port(address).ok(),
 				_ => None,

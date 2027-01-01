@@ -425,7 +425,7 @@ const relay_ffi_preamble =
     \\// `zig build gen-ts-abi-check` (part of `check`) fails when this is stale.
     \\//
     \\// Internal: the FFI mirror of `libglowcap_net_transport_relay`'s C ABI.
-    \\// The archive owns one provider package for keyed-relay and noise-relay;
+    \\// The archive owns one provider package for clear-relay and noise-relay;
     \\// profile policy remains in the driver.
     \\//
     \\// Nothing here is public; `relay/relay.ts` is the ergonomic surface.

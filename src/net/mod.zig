@@ -92,7 +92,7 @@ pub const tls = struct {
     pub const transform = @import("tls/transform.zig");
 };
 
-/// The Zig TCP transport provider and its `plain`, `keyed`, and `noise`
+/// The Zig TCP transport provider and its `plain`, `clear`, and `noise`
 /// profiles. The namespace owns their shared socket realization and fixed
 /// provider composition. Drivers consume it without enumerating the profiles.
 pub const tcp = @import("transport/tcp.zig");
@@ -154,7 +154,7 @@ pub const StreamStack = if (@import("builtin").target.os.tag == .linux or @impor
 else
     struct {};
 
-/// The relay provider and its `keyed-relay` and `noise-relay` profiles. One
+/// The relay provider and its `clear-relay` and `noise-relay` profiles. One
 /// configured package owns both realizations, including locator construction,
 /// WebSocket rendezvous, registration, and readiness.
 pub const relay = @import("transport/relay.zig");
@@ -269,7 +269,7 @@ else
 
 /// Linux completion implementation chosen for a concrete Zig loop,
 /// including the exact reason epoll replaced the preferred io_uring backend.
-/// The TCP, onion, keyed-relay, Noise, and iroh loop backends all preserve this
+/// The TCP, onion, relay, Noise, and iroh loop backends all preserve this
 /// status through their adapter layers. Applications decide how to present it.
 /// The library never writes unsolicited startup output. Empty off Linux.
 pub const TcpBackendStatus = if (@import("builtin").target.os.tag == .linux)
@@ -281,7 +281,7 @@ pub const TcpBackendFallbackReason = if (@import("builtin").target.os.tag == .li
 else
     enum {};
 
-/// Return the selected Linux TCP backend for a TCP, onion, keyed-relay, Noise,
+/// Return the selected Linux TCP backend for a TCP, onion, relay, Noise,
 /// or iroh completion loop. Empty off Linux.
 pub fn tcpBackendStatus(loop: anytype) TcpBackendStatus {
     if (comptime @import("builtin").target.os.tag == .linux) {
@@ -320,20 +320,19 @@ pub const OnionLoop = if (@import("builtin").target.os.tag == .linux or @import(
 else
     struct {};
 
-/// The host platform backend wrapped with Zig keyed-relay outbound dials.
-/// TCP accept/dial still ride the platform backend directly. `keyed-relay`
+/// The host platform backend wrapped with outbound relay dials.
+/// TCP accept/dial still ride the platform backend directly. Relay
 /// dials are evented WebSocket client legs to a configured relay. Use
 /// `initWithBackend` with `relay.CompletionBackend(Backend).initWithRelay`
 /// when constructing the loop so the relay URL, WebSocket entropy, and optional
 /// send-staging commitment are explicit deployment state.
-pub const KeyedRelayBackend = if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
+pub const RelayBackend = if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
     relay.CompletionBackend(Backend)
 else
     struct {};
 
-/// A completion loop whose locator grammar includes `tcp`, `keyed-tcp`, and
-/// outbound `keyed-relay`.
-pub const KeyedRelayLoop = if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
-    completion.Loop(KeyedRelayBackend, relay.DialResolver)
+/// A completion loop for TCP and outbound relay dials, clear or sealed.
+pub const RelayLoop = if (@import("builtin").target.os.tag == .linux or @import("builtin").target.os.tag.isDarwin())
+    completion.Loop(RelayBackend, relay.DialResolver)
 else
     struct {};

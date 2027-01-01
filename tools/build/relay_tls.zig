@@ -208,7 +208,7 @@ pub fn addModule(b: *std.Build, target: std.Build.ResolvedTarget, optimize: std.
     const engine = engineModule(b, target, optimize, dependency, foundation, net);
     const tls_mbedtls = tlsMbedtlsModule(b, target, optimize, net, engine);
     const relay_tls = b.addModule("glowcap_relay_tls", .{
-        .root_source_file = b.path("src/net/transport/keyed_relay/wss_mbedtls.zig"),
+        .root_source_file = b.path("src/net/transport/relay/wss_mbedtls.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -239,7 +239,7 @@ pub fn addFamily(
     check_tls.addImport("foundation", foundation);
     check_tls.addImport("net", net);
     const check_relay = b.createModule(.{
-        .root_source_file = b.path("src/net/transport/keyed_relay/wss_mbedtls.zig"),
+        .root_source_file = b.path("src/net/transport/relay/wss_mbedtls.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -257,7 +257,7 @@ pub fn addFamily(
     const probe_engine = probeEngineModule(b, target, optimize, dependency, foundation, net);
     const probe_tls = tlsMbedtlsModule(b, target, optimize, net, probe_engine);
     const probe_relay = b.createModule(.{
-        .root_source_file = b.path("src/net/transport/keyed_relay/wss_mbedtls.zig"),
+        .root_source_file = b.path("src/net/transport/relay/wss_mbedtls.zig"),
         .target = target,
         .optimize = optimize,
     });
@@ -314,7 +314,7 @@ pub fn addSiteRelayExamples(
 ) void {
     const examples = [_]struct { name: []const u8, path: []const u8 }{
         .{ .name = "site-example-dial-noise-relay", .path = "site/examples/dial/noise-relay.zig" },
-        .{ .name = "site-example-dial-keyed-relay", .path = "site/examples/dial/keyed-relay.zig" },
+        .{ .name = "site-example-dial-clear-relay", .path = "site/examples/dial/clear-relay.zig" },
         .{ .name = "site-example-listen-noise-relay", .path = "site/examples/listen/noise-relay.zig" },
     };
     for (examples) |example| {

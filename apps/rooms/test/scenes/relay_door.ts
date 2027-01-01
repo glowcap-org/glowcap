@@ -17,7 +17,7 @@ import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { HINT_RENDEZVOUS_RELAY } from "../support/relay_hint.ts";
 import { roomsIdentityDoors, roomsIdentityRoute } from "../support/routes.ts";
 import { memberProfileText } from "../../lib/text/member_card.ts";
-import { routeRelay } from "../../lib/text/directory.ts";
+import { routeNoiseRelay } from "../../lib/text/directory.ts";
 import { doorUnreachable } from "../../lib/text/failure.ts";
 import { joinOpenRoom } from "../../lib/text/join.ts";
 import { serverAskAfterDoor } from "../../lib/text/session.ts";
@@ -84,7 +84,7 @@ export async function run(browser: Browser, at: (part: string) => void): Promise
 		await openDirectoryCard(open);
 		await open.waitForFunction(
 			(route) => document.getElementById("dirfactRoute")?.textContent === route,
-			routeRelay,
+			routeNoiseRelay,
 			{ timeout: 10_000 },
 		).catch(async () =>
 			fail(

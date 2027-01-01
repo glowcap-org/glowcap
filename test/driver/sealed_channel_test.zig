@@ -214,7 +214,7 @@ test "sealed channel: a finish whose taken tell cannot be sealed loses it, and a
     };
 }
 
-test "sealed channel: the same pair over keyed-tcp reports unauthenticated" {
+test "sealed channel: the same pair over clear-tcp reports unauthenticated" {
     // Evidence item two's second row: the identical topology minus the
     // channel. The keyed dial demands the same durable key, yet nothing on a
     // cleartext socket proves it, so the honest report stays unauthenticated.
@@ -227,10 +227,10 @@ test "sealed channel: the same pair over keyed-tcp reports unauthenticated" {
     defer d.deinit();
 
     const acceptor_designator = keyedDesignator(seed_d);
-    const accepted = try host_pair.publishAndOpenAccepted(&d, "keyed-tcp", &acceptor_designator, "127.0.0.1:7501");
-    try c.ensureAdvertisedLocator("keyed-tcp");
+    const accepted = try host_pair.publishAndOpenAccepted(&d, "clear-tcp", &acceptor_designator, "127.0.0.1:7501");
+    try c.ensureAdvertisedLocator("clear-tcp");
     const dialed = try c.openDialedLocator(.{
-        .transport = "keyed-tcp",
+        .transport = "clear-tcp",
         .designator = &acceptor_designator,
         .hints = model.Hints.emptyFalse(),
     });

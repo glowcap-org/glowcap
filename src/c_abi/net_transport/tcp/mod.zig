@@ -75,8 +75,8 @@ pub const GlowcapTcpConfig = extern struct {
 };
 /// The `profiles` bit for plain `tcp`, which is cleartext.
 pub const GLOWCAP_TCP_PROFILE_TCP = runtime.profileBit(.tcp);
-/// The `profiles` bit for `keyed-tcp`, which is cleartext.
-pub const GLOWCAP_TCP_PROFILE_KEYED_TCP = runtime.profileBit(.keyed_tcp);
+/// The `profiles` bit for `clear-tcp`, which is cleartext.
+pub const GLOWCAP_TCP_PROFILE_CLEAR_TCP = runtime.profileBit(.clear_tcp);
 /// The `profiles` bit for `noise-tcp`, which seals the session.
 pub const GLOWCAP_TCP_PROFILE_NOISE_TCP = runtime.profileBit(.noise_tcp);
 /// Every profile the provider package serves.

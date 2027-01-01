@@ -23,34 +23,41 @@ const MAX_LIVE: usize = 8;
 pub const MAX_OPTION_VALUE: usize = 64 * 1024;
 const MAX_ASK_VALUE: usize = 4096;
 const MAX_ASK_OPTIONS: usize = 8;
-const MAX_TRANSPORT_NAME: usize = 16;
+// Bound the name echoed in a refusal without excluding a supported profile.
+const MAX_TRANSPORT_NAME: usize = {
+	// Keep short unknown names in diagnostics even if every profile is shorter.
+	let mut longest = 16;
+	let mut i = 0;
+	while i < TRANSPORTS.len() {
+		let len = TRANSPORTS[i].name().len();
+		if len > longest {
+			longest = len;
+		}
+		i += 1;
+	}
+	longest
+};
 const MAX_ID: u64 = 1_000_000;
 
 /// The transports a seat exists for, in the order `list` answers them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Transport {
-	#[serde(rename = "tcp")]
 	Tcp,
-	#[serde(rename = "keyed-tcp")]
-	KeyedTcp,
-	#[serde(rename = "noise-tcp")]
+	ClearTcp,
 	NoiseTcp,
-	#[serde(rename = "iroh")]
 	Iroh,
-	#[serde(rename = "keyed-relay")]
-	KeyedRelay,
-	#[serde(rename = "noise-relay")]
+	ClearRelay,
 	NoiseRelay,
-	#[serde(rename = "onion")]
 	Onion,
 }
 
 pub const TRANSPORTS: [Transport; 7] = [
 	Transport::Tcp,
-	Transport::KeyedTcp,
+	Transport::ClearTcp,
 	Transport::NoiseTcp,
 	Transport::Iroh,
-	Transport::KeyedRelay,
+	Transport::ClearRelay,
 	Transport::NoiseRelay,
 	Transport::Onion,
 ];
@@ -103,10 +110,10 @@ impl Transport {
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Tcp => "tcp",
-			Self::KeyedTcp => "keyed-tcp",
+			Self::ClearTcp => "clear-tcp",
 			Self::NoiseTcp => "noise-tcp",
 			Self::Iroh => "iroh",
-			Self::KeyedRelay => "keyed-relay",
+			Self::ClearRelay => "clear-relay",
 			Self::NoiseRelay => "noise-relay",
 			Self::Onion => "onion",
 		}
@@ -114,19 +121,13 @@ impl Transport {
 	/// The package's own description of the profile.
 	pub const fn summary(self) -> &'static str {
 		match self {
-			Self::Tcp => "Plain TCP, in the clear. For local development and peers that speak nothing else.",
-			Self::KeyedTcp => {
-				"TCP dialed by key designator. Still in the clear: the key names a dial target and proves nobody."
-			}
-			Self::NoiseTcp => {
-				"TCP sealed end to end with Noise_XK. Finishing the handshake proves the peer's durable key."
-			}
+			Self::Tcp => "Connect by host and port. Use this for cleartext loopback tests.",
+			Self::ClearTcp => "Connect by key over cleartext TCP. Anyone on the path can read or change messages.",
+			Self::NoiseTcp => "Connect directly over TCP. Noise verifies both peers and encrypts their messages.",
 			Self::Iroh => "Encrypted QUIC. Peers dial the node id.",
-			Self::KeyedRelay => {
-				"Held sockets registered at a WebSocket relay, in the clear. Somebody reaches this peer through the relay, so it opens no port of its own."
-			}
+			Self::ClearRelay => "Connect through a relay that can read and change messages, even over wss://.",
 			Self::NoiseRelay => {
-				"The same relay pipe with the Noise_XK seal over it. The relay forwards only ciphertext."
+				"Connect through a relay. Noise verifies both peers and keeps messages private from the relay."
 			}
 			Self::Onion => "A Tor onion service, published through a running Tor.",
 		}
@@ -134,7 +135,7 @@ impl Transport {
 	/// Where a reader learns more, and what to call it.
 	pub const fn reference(self) -> (&'static str, &'static str) {
 		match self {
-			Self::Tcp | Self::KeyedTcp | Self::KeyedRelay => ("", ""),
+			Self::Tcp | Self::ClearTcp | Self::ClearRelay => ("", ""),
 			Self::NoiseTcp | Self::NoiseRelay => ("https://noiseprotocol.org/", "Noise"),
 			Self::Iroh => ("https://www.iroh.computer/", "iroh"),
 			Self::Onion => ("https://community.torproject.org/onion-services/", "onion services"),
@@ -142,8 +143,8 @@ impl Transport {
 	}
 	pub const fn takes(self) -> &'static [Takes] {
 		match self {
-			Self::Tcp | Self::KeyedTcp | Self::NoiseTcp => TCP_TAKES,
-			Self::KeyedRelay | Self::NoiseRelay => RELAY_TAKES,
+			Self::Tcp | Self::ClearTcp | Self::NoiseTcp => TCP_TAKES,
+			Self::ClearRelay | Self::NoiseRelay => RELAY_TAKES,
 			Self::Iroh | Self::Onion => &[],
 		}
 	}

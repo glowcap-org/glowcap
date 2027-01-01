@@ -47,7 +47,7 @@ TCP authenticates no durable peer identity. The fresh session key signs the
 hello, so glowcap can verify session continuity and signed handoffs. Durable
 identity comes only from an authenticated channel: iroh, `noise-tcp` and
 `noise-relay` (ADR-0041), WebRTC signaling, or an embedder's own binding.
-Keyed TCP and keyed relay report `unauthenticated`.
+`clear-tcp` and `clear-relay` report `unauthenticated`.
 
 Two glowcap peers can negotiate `"glowcap-next"` with Cap'n Proto. glowcap does
 not offer that as Goblins compatibility. The only outside CapTP implementations

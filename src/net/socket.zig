@@ -1,7 +1,7 @@
 //! The socket library: the raw OS socket and stream plumbing a netlayer resident
 //! sits on top of, gathered behind one name.
 //!
-//! A netlayer is a locator transport symbol (`tcp`, `keyed-tcp`, `inproc`,
+//! A netlayer is a locator transport symbol (`tcp`, `clear-tcp`, `inproc`,
 //! `iroh`). Its job is CapTP over a byte stream. The OS plumbing beneath it,
 //! opening and binding sockets, packing sockaddrs, stream options, and the
 //! pinned reader/writer stream wrapper, is a different concern. Residents reach

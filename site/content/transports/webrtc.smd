@@ -159,7 +159,7 @@ signaling on the Host, and Zig on the WebRTC backend.
 
 # Who the peer is
 
-Like keyed TCP and iroh, a WebRTC peer is named by its Ed25519 public key in
+Like `clear-tcp` and iroh, a WebRTC peer is named by its Ed25519 public key in
 canonical hex, not by an address. DTLS encrypts the channel, but nothing in the
 channel proves that key. The session takes the peer's identity from the
 signaling capability that introduced it, so trusting a WebRTC peer means

@@ -53,13 +53,13 @@ test "plan_dial C: tcp resolves the designator to host:port" {
     try std.testing.expectEqual(@as(u16, 9000), plan.port);
 }
 
-test "plan_dial C: keyed-tcp resolves host:port off the hint, no hint is a typed refusal" {
+test "plan_dial C: clear-tcp resolves host:port off the hint, no hint is a typed refusal" {
     var plan: cd.GlowcapDialPlan = undefined;
-    try expectOk(planDialC("keyed-tcp", key64, "10.0.0.5:8000", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
+    try expectOk(planDialC("clear-tcp", key64, "10.0.0.5:8000", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
     try std.testing.expectEqual(cd.GLOWCAP_DIAL_SHAPE_HOST_PORT, plan.shape);
     try std.testing.expectEqualStrings("10.0.0.5", plan.host.?[0..plan.host_len]);
     try std.testing.expectEqual(@as(u16, 8000), plan.port);
-    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, planDialC("keyed-tcp", key64, "", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
+    try std.testing.expectEqual(c.GLOWCAP_ERR_INVALID_ARGUMENT, planDialC("clear-tcp", key64, "", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
 }
 
 test "plan_dial C: iroh redeem picks direct with a hint, configured without" {
@@ -72,9 +72,9 @@ test "plan_dial C: iroh redeem picks direct with a hint, configured without" {
     try std.testing.expectEqual(cd.GLOWCAP_DIAL_REACH_CONFIGURED, plan.reach_kind);
 }
 
-test "plan_dial C: keyed-relay resolves to the rendezvous shape" {
+test "plan_dial C: clear-relay resolves to the rendezvous shape" {
     var plan: cd.GlowcapDialPlan = undefined;
-    try expectOk(planDialC("keyed-relay", key64, "", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
+    try expectOk(planDialC("clear-relay", key64, "", cd.GLOWCAP_DIAL_POSTURE_REDEEM, 0, &plan));
     try std.testing.expectEqual(cd.GLOWCAP_DIAL_SHAPE_RENDEZVOUS, plan.shape);
 }
 

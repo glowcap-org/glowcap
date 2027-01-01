@@ -207,23 +207,23 @@ test "core host advertised locator: an accept keeps an explicitly selected route
     var host = test_host.init(allocator, seed, Host.Options.init(.unchecked, frame_cap));
     defer host.deinit();
 
-    // The browser rendezvous shape: an explicit keyed-relay route whose
+    // The browser rendezvous shape: an explicit clear-relay route whose
     // rendezvous-relay hint is what a handoff recipient needs to dial back.
     const own_key = crypto.SecretKey.fromSeed(seed).publicKey().toDesignator();
     const relay_hint = [_]model.HintEntry{
         .{ .name = "rendezvous-relay", .value = .{ .string = "ws://relay.example/relay" } },
     };
     try host.setAdvertisedLocator(.{
-        .transport = "keyed-relay",
+        .transport = "clear-relay",
         .designator = &own_key,
         .hints = .{ .entries = &relay_hint },
     });
 
     // The accept-derived candidate is retained but must not displace policy:
-    // the selection stays keyed-relay and its hint survives.
-    try host.ensureAcceptAdvertisedLocator(.key, &own_key, "", "keyed-relay");
+    // the selection stays clear-relay and its hint survives.
+    try host.ensureAcceptAdvertisedLocator(.key, &own_key, "", "clear-relay");
     const kept = host.acceptableLocator() orelse return error.MissingAdvertisedLocator;
-    try std.testing.expectEqualStrings("keyed-relay", kept.transport);
+    try std.testing.expectEqualStrings("clear-relay", kept.transport);
     var saw_relay_hint = false;
     for (kept.hints.entries) |entry| {
         if (std.mem.eql(u8, entry.name, "rendezvous-relay")) saw_relay_hint = true;
@@ -250,13 +250,13 @@ test "core host advertised locator: a cross-transport route survives dial prepar
 
     const own_key = crypto.SecretKey.fromSeed(seed).publicKey().toDesignator();
     const advertised: model.PeerLocator = .{
-        .transport = "keyed-relay",
+        .transport = "clear-relay",
         .designator = &own_key,
         .hints = model.Hints.emptyFalse(),
     };
     try host.setAdvertisedLocator(advertised);
     // Opening the room connection prepares TCP as a dial fallback. It must not
-    // replace the keyed-relay route other peers use to reach this host.
+    // replace the clear-relay route other peers use to reach this host.
     try host.ensureAdvertisedLocator("tcp");
 
     const dialed = try host.openDialedLocator(tcpLocator("127.0.0.1:7090"));

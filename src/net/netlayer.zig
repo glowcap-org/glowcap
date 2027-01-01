@@ -4,7 +4,7 @@
 //! OCapN addresses a peer by a locator, a value with three parts: a `transport`
 //! symbol that selects how to reach it (`"tcp"`, `"iroh"`, etc.), a `designator`
 //! that names the specific peer (a `host:port` string for TCP, a hex-encoded
-//! Ed25519 key for keyed-TCP and iroh), and optional `hints` for transport-specific
+//! Ed25519 key for clear-TCP and iroh), and optional `hints` for transport-specific
 //! metadata like direct socket addresses. A netlayer is a stream transport: it
 //! may dial a locator to a `Connection`, bind a `Listener` that accepts
 //! connections, or support both. `resolve` dispatches a transport symbol

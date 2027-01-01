@@ -45,8 +45,8 @@ pub struct Profiles(u32);
 impl Profiles {
 	/// Plain `tcp`, which is cleartext.
 	pub const TCP: Profiles = Profiles(ffi::TCP_PROFILE_TCP);
-	/// `keyed-tcp`, which is cleartext.
-	pub const KEYED_TCP: Profiles = Profiles(ffi::TCP_PROFILE_KEYED_TCP);
+	/// `clear-tcp`, which is cleartext.
+	pub const CLEAR_TCP: Profiles = Profiles(ffi::TCP_PROFILE_CLEAR_TCP);
 	/// `noise-tcp`, which seals the session.
 	pub const NOISE_TCP: Profiles = Profiles(ffi::TCP_PROFILE_NOISE_TCP);
 	/// Every profile the package serves, including both cleartext ones.
@@ -141,7 +141,7 @@ impl crate::TransportOperationOptions for OperationOptions {
 	fn transports(&self) -> &'static [&'static str] {
 		&[
 			crate::TRANSPORT_TCP,
-			crate::TRANSPORT_KEYED_TCP,
+			crate::TRANSPORT_CLEAR_TCP,
 			crate::TRANSPORT_NOISE_TCP,
 		]
 	}
@@ -532,7 +532,7 @@ mod tests {
 	fn the_default_set_is_the_sealed_profile_alone() {
 		assert_eq!(Config::default().profiles, Profiles::NOISE_TCP);
 		assert_eq!(
-			Profiles::TCP.with(Profiles::NOISE_TCP).with(Profiles::KEYED_TCP),
+			Profiles::TCP.with(Profiles::NOISE_TCP).with(Profiles::CLEAR_TCP),
 			Profiles::ALL
 		);
 		assert_eq!(Profiles::TCP.with(Profiles::TCP), Profiles::TCP);

@@ -103,7 +103,7 @@ impl Listener {
 				// whatever it listens on.
 				let named = match profile {
 					TcpProfile::Plain => glowcap::TRANSPORT_TCP,
-					TcpProfile::Keyed => glowcap::TRANSPORT_KEYED_TCP,
+					TcpProfile::Keyed => glowcap::TRANSPORT_CLEAR_TCP,
 					TcpProfile::Noise => glowcap::TRANSPORT_NOISE_TCP,
 				};
 				Runtime::open(RuntimeConfig::providers([tcp::provider(super::tcp_config([named]))]).adopt_host(host))
@@ -111,7 +111,7 @@ impl Listener {
 				let options = super::tcp_listen_options(host, announce.clone());
 				let bound = match profile {
 					TcpProfile::Plain => tcp::listen(bind, *port, options).await,
-					TcpProfile::Keyed => tcp::keyed::listen(bind, *port, options).await,
+					TcpProfile::Keyed => tcp::clear::listen(bind, *port, options).await,
 					TcpProfile::Noise => tcp::noise::listen(bind, *port, options).await,
 				};
 				Self::Tcp(bound.map_err(|error| OpenError::Bind(BindError::new(bind, *port, error)))?)

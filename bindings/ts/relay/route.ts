@@ -7,7 +7,7 @@
 import {
 	INVALID_ARGUMENT,
 	RELAY_MAX_RENDEZVOUS_RELAY_HINT_BYTES,
-	TRANSPORT_KEYED_RELAY,
+	TRANSPORT_CLEAR_RELAY,
 	TRANSPORT_NOISE_RELAY,
 } from "@glowcap/abi";
 import { GlowcapError, isKeyDesignator, isSealedDesignator, type Locator } from "@glowcap/runtime/transport";
@@ -115,9 +115,9 @@ function profileLocator(transport: string, designator: string, relayUrl: string)
 }
 
 /** The identity-addressed cleartext relay profile. */
-export const keyed: { locator(designator: string, relayUrl: string): Locator } = {
+export const clear: { locator(designator: string, relayUrl: string): Locator } = {
 	locator(designator: string, relayUrl: string): Locator {
-		return profileLocator(TRANSPORT_KEYED_RELAY, designator, relayUrl);
+		return profileLocator(TRANSPORT_CLEAR_RELAY, designator, relayUrl);
 	},
 };
 

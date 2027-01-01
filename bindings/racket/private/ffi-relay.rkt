@@ -1,6 +1,6 @@
 #lang racket/base
 ;; Internal loader for libglowcap_net_transport_relay. The archive exposes one
-;; provider package for both keyed-relay and noise-relay; multiplexed execution is
+;; provider package for both clear-relay and noise-relay; multiplexed execution is
 ;; owned by the FFI driver after registration.
 (require "constants.rkt"
          "ffi-shared.rkt"

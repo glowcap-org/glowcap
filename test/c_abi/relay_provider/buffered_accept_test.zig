@@ -143,7 +143,7 @@ fn exerciseRegistration(ending: Ending) !void {
     const table = harness.keyedTable(provider);
     const identity = glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(0x71)));
     const designator = identity.publicKey().toDesignator();
-    const transport = "keyed-relay";
+    const transport = "clear-relay";
     const route_id: u64 = 91;
     var result = std.mem.zeroes(c.GlowcapListenResult);
     var failure = c.transport_provider.emptyProviderFailure();

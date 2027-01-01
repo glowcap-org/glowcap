@@ -74,10 +74,10 @@ pub const Metadata = struct {
 pub const Known = enum {
     tcp,
     onion,
-    keyed_tcp,
+    clear_tcp,
     inproc,
     iroh,
-    keyed_relay,
+    clear_relay,
     webrtc,
     noise_tcp,
     noise_relay,
@@ -87,10 +87,10 @@ pub const Known = enum {
         return switch (self) {
             .tcp => .{ .symbol = "tcp", .designator_scheme = .address, .address_source = .designator, .dial_shape = .host_port },
             .onion => .{ .symbol = "onion", .designator_scheme = .address },
-            .keyed_tcp => .{ .symbol = "keyed-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port },
+            .clear_tcp => .{ .symbol = "clear-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port },
             .inproc => .{ .symbol = "inproc", .designator_scheme = .address },
             .iroh => .{ .symbol = "iroh", .designator_scheme = .key, .dial_shape = .peer_id },
-            .keyed_relay => .{ .symbol = "keyed-relay", .designator_scheme = .key, .dial_shape = .rendezvous },
+            .clear_relay => .{ .symbol = "clear-relay", .designator_scheme = .key, .dial_shape = .rendezvous },
             .webrtc => .{ .symbol = "webrtc", .designator_scheme = .key, .dial_shape = .signaling, .wire_framing = .message, .max_packet_bytes = 16 * 1024 },
             .noise_tcp => .{ .symbol = "noise-tcp", .designator_scheme = .key, .address_source = .direct_addresses_hint, .dial_shape = .host_port, .sealed_channel = true },
             .noise_relay => .{ .symbol = "noise-relay", .designator_scheme = .key, .dial_shape = .rendezvous, .sealed_channel = true },
@@ -175,9 +175,9 @@ pub const tcp = Known.tcp.metadata().symbol;
 /// this, and the pinned Goblins dials and is dialed on the same reading.
 pub const onion = Known.onion.metadata().symbol;
 
-/// Keyed TCP: designator is the partner Ed25519 key. Socket address rides the
-/// `direct-addresses` hint (ADR-0028).
-pub const keyed_tcp = Known.keyed_tcp.metadata().symbol;
+/// Cleartext TCP. The Ed25519 key names the intended peer. It proves no
+/// identity. The socket address rides the `direct-addresses` hint (ADR-0028).
+pub const clear_tcp = Known.clear_tcp.metadata().symbol;
 
 /// In-process pipes: designator is a switchboard name, no sockets.
 pub const inproc = Known.inproc.metadata().symbol;
@@ -185,32 +185,24 @@ pub const inproc = Known.inproc.metadata().symbol;
 /// Iroh encrypted QUIC: designator is the endpoint node id (Ed25519 key).
 pub const iroh = Known.iroh.metadata().symbol;
 
-/// Relay rendezvous: designator is the peer's Ed25519 key, and there is no
-/// dialable address, the peer holds an inbound socket at a relay under this
-/// key, and a dialer is bridged onto it (ADR-0034 cold-dial rendezvous). The
-/// byte channel is the relay leg. The keyed handshake runs end to end. It
-/// reaches a peer that opens no listening socket, such as a browser.
-pub const keyed_relay = Known.keyed_relay.metadata().symbol;
+/// Cleartext relay rendezvous (ADR-0034). A peer holds a socket open at
+/// the relay under an Ed25519 key. The relay uses that key for routing,
+/// can read and change the stream, and provides no proof of peer identity.
+pub const clear_relay = Known.clear_relay.metadata().symbol;
 
 /// WebRTC DataChannel: designator is the peer's Ed25519 key, and the offer,
 /// answer, and ICE candidates that bring the channel up ride a signaling
 /// capability rather than a dialable address (ADR-0035).
 pub const webrtc = Known.webrtc.metadata().symbol;
 
-/// Noise-sealed TCP (ADR-0041): `tcp` sockets carrying the sealed byte
-/// channel. The designator is the responder's durable Ed25519 key and the
-/// socket address rides the `direct-addresses` hint, as `keyed-tcp`.
-/// What differs is the wire, where the two CapTP peers complete a Noise_XK
-/// handshake before any CapTP byte moves.
+/// Noise-sealed TCP (ADR-0041). The designator combines the Ed25519 key
+/// and ML-DSA-87 fingerprint (ADR-0082). The socket address rides the
+/// `direct-addresses` hint. The handshake finishes before CapTP starts.
 pub const noise_tcp = Known.noise_tcp.metadata().symbol;
 
-/// Noise-sealed relay rendezvous (ADR-0041): the same sealed channel over a
-/// relay's WebSocket pipe, so the relay forwards ciphertext. The designator
-/// is the registered responder's Ed25519 key, as `keyed-relay`. The
-/// relay transport owns the same registered byte-pipe realization, while the
-/// Host selected by this symbol owns the sealed channel.
-/// The completion-loop tier composes the same channel at its backend byte seam
-/// because that tier has no HostSession.
+/// Noise over a relay (ADR-0041). The designator is the same as for
+/// `noise-tcp`. The relay routes on the Ed25519 key and forwards ciphertext.
+/// The Host or completion backend owns the sealed channel.
 pub const noise_relay = Known.noise_relay.metadata().symbol;
 
 /// Transport-independent peer identity: the designator is the durable public
@@ -218,7 +210,7 @@ pub const noise_relay = Known.noise_relay.metadata().symbol;
 pub const id = Known.id.metadata().symbol;
 
 /// Locator hint entry name that carries dial addresses when the designator is
-/// a key (`keyed-tcp`, `iroh`).
+/// a key (`clear-tcp`, `iroh`).
 pub const hint_direct_addresses = "direct-addresses";
 
 /// Locator hint entry name carrying an ordered, pipe-separated list of complete

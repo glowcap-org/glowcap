@@ -2,7 +2,6 @@ const std = @import("std");
 const glowcap = @import("glowcap");
 
 pub fn example(io: std.Io, allocator: std.mem.Allocator) !void {
-    // Same TCP sockets as cleartext keyed dialing; Noise_XK seals the CapTP stream.
     // The designator is the peer's sealed name; the hint is where to dial.
     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
     const peer_key = "<128 lowercase hex characters from the server>";

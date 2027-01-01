@@ -67,14 +67,15 @@ environment variables. Unknown or repeated options are refused, and so is a
 listener option the chosen transport does not read, such as `--port` with
 iroh.
 `--transport=<transport>` chooses the announced listener from the transports
-the Listeners page offers: `tcp`, `keyed-tcp`, `noise-tcp`, `iroh`,
-`keyed-relay`, `noise-relay`, or `onion`.
+the Listeners page offers: `tcp`, `clear-tcp`, `noise-tcp`, `iroh`,
+`clear-relay`, `noise-relay`, or `onion`.
 
 - The default is iroh with discovery.
 - `--reachability=direct` is for a self-contained run on one host.
-- `--transport=tcp --port=0` is cleartext loopback. Add `--bind` and
-  `--announce-host` to serve a LAN. `keyed-tcp` and `noise-tcp` take the
-  same options and are dialed by the server's key.
+- For TCP on a LAN, use `--transport=noise-tcp` with `--bind` and
+  `--announce-host`. Use `--transport=tcp --port=0` for loopback tests.
+  Both `tcp` and `clear-tcp` send messages in the clear. The key in a
+  `clear-tcp` link names the server without verifying who answered.
 - `--transport=noise-relay` registers at a relay named by `--relay=<ws-url>`
   or `GLOWCAP_ROOMS_RELAY_URL`. Under `rooms-web` the relay defaults to that
   server's own `/relay`. The relay listener advertises the relay as peers
@@ -250,7 +251,7 @@ deployment uses a private tmpfs.
   editor.
 - `--dial-transports=<list>` names the transports the session dials beside
   the one it listens on: `noise-tcp`, `iroh`, `onion`, `webrtc`, and the
-  cleartext `tcp` and `keyed-tcp`. Any TCP name adds `noise-tcp`. The session
+  cleartext `tcp` and `clear-tcp`. Any TCP name adds `noise-tcp`. The session
   dials a cleartext transport only when it listens there or the list names
   it, so an address a room hands over never opens a cleartext dial by itself.
 

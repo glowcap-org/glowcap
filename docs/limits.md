@@ -256,10 +256,10 @@ separate run gave these peaks.
 | Transport | Most bytes queued | Most messages queued |
 | --- | ---: | ---: |
 | RTCDataChannel | 272,664 | 63 |
-| Keyed relay | 272,979 | 126 |
+| `clear-relay` | 272,979 | 126 |
 | Noise relay | 270,965 | 63 |
 
-The keyed relay used twice as many queue entries for nearly the same
+The cleartext relay used twice as many queue entries for nearly the same
 number of bytes. Measure both under sustained traffic before choosing
 a limit. The browser and the rest of the page use additional memory.
 

@@ -31,18 +31,19 @@ import {
 	phaseConnecting,
 	phaseDisconnected,
 	phaseReconnecting,
+	routeClearRelay,
+	routeClearTcp,
 	routeIroh,
-	routeKeyedTcp,
+	routeNoiseRelay,
 	routeNoiseTcp,
 	routeOnion,
-	routeRelay,
 	routeTcp,
 	routeThroughServer,
 } from "../../../lib/text/directory.ts";
 import {
+	TRANSPORT_CLEAR_RELAY,
+	TRANSPORT_CLEAR_TCP,
 	TRANSPORT_IROH,
-	TRANSPORT_KEYED_RELAY,
-	TRANSPORT_KEYED_TCP,
 	TRANSPORT_NOISE_RELAY,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_ONION,
@@ -123,11 +124,11 @@ export interface DirConnection {
 /** The route words for a transport, or empty for one this page cannot name.
  * Which of them a browser opens by itself is `BROWSER_OWN_DOORS`. */
 const ROUTE_SAID: ReadonlyMap<string, string> = new Map([
-	[TRANSPORT_NOISE_RELAY, routeRelay],
-	[TRANSPORT_KEYED_RELAY, routeRelay],
+	[TRANSPORT_NOISE_RELAY, routeNoiseRelay],
+	[TRANSPORT_CLEAR_RELAY, routeClearRelay],
 	[TRANSPORT_IROH, routeIroh],
 	[TRANSPORT_NOISE_TCP, routeNoiseTcp],
-	[TRANSPORT_KEYED_TCP, routeKeyedTcp],
+	[TRANSPORT_CLEAR_TCP, routeClearTcp],
 	[TRANSPORT_TCP, routeTcp],
 	[TRANSPORT_ONION, routeOnion],
 ]);
@@ -156,12 +157,12 @@ export function dirConnection(
 }
 
 /** The path an open direct line takes, from the transport its session runs
- * over. A relay is the Rooms server's sealed relay, every other transport is
+ * over. Only Noise seals the relay path. Other transports are
  * said the way a directory's route is, and one this page cannot name is said
  * by its name. */
 export function dmPath(transport: string): string {
 	if (transport === TRANSPORT_WEBRTC) return factDmDirect;
-	if (transport === TRANSPORT_NOISE_RELAY || transport === TRANSPORT_KEYED_RELAY) return factDmRelay;
+	if (transport === TRANSPORT_NOISE_RELAY) return factDmRelay;
 	return ROUTE_SAID.get(transport) ?? transport;
 }
 

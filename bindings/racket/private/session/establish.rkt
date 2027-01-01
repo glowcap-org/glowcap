@@ -144,7 +144,7 @@
 
 ;; Mint the accepting half over a connection the caller's own listener
 ;; produced. `server-designator` is the listener's signing designator (key for
-;; keyed-tcp/iroh; unused for tcp); `accepted-local-addr` is what accept
+;; clear-tcp/iroh; unused for tcp); `accepted-local-addr` is what accept
 ;; reported. The host resolves what this accept signs and retains it without
 ;; displacing an explicitly selected advertised locator (ADR-0029); no locator
 ;; policy lives in this binding. The handshake is bounded by default: see
@@ -171,7 +171,7 @@
       ptr)
     time-travel? handshake-timeout-ms verified-channel-key))
 
-;; The one accept rule every listening surface shares (tcp, keyed-tcp, and
+;; The one accept rule every listening surface shares (tcp, clear-tcp, and
 ;; iroh) all reach the wire through here. `next-partner` blocks for the next
 ;; partner and returns two values: its `async-transport` and the local address
 ;; accept reported.

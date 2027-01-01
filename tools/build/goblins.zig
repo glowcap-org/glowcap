@@ -171,7 +171,7 @@ pub fn register(ctx: Context) Registered {
 
     // Per-binding Goblins clients (interop / handoff / gift) register with the
     // root's shared `binding_families` table, same emitter as the iroh and
-    // keyed-tcp families.
+    // clear-tcp families.
 
     // Cross-implementation benchmark: one shared Racket application run on
     // glowcap's Racket binding and on Spritely Goblins, comparing latency,

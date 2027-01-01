@@ -1,5 +1,5 @@
 //! The shipped transport archives through the C driver: the TCP package
-//! installs atomically with keyed-tcp and noise-tcp profiles, and the relay
+//! installs atomically with clear-tcp and noise-tcp profiles, and the relay
 //! archive owns clear and sealed rendezvous as one package, dialing an
 //! authenticated noise-relay session.
 
@@ -76,12 +76,12 @@ test "the TCP archive installs its complete profile package atomically" {
         ),
     );
     try std.testing.expectEqual(@as(usize, 0), restoration_len);
-    const keyed_listener = try listenReady(loop, "keyed-tcp", "127.0.0.1:0");
+    const keyed_listener = try listenReady(loop, "clear-tcp", "127.0.0.1:0");
     try std.testing.expect(keyed_listener != plain_listener);
 
     const keyed_locator = try readListenerLocator(loop, keyed_listener);
     defer glowcap.ocapn.model.freePeerLocator(std.testing.allocator, keyed_locator);
-    try std.testing.expectEqualStrings("keyed-tcp", keyed_locator.transport);
+    try std.testing.expectEqualStrings("clear-tcp", keyed_locator.transport);
     try std.testing.expect(directAddresses(keyed_locator) != null);
 
     const advertised = "203.0.113.1:7447";
@@ -103,11 +103,11 @@ test "the TCP archive installs its complete profile package atomically" {
     const wrong_key = @as([glowcap.crypto.PeerKey.designator_len]u8, @splat('0'));
     try std.testing.expectEqual(
         c.GLOWCAP_ERR_INVALID_ARGUMENT,
-        try advertiseParts(loop, keyed_listener, "keyed-tcp", &wrong_key, "203.0.113.2:7448"),
+        try advertiseParts(loop, keyed_listener, "clear-tcp", &wrong_key, "203.0.113.2:7448"),
     );
     try std.testing.expectEqual(
         c.GLOWCAP_ERR_INVALID_ARGUMENT,
-        try advertiseParts(loop, keyed_listener, "keyed-tcp", keyed_locator.designator, ""),
+        try advertiseParts(loop, keyed_listener, "clear-tcp", keyed_locator.designator, ""),
     );
     const keyed_after_refusal = try readListenerLocator(loop, keyed_listener);
     defer glowcap.ocapn.model.freePeerLocator(std.testing.allocator, keyed_after_refusal);
@@ -115,7 +115,7 @@ test "the TCP archive installs its complete profile package atomically" {
     try std.testing.expectEqualStrings(directAddresses(keyed_locator).?, directAddresses(keyed_after_refusal).?);
 
     const keyed_public_address = "203.0.113.2:7448";
-    try expectOk(try advertiseParts(loop, keyed_listener, "keyed-tcp", keyed_locator.designator, keyed_public_address));
+    try expectOk(try advertiseParts(loop, keyed_listener, "clear-tcp", keyed_locator.designator, keyed_public_address));
     const keyed_advertised = try readListenerLocator(loop, keyed_listener);
     defer glowcap.ocapn.model.freePeerLocator(std.testing.allocator, keyed_advertised);
     try std.testing.expectEqualStrings(keyed_locator.designator, keyed_advertised.designator);
@@ -168,7 +168,7 @@ test "the relay archive owns clear and sealed rendezvous profiles as one package
     try std.testing.expectEqual(cdrv.GLOWCAP_TRANSPORT_EXEC_MULTIPLEXED, entries[0].execution_model);
     try std.testing.expectEqual(cdrv.GLOWCAP_TRANSPORT_EXEC_MULTIPLEXED, entries[1].execution_model);
     try std.testing.expectEqualStrings(
-        "keyed-relay",
+        "clear-relay",
         entries[0].profile.?.transport_name.?[0..entries[0].profile.?.transport_name_len],
     );
     try std.testing.expectEqualStrings(
@@ -183,12 +183,12 @@ test "the relay archive owns clear and sealed rendezvous profiles as one package
     try expectOk(harness.addProvider(owned_loop.raw, &package));
 }
 
-test "keyed-tcp is available at loop construction and retains unauthenticated provenance" {
+test "clear-tcp is available at loop construction and retains unauthenticated provenance" {
     const owned_server = try newLoop(0x48);
     defer owned_server.deinit();
     const server = owned_server.raw;
 
-    const listener_id = try listenReady(server, "keyed-tcp", "127.0.0.1:0");
+    const listener_id = try listenReady(server, "clear-tcp", "127.0.0.1:0");
     try expectOk(cdrv.glowcap_driver_listener_select(server, listener_id));
     const locator = try readListenerLocator(server, listener_id);
     defer glowcap.ocapn.model.freePeerLocator(std.testing.allocator, locator);
@@ -200,7 +200,7 @@ test "keyed-tcp is available at loop construction and retains unauthenticated pr
     defer owned_client.deinit();
     const client = owned_client.raw;
     var ticket: u64 = 0;
-    try expectOk(try dialParts(client, "keyed-tcp", locator.designator, direct, &ticket));
+    try expectOk(try dialParts(client, "clear-tcp", locator.designator, direct, &ticket));
     try expectStep(cdrv.glowcap_driver_step(client, 0));
     try expectLoopReadable(server);
 

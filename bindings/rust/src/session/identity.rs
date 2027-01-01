@@ -67,7 +67,7 @@ pub struct PartnerIdentity {
 	/// is made with. Always present.
 	pub session_key: Vec<u8>,
 	/// The location designator the partner signed, such as a hex key for
-	/// `keyed-tcp` or a `host:port` for `tcp`. Empty when the partner's
+	/// `clear-tcp` or a `host:port` for `tcp`. Empty when the partner's
 	/// location carried no designator.
 	pub designator: String,
 	/// The verbatim `<ocapn-peer>` record the key and designator were read

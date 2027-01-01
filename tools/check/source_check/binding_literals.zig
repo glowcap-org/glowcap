@@ -74,8 +74,8 @@ pub fn check(
                 if (std.mem.find(u8, contents, "\"direct-addresses\"") != null) {
                     try appendViolation(gpa, violations, "{s}: forbidden `direct-addresses` literal — use HINT_DIRECT_ADDRESSES / HINT-DIRECT-ADDRESSES (mirrors model.transport.hint_direct_addresses)", .{rel});
                 }
-                if (std.mem.find(u8, contents, "\"keyed-tcp\"") != null) {
-                    try appendViolation(gpa, violations, "{s}: forbidden `keyed-tcp` literal — use TRANSPORT_KEYED_TCP / TRANSPORT-KEYED-TCP (mirrors model.transport.keyed_tcp)", .{rel});
+                if (std.mem.find(u8, contents, "\"clear-tcp\"") != null) {
+                    try appendViolation(gpa, violations, "{s}: forbidden `clear-tcp` literal — use TRANSPORT_CLEAR_TCP / TRANSPORT-CLEAR-TCP (mirrors model.transport.clear_tcp)", .{rel});
                 }
             }
         }

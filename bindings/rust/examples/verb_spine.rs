@@ -132,7 +132,7 @@ async fn walk(peer_uri: String, dead_uri: String) {
 	let runtime = expect_value(
 		"open a runtime over the TCP provider",
 		Runtime::open(RuntimeConfig::providers([tcp::provider(tcp::Config {
-			profiles: tcp::Profiles::TCP.with(tcp::Profiles::KEYED_TCP),
+			profiles: tcp::Profiles::TCP.with(tcp::Profiles::CLEAR_TCP),
 			..Default::default()
 		})]))
 		.await,
@@ -280,7 +280,7 @@ async fn walk(peer_uri: String, dead_uri: String) {
 	// names its listener. A loop that flattened accepts into one queue would
 	// hand one listener's connection to the other's accept loop, and the served
 	// answer would name the wrong side. A Host holds one listener per profile,
-	// so the second listener is the keyed-tcp profile of the same package. The
+	// so the second listener is the clear-tcp profile of the same package. The
 	// listeners share the first one's Host, and the runtime's own Host stays
 	// the dialer.
 	let a = Rc::new(expect_value(
@@ -293,7 +293,7 @@ async fn walk(peer_uri: String, dead_uri: String) {
 	};
 	let b = Rc::new(expect_value(
 		"open listener b",
-		tcp::keyed::listen("127.0.0.1", 0, shared).await,
+		tcp::clear::listen("127.0.0.1", 0, shared).await,
 	));
 	let serving_a = tokio::task::spawn_local(serve_once(Rc::clone(&a), "side", |_, _| Ok("a".into())));
 	let serving_b = tokio::task::spawn_local(serve_once(Rc::clone(&b), "side", |_, _| Ok("b".into())));

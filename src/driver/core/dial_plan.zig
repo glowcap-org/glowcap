@@ -11,9 +11,9 @@
 //! helpers, so this is that path's byte-fed twin, not a second copy of its
 //! rules.
 //!
-//! Open shapes are `host_port` (tcp / keyed-tcp / noise-tcp), `peer_id` (iroh),
+//! Open shapes are `host_port` (tcp / clear-tcp / noise-tcp), `peer_id` (iroh),
 //! `signaling` (webrtc, which names no dialable address), and `rendezvous`
-//! (keyed-relay / noise-relay, whose byte path is a relay rendezvous bridge).
+//! (clear-relay / noise-relay, whose byte path is a relay rendezvous bridge).
 //! Route-bundle transports are expanded before this single-path planner. The
 //! one `model.transport` metadata definition maps product symbols to these
 //! shapes. A plan tag names host integration, not which provider implements it.
@@ -38,7 +38,7 @@ pub const Error = error{
     /// A key-designator transport's designator is not the durable name its
     /// profile takes: lowercase hex of the profile's fixed length.
     DesignatorNotPeerKey,
-    /// A `keyed-tcp` or `noise-tcp` dial has no direct-addresses hint to
+    /// A `clear-tcp` or `noise-tcp` dial has no direct-addresses hint to
     /// dial: the key designator says who to trust, and the hint says where to
     /// reach them, so the dial cannot proceed without it.
     MissingDirectAddressesHint,
@@ -77,7 +77,7 @@ pub const DialPlan = union(enum) {
     /// validates the key designator. The signaling reference arrives through
     /// the handoff mechanism (ADR-0035).
     signaling,
-    /// A rendezvous-bridged transport (keyed-relay). No dialable address: the
+    /// A rendezvous-bridged transport (clear-relay). No dialable address: the
     /// peer holds an inbound socket at a relay under its key designator, and
     /// the dialer opens the relay's rendezvous leg it is configured for
     /// (ADR-0034). Like `signaling`, the plan validates the key designator and
@@ -203,7 +203,7 @@ pub const AcceptPlan = struct {
 /// an address transport, which signs the accepted address).
 /// `accepted_local_addr` is where this side of the connection is reachable,
 /// empty when unavailable: the address the accept reported on an address or
-/// `keyed-tcp` transport, and the endpoint's own direct addresses on `iroh`,
+/// `clear-tcp` transport, and the endpoint's own direct addresses on `iroh`,
 /// which has no per-accept address of its own.
 ///
 /// An address transport (`tcp`, `inproc`) signs the accepted address itself, or
@@ -215,7 +215,7 @@ pub const AcceptPlan = struct {
 /// is. A partner that already arrived needed no address, but a third party
 /// handed this locator in a handoff has never spoken to the peer and still has
 /// to dial it, so a hello that knows its addresses publishes them. Where the
-/// netlayer has none to give, such as `webrtc` and `keyed-relay` (reached by
+/// netlayer has none to give, such as `webrtc` and `clear-relay` (reached by
 /// signaling and by rendezvous), the hint stays empty without a table here to
 /// say so.
 pub fn planAccept(

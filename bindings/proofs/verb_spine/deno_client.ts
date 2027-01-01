@@ -92,7 +92,7 @@ if (Deno.args.length < 2) fail("usage: deno_client.ts <peerUri> <deadUri>");
 const [peerUri, deadUri] = Deno.args.slice(-2);
 
 // The runtime dials both profiles the scenes below listen on.
-await using runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain, tcp.keyed] })] });
+await using runtime = await Runtime.open({ providers: [tcp.provider({ profiles: [tcp.plain, tcp.clear] })] });
 
 // ── dial-ok ─────────────────────────────────────────────────────────────────
 const session = await runtime.connect(parseLocator(peerUri));
@@ -173,10 +173,10 @@ mark("listen-served", ownUri);
 // names its listener. A loop that flattened accepts into one queue would hand
 // one listener's connection to the other's accept loop, and the served answer
 // would name the wrong side. A Host holds one listener per profile, so the
-// second listener is the keyed-tcp profile of the same package. The listeners
+// second listener is the clear-tcp profile of the same package. The listeners
 // share the first one's Host, and the runtime's own Host stays the dialer.
 const a = await tcp.listen("127.0.0.1", 0);
-const b = await tcp.keyed.listen("127.0.0.1", 0, { host: a.host });
+const b = await tcp.clear.listen("127.0.0.1", 0, { host: a.host });
 const servingA = serveFirst(a, "side", () => "a");
 const servingB = serveFirst(b, "side", () => "b");
 for (const [server, side] of [[b, "b"], [a, "a"]] as const) {
