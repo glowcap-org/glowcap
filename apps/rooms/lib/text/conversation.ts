@@ -235,6 +235,9 @@ export function rosterMessageDirectly(name: string): string {
 	return `Message ${name} directly`;
 }
 export const rosterJoinARoom = "Join a room to see who is here.";
+/** The roster of a room the reader is out of, whether they were put out, could
+ * not join, or lost their link. */
+export const rosterNotIn = "You’re not in this room, so you can’t see who is here.";
 export const rosterWaiting = "Waiting for the room roster.";
 /** The roster of a room whose directory is not connected, which nothing is sending. */
 export const rosterDirectoryAway = "The roster arrives when this room’s directory is connected.";

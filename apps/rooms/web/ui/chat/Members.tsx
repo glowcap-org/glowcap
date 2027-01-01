@@ -42,6 +42,7 @@ import {
 	rosterJoinARoom,
 	rosterManageIdentity,
 	rosterMessageDirectly,
+	rosterNotIn,
 	rosterWaiting,
 } from "../../../lib/text/conversation.ts";
 
@@ -241,7 +242,8 @@ function MembersPane(
 	const paused = useSessionPaused();
 	// Before the first join there is no room to have a roster, so the pane says
 	// what would fill it rather than reporting a wait that is not happening. A
-	// room with nobody listed yet has its list on the way, in the list's place.
+	// room with nobody listed yet has its list on the way, in the list's place,
+	// unless the reader is out of it, when no list is coming.
 	const watching = conv == null ? 0 : watchingHere(conv);
 	const summary = !conv
 		// A paused link is answered with no session, so it has no room and never
@@ -249,7 +251,7 @@ function MembersPane(
 		// that is closed to them, and the invitation reads as an explanation.
 		? paused ? nothingWhilePaused : rosterJoinARoom
 		: roster.rows.length + watching === 0
-		? away ? rosterDirectoryAway : null
+		? conv.membership.state === "unavailable" ? rosterNotIn : away ? rosterDirectoryAway : null
 		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
