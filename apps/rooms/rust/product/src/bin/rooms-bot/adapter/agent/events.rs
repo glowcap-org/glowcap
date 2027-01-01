@@ -3,7 +3,7 @@
 //! settled, and the harness's questions.
 use super::super::plug::{Event, Plug, Stop};
 use super::{Agent, Held, Stage, Turned};
-use crate::bot::harness::{
+use crate::harness::{
 	acp::rpc::{self, Refusal},
 	lines::str_at,
 };

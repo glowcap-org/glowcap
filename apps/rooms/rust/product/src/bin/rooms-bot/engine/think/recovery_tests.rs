@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	direct_context::Speech,
 	engine::fixture,
@@ -19,7 +19,7 @@ fn scope(conversation: &str, target: &str) -> serde_json::Result<Scope> {
 #[tokio::test]
 async fn an_interrupted_continued_dm_saves_a_failure_for_its_exact_replacement() {
 	let parts = fixture::parts("bot-continued-dm-interrupted");
-	crate::bot::identity::seed(&parts.store).unwrap();
+	crate::identity::seed(&parts.store).unwrap();
 	let env = parts.env();
 	let original = scope("original", "a").unwrap();
 	let replacement = scope("replacement", "b").unwrap();

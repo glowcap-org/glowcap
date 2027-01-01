@@ -8,7 +8,7 @@
 use super::look::LEFT_UNSETTLED;
 use super::note::{GIVING, LIVE, UNSETTLED};
 use super::*;
-use crate::bot::{
+use crate::{
 	rooms::{RoomsErrorKind, files::Files},
 	store,
 };
@@ -606,7 +606,7 @@ fn two_opens_to_one_peer_at_once_note_exactly_one() {
 /// another source's failure.
 #[test]
 fn an_unkept_action_shows_its_cause_in_the_status_until_it_is_kept() {
-	use crate::bot::status::{Activity, Facts};
+	use crate::status::{Activity, Facts};
 	let mut facts = Facts::default();
 	let mut shown = None;
 	let waiting = action::Listed {

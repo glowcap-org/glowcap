@@ -2,7 +2,7 @@ use super::*;
 
 /// A direct peer reads the watch through its reciprocal inbox. Reuse the
 /// watch if publication needs another attempt after its route becomes ready.
-pub(in crate::bot::engine) async fn publish_direct<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
+pub(in crate::engine) async fn publish_direct<R: Rooms>(env: &Env<'_, R>, handle: Handle) {
 	let pending = env.shown_threads.held.borrow().iter().find_map(|one| {
 		if one.handle != handle || one.advertised_link.is_some() {
 			return None;

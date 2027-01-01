@@ -3,7 +3,7 @@
 //! as the verb starts, not from the process's environment. The bot writes it
 //! before each run of the harness and removes it when the run ends, so a verb
 //! that runs between turns finds no turn.
-use crate::bot::{error::Error, ledger::TurnId, nonce, rooms::Spot, store};
+use crate::{error::Error, ledger::TurnId, nonce, rooms::Spot, store};
 use serde::{Deserialize, Serialize};
 use std::{
 	path::{Path, PathBuf},
@@ -100,7 +100,7 @@ impl Current {
 	/// A crash can leave the last turn file behind. The process that wrote it
 	/// must still hold the bot directory's published status.
 	pub fn serving(&self, root: &Path) -> Result<bool, Error> {
-		let pid = crate::bot::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
+		let pid = crate::status::published(root)?.and_then(|facts| facts["pid"].as_u64());
 		Ok(pid == Some(u64::from(self.serving_pid)))
 	}
 

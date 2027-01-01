@@ -29,7 +29,6 @@ pub fn eventually<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
 	}
 }
 
-#[path = "rig/stand_in.rs"]
 mod stand_in;
 pub use stand_in::{cancels, logged_lines, prompts, runs};
 

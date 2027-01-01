@@ -25,7 +25,7 @@ use super::{
 	run::{self, Requests, Setup},
 	work_origins,
 };
-use crate::bot::harness::{Ending, Exchanged, FailureKind, Signal, Skipped, Thread, lines};
+use crate::harness::{Ending, Exchanged, FailureKind, Signal, Skipped, Thread, lines};
 use open::Open;
 use restore::{Remembered, Restoring};
 use rooms_application::{agents::thread::Change, live::transcript::Answer};

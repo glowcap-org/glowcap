@@ -14,7 +14,7 @@ use super::{
 	agent::{Agent, Turned},
 	plug::{Endpoint, Plug, Start},
 };
-use crate::bot::{
+use crate::{
 	Error,
 	harness::{
 		Prepare, Scanner, Skipped,

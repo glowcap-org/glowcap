@@ -5,7 +5,7 @@ use super::{
 	Delivery,
 	pace::{Next, Tries},
 };
-use crate::bot::{
+use crate::{
 	error::Error,
 	fault::{self, Kill},
 	gate::Notice,

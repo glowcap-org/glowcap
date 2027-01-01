@@ -1,6 +1,6 @@
 //! One function per action verb, each returning the JSON line it prints.
 use super::{Step, Turn, direct, failure, with_view};
-use crate::bot::{
+use crate::{
 	error::Error,
 	opens::action::{self, Label, Place, What},
 	request::Request,
@@ -201,11 +201,7 @@ async fn until_applied<T, Fut: Future<Output = Result<T, Error>>>(
 /// because the workspace moved forgot its note, so another try opens under a
 /// new operation. A look again at an earlier open names its own operation and
 /// base, so it is made once.
-async fn reaching(
-	live: &Live,
-	turn: &Turn,
-	dm: &direct::Ask,
-) -> Result<(String, Value, crate::bot::rooms::Scope), Error> {
+async fn reaching(live: &Live, turn: &Turn, dm: &direct::Ask) -> Result<(String, Value, crate::rooms::Scope), Error> {
 	if dm.looks_again() {
 		return direct::reach(live, turn, dm).await;
 	}
@@ -231,7 +227,7 @@ async fn target(
 	turn: &Turn,
 	dm: Option<&direct::Ask>,
 	conversation: &str,
-) -> Result<(String, Option<Value>, Option<crate::bot::rooms::Scope>), Error> {
+) -> Result<(String, Option<Value>, Option<crate::rooms::Scope>), Error> {
 	match dm {
 		Some(dm) => {
 			let (conversation, opened, opening) = reaching(live, turn, dm).await?;
@@ -265,7 +261,7 @@ async fn post<D>(
 		if scope.is_none() && conversation != turn.conversation {
 			let snapshot=live.view.snapshot().await.map_err(|cause|failure::call(&cause))?;
 			if snapshot.intent.conversations.as_slice().iter().any(|row|matches!(row,rooms_application::content::session::workspace::Conversation::Direct(dm) if dm.id.text().as_str()==Some(conversation.as_str()))) {
-				scope=Some(crate::bot::rooms::Scope::held(&live.grant,&conversation,&snapshot)
+				scope=Some(crate::rooms::Scope::held(&live.grant,&conversation,&snapshot)
 					.ok_or_else(||Error::Usage("the selected private posting route is no longer held".into()))?);
 			}
 		}
@@ -275,7 +271,7 @@ async fn post<D>(
 		}
 		let (live, conversation) = (&live, &conversation);
 		let result = until_applied(turn, || async move {
-			let operation = crate::bot::identity::new_action(&turn.bot)?;
+			let operation = crate::identity::new_action(&turn.bot)?;
 			let posting = act(
 				turn,
 				live,
@@ -323,13 +319,7 @@ pub async fn say(request: &Request, turn: &Turn) -> Result<Value, Error> {
 		(&what, &Cell::new(None)),
 		&(turn, text),
 		&|live, conversation, operation, (turn, text)| {
-			Box::pin(crate::bot::direct_context::say(
-				turn,
-				live,
-				conversation,
-				operation,
-				text,
-			))
+			Box::pin(crate::direct_context::say(turn, live, conversation, operation, text))
 		},
 		posted,
 	)
@@ -541,7 +531,7 @@ pub async fn command(request: &Request, turn: &Turn) -> Result<Value, Error> {
 				let what = What::Command { name: Label::of(name) };
 				let what = &what;
 				until_applied(turn, || async {
-					let operation = crate::bot::identity::new_action(&turn.bot)?;
+					let operation = crate::identity::new_action(&turn.bot)?;
 					// A command may post to any conversation the access reaches, so
 					// it is refused unless its first line is written, as a post
 					// elsewhere is, and its outcome follows.

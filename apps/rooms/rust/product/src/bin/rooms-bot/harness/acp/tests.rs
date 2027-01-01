@@ -1,6 +1,6 @@
 //! What the client of an ACP adapter runs, refuses, and opens with.
 use super::*;
-use crate::bot::harness::{Extensions, FailureKind, Permission, lookup};
+use crate::harness::{Extensions, FailureKind, Permission, lookup};
 use serde_json::Value;
 use std::path::PathBuf;
 
@@ -8,9 +8,9 @@ fn turn<'a>(workdir: &'a Path, session: Option<&'a str>) -> Turn<'a> {
 	Turn {
 		prompt: "hello",
 		system: "Be brief.",
-		session: session.map(|id| crate::bot::harness::Resume {
+		session: session.map(|id| crate::harness::Resume {
 			id: id.into(),
-			chosen: crate::bot::harness::Chosen::default(),
+			chosen: crate::harness::Chosen::default(),
 		}),
 		workdir,
 		home: Path::new("/bot/home"),
@@ -116,7 +116,7 @@ fn a_check_in_opens_with_no_server_and_its_system_prompt_in_place_of_the_agents(
 	assert!(
 		read.signals.iter().any(|signal| matches!(
 			signal,
-			crate::bot::harness::Signal::Failure(FailureKind::Declined, detail) if detail == handshake::NO_SYSTEM_OVERRIDE
+			crate::harness::Signal::Failure(FailureKind::Declined, detail) if detail == handshake::NO_SYSTEM_OVERRIDE
 		)),
 		"{:?}",
 		read.signals

@@ -1,8 +1,8 @@
 //! A held receipt identifies its access. Its ID also has to come from this
 //! bot before either serving loop can take responsibility for the receipt.
 use super::{Error, Name, Store};
-use crate::bot::identity;
-use crate::bot::ledger::{Ledger, Phase};
+use crate::identity;
+use crate::ledger::{Ledger, Phase};
 use std::collections::BTreeSet;
 
 const LEGACY: &str = "legacy-action-ids.json";
@@ -15,7 +15,7 @@ pub(super) struct Origin {
 /// Upgrade the IDs that local notes and reply records witness, before a start
 /// can remove or replace any of those records. The old list of replaced
 /// actions included any holder on the grant and cannot establish origin.
-pub(in crate::bot) fn remember_start<'a>(
+pub(crate) fn remember_start<'a>(
 	store: &Store,
 	ledger: &'a Ledger,
 	opens: impl Iterator<Item = &'a str>,

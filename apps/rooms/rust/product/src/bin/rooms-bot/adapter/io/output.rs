@@ -2,7 +2,7 @@
 //! continues admitting client replies and writing them to the provider. A
 //! client that closes its end is gone, which the next write finds, and
 //! what the harness writes after that is dropped.
-use crate::bot::{Error, runner::MAX_LINE_BYTES};
+use crate::{Error, runner::MAX_LINE_BYTES};
 use std::{
 	io::{self, Write},
 	mem,

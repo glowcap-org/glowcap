@@ -30,10 +30,10 @@ fn instructions(dir: &Path) -> Result<Option<String>> {
 	if path.is_symlink() {
 		return Err("refusing linked bot instructions".into());
 	}
-	crate::bot_settings::instructions(&path).map_err(|_| {
+	rooms_product::bot_settings::instructions(&path).map_err(|_| {
 		Fault::Said(format!(
 			"The bot needs {ROLE} as a readable UTF-8 file of at most {} bytes.",
-			crate::bot_settings::MAX_INSTRUCTIONS_BYTES
+			rooms_product::bot_settings::MAX_INSTRUCTIONS_BYTES
 		))
 	})
 }
@@ -187,7 +187,7 @@ mod tests {
 
 	#[tokio::test]
 	async fn check_the_role_that_will_survive_the_restart() -> Result<()> {
-		use crate::bot_settings::MAX_INSTRUCTIONS_BYTES;
+		use rooms_product::bot_settings::MAX_INSTRUCTIONS_BYTES;
 		let cfg: Baseline = serde_json::from_value(
 			json!({"owner":"pat","bots":{"desk":{"state":"running","harness":"pi","permission":"full"}}}),
 		)?;

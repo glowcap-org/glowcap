@@ -14,7 +14,7 @@ use super::{
 	pace::within,
 	receipt::{self, Given, Left, Look, Receipt, Running},
 };
-use crate::bot::{
+use crate::{
 	engine::{Backoff, Core, Env},
 	ledger::Replaced,
 	rooms::{Base, Outcome, Outgoing, Rooms, RoomsError, RoomsErrorKind, SEND_DEADLINE},

@@ -1,7 +1,7 @@
 //! The turn's agent line: the one entry that drives it until it settles or a
 //! bound passes, over the same step machine that sends a reply.
 use super::{Mode, drive};
-use crate::bot::{
+use crate::{
 	engine::{Core, Step},
 	error::Error,
 	ledger::TurnId,

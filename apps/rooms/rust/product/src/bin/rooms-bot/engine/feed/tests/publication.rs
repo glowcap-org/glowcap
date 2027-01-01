@@ -1,8 +1,8 @@
 //! Publishing and recovering the operator link across turn changes.
 use super::*;
-use crate::bot::runner::OperatorListing;
+use crate::runner::OperatorListing;
 #[cfg(feature = "test-support")]
-use crate::bot::{
+use crate::{
 	config::SessionScope,
 	engine::{fixture, operator, shown_threads},
 };

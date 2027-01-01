@@ -1,5 +1,5 @@
 //! Read provider write receipts independently of transcript publication.
-use crate::bot::harness::acp::answer_delivery;
+use crate::harness::acp::answer_delivery;
 use std::{
 	collections::{BTreeMap, VecDeque, btree_map::Entry},
 	sync::{Arc, Mutex, PoisonError},

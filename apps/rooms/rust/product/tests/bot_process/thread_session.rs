@@ -9,9 +9,7 @@ use super::thread_acts::act;
 use super::thread_lines::{acp, link, opened};
 use serde_json::{Value, json};
 
-#[path = "thread_session/recovery.rs"]
 mod recovery;
-#[path = "thread_session/view_budget.rs"]
 mod view_budget;
 
 fn read(path: std::path::PathBuf) -> String {

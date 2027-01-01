@@ -13,7 +13,7 @@ use super::{
 	restore::Restoring,
 	work_origins,
 };
-use crate::bot::harness::{Exchanged, FailureKind, Signal};
+use crate::harness::{Exchanged, FailureKind, Signal};
 use serde_json::Value;
 
 impl Client {

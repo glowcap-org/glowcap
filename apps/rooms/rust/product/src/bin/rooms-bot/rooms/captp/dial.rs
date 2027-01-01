@@ -2,7 +2,7 @@
 //! link names, and an attached view. `serve` dials with a Host built from its
 //! stored identity so its peers see one bot. An action verb dials with a fresh
 //! Host and leaves nothing behind.
-use crate::bot::{
+use crate::{
 	error::Error,
 	link::Link,
 	rooms::{Called, DirectCall, DirectWork, Handle},
@@ -232,7 +232,7 @@ impl Dial {
 #[cfg(test)]
 mod tests {
 	use super::{Dial, cleartext_reach};
-	use crate::bot::link::Link;
+	use crate::link::Link;
 
 	/// The designator a link names, read the way `Dial::new` reads it.
 	fn designator(link: &str) -> String {

@@ -1,7 +1,7 @@
 //! How a resumed session takes back the settings a member chose in it: after
 //! the operator's model, before the prompt, one at a time and in order.
 use super::*;
-use crate::bot::harness::{Chosen, Resume, acp::run::testing::parsed};
+use crate::harness::{Chosen, Resume, acp::run::testing::parsed};
 use rooms_application::agents::thread::{Set, SetValue};
 
 fn choice(id: &str, value: &str) -> Set {

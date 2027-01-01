@@ -1,8 +1,8 @@
 //! The agent against a scripted plug: what it answers its client for each
 //! request and for each event the plug reports.
 use super::*;
-use crate::bot::adapter::plug::Start;
-use crate::bot::harness::acp::bounds::{MAX_HELD_BYTES, MAX_HELD_LINES};
+use crate::adapter::plug::Start;
+use crate::harness::acp::bounds::{MAX_HELD_BYTES, MAX_HELD_LINES};
 use serde_json::json;
 use std::collections::VecDeque;
 

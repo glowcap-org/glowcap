@@ -1,7 +1,7 @@
 //! Why a turn the agent could not answer was given up: what the room reads,
 //! what the operator reads, and the one place that records the give-up.
 use super::super::Env;
-use crate::bot::{harness::FailureKind, ledger::TurnId, rooms::Rooms};
+use crate::{harness::FailureKind, ledger::TurnId, rooms::Rooms};
 
 /// Why a turn the agent could not answer was given up. It holds what the room
 /// reads and what the operator reads, and it is the one place that records the

@@ -11,7 +11,7 @@
 //! so the prompt of each later run lists them. A line whose run ended first
 //! keeps its own turn, which fetches its files.
 use super::feed::Feed;
-use crate::bot::{
+use crate::{
 	classify::Trigger,
 	context,
 	error::Error,

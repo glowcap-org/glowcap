@@ -13,7 +13,7 @@ use super::{
 	error::{Error, LinkStage, START_FRESH},
 	fault::{self, Kill},
 	group, harness,
-	harness_sessions::HarnessSessions,
+	harness::sessions::HarnessSessions,
 	home, inbox,
 	ledger::{Ledger, Unlisted},
 	link::{self, Link, Linking},
@@ -201,7 +201,7 @@ fn prepare(request: &Request, session: Session) -> Result<Prepared, Error> {
 	let store = Store::open(&request.state)?;
 	// A killed process may leave a shared turn file behind. Retire it
 	// before publishing any facts about this serving incarnation.
-	super::act::turn_file::clear(&store.turn_file(super::harness_sessions::SHARED_STEM)?)?;
+	super::act::turn_file::clear(&store.turn_file(super::harness::sessions::SHARED_STEM)?)?;
 	let link = Link::load(store.root())?;
 	// The settings are stored first and the link last, so a stored link always
 	// had its settings, and settings without a link are from a first start that
@@ -518,7 +518,7 @@ async fn serve<R: Rooms>(
 			env.publish();
 		}
 		leftovers.place(store, &mut env.ledger.borrow_mut())?;
-		crate::announce::announce(&format!("ROOMS-BOT-SERVING {name}"));
+		rooms_product::announce(&format!("ROOMS-BOT-SERVING {name}"));
 		if let Some(ready) = serving.ready.take() {
 			let _ = ready.send(());
 		}

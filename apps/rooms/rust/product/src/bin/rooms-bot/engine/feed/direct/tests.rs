@@ -1,6 +1,6 @@
 use super::{publication::OFFER_RETRY_DELAY, *};
-use crate::bot::harness::{Act, Ask, Step};
-use crate::bot::rooms::RoomsErrorKind;
+use crate::harness::{Act, Ask, Step};
+use crate::rooms::RoomsErrorKind;
 use rooms_application::{content::session::records::continuation::AttemptId, live::transcript::Reply};
 use rooms_testing::scratch::Scratch;
 use serde_json::json;
@@ -117,9 +117,9 @@ async fn an_answer_claim_retires_the_move_before_the_writer_accepts_it() {
 		.await
 		.unwrap()
 		.accepted
-		.send(crate::bot::runner::AnswerDelivery::Sent)
+		.send(crate::runner::AnswerDelivery::Sent)
 		.unwrap();
-	assert_eq!(answer.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+	assert_eq!(answer.await.unwrap(), crate::runner::AnswerDelivery::Sent);
 }
 
 #[tokio::test]
@@ -159,9 +159,9 @@ async fn a_moved_watch_remains_on_its_committed_route_until_the_runner_ends() {
 		.await
 		.unwrap()
 		.accepted
-		.send(crate::bot::runner::AnswerDelivery::Sent)
+		.send(crate::runner::AnswerDelivery::Sent)
 		.unwrap();
-	assert_eq!(answer.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+	assert_eq!(answer.await.unwrap(), crate::runner::AnswerDelivery::Sent);
 
 	drop(run);
 	let retired = feed.direct.borrow_mut().take_retirement().unwrap();
@@ -267,7 +267,7 @@ async fn an_unacknowledged_direct_offer_can_retry_until_the_exact_question_settl
 #[tokio::test(start_paused = true)]
 async fn a_moved_transcript_clears_its_original_thread_after_an_in_flight_write() {
 	use super::super::tests::{hosted_feed, turns_transcript};
-	use crate::bot::record::Out;
+	use crate::record::Out;
 	use futures_util::FutureExt;
 	use rooms_application::agents::thread::Thread;
 
@@ -365,8 +365,8 @@ async fn the_first_answer_opens_with_the_outcome_of_the_private_offer() {
 		let control = question.control.as_ref().unwrap().reference;
 		let receipt = feed.answer(control, Reply::Decline).unwrap();
 		let answer = answers.try_recv().unwrap();
-		answer.accepted.send(crate::bot::runner::AnswerDelivery::Sent).unwrap();
-		assert_eq!(receipt.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+		answer.accepted.send(crate::runner::AnswerDelivery::Sent).unwrap();
+		assert_eq!(receipt.await.unwrap(), crate::runner::AnswerDelivery::Sent);
 		finish.send(()).unwrap();
 		pump.await;
 	}
@@ -438,9 +438,9 @@ async fn a_stalled_recovery_offer_leaves_time_to_answer_in_the_original_dm() {
 			.try_recv()
 			.unwrap()
 			.accepted
-			.send(crate::bot::runner::AnswerDelivery::Sent)
+			.send(crate::runner::AnswerDelivery::Sent)
 			.unwrap();
-		assert_eq!(receipt.await.unwrap(), crate::bot::runner::AnswerDelivery::Sent);
+		assert_eq!(receipt.await.unwrap(), crate::runner::AnswerDelivery::Sent);
 		finish.send(()).unwrap();
 		pump.await;
 	}

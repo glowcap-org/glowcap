@@ -5,7 +5,7 @@
 //! route and commit its act authority and reply route before acknowledging the
 //! transition. The issuer holds verifiers and only the latest receipt.
 
-use crate::bot::{ledger::TurnId, rooms::Scope};
+use crate::{ledger::TurnId, rooms::Scope};
 use rooms_application::content::session::records::continuation::AttemptId;
 use std::{fmt, num::NonZeroU64, time::Instant};
 
@@ -232,9 +232,8 @@ impl Issuer {
 }
 
 fn direct(scope: &Scope) -> bool {
-	scope.kind() == crate::bot::rooms::Kind::Direct && scope.valid()
+	scope.kind() == crate::rooms::Kind::Direct && scope.valid()
 }
 
 #[cfg(test)]
-#[path = "continuation/tests.rs"]
 mod tests;

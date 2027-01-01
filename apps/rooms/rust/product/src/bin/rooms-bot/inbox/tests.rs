@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::rooms::ConversationId;
+use crate::rooms::ConversationId;
 use futures_util::FutureExt;
 use std::future::pending;
 #[cfg(feature = "test-support")]
@@ -37,7 +37,7 @@ pub(crate) async fn between(fetch: impl Future, inbox: &Path) {
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn fetches_end_with_their_share_of_the_replys_deadline() {
-	use crate::bot::{
+	use crate::{
 		classify::Seq,
 		rooms::{Attachment, Cursor, files::Files},
 	};
@@ -103,7 +103,7 @@ pub(crate) fn holding(store: &Store, turn: TurnId) -> Held {
 /// and a line carrying one picture named `image.png` for each file.
 #[cfg(feature = "test-support")]
 fn pictures(label: &str) -> (rooms_testing::scratch::Scratch, Store, [Trigger; 3]) {
-	use crate::bot::{
+	use crate::{
 		classify::Seq,
 		rooms::{Attachment, Cursor},
 	};
@@ -143,7 +143,7 @@ fn pictures(label: &str) -> (rooms_testing::scratch::Scratch, Store, [Trigger; 3
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_later_file_numbers_after_the_highest_saved_index() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, third]) = pictures("bot-inbox-highest");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let ends = Instant::now() + std::time::Duration::from_secs(30);
@@ -164,7 +164,7 @@ async fn a_later_file_numbers_after_the_highest_saved_index() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn two_saves_at_once_keep_the_turns_limit() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, mut second, _]) = pictures("bot-inbox-contended");
 	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
 	let session = scratch.join("session");
@@ -194,7 +194,7 @@ async fn two_saves_at_once_keep_the_turns_limit() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn an_attempt_without_files_clears_what_an_earlier_one_saved() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, mut wordy, _]) = pictures("bot-inbox-clear-without-files");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let ends = Instant::now() + Duration::from_secs(30);
@@ -209,7 +209,7 @@ async fn an_attempt_without_files_clears_what_an_earlier_one_saved() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_file_the_harness_left_takes_no_share_of_the_cap() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-harness-file");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let ends = Instant::now() + std::time::Duration::from_secs(30);
@@ -226,7 +226,7 @@ async fn a_file_the_harness_left_takes_no_share_of_the_cap() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_file_after_the_highest_possible_index_is_refused() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-last-index");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let ends = Instant::now() + std::time::Duration::from_secs(30);
@@ -308,7 +308,7 @@ fn skipped(mut trigger: Trigger) -> Trigger {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_clear_waits_for_the_write_in_flight_and_removes_what_it_saved() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-clear-waits");
 	let (session, work) = (scratch.join("session"), scratch.join("work"));
 	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
@@ -345,7 +345,7 @@ async fn a_clear_waits_for_the_write_in_flight_and_removes_what_it_saved() {
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn a_fetch_out_of_time_mid_write_leaves_no_sibling() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, ..]) = pictures("bot-inbox-out-of-time-mid-write");
 	let (session, work) = (scratch.join("session"), scratch.join("work"));
 	let rooms = Files::gated(&session, std::rc::Rc::new(tokio::sync::Notify::new()));
@@ -363,7 +363,7 @@ async fn a_fetch_out_of_time_mid_write_leaves_no_sibling() {
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn a_fetch_that_follows_its_file_outlasts_the_wait_for_the_inbox() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, ..]) = pictures("bot-inbox-follows-arrival");
 	let (session, work) = (scratch.join("session"), scratch.join("work"));
 	let gate = std::rc::Rc::new(tokio::sync::Notify::new());
@@ -386,7 +386,7 @@ async fn a_fetch_that_follows_its_file_outlasts_the_wait_for_the_inbox() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-stopped-waiting");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let ends = Instant::now() + Duration::from_secs(30);
@@ -416,7 +416,7 @@ async fn a_fetch_stopped_while_it_waits_to_clear_clears_nothing() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_stop_mid_write_skips_the_files_after_it() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-stopped-mid-write");
 	let (session, work) = (scratch.join("session"), scratch.join("work"));
 	let rooms = Files::gated(&session, std::rc::Rc::new(tokio::sync::Notify::new()));
@@ -512,7 +512,7 @@ fn a_start_removes_the_locks_beside_one_it_cannot() {
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn a_fetch_out_of_time_while_it_waits_to_clear_clears_nothing() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, second, _]) = pictures("bot-inbox-late-waiting");
 	let (rooms, work) = (Files::open(&scratch.join("session")), scratch.join("work"));
 	let first = [first];
@@ -577,7 +577,7 @@ fn a_removed_lock_file_holds_nothing() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn an_attempt_without_files_logs_a_lock_that_could_not_be_taken() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [mut wordy, _, _]) = pictures("bot-inbox-lock-failure");
 	let rooms = Files::open(&scratch.join("session"));
 	std::fs::write(store.root().join(lock::DIRECTORY), "").unwrap();
@@ -598,7 +598,7 @@ async fn an_attempt_without_files_logs_a_lock_that_could_not_be_taken() {
 #[cfg(feature = "test-support")]
 #[tokio::test(start_paused = true)]
 async fn files_that_wait_out_their_time_behind_another_save_say_so() {
-	use crate::bot::rooms::files::Files;
+	use crate::rooms::files::Files;
 	let (scratch, store, [first, _, _]) = pictures("bot-inbox-outwaited");
 	let rooms = Files::open(&scratch.join("session"));
 	let _writing = holding(&store, TurnId(1));

@@ -1,6 +1,6 @@
 //! How what is typed waits for a command's terminal and reaches it.
 use super::*;
-use crate::bot::background::{End, process::Terminal};
+use crate::background::{End, process::Terminal};
 use rooms_application::live::terminal::Size;
 use rooms_testing::scratch::Scratch;
 

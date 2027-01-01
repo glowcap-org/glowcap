@@ -1,10 +1,10 @@
 //! Pending questions and the process that settles or declines them.
 use super::*;
-use crate::bot::runner::Answering;
+use crate::runner::Answering;
 
 #[tokio::test(start_paused = true)]
 async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
-	use crate::bot::runner::{OperatorListing, RequestedAnswer};
+	use crate::runner::{OperatorListing, RequestedAnswer};
 	let (commands, mut commanded) = mpsc::unbounded_channel();
 	let (output, events) = Publisher::channel();
 	let (_ended, ended) = watch::channel(());
@@ -55,7 +55,7 @@ async fn a_late_operator_listing_takes_answers_during_the_active_prompt() {
 
 #[tokio::test(start_paused = true)]
 async fn losing_the_restored_operator_declines_only_the_approval() {
-	use crate::bot::runner::{OperatorListing, RequestedAnswer};
+	use crate::runner::{OperatorListing, RequestedAnswer};
 	let (commands, mut commanded) = mpsc::unbounded_channel();
 	let (output, events) = Publisher::channel();
 	let (_ended, ended) = watch::channel(());
@@ -89,7 +89,7 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 	let exercise = async {
 		let approval = Signal::Step(Step::of(Act::Ask {
 			key: "approval".into(),
-			ask: crate::bot::harness::Ask {
+			ask: crate::harness::Ask {
 				asking: Asking::Approval,
 				prompt: "May I continue?".into(),
 				choices: vec![],
@@ -129,7 +129,7 @@ async fn losing_the_restored_operator_declines_only_the_approval() {
 
 #[tokio::test(start_paused = true)]
 async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
-	use crate::bot::runner::RequestedAnswer;
+	use crate::runner::RequestedAnswer;
 	for answer_first in [false, true] {
 		let (commands, mut commanded) = mpsc::unbounded_channel();
 		let (output, events) = Publisher::channel();
@@ -200,7 +200,7 @@ async fn a_dead_answer_route_ends_only_a_turn_with_an_inaccessible_request() {
 
 #[tokio::test(start_paused = true)]
 async fn a_healthy_feed_that_cannot_place_the_question_releases_the_agent() {
-	use crate::bot::record::{Places, Record};
+	use crate::record::{Places, Record};
 	use rooms_application::live::transcript::{MAX_ANSWER_BYTES, MAX_BODY_BYTES, MAX_BYTES};
 	use std::cell::RefCell;
 
@@ -362,7 +362,7 @@ async fn a_stop_cannot_acknowledge_an_answer_the_turn_did_not_record() {
 
 #[tokio::test(start_paused = true)]
 async fn a_missed_return_cannot_expire_a_question_and_a_later_absence_declines_once() {
-	use crate::bot::runner::{AskerPresence, AskerWatch, RequestedAnswer};
+	use crate::runner::{AskerPresence, AskerWatch, RequestedAnswer};
 	let (commands, mut commanded) = mpsc::unbounded_channel();
 	let (output, events) = Publisher::channel();
 	let (_ended, ended) = watch::channel(());

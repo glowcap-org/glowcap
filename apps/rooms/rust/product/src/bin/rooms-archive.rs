@@ -1,5 +1,3 @@
-#[path = "../announce.rs"]
-mod announce;
 use rooms_services::archive::peer::{self, Config};
 use std::rc::Rc;
 #[tokio::main(flavor = "current_thread")]
@@ -35,7 +33,7 @@ async fn start() -> Result<(), String> {
 		config,
 		stop,
 		|link| {
-			announce::announce(&format!("ROOMS-ARCHIVE-LISTENING {link}"));
+			rooms_product::announce(&format!("ROOMS-ARCHIVE-LISTENING {link}"));
 			eprintln!("rooms archive: host peer ready over {transport}; the sturdyref is the archive authority");
 		},
 		report,

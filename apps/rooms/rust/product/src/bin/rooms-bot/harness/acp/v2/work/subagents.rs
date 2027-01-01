@@ -16,7 +16,7 @@
 //! works. The turn's end closes it when the child is idle, or answered with
 //! no report either way.
 use super::{AudienceLimit, Key, Work, retained, updates};
-use crate::bot::harness::{
+use crate::harness::{
 	Act, Signal, Step, Tool,
 	acp::bounds::runs,
 	lines::{self, str_at},
@@ -175,12 +175,12 @@ pub(super) struct Ended {
 
 impl Work {
 	/// Whether `session` is a subagent the parent announced.
-	pub(in crate::bot::harness::acp::v2) fn knows(&self, session: &str) -> bool {
+	pub(in crate::harness::acp::v2) fn knows(&self, session: &str) -> bool {
 		self.subagents.contains(session)
 	}
 
 	/// Whether the subagent `session` has no step in the turn.
-	pub(in crate::bot::harness::acp::v2) fn unrun(&self, session: &str) -> bool {
+	pub(in crate::harness::acp::v2) fn unrun(&self, session: &str) -> bool {
 		self.subagents
 			.get(session)
 			.is_some_and(|held| matches!(held.run, Run::Unshown | Run::Handed { .. }))
@@ -202,7 +202,7 @@ impl Work {
 	/// the update carries replaces the held one, and `null` clears it. The
 	/// session itself is no subagent of its own. At the bound, the oldest
 	/// subagent with no run under way is forgotten.
-	pub(in crate::bot::harness::acp::v2) fn announced(
+	pub(in crate::harness::acp::v2) fn announced(
 		&mut self,
 		update: &Value,
 		params: &Value,
@@ -385,7 +385,7 @@ impl Work {
 	/// calls and terminals, within its step. Its state is its own and says
 	/// whether it still works. Any other update of a child, and any update of
 	/// a session the parent never announced, says nothing.
-	pub(in crate::bot::harness::acp::v2) fn child(
+	pub(in crate::harness::acp::v2) fn child(
 		&mut self,
 		session: &str,
 		params: &Value,

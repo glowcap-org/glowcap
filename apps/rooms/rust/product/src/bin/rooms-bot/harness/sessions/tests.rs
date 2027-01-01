@@ -238,15 +238,15 @@ fn the_widest_harness_at_every_kept_conversation_stays_under_the_size_it_reads_b
 	}
 	assert_eq!(full.iter().count(), MAX_SETTINGS);
 	let mut sessions = HarnessSessions::default();
-	let widest = crate::bot::harness::names().max_by_key(|name| name.len());
+	let widest = crate::harness::names().max_by_key(|name| name.len());
 	if let Some(harness) = widest {
 		let map = sessions.conversations.entry(harness.into()).or_default();
-		for n in 0..crate::bot::conversations::MAX_CONVERSATIONS {
+		for n in 0..crate::conversations::MAX_CONVERSATIONS {
 			let id = format!("{n:04}{}", "\u{1}".repeat(MAX_ID_UNITS - 4));
 			map.insert(
 				ConversationId::new(id.clone()),
 				Saved {
-					id: "\"".repeat(crate::bot::runner::MAX_SESSION_ID_BYTES),
+					id: "\"".repeat(crate::runner::MAX_SESSION_ID_BYTES),
 					scope: serde_json::from_value(serde_json::json!({
 						"kind": "direct", "grant": "0".repeat(64),
 						"conversation": id, "target":"f".repeat(64),
@@ -257,7 +257,7 @@ fn the_widest_harness_at_every_kept_conversation_stays_under_the_size_it_reads_b
 			);
 		}
 	}
-	let bytes = crate::bot::store::encode(FILE, &sessions.conversations, MAX_STORE_BYTES)
+	let bytes = crate::store::encode(FILE, &sessions.conversations, MAX_STORE_BYTES)
 		.unwrap()
 		.len();
 	assert!(bytes <= MAX_STORE_BYTES, "{bytes} bytes");

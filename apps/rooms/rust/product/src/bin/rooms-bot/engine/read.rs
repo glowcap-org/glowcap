@@ -3,7 +3,7 @@
 //! file only decides pacing from them, slow for an access a person changes
 //! and standard for a connection.
 use super::{Backoff, Env, env::access_of};
-use crate::bot::{
+use crate::{
 	rooms::{Rooms, RoomsError},
 	status::{Access, Activity},
 	store::Store,

@@ -1,7 +1,7 @@
 //! Lines the client cannot read: one too long to read whole, which the
 //! scanner skipped, and one that is no JSON-RPC message.
 use super::*;
-use crate::bot::harness::{Exchanged, Scanner, Skipped};
+use crate::harness::{Exchanged, Scanner, Skipped};
 
 fn scanned(line: &[u8]) -> Skipped {
 	let mut scanner = Scanner::default();

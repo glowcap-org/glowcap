@@ -104,7 +104,7 @@ INPUTS = (
     "apps/rooms/rust/product/src/bin/rooms-bot/engine/think/invocation/",
     "apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/",
     "apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs",
-    "apps/rooms/rust/product/src/bin/rooms-bot/harness_sessions.rs",
+    "apps/rooms/rust/product/src/bin/rooms-bot/harness/sessions.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/home.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/ledger.rs",
     "apps/rooms/rust/product/src/bin/rooms-bot/ledger/admission.rs",

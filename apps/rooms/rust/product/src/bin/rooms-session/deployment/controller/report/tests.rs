@@ -4,7 +4,7 @@ use crate::deployment::baseline::SHARED;
 use rooms_application::room::policy::RoomPolicy;
 #[test]
 fn the_page_reads_the_controller_projection() -> Result<()> {
-	let expected: Value = serde_json::from_str(include_str!("../../../../../../test/operator/deployment.json"))?;
+	let expected: Value = serde_json::from_str(include_str!("../../../../../../../../test/operator/deployment.json"))?;
 	let cfg: Baseline = serde_json::from_value(expected["target"].clone())?;
 	let mut report = Report::default();
 	report.target(&cfg, cfg.schedule(&Scope::All)?.dependencies)?;

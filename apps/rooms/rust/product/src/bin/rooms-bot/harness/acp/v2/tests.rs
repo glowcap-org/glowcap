@@ -1,7 +1,7 @@
 //! The client's side of whole runs, from the lines an ACP version 2 adapter
 //! writes.
 use super::*;
-use crate::bot::harness::{
+use crate::harness::{
 	Act, Edit, Step, Tool,
 	acp::run::testing::{self, OLD, Run, SESSION, from, setup},
 };

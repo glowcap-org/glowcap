@@ -1,7 +1,7 @@
 //! The pacing of a delivery: the bounds on its tries, the waits between
 //! them, what each step does next, and the deadline on a call to the session.
 use super::{super::backoff::Backoff, receipt::Running};
-use crate::bot::{
+use crate::{
 	rooms::{RoomsError, RoomsErrorKind},
 	words::UNANSWERED,
 };
@@ -117,7 +117,7 @@ impl Mode {
 }
 
 /// A call to the session, failed as unreachable when it outlasts `limit`.
-pub(in crate::bot::engine) async fn within<T>(
+pub(in crate::engine) async fn within<T>(
 	limit: Duration,
 	call: impl Future<Output = Result<T, RoomsError>>,
 ) -> Result<T, RoomsError> {

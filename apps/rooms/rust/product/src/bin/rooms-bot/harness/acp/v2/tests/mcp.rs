@@ -1,6 +1,6 @@
 //! The agent must offer stdio MCP before Rooms attaches its own server.
 use super::*;
-use crate::bot::act;
+use crate::act;
 use std::path::Path;
 
 fn turn_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
@@ -14,7 +14,7 @@ fn turn_environment() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
 
 #[test]
 fn rooms_stdio_needs_both_a_full_run_and_an_adapter_offer_on_every_opening() {
-	use crate::bot::harness::{Permission, mcp::Server};
+	use crate::harness::{Permission, mcp::Server};
 	for resume in [None, Some(testing::resume(OLD))] {
 		for permission in [Permission::Safe, Permission::Full] {
 			for offered in [false, true] {
@@ -54,7 +54,7 @@ fn rooms_stdio_needs_both_a_full_run_and_an_adapter_offer_on_every_opening() {
 
 #[test]
 fn a_shared_agent_registration_carries_no_conversation_and_a_non_text_path_refuses_by_name() {
-	use crate::bot::harness::mcp::Server;
+	use crate::harness::mcp::Server;
 	use std::os::unix::ffi::OsStringExt;
 	let server = Server::new(Path::new("/opt/glowcap")).unwrap();
 	let shared = act::turn_environment(

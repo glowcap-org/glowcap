@@ -1,6 +1,6 @@
 //! Current ACP text held for patches and the final answer.
 use super::{AudienceLimit, MAX_PRIOR_UPDATES, Work, updates};
-use crate::bot::harness::{
+use crate::harness::{
 	Act, Signal, Step,
 	lines::{self, str_at},
 };
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 /// An answer and the displayed transcript have smaller limits. This limit
 /// covers both kinds of live text, with room for a full transcript's worth
 /// of output. The provider can replace or extend a message within this budget.
-pub(in crate::bot::harness::acp::v2) const MAX_CURRENT_TEXT_BYTES: usize = MAX_BODY_BYTES * MAX_ENTRIES;
+pub(in crate::harness::acp::v2) const MAX_CURRENT_TEXT_BYTES: usize = MAX_BODY_BYTES * MAX_ENTRIES;
 
 /// What sets one of the agent's messages apart from the one before it, in
 /// the answer and in the steps that show it being written.
@@ -55,7 +55,7 @@ impl Work {
 	/// The answer of the work that ended: the text of the agent's messages
 	/// since its last tool call, a paragraph each. Later work starts a new
 	/// answer.
-	pub(in crate::bot::harness::acp::v2) fn answer(&mut self) -> String {
+	pub(in crate::harness::acp::v2) fn answer(&mut self) -> String {
 		let ids = std::mem::take(&mut self.answer);
 		let texts: Vec<&str> = ids
 			.iter()

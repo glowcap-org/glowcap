@@ -38,7 +38,7 @@ fn asked(launch: &Launch) -> &Value {
 fn bash_timeout() -> Vec<(std::ffi::OsString, std::ffi::OsString)> {
 	vec![(
 		"BASH_DEFAULT_TIMEOUT_MS".into(),
-		crate::bot::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
+		crate::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
 	)]
 }
 
@@ -171,8 +171,8 @@ fn a_safe_run_asks_for_exactly_the_rules_the_reach_law_models() {
 		let (files, verbs) = rules.split_at(modelled.len());
 		assert_eq!(files, modelled);
 		// The law's one `Verb` rule: a bot command, bare or with arguments.
-		let own: Vec<String> = crate::bot::act::Verb::ALL
-			.map(crate::bot::act::Verb::name)
+		let own: Vec<String> = crate::act::Verb::ALL
+			.map(crate::act::Verb::name)
 			.iter()
 			.flat_map(|verb| {
 				let bare = format!("Bash(/opt/glowcap/bin/glowcap apps rooms bot {verb})");

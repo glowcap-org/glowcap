@@ -1,7 +1,7 @@
 //! How the session's settings come from Pi: the model and thinking level
 //! it opens with, and each change once Pi confirms it.
 use super::*;
-use crate::bot::{
+use crate::{
 	adapter::agent::{Agent, Turned},
 	harness::{self, Chosen, Invocation, Resume, Signal, Thread, Turn},
 };

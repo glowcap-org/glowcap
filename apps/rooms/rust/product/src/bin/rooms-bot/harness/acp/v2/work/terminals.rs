@@ -7,7 +7,7 @@
 //! output waits for the call until the work ends. Neither update is a step
 //! of its own.
 use super::{AudienceLimit, Key, MAX_CALL_CONTENT_BYTES, Work, retained};
-use crate::bot::harness::{Act, acp::bounds::MAX_TERMINALS, lines::str_at};
+use crate::harness::{Act, acp::bounds::MAX_TERMINALS, lines::str_at};
 use rooms_application::{base64, live::terminal};
 use serde_json::Value;
 use std::collections::HashMap;

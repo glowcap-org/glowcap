@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	config::SessionScope,
 	rooms::{Attachment, Cursor, Kind},
@@ -43,7 +43,7 @@ async fn a_run_waiting_to_clear_its_inbox_leaves_the_shared_agent_available() {
 	let asked = request();
 	let id = env.ledger.borrow_mut().begin(&parts.store, asked.clone()).unwrap();
 	env.ledger.borrow_mut().start_run(&parts.store, id, 0).unwrap();
-	let _writing = crate::bot::inbox::tests::holding(&parts.store, id);
+	let _writing = crate::inbox::tests::holding(&parts.store, id);
 	let (_stop, mut stop) = watch::channel(false);
 	let deadline = Deadline::starting(Duration::from_secs(60));
 	let before = Runs {
@@ -189,7 +189,7 @@ async fn the_agent_that_replaces_a_waiting_one_is_given_a_prompt_made_after_it_e
 	let told = env
 		.steers
 		.tell(&mut env.ledger.borrow_mut(), &parts.store, conversation, &more);
-	assert_eq!(told.unwrap(), crate::bot::engine::steer::Told::Yes);
+	assert_eq!(told.unwrap(), crate::engine::steer::Told::Yes);
 	// The stop keeps the new agent from starting once its prompt is made.
 	stop.send(true).unwrap();
 	drop(waiting);

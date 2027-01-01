@@ -6,7 +6,7 @@
 //! run is full, and asks each plug what it can hold. The harness keeps its
 //! sessions in the conversation's state directory.
 use super::{FailureKind, Invocation, Prepare, Requested, Turn, acp, lines, mcp};
-use crate::bot::{
+use crate::{
 	ERROR_LINE_PREFIX,
 	adapter::{Options, PlugName},
 };

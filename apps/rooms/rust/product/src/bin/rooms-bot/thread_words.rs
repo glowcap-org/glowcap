@@ -3,7 +3,7 @@
 //! conversation's session, so a restart goes on in the same thread. Every
 //! agent line that answers the main stream opens the thread under that word,
 //! which keeps it open, or opens it again once the room let it go.
-//! [`HarnessSessions`](super::harness_sessions) holds the words beside the
+//! [`HarnessSessions`](super::harness::sessions) holds the words beside the
 //! sessions, so a conversation let go loses both.
 use super::{
 	error::Error,

@@ -68,7 +68,7 @@ fn a_harness_that_reads_nothing_fills_the_queue() {
 /// Write `lines` as one step's batch through the harness writer to a child
 /// that starts reading only after the writer has filled its pipe, and give
 /// back whether the batch was queued and what the child read.
-pub(in crate::bot::adapter) fn through_a_late_reader(lines: Vec<String>) -> (Result<bool, Error>, String) {
+pub(in crate::adapter) fn through_a_late_reader(lines: Vec<String>) -> (Result<bool, Error>, String) {
 	let mut child = Command::new("sh")
 		.args(["-c", "sleep 0.5; exec cat"])
 		.stdin(Stdio::piped())

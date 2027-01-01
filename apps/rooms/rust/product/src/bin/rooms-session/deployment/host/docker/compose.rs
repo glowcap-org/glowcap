@@ -88,7 +88,7 @@ pub(super) fn files(spec: &Bot) -> Vec<(&'static str, Vec<u8>)> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot_settings::Permission;
+	use rooms_product::bot_settings::Permission;
 
 	fn bot(project: &str) -> Bot {
 		Bot {

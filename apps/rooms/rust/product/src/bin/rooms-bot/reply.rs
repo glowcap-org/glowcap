@@ -89,12 +89,12 @@ mod tests {
 		assert!(
 			parts
 				.iter()
-				.all(|part| part.len() <= MAX_LINE_BYTES && part.starts_with(crate::bot::reminders::CHECK_IN_PREFIX))
+				.all(|part| part.len() <= MAX_LINE_BYTES && part.starts_with(crate::reminders::CHECK_IN_PREFIX))
 		);
 		assert_eq!(
 			parts
 				.iter()
-				.map(|p| p.strip_prefix(crate::bot::reminders::CHECK_IN_PREFIX).unwrap())
+				.map(|p| p.strip_prefix(crate::reminders::CHECK_IN_PREFIX).unwrap())
 				.collect::<String>(),
 			answer
 		);

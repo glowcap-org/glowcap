@@ -4,7 +4,7 @@
 //! its bound, or the table's bound.
 use super::parked::Holder;
 use super::*;
-use crate::bot::{
+use crate::{
 	harness::{Ask, Asking, Exchanged, FailureKind, Prepare, Skipped},
 	rooms::ConversationId,
 	runner::{Deadline, Whose},
@@ -82,7 +82,7 @@ impl Thread for Lines {
 		let mut out = Exchanged::default();
 		match (self.0, line) {
 			(Stage::Turn, line) if let Some(text) = line.strip_prefix("T:") => {
-				let step = crate::bot::harness::Step::of(crate::bot::harness::Act::Prose(text.into()));
+				let step = crate::harness::Step::of(crate::harness::Act::Prose(text.into()));
 				out.signals.push(Signal::Step(step));
 			}
 			(Stage::Turn, line) if let Some(answer) = line.strip_prefix("H:") => {
@@ -157,7 +157,7 @@ struct Dirs {
 	groups: Scratch,
 	log: Log,
 	conversation: ConversationId,
-	chosen: crate::bot::harness::Choices,
+	chosen: crate::harness::Choices,
 }
 
 impl Dirs {
@@ -168,7 +168,7 @@ impl Dirs {
 			log: Log::in_directory(&groups),
 			groups,
 			conversation: ConversationId::new("c1"),
-			chosen: crate::bot::harness::Choices::default(),
+			chosen: crate::harness::Choices::default(),
 		}
 	}
 	fn place(&self) -> Place<'_> {

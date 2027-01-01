@@ -5,7 +5,7 @@ use super::*;
 /// Line `seq` from `ann`, saying `text`, with one file.
 fn filed(seq: u64, text: &str) -> Queued {
 	let mut filed = said(seq, Some("ann"), text);
-	filed.trigger.files = vec![crate::bot::rooms::Attachment {
+	filed.trigger.files = vec![crate::rooms::Attachment {
 		token: "t".into(),
 		index: 0,
 		name: "a".into(),
@@ -69,7 +69,7 @@ fn a_steering_line_with_files_waits_unheld_at_a_full_ledger() {
 		others.push(at.ledger.begin(&at.store, asked).unwrap());
 	}
 	at.lanes.queue(&at.room, filed(2, "@bot this one"));
-	let file = at.store.root().join(crate::bot::ledger::FILE);
+	let file = at.store.root().join(crate::ledger::FILE);
 	let before = std::fs::read(&file).unwrap();
 	for _ in 0..2 {
 		assert!(held!(at).unwrap().is_empty(), "a line was held at a full ledger");

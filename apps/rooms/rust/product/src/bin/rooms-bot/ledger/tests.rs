@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::Trigger,
 	rooms::{Base, Does, Kind},
 };
@@ -208,7 +208,7 @@ fn a_damaged_ledger_is_refused_by_name() {
 #[test]
 fn a_write_that_never_landed_leaves_memory_as_the_file_holds_it() {
 	let (_dir, store, mut ledger) = fresh("bot-ledger-unchanged");
-	let displaced = crate::bot::store::Displaced::new(store.root());
+	let displaced = crate::store::Displaced::new(store.root());
 	let refused = ledger.begin(&store, asked(&[1]));
 	displaced.restore();
 	assert!(matches!(refused, Err(Error::Storage(_))), "{refused:?}");
@@ -463,7 +463,7 @@ fn the_crowd_process_test_names_the_rows_the_ledger_holds() {
 #[test]
 fn a_scheduled_occurrence_survives_lost_acknowledgement_and_never_covers_a_message() {
 	let (_scratch, store, mut ledger) = fresh("check-in-admission");
-	let scope: crate::bot::rooms::Scope = serde_json::from_value(serde_json::json!({
+	let scope: crate::rooms::Scope = serde_json::from_value(serde_json::json!({
 		"grant":"test-grant", "target":"test-route", "kind":"room","conversation":"c1"
 	}))
 	.unwrap();
@@ -615,7 +615,7 @@ fn a_waiting_line_steers_a_working_turn_in_one_write() {
 		"a line moved out of a turn that has started",
 	);
 	let before = as_held(&ledger);
-	let displaced = crate::bot::store::Displaced::new(store.root());
+	let displaced = crate::store::Displaced::new(store.root());
 	let unwritten = ledger.steer_from(&store, waiting, working, &event(2));
 	displaced.restore();
 	assert!(matches!(unwritten, Err(Error::Storage(_))), "{unwritten:?}");

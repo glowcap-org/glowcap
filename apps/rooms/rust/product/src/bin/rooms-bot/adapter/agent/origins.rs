@@ -6,7 +6,7 @@
 //! another prompt joined the work. A terminal a tool call's content names
 //! keeps the call's origin. Anything that names none of them takes the
 //! current origin.
-use crate::bot::harness::{acp::work_origins, lines::str_at};
+use crate::harness::{acp::work_origins, lines::str_at};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 

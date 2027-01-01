@@ -2,7 +2,7 @@
 //! bot saves only the files of the messages a turn answers, and removes them
 //! with that turn, so an agent that needs another file asks for it here.
 use super::super::{Budget, Turn, failure, required, with_view};
-use crate::bot::{
+use crate::{
 	classify::ContextLine,
 	context::{self, MAX_LINES},
 	error::Error,

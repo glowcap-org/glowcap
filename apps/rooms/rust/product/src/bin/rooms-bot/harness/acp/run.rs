@@ -6,7 +6,7 @@ use super::{
 	rpc::{self, Message, Refusal},
 	v2::Client,
 };
-use crate::bot::harness::{Act, Exchanged, FailureKind, Permission, Signal, Skipped, Step, Thread, lines};
+use crate::harness::{Act, Exchanged, FailureKind, Permission, Signal, Skipped, Step, Thread, lines};
 use serde_json::{Value, json};
 
 /// What a run asks of its adapter, from the turn.
@@ -18,7 +18,7 @@ pub struct Setup {
 	/// The working directory, as an absolute path.
 	pub cwd: String,
 	/// The session to continue, with the settings a member chose in it.
-	pub resume: Option<crate::bot::harness::Resume>,
+	pub resume: Option<crate::harness::Resume>,
 	/// What the bot adds to the agent's own instructions.
 	pub system: String,
 	/// The model the agent runs, by the adapter's name for it.

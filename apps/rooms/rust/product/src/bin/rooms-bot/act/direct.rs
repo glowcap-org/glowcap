@@ -16,7 +16,7 @@ use super::{
 	Step, Turn, failure,
 	verbs::{resend, with_refusal},
 };
-use crate::bot::{
+use crate::{
 	error::Error,
 	fault::{self, Fail},
 	identity,
@@ -108,7 +108,7 @@ fn is_own_peer(row: &Conversation, asked: &str) -> bool {
 /// The direct conversation `ask` reaches, and the open that made it, or null
 /// when an open conversation was reused. Every failure is the open's, and
 /// says so, because nothing was posted yet.
-pub async fn reach(live: &Live, turn: &Turn, ask: &Ask) -> Result<(String, Value, crate::bot::rooms::Scope), Error> {
+pub async fn reach(live: &Live, turn: &Turn, ask: &Ask) -> Result<(String, Value, crate::rooms::Scope), Error> {
 	open_or_reuse(live, turn, ask).await.map_err(failure::opening)
 }
 
@@ -132,7 +132,7 @@ struct OpenAt {
 
 /// Where a reach ends: a conversation to post to, or an open to send.
 enum Route {
-	Use(String, crate::bot::rooms::Scope),
+	Use(String, crate::rooms::Scope),
 	/// A new open, whose first call sending nothing proves it never committed.
 	First(OpenAt),
 	/// A look again at an uncertain open, which an earlier call under its
@@ -140,11 +140,7 @@ enum Route {
 	Again(OpenAt),
 }
 
-async fn open_or_reuse(
-	live: &Live,
-	turn: &Turn,
-	ask: &Ask,
-) -> Result<(String, Value, crate::bot::rooms::Scope), Error> {
+async fn open_or_reuse(live: &Live, turn: &Turn, ask: &Ask) -> Result<(String, Value, crate::rooms::Scope), Error> {
 	let root = store::directory(&turn.bot)?;
 	let direct = DirectReach {
 		live,
@@ -186,8 +182,8 @@ fn held(
 	live: &Live,
 	snapshot: &rooms_services::session::attached::Snapshot,
 	id: &str,
-) -> Result<crate::bot::rooms::Scope, Error> {
-	crate::bot::rooms::Scope::held(&live.grant, id, snapshot)
+) -> Result<crate::rooms::Scope, Error> {
+	crate::rooms::Scope::held(&live.grant, id, snapshot)
 		.ok_or_else(|| Error::Usage("the selected private posting route is no longer held".into()))
 }
 

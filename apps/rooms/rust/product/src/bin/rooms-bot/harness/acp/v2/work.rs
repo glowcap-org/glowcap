@@ -12,7 +12,7 @@
 //! edit that began earlier. A call named before the agent has written its
 //! input begins at its own next update, which says what the call does.
 use super::super::{bounds::Children, updates};
-use crate::bot::harness::{Act, Signal, Step, lines::str_at};
+use crate::harness::{Act, Signal, Step, lines::str_at};
 use fields::{announces, awaits_diff, edited, referred};
 use prior::PriorBudget;
 use rooms_application::live::transcript::MAX_BODY_BYTES;
@@ -39,7 +39,7 @@ pub(super) use text::MAX_CURRENT_TEXT_BYTES;
 const MAX_CALL_CONTENT_BYTES: usize = MAX_BODY_BYTES;
 
 pub(super) const MAX_PRIOR_UPDATES: usize = 4096;
-pub(super) const MAX_PRIOR_BYTES: usize = 2 * crate::bot::runner::MAX_LINE_BYTES;
+pub(super) const MAX_PRIOR_BYTES: usize = 2 * crate::runner::MAX_LINE_BYTES;
 
 #[derive(Debug)]
 pub(super) enum AudienceLimit {

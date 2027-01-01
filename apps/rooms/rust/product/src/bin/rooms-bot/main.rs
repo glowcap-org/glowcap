@@ -3,7 +3,6 @@
 //! that addresses the bot, and posts the harness's final message as the reply.
 //! Zig owns argv and help. This private binary receives the parsed request.
 mod act;
-mod actions;
 mod adapter;
 mod background;
 mod checkpoints;
@@ -18,7 +17,6 @@ mod fault;
 mod gate;
 mod group;
 mod harness;
-mod harness_sessions;
 mod home;
 mod identity;
 mod inbox;
@@ -147,5 +145,29 @@ async fn control(request: &Request) -> Result<(), Error> {
 			(None, Some(verb)) => act::run(verb, request).await,
 			(None, None) => Err(Error::Usage(format!("unknown bot command {other:?}"))),
 		},
+	}
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn main() {
+	let args = std::env::args_os()
+		.skip(1)
+		.map(|arg| arg.into_string())
+		.collect::<Result<Vec<_>, _>>();
+	let protocol = args
+		.as_deref()
+		.is_ok_and(|args| matches!(args.first().map(String::as_str), Some("adapter" | "mcp")));
+	let result = match args {
+		// glowcap's Runtime spawns local tasks, so the bot runs inside a LocalSet.
+		Ok(args) => tokio::task::LocalSet::new().run_until(run(args)).await,
+		Err(_) => Err(Error::Usage("bot options must be Unicode".into()).into()),
+	};
+	if let Err(exit) = result {
+		// Protocol servers reserve stdout for framed messages.
+		if !protocol {
+			println!("{}", failure_line(&exit.error));
+		}
+		eprintln!("{}{}", ERROR_LINE_PREFIX, exit.error);
+		std::process::exit(exit.status);
 	}
 }

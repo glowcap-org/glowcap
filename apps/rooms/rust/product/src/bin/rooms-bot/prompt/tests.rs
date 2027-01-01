@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::Seq,
 	config::{Config, DEFAULT_CONVERSATION_LIMIT, DEFAULT_DEADLINE_SECS},
 	harness::Permission,
@@ -15,7 +15,7 @@ fn config(glowcap: &str) -> Config {
 		model: None,
 		effort: None,
 		permission: Permission::Safe,
-		extensions: crate::bot::harness::Extensions::None,
+		extensions: crate::harness::Extensions::None,
 		watch_detail: rooms_application::live::Detail::Outline,
 		glowcap: glowcap.into(),
 		deadline_secs: DEFAULT_DEADLINE_SECS,
@@ -166,7 +166,7 @@ fn the_commands_the_prompt_names_are_the_verbs_the_bot_has() {
 	for line in text.lines().filter(|line| line.contains("/g apps rooms bot ")) {
 		let mut words = line.split_whitespace().skip_while(|word| *word != "bot").skip(1);
 		let verb = words.next().unwrap();
-		let flags = crate::bot::act::Verb::named(verb)
+		let flags = crate::act::Verb::named(verb)
 			.unwrap_or_else(|| panic!("the prompt names {verb:?}, which is no verb"))
 			.flags();
 		for flag in words.filter_map(|word| word.strip_prefix("--")) {
@@ -174,7 +174,7 @@ fn the_commands_the_prompt_names_are_the_verbs_the_bot_has() {
 		}
 		shown.push(verb.to_owned());
 	}
-	for verb in crate::bot::act::Verb::ALL.map(crate::bot::act::Verb::name) {
+	for verb in crate::act::Verb::ALL.map(crate::act::Verb::name) {
 		assert!(
 			shown.iter().any(|shown| shown == verb),
 			"the prompt does not show {verb}"
@@ -190,7 +190,7 @@ fn the_commands_the_prompt_names_are_the_verbs_the_bot_has() {
 		scheduled_check_ins: true,
 		instructions: None,
 	});
-	use crate::bot::act::Verb;
+	use crate::act::Verb;
 	for verb in [Verb::Background, Verb::Backgrounds, Verb::StopBackground].map(Verb::name) {
 		assert!(
 			!safe.contains(&format!("apps rooms bot {verb}")),
@@ -360,7 +360,7 @@ fn an_earlier_line_with_files_names_its_line_and_each_file() {
 /// it by, since the turn's own request is remembered before its prompt.
 #[test]
 fn a_skipped_file_of_a_new_message_is_listed_as_fetch_names_it() {
-	use crate::bot::{context, store::Store};
+	use crate::{context, store::Store};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-skipped");
 	let store = Store::open(&scratch).unwrap();
 	let conversation = ConversationId::new("c1");
@@ -390,7 +390,7 @@ fn a_skipped_file_of_a_new_message_is_listed_as_fetch_names_it() {
 /// own messages are not listed again.
 #[test]
 fn a_prompt_lists_the_earlier_requests_that_carried_files() {
-	use crate::bot::{context, rooms::ConversationId, store::Store};
+	use crate::{context, rooms::ConversationId, store::Store};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-filed");
 	let store = Store::open(&scratch).unwrap();
 	let conversation = ConversationId::new("c1");
@@ -420,7 +420,7 @@ fn a_prompt_lists_the_earlier_requests_that_carried_files() {
 /// its file, and shows the older one's text at most.
 #[test]
 fn an_id_in_both_rings_is_shown_once() {
-	use crate::bot::{context, rooms::ConversationId, store::Store};
+	use crate::{context, rooms::ConversationId, store::Store};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-prompt-reused");
 	let store = Store::open(&scratch).unwrap();
 	for (id, asked, passed, header) in [("c1", 1, 2, CONTEXT_HEADER), ("c2", 2, 1, FILED_HEADER)] {
@@ -486,7 +486,7 @@ fn a_member_cannot_forge_a_line_from_someone_else() {
 
 #[test]
 fn the_turn_lists_memories_before_the_lines_and_counts_the_rest() {
-	use crate::bot::home::Memory;
+	use crate::home::Memory;
 	let none = turn(
 		&Listing::default(),
 		&Recent::default(),
@@ -550,7 +550,7 @@ fn a_direct_line_has_no_author() {
 
 fn said(what: What, outcome: Option<Outcome>) -> Action {
 	Action {
-		turn: crate::bot::ledger::TurnId(1),
+		turn: crate::ledger::TurnId(1),
 		what,
 		outcome,
 		verb: None,
@@ -571,7 +571,7 @@ fn earlier(history: bool, actions: &[Action]) -> String {
 /// and the run is told what each action did in the table's words.
 #[test]
 fn a_rerun_is_told_what_its_actions_did_and_claims_history_only_when_it_has_one() {
-	use crate::bot::rooms::Standing;
+	use crate::rooms::Standing;
 	let sent = said(
 		What::Send {
 			to: Place::Here,

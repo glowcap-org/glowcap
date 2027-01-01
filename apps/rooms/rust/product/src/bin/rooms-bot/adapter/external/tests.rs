@@ -1,7 +1,7 @@
 use super::{wire::MAX_TEXT_BYTES, *};
-use crate::bot::adapter::plug::System;
-use crate::bot::adapter::plug::SystemMode;
-use crate::bot::harness::acp::refusal_kind;
+use crate::adapter::plug::System;
+use crate::adapter::plug::SystemMode;
+use crate::harness::acp::refusal_kind;
 
 fn full() -> Options {
 	Options {
@@ -190,7 +190,7 @@ fn an_answer_with_no_text_or_too_much_is_refused_and_the_turn_stays_open() {
 	let empty = sent(&mut plug, 1, json!({"verb":"answer","id":"k.1","text":" \n"}));
 	assert!(empty.events.is_empty());
 	assert_eq!(result(&empty), json!({"request": 1, "outcome": {"invalid": NO_ANSWER}}));
-	assert!(NO_ANSWER.contains(crate::bot::reply::NO_REPLY));
+	assert!(NO_ANSWER.contains(crate::reply::NO_REPLY));
 	let long = json!({"verb": "step", "id": "k.1", "title": "t", "text": "x".repeat(MAX_TEXT_BYTES + 1)});
 	let long = sent(&mut plug, 2, long);
 	assert!(long.events.is_empty());

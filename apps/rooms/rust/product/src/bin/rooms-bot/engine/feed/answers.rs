@@ -1,6 +1,6 @@
 //! The feed's answer authority, operator publication, and reader replies.
 use super::{Feed, Lifecycle};
-use crate::bot::{
+use crate::{
 	harness::Asking,
 	runner::{AnswerDelivery, Answering, OperatorListing, RequestedAnswer},
 };
@@ -12,7 +12,7 @@ use std::cell::RefCell;
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// Refuses an answer to a request that already settled.
-pub(in crate::bot::engine) const SETTLED: &str = "The request was already settled.";
+pub(in crate::engine) const SETTLED: &str = "The request was already settled.";
 /// Refuses an answer the request does not offer.
 pub(super) const REPLY_QUEUE_FULL: &str = "The agent has too many answers waiting. Try again.";
 pub(super) const NOT_OFFERED: &str = "The request does not offer that answer.";
@@ -37,7 +37,7 @@ impl Answers {
 }
 
 impl Feed {
-	pub(in crate::bot::engine) fn accepts_answer_to(&self, key: &str) -> bool {
+	pub(in crate::engine) fn accepts_answer_to(&self, key: &str) -> bool {
 		let inner = self.inner.borrow();
 		matches!(inner.state, Lifecycle::Feeding { .. }) && inner.record.accepts_answer_to(key)
 	}
@@ -67,17 +67,17 @@ impl Feed {
 			.send_replace(OperatorListing::Listed { restored });
 	}
 
-	pub(in crate::bot::engine) fn operator_listing(&self) -> watch::Receiver<OperatorListing> {
+	pub(in crate::engine) fn operator_listing(&self) -> watch::Receiver<OperatorListing> {
 		self.answers.operator_listing.subscribe()
 	}
 
-	pub(in crate::bot::engine) fn listing(&self) -> OperatorListing {
+	pub(in crate::engine) fn listing(&self) -> OperatorListing {
 		*self.answers.operator_listing.borrow()
 	}
 
 	/// An earlier turn may regain its control once while its transcript's
 	/// connection lives. A failed restoration cannot keep recycling the root.
-	pub(in crate::bot::engine) fn listing_lost(&self, can_restore: bool) {
+	pub(in crate::engine) fn listing_lost(&self, can_restore: bool) {
 		let next = match self.listing() {
 			OperatorListing::Listed { restored: false } if can_restore => OperatorListing::Restoring,
 			OperatorListing::Listed { .. } => OperatorListing::Unavailable,
@@ -86,7 +86,7 @@ impl Feed {
 		self.answers.operator_listing.send_replace(next);
 	}
 
-	pub(in crate::bot::engine) fn listing_failed(&self) {
+	pub(in crate::engine) fn listing_failed(&self) {
 		self.answers.operator_listing.send_replace(OperatorListing::Unavailable);
 	}
 

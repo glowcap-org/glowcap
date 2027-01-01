@@ -19,10 +19,10 @@ fn direct_origin(dm: &str, generation: u64) -> Origin {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_standing_dm_settings_link_survives_turn_link_rollover_until_its_route_retires() {
-	use crate::bot::{classify::ActLine, config::SessionScope, engine::acts, store::data_stem};
+	use crate::{classify::ActLine, config::SessionScope, engine::acts, store::data_stem};
 	use rooms_application::{live::hosting::ObjectId, room::act::Act};
 
-	let mut parts = crate::bot::engine::fixture::parts("shared-dm-view-ownership");
+	let mut parts = crate::engine::fixture::parts("shared-dm-view-ownership");
 	parts.config.session_scope = SessionScope::Bot;
 	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
 	let env = parts.env();
@@ -177,8 +177,8 @@ fn a_stalled_conversations_newest_card_leaves_room_for_an_unrelated_view() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
-	let mut parts = crate::bot::engine::fixture::parts("dm-offer-capacity");
-	parts.config.session_scope = crate::bot::config::SessionScope::Bot;
+	let mut parts = crate::engine::fixture::parts("dm-offer-capacity");
+	parts.config.session_scope = crate::config::SessionScope::Bot;
 	std::fs::write(parts.scratch.join("session/hosting"), "").unwrap();
 	let env = parts.env();
 	let shown = &env.shown_threads;
@@ -193,10 +193,9 @@ async fn a_full_host_reclaims_one_idle_offer_and_waits_for_its_retirement() {
 		show(&env, ready(&env, 0, 0).pop().unwrap()).await;
 	}
 	// A shared worker can be busy without reserving every conversation.
-	let _opening =
-		crate::bot::runner::thread::Threads::opening(&env.threads, crate::bot::harness_sessions::SHARED_STEM);
+	let _opening = crate::runner::thread::Threads::opening(&env.threads, crate::harness::sessions::SHARED_STEM);
 	let handle = shown.held.borrow()[0].handle;
-	let request = crate::bot::rooms::Called {
+	let request = crate::rooms::Called {
 		handle,
 		call: rooms_application::live::hosting::Call {
 			id: rooms_application::live::hosting::CallId(0),

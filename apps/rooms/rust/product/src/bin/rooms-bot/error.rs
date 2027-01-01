@@ -381,7 +381,7 @@ mod tests {
 			(Declined::Busy, "busy", Retry::Soon),
 			(Declined::Unheard, "uncertain", Retry::Soon),
 		] {
-			let line = crate::bot::failure_line(&Error::Declined(declined));
+			let line = crate::failure_line(&Error::Declined(declined));
 			assert_eq!(line["ok"], false);
 			assert_eq!(line["error"]["class"], class);
 			assert_eq!(line["error"]["retry"], retry.wire());

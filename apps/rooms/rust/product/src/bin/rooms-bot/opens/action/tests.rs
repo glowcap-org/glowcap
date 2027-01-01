@@ -4,8 +4,8 @@
 //! more about a receipt the session would not take back.
 #![cfg(feature = "test-support")]
 use super::*;
-use crate::bot::group::Verb;
-use crate::bot::{
+use crate::group::Verb;
+use crate::{
 	classify::{Seq, Trigger},
 	ledger::{Asked, Attempt, Content, Part, Replaced},
 	rooms::{Base, ConversationId, Cursor, Kind, Standing, files::Files},
@@ -17,7 +17,7 @@ fn legacy_id(index: usize) -> String {
 }
 
 fn issued<const N: usize>(store: &Store) -> [String; N] {
-	let key = crate::bot::identity::action_key(store.root()).unwrap();
+	let key = crate::identity::action_key(store.root()).unwrap();
 	std::array::from_fn(|_| key.mint().unwrap())
 }
 
@@ -242,7 +242,7 @@ fn rig(label: &str) -> (Scratch, Files, Store, RefCell<Ledger>) {
 	let session = scratch.join("session");
 	std::fs::create_dir_all(&session).unwrap();
 	let store = Store::open(&scratch.join("bot")).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
+	crate::identity::seed(&store).unwrap();
 	let ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	(scratch, Files::open(&session), store, RefCell::new(ledger))
 }
@@ -380,7 +380,7 @@ async fn a_restart_mid_delivery_leaves_the_sent_and_replaced_lines_to_their_deli
 			base: Base(1),
 			conversation: ConversationId::new("c1"),
 			text: "text".into(),
-			does: crate::bot::rooms::Does::plain(),
+			does: crate::rooms::Does::plain(),
 		};
 		ledger.part_replaced(&store, id, line).unwrap();
 		let attempt = Attempt::Sent {
@@ -418,13 +418,13 @@ async fn a_listed_open_is_left_to_its_note() {
 		peer: "ann".into(),
 		registration: "r".into(),
 	};
-	let noted = crate::bot::opens::Open {
+	let noted = crate::opens::Open {
 		base: Base(3),
 		introduction,
 		conversation: ConversationId::new("c"),
 		turn: TurnId(0),
 	};
-	crate::bot::opens::note(store.root(), &open, &noted).unwrap();
+	crate::opens::note(store.root(), &open, &noted).unwrap();
 	std::fs::write(scratch.join("session/held-opens"), format!("{open}\n")).unwrap();
 	std::fs::write(scratch.join("session/held-actions"), format!("{stray}\n")).unwrap();
 	std::fs::write(scratch.join("session/action-answers"), "kept\n").unwrap();
@@ -499,7 +499,7 @@ async fn only_actions_issued_by_this_bot_are_settled() {
 		let mut changed_nonce = ours.clone();
 		changed_nonce.replace_range(..1, if ours.starts_with('0') { "1" } else { "0" });
 		let other = Store::open(&scratch.join("other-bot")).unwrap();
-		crate::bot::identity::seed(&other).unwrap();
+		crate::identity::seed(&other).unwrap();
 		let [wrong_bot] = issued(&other);
 		let foreign = [
 			format!("membership-{}:2", "e".repeat(32)),

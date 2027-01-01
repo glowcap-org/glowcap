@@ -1,6 +1,5 @@
 use rooms_services::web::{self, Config};
 use std::rc::Rc;
-#[path = "../trace_output.rs"]
 mod trace_output;
 
 #[tokio::main(flavor = "current_thread")]

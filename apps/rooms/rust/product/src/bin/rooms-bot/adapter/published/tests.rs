@@ -2,8 +2,8 @@
 //! session is open: how prompts tie to their echoes, and how state,
 //! updates, requests, and the session's end pass on.
 use super::*;
-use crate::bot::adapter::io::through_a_late_reader;
-use crate::bot::harness::{Prepare, Scanner, acp::bounds::MAX_HELD_LINES};
+use crate::adapter::io::through_a_late_reader;
+use crate::harness::{Prepare, Scanner, acp::bounds::MAX_HELD_LINES};
 use std::path::PathBuf;
 
 const SESSION: &str = "s-1";
@@ -537,7 +537,7 @@ fn a_request_the_hold_drops_is_refused() {
 		.take(8192)
 		.find(|out| *out != Out::default())
 		.expect("the hold has a bound");
-	let too_many = crate::bot::harness::acp::bounds::TOO_MANY_HELD;
+	let too_many = crate::harness::acp::bounds::TOO_MANY_HELD;
 	let refusal = Refusal::new(rpc::INTERNAL_ERROR, too_many);
 	assert_eq!(
 		dropped.events,

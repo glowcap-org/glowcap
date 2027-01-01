@@ -36,7 +36,7 @@ impl Attached {
 			.events
 			.iter()
 			.any(|event| event.conversation.kind == attached::Kind::Room);
-		let own_direct = crate::bot::direct_context::present(&self.root) && direct_events::own_line(&raw);
+		let own_direct = crate::direct_context::present(&self.root) && direct_events::own_line(&raw);
 		let peers = direct_events::peers(&raw);
 		let snapshot = if first || in_rooms || own_direct || !peers.is_empty() {
 			match live.view.snapshot().await {

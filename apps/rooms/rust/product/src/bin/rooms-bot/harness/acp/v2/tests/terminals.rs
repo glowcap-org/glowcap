@@ -4,7 +4,7 @@
 use super::audience::{current, first_turn};
 use super::recorded::said;
 use super::*;
-use crate::bot::harness::acp::bounds::MAX_TERMINALS;
+use crate::harness::acp::bounds::MAX_TERMINALS;
 use rooms_application::{base64, live::transcript::MAX_BODY_BYTES};
 
 /// Terminal `terminal` wrote `text`.

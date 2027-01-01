@@ -5,7 +5,6 @@
 //! runs to its end, the session closes, and a Pi that exits fails what waits
 //! on it with the reason it gave and fails the adapter's process with that
 //! reason as its last line on standard error.
-#[path = "adapter/frames.rs"]
 mod frames;
 
 use rooms_testing::scratch::Scratch;

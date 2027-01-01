@@ -9,7 +9,7 @@ use super::{
 	lanes::{Lanes, Queued},
 	steer::{Run, Steers, Told},
 };
-use crate::bot::{
+use crate::{
 	classify::{self, Class, ContextLine, Seq, Trigger},
 	context,
 	error::Error,
@@ -63,11 +63,10 @@ pub fn take<R: Rooms>(state: &mut Loop<'_, R>, batch: Batch) {
 	for event in &batch.events {
 		let this = seq;
 		seq = seq.next();
-		if let crate::bot::rooms::Body::Line(line) = &event.body
-			&& line.change == crate::bot::rooms::Change::Said
-			&& let crate::bot::rooms::Sender::OwnDirect { operation, scope } = &line.sender
-			&& let Err(error) =
-				crate::bot::direct_context::confirmed(env.store.root(), scope, operation, &line.text, this)
+		if let crate::rooms::Body::Line(line) = &event.body
+			&& line.change == crate::rooms::Change::Said
+			&& let crate::rooms::Sender::OwnDirect { operation, scope } = &line.sender
+			&& let Err(error) = crate::direct_context::confirmed(env.store.root(), scope, operation, &line.text, this)
 		{
 			env.store.log(&format!("remembering a settled private post: {error}"));
 		}
@@ -82,14 +81,15 @@ pub fn take<R: Rooms>(state: &mut Loop<'_, R>, batch: Batch) {
 				Class::Context(line) => {
 					heard.insert(event.conversation.clone());
 					let scope = match &event.body {
-						crate::bot::rooms::Body::Line(line) => match &line.sender {
-							crate::bot::rooms::Sender::DirectPeer(scope)
-							| crate::bot::rooms::Sender::OpeningPeer(scope, _) => Some(scope),
+						crate::rooms::Body::Line(line) => match &line.sender {
+							crate::rooms::Sender::DirectPeer(scope) | crate::rooms::Sender::OpeningPeer(scope, _) => {
+								Some(scope)
+							}
 							_ => None,
 						},
-						crate::bot::rooms::Body::Other => None,
+						crate::rooms::Body::Other => None,
 					};
-					let stem = crate::bot::store::data_stem(&event.conversation, scope);
+					let stem = crate::store::data_stem(&event.conversation, scope);
 					context.entry(stem).or_default().push(line);
 				}
 				Class::Act(line) => {
@@ -371,7 +371,7 @@ fn hold(
 				let id = ledger.notice(store, conversation.clone(), &trigger, until)?;
 				store.log(&format!(
 					"hourly limit in {conversation}: skipped an addressed request; retry at {}",
-					crate::bot::stamp::rfc3339(until)
+					crate::stamp::rfc3339(until)
 				));
 				lanes.resolved(&conversation);
 				sends.push((id, conversation, super::Stage::Notice));

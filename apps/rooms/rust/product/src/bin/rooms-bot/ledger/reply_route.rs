@@ -1,6 +1,6 @@
 //! A continued turn keeps its original work and moves only final delivery.
 use super::{FILE, Ledger, MAX_OPEN, Phase, TurnId};
-use crate::bot::{
+use crate::{
 	direct_context::Speech,
 	error::Error,
 	rooms::{Kind, Scope},
@@ -38,12 +38,7 @@ impl Ledger {
 	/// write that may have landed retains the candidate in memory. If it is
 	/// still uncertain, the owner must stop dispatching acts until it settles
 	/// or the live turn retires.
-	pub fn bind_reply_route(
-		&mut self,
-		store: &crate::bot::store::Store,
-		id: TurnId,
-		route: Scope,
-	) -> Result<(), Error> {
+	pub fn bind_reply_route(&mut self, store: &crate::store::Store, id: TurnId, route: Scope) -> Result<(), Error> {
 		self.commit(store, |next| {
 			if !matches!(next.phase(id), Some(Phase::Running { called_off: false, .. }))
 				|| !next
@@ -68,7 +63,7 @@ mod tests {
 		tests::{asked, fresh, part},
 	};
 	use super::*;
-	use crate::bot::rooms::{Does, LineLinks, Spot};
+	use crate::rooms::{Does, LineLinks, Spot};
 	use serde_json::json;
 
 	fn scope(conversation: &str, grant: &str) -> Scope {

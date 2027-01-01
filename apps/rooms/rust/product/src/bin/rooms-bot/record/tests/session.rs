@@ -4,7 +4,7 @@
 //! turn shows as a change to a file a person reads. Set
 //! `GLOWCAP_ROOMS_BOT_BLESS` to write the files from the code.
 use super::*;
-use crate::bot::harness::{self, Extensions, Invocation, Permission, Signal, Turn};
+use crate::harness::{self, Extensions, Invocation, Permission, Signal, Turn};
 use std::{
 	collections::BTreeMap,
 	path::{Path, PathBuf},
@@ -107,7 +107,7 @@ fn read(session: &Session, adapter: &harness::Own) -> Vec<Vec<Signal>> {
 		check_in: false,
 	};
 	let Invocation { prompt, mut thread, .. } = adapter.invocation(&turn);
-	crate::bot::adapter::replay::replay(thread.as_mut(), &prompt, session.lines)
+	crate::adapter::replay::replay(thread.as_mut(), &prompt, session.lines)
 }
 
 /// The file a transcript of `session` is committed in: the turn's, or the

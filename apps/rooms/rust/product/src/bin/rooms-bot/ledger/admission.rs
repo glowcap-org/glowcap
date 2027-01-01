@@ -1,8 +1,8 @@
 //! Admission of incoming messages and clock occurrences. An occurrence has no
 //! activity cursor. Its acknowledgement lives beside its turn in the same write.
 use super::*;
-use crate::bot::{gate, identity};
-use crate::bot::{reminders, rooms::Scope};
+use crate::{gate, identity};
+use crate::{reminders, rooms::Scope};
 use std::path::Path;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,7 +87,7 @@ impl Ledger {
 		id: TurnId,
 		conversation: &str,
 	) -> Result<(Option<Scope>, Option<Scope>), Error> {
-		let inactive = || Error::Declined(crate::bot::Declined::NoTurn);
+		let inactive = || Error::Declined(crate::Declined::NoTurn);
 		let doc = store::read_unleased_bounded::<Document>(root, FILE, MAX_LEDGER_BYTES)?.ok_or_else(inactive)?;
 		let phase = doc.turns.into_iter().find(|r| r.id == id).map(|r| r.phase);
 		let asked = Standing::of(phase).accepting()?.ok_or_else(inactive)?;
@@ -104,7 +104,7 @@ impl Ledger {
 		}
 		let private = doc.private.get(&id).map(|speech| &speech.scope);
 		if private.is_some_and(|p| {
-			p.conversation() != conversation || asked.kind != crate::bot::rooms::Kind::Direct || scope.is_some()
+			p.conversation() != conversation || asked.kind != crate::rooms::Kind::Direct || scope.is_some()
 		}) {
 			return Err(Self::invariant("private turn has a different destination"));
 		}
@@ -304,7 +304,7 @@ impl Ledger {
 			})?;
 			if let Some(scope) = &trigger.scope {
 				next.private
-					.insert(id, crate::bot::direct_context::Speech::bound(scope.clone()));
+					.insert(id, crate::direct_context::Speech::bound(scope.clone()));
 			}
 			Ok(id)
 		})
@@ -340,7 +340,7 @@ impl Ledger {
 }
 
 impl Ledger {
-	pub fn private_speech(&self, id: TurnId) -> Option<&crate::bot::direct_context::Speech> {
+	pub fn private_speech(&self, id: TurnId) -> Option<&crate::direct_context::Speech> {
 		self.private.get(&id)
 	}
 	pub fn scope(&self, id: TurnId) -> Option<&Scope> {
@@ -352,10 +352,10 @@ impl Ledger {
 		&mut self,
 		store: &Store,
 		id: TurnId,
-		speech: crate::bot::direct_context::Speech,
+		speech: crate::direct_context::Speech,
 	) -> Result<(), Error> {
 		self.commit(store, |next| {
-			if !matches!(next.phase(id), Some(Phase::Running {asked, ..}) if asked.kind == crate::bot::rooms::Kind::Direct && asked.conversation.as_str() == speech.scope.conversation()) {
+			if !matches!(next.phase(id), Some(Phase::Running {asked, ..}) if asked.kind == crate::rooms::Kind::Direct && asked.conversation.as_str() == speech.scope.conversation()) {
 				return Err(Self::invariant("a private post has a different destination than its turn"));
 			}
 			next.private.entry(id).or_insert(speech);

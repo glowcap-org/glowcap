@@ -2,7 +2,7 @@
 //! seam. Nothing here decides policy. It names each view result by what the
 //! bot does next.
 use super::{dial::Failure, names::Names};
-use crate::bot::rooms::{
+use crate::rooms::{
 	ActionSettled, Batch, Body, Change, ConversationId, Cursor, Does, Handback, Incoming, Kind, Line, Outcome,
 	Outgoing, RoomsError, RoomsErrorKind, Sender, Standing,
 };
@@ -336,7 +336,7 @@ fn incoming(
 					&& line.from.is_some()
 					&& let Some(operation) = line.operation
 					&& let Some((grant, snapshot)) = origin
-					&& let Some(scope) = crate::bot::rooms::Scope::held(grant, &conversation.id, snapshot)
+					&& let Some(scope) = crate::rooms::Scope::held(grant, &conversation.id, snapshot)
 				{
 					Sender::OwnDirect { operation, scope }
 				} else {

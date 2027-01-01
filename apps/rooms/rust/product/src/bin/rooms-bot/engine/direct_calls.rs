@@ -4,7 +4,7 @@ use super::{
 	deliver::within,
 	feed::{DirectEnqueueError, HOSTING_DEADLINE, Slot},
 };
-use crate::bot::rooms::{DirectCall, DirectWork, Handle, Rooms, Scope};
+use crate::rooms::{DirectCall, DirectWork, Handle, Rooms, Scope};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::content::session::records::continuation::Watch;
 use rooms_glowcap::client::direct::continuation::{ContinuationReply, ProcessRequest, Settlement, Verb};

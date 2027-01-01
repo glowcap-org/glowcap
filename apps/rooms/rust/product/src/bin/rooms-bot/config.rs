@@ -117,7 +117,7 @@ pub fn variable_flags() -> Vec<&'static str> {
 /// The operator's instructions at `path`, checked on each read.
 pub fn instructions(path: &Path) -> Result<String, Error> {
 	let unreadable = |reason: String| Error::Config(format!("the instructions file {} {reason}", path.display()));
-	crate::bot_settings::instructions(path)
+	rooms_product::bot_settings::instructions(path)
 		.map_err(&unreadable)?
 		.ok_or_else(|| unreadable("does not exist".into()))
 }

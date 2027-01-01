@@ -21,7 +21,7 @@
 //! leaves that part as the object holds it. A call the session fails stops
 //! showing the thread, and the thread goes on unshown.
 use super::{Env, deliver::within, feed::HOSTING_DEADLINE};
-use crate::bot::{
+use crate::{
 	ledger::MAX_OPEN,
 	record::OPERATE,
 	rooms::{ConversationId, Handle, Kind, LineLink, Rooms, Scope},

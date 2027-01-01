@@ -3,7 +3,7 @@ use super::{
 	Ask, Attached, DirectCall, DirectRetirement, DirectWork, Handle, HostPlatform, Hosted, Hosting, LineLink, Live,
 	Rooms, RoomsError, RoomsErrorKind, Share,
 };
-use crate::bot::rooms::{OpenLiveError, Scope, Transcript, TranscriptHostError};
+use crate::rooms::{OpenLiveError, Scope, Transcript, TranscriptHostError};
 use rooms_application::{
 	agents::thread::Thread,
 	content::session::{records::continuation::Route, workspace::Conversation},
@@ -214,7 +214,7 @@ impl Attached {
 	pub(super) async fn publish_peer_thread(
 		&self,
 		handle: Handle,
-		scope: &crate::bot::rooms::Scope,
+		scope: &crate::rooms::Scope,
 		link: &LineLink,
 		present: bool,
 	) -> Result<(), RoomsError> {

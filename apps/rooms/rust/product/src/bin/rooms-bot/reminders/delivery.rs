@@ -1,8 +1,8 @@
 //! Dispatch only after durably claiming the exact observed base. If a crash
 //! separates the claim and the call, conservatively report uncertainty.
 use super::*;
-use crate::bot::fault::{self, Kill};
-use crate::bot::{
+use crate::fault::{self, Kill};
+use crate::{
 	link::Link,
 	rooms::{
 		RoomsErrorKind,

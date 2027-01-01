@@ -1,5 +1,3 @@
-#[path = "../announce.rs"]
-mod announce;
 use rooms_services::server::{self, Config, Error, Ready};
 use std::{cell::Cell, rc::Rc};
 #[tokio::main(flavor = "current_thread")]
@@ -72,9 +70,9 @@ async fn start(started: Rc<Cell<bool>>) -> Result<(), Error> {
 			// The announce line stays first and alone on stdout: its readers
 			// wait for it. The human block rides behind it on stderr.
 			if structured {
-				announce::announce(ready.announcement(supervised && show_links));
+				rooms_product::announce(ready.announcement(supervised && show_links));
 			} else {
-				announce::announce(&format!("ROOMS-SERVER-LISTENING {token}"));
+				rooms_product::announce(&format!("ROOMS-SERVER-LISTENING {token}"));
 			}
 			if !supervised {
 				let lines = if show_links { ready.lines.as_slice() } else { &[] };

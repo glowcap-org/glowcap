@@ -1,6 +1,6 @@
 //! The no-reply mark is a notice and never a said entry, however it streams.
 use super::*;
-use crate::bot::reply::NO_REPLY;
+use crate::reply::NO_REPLY;
 
 fn said(record: &Record) -> Vec<String> {
 	entries(record)

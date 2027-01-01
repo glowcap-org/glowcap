@@ -179,5 +179,4 @@ async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
 }
 
 #[cfg(test)]
-#[path = "bootstrap_tests.rs"]
 mod tests;

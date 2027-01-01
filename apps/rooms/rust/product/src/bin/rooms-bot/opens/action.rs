@@ -51,7 +51,7 @@ use super::{
 	look::{Verdict, failed},
 	note::{Name, Notes, State, minted},
 };
-use crate::bot::{
+use crate::{
 	engine::receipt::{self, Given, Receipt, Running},
 	error::Error,
 	group::{Presence, Verb},
@@ -62,7 +62,7 @@ use crate::bot::{
 };
 pub use claim::{Action, Label, Outcome, Place, What, says};
 use origin::Origin;
-pub(in crate::bot) use origin::remember_start;
+pub(crate) use origin::remember_start;
 use rooms_application::content::session::custody::MAX_EFFECTS;
 use rooms_platform::storage::StorageError;
 use std::{
@@ -73,7 +73,7 @@ use std::{
 
 /// The claims of the agent's actions, beside the directory whose lease counts
 /// them.
-pub(in crate::bot) const ACTIONS: Notes = Notes::new("turn-actions", "turn-actions-count", words::action);
+pub(crate) const ACTIONS: Notes = Notes::new("turn-actions", "turn-actions-count", words::action);
 
 /// Claim the action about to be sent under `operation`, before it is sent.
 /// The count of held claims and the write are one step under the directory's
@@ -410,7 +410,7 @@ pub async fn settle<R: Rooms>(
 	ledger: &RefCell<Ledger>,
 	strays: &mut Strays,
 ) -> Result<Listed, Error> {
-	let key = crate::bot::identity::action_key(store.root())?;
+	let key = crate::identity::action_key(store.root())?;
 	let recorded: BTreeSet<String> = ledger.borrow().left_lines().iter().cloned().collect();
 	let held = match rooms.held().await {
 		Ok(held) => held,
@@ -530,7 +530,7 @@ pub enum LastList {
 /// says nothing about the receipts it gave back, as `opens::look::failed`
 /// reads the same answer for an open's note.
 pub async fn last<R: Rooms>(rooms: &R, store: &Store, ledger: &Ledger) -> Result<LastList, Error> {
-	let key = crate::bot::identity::action_key(store.root())?;
+	let key = crate::identity::action_key(store.root())?;
 	let held = match rooms.held().await {
 		Ok(held) => held,
 		Err(error) if error.kind == RoomsErrorKind::Revoked => {

@@ -2,7 +2,7 @@
 //! server remembers the generation it last listed, and a call acts only for
 //! that generation. A shared route token stays local.
 use super::{Curtailed, Entry, Error, Request, Turn, Verb, perform, turn_file::Current};
-use crate::bot::Declined;
+use crate::Declined;
 use serde_json::{Value, json};
 
 /// What each flag is, in one place: a flag means the same on every verb that
@@ -295,7 +295,7 @@ fn closing(reply: Result<Value, Error>, same: bool) -> Result<Value, Error> {
 #[cfg(test)]
 mod tests {
 	use super::{super::curtailing, *};
-	use crate::bot::{ledger::TurnId, rooms::Spot};
+	use crate::{ledger::TurnId, rooms::Spot};
 	use std::time::Duration;
 
 	async fn refusal(name: &str, args: Value) -> String {
@@ -385,7 +385,7 @@ mod tests {
 	#[test]
 	fn each_refusal_carries_the_class_and_advice_of_its_cause() {
 		let rendered = |error: Error| {
-			let line = crate::bot::failure_line(&error);
+			let line = crate::failure_line(&error);
 			(
 				line["error"]["class"].as_str().unwrap().to_owned(),
 				line["error"]["retry"].as_str().unwrap().to_owned(),

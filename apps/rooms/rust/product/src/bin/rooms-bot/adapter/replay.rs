@@ -9,7 +9,7 @@ use super::{
 	agent::{Agent, Turned},
 	pi::Pi,
 };
-use crate::bot::harness::{Exchanged, Permission, Signal, Thread, lines::str_at};
+use crate::harness::{Exchanged, Permission, Signal, Thread, lines::str_at};
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 

@@ -11,7 +11,7 @@ pub struct PublicationRoutes {
 }
 
 impl PublicationRoutes {
-	pub(in crate::bot) fn new(probe: u64, connection: u64, grant: String, snapshot: Snapshot) -> Self {
+	pub(crate) fn new(probe: u64, connection: u64, grant: String, snapshot: Snapshot) -> Self {
 		Self {
 			probe,
 			connection,
@@ -20,11 +20,11 @@ impl PublicationRoutes {
 		}
 	}
 
-	pub(in crate::bot) fn probe(&self) -> u64 {
+	pub(crate) fn probe(&self) -> u64 {
 		self.probe
 	}
 
-	pub(in crate::bot) fn connection(&self) -> u64 {
+	pub(crate) fn connection(&self) -> u64 {
 		self.connection
 	}
 

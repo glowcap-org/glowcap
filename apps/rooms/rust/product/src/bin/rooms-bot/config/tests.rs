@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot_settings::MAX_INSTRUCTIONS_BYTES;
+use rooms_product::bot_settings::MAX_INSTRUCTIONS_BYTES;
 use rooms_testing::scratch::Scratch;
 use std::os::unix::fs::PermissionsExt;
 

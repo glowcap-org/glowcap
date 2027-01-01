@@ -4,7 +4,7 @@
 //! While any request waits, the turn's progress is waiting, and it works
 //! again once the last one settles.
 use super::{OPERATE, Record, label::Label, text};
-use crate::bot::harness::{Ask, Asking};
+use crate::harness::{Ask, Asking};
 use rooms_application::{
 	live::{
 		Held,

@@ -1,7 +1,7 @@
 //! What a harness reads on its input. One that runs once gets its prompt
 //! and then the end of input. A thread's input stays open, written in order
 //! by one [`Writer`] with a bounded queue, and names each message it sends.
-use crate::bot::error::Error;
+use crate::error::Error;
 use std::{fmt, io, sync::Arc, time::Duration};
 use tokio::{
 	io::AsyncWriteExt,

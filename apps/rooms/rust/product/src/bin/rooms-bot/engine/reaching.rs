@@ -1,7 +1,7 @@
 //! The link's storing as the serving loop sees it: what the session's first
 //! answer to the link stores, written again with backoff until it is written.
 use super::{Backoff, Core, Env};
-use crate::bot::{
+use crate::{
 	error::{Error, LinkStage},
 	rooms::Rooms,
 	status::Activity,

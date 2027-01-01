@@ -30,7 +30,7 @@ use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
 };
-use crate::bot::{
+use crate::{
 	harness::{Extensions, Permission, acp::asked::form},
 	inbox::Reach,
 };
@@ -101,7 +101,7 @@ fn safe_rules(glowcap: &str, home: &str, inbox: Option<&Reach>) -> Vec<String> {
 	if let Some(inbox) = inbox {
 		rules.push(format!("Read(/{}/**)", inbox.pattern().display()));
 	}
-	for verb in crate::bot::act::Verb::ALL.map(crate::bot::act::Verb::name) {
+	for verb in crate::act::Verb::ALL.map(crate::act::Verb::name) {
 		rules.push(format!("Bash({glowcap} apps rooms bot {verb})"));
 		rules.push(format!("Bash({glowcap} apps rooms bot {verb} *)"));
 	}
@@ -228,7 +228,7 @@ fn rule_paths(home: &Path, glowcap: &Path) -> Result<(), String> {
 pub fn launch(options: &Options) -> Result<Launch, String> {
 	let env = vec![(
 		"BASH_DEFAULT_TIMEOUT_MS".into(),
-		crate::bot::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
+		crate::act::CLAUDE_BASH_DEFAULT_MS.to_string().into(),
 	)];
 	let launch = |mode, meta: Option<Value>, servers, confined| Launch {
 		program: PROGRAM.into(),

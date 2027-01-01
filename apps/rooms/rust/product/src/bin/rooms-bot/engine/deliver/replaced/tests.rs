@@ -5,7 +5,7 @@
 //! place.
 #![cfg(feature = "test-support")]
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	engine::{Publishing, env::Core},
 	ledger::{Asked, Content, Ledger, Part},
@@ -40,7 +40,7 @@ async fn rig(label: &str, fault: Option<&str>) -> (Rig, Ledger) {
 		base: Base(0),
 		conversation: conversation.clone(),
 		text: TEXT.into(),
-		does: crate::bot::rooms::Does::plain(),
+		does: crate::rooms::Does::plain(),
 	};
 	if let Some(fault) = fault {
 		std::fs::write(session.join("send-faults"), format!("{fault}\n")).unwrap();
@@ -328,7 +328,7 @@ async fn counted_once(label: &str, fault: Option<&str>, faults: &str, counted: u
 	// A bot directory moved aside refuses the ledger's staged copy before any
 	// rename, so the file still holds the record. It refuses the status file
 	// too, which is published again once the directory is back.
-	let displaced = crate::bot::store::Displaced::new(rig.store.root());
+	let displaced = crate::store::Displaced::new(rig.store.root());
 	let stepped = step(&env, &rig.line, &mut wait, &mut Running::default()).await;
 	displaced.restore();
 	assert!(stepped.is_some());

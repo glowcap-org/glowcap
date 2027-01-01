@@ -161,7 +161,7 @@ class PlanTest(unittest.TestCase):
             if "target" not in path.relative_to(ROOT / "apps/rooms/rust").parts
         )
         self.assertIn("apps/rooms/rust/product/tests/bot_process/turns.rs", sources)
-        self.assertIn("apps/rooms/rust/product/tests/bot_process.rs", sources)
+        self.assertIn("apps/rooms/rust/product/tests/bot_process/main.rs", sources)
         for path in sources:
             with self.subTest(path=path):
                 planned = self.planned_phases([path])

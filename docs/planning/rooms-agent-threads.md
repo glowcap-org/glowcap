@@ -155,8 +155,8 @@ None open.
   `handshake.rs`, `updates.rs`, `asked.rs` for the questions it holds, and
   `bounds.rs` for how much it holds).
 - The adapters' recorded answers: `apps/rooms/rust/product/tests/bot_harness/acp/`.
-- The scripted agent: `apps/rooms/rust/product/src/bin/rooms-bot-scripted-agent.rs`
-  with `rooms-bot-scripted/` beside it, which the process tests in
+- The scripted agent: `apps/rooms/rust/product/src/bin/rooms-bot-scripted-agent/`,
+  which the process tests in
   `apps/rooms/rust/product/tests/bot_process/` drive.
 - Live kinds: `apps/rooms/rust/application/src/live/` (`kind.rs`,
   `transcript.rs`, `terminal.rs`).

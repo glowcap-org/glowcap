@@ -3,12 +3,12 @@
 //! another's session id. A bot runs one harness, so remembering a session
 //! forgets every other harness's, and a bot changed back to an earlier harness
 //! starts its conversations over. The conversations it holds are the ones
-//! [`super::conversations`] keeps.
+//! [`crate::conversations`] keeps.
 //!
 //! Each saved session keeps the settings a member chose in it beside its id,
 //! so they last exactly as long as the id does. A choice made before its
 //! session's id is saved waits here until the id is.
-use super::{
+use crate::{
 	error::Error,
 	harness::{Chosen, chosen::Invalid},
 	rooms::{ConversationId, Scope},
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, VecDeque};
 
 const FILE: &str = "sessions.json";
-pub(super) const SHARED_FILE: &str = "shared-session.json";
+pub(crate) const SHARED_FILE: &str = "shared-session.json";
 /// Escaped conversation stems never contain a bare tilde.
 pub const SHARED_STEM: &str = "~agent";
 /// The largest session map the bot writes or reads: one harness's session
@@ -347,7 +347,7 @@ impl HarnessSessions {
 		});
 		let Some((conversation, gone)) = held else {
 			self.unsaved.retain(|(unsaved, _)| unsaved != id);
-			if id.len() <= super::runner::MAX_SESSION_ID_BYTES {
+			if id.len() <= crate::runner::MAX_SESSION_ID_BYTES {
 				self.unsaved.push_back((id.to_owned(), chosen));
 			}
 			let past = self.unsaved.len().saturating_sub(MAX_UNSAVED_CHOICES);

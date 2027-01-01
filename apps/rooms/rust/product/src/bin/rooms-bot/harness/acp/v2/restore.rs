@@ -20,7 +20,7 @@ use super::{
 	},
 	Client, Open, Session, Stage,
 };
-use crate::bot::harness::{Act, Chosen, Ending, Exchanged, FailureKind, Signal, Step, chosen, lines};
+use crate::harness::{Act, Chosen, Ending, Exchanged, FailureKind, Signal, Step, chosen, lines};
 use rooms_application::agents::thread::{Set, SetValue};
 use serde_json::Value;
 
