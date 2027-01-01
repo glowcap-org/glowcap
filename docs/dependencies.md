@@ -306,6 +306,7 @@ Declared in [`.devcontainer/pins.sh`](../.devcontainer/pins.sh). Each version is
 - **Bend**: Checks the laws in the shared proof phase.
 - **Lean**: Compiles Bend's independent proof kernel.
 - **Rust and rustup**: The Rust binding, the iroh and WebRTC transports, and Rooms.
+- **Miri**: Checks Rust pointer lifetimes at the C boundary under both borrowing models.
 - **Deno**: The TypeScript binding, Rooms' web client, ocapnviz and the browser tests.
 - **Node and npm**: Install the coding agents the container offers.
 - **Bun**: Runs the TypeScript binding's tests on a second JavaScript runtime.

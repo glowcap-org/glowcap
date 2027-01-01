@@ -104,6 +104,14 @@ pub fn register(
     rust_binding_lint.step.dependOn(b.getInstallStep());
     const rust_binding_lint_step = b.step("rust-binding-lint", "Lint the Rust binding library, tests, and examples with Clippy (needs cargo)");
     rust_binding_lint_step.dependOn(&rust_binding_lint.step);
+    // Build the interpreter sysroot and check test discovery outside the two timed runs.
+    const miri = b.step("rust-miri", "Check Rust binding pointers under Stacked Borrows and Tree Borrows (needs Miri)");
+    const prepare = addRootedSystemCommand(b, .build_tool, &.{ "bash", "tools/check/rust-miri.sh", "prepare" });
+    for ([_][]const u8{ "stacked", "tree" }) |model| {
+        const run = addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{ "bash", "tools/check/rust-miri.sh", model });
+        run.step.dependOn(&prepare.step);
+        miri.dependOn(&run.step);
+    }
     const rust_suite = suite_runs[suiteIndex("rust-test")];
     rust_suite.step.dependOn(&rust_binding_lint.step);
     // The library's tests take about eight processor seconds, and a hosted

@@ -597,8 +597,9 @@ mod tests {
 		]);
 		let mut arena = SendArena::default();
 		let c = arena.one(&original).unwrap();
-		// SAFETY: `c` is the `GlowcapArgument` the local `arena` built from `original`, whose byte views borrow
-		// `original`; both stay live through the call, and `arg_from_sys` copies them into owned values.
+		// The behavior trampoline moves both owners into its reply slot before C reads the value.
+		let (original, _arena) = core::hint::black_box((original, arena));
+		// SAFETY: the moved owners keep the child arrays and leaf bytes live through the copy.
 		let lifted = unsafe { arg_from_sys(&c) }.unwrap();
 		assert_eq!(lifted, original);
 	}

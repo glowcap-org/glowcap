@@ -170,6 +170,38 @@ async fn host_spawn_owns_local_roots_and_factories_without_a_session_or_publicat
 }
 
 #[tokio::test]
+async fn a_reply_too_deep_to_marshal_rolls_back_staged_sends() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			let host = Host::new_host();
+			let calls = Rc::new(Cell::new(0));
+			let observed = calls.clone();
+			let target = host
+				.spawn(move |_, _| {
+					observed.set(observed.get() + 1);
+					Ok(Argument::Void)
+				})
+				.unwrap();
+			let in_turn = host.clone();
+			let relay = host
+				.spawn(move |_, _| {
+					in_turn.tell(&target, "notify", &[]).map_err(|e| e.to_string())?;
+					Ok((0..=crate::abi_constants_gen::MAX_VALUE_DEPTH)
+						.fold(Argument::Void, |value, _| Argument::List(vec![value])))
+				})
+				.unwrap();
+			let barrier = host.spawn(|_, _| Ok(Argument::Void)).unwrap();
+			let failure = host.send(&relay, "relay", &[]).await.unwrap_err();
+			assert_eq!(failure.message(), Some("ValueTooDeep"));
+			host.send(&barrier, "flush", &[]).await.unwrap();
+			assert_eq!(calls.get(), 0);
+			drop(relay);
+			host.close(PendingWork::Cancel).await.unwrap();
+		})
+		.await;
+}
+
+#[tokio::test]
 async fn callback_sends_and_tells_use_the_active_turn() {
 	tokio::task::LocalSet::new()
 		.run_until(async {

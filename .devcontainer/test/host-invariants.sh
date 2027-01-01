@@ -33,6 +33,16 @@ trap cleanup EXIT
     # shellcheck source=../lib/update-pins-deps.sh
     source "${dir}/lib/update-pins-deps.sh"
     glowcap_devcontainer_source_pins "${dir}"
+    # Both image architectures need the component on the same nightly.
+    glowcap_pins_fetch() {
+        printf '%s\n' 'date = "2026-11-02"' \
+            '[pkg.miri-preview.target.aarch64-unknown-linux-gnu]' 'available = true' \
+            '[pkg.miri-preview.target.x86_64-unknown-linux-gnu]' "available = ${x86_miri}"
+    }
+    x86_miri=true
+    [[ "$(glowcap_pins_latest_version miri)" == nightly-2026-11-02 ]]
+    x86_miri=false
+    [[ -z "$(glowcap_pins_query_version miri)" ]]
     glowcap_pins_query_version() { printf '%s\n' "${query_fixture}"; }
     for dep in ${GLOWCAP_PINS_DEPS}; do
         var="$(glowcap_pins_dep_var "${dep}")"

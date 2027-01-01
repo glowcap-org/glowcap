@@ -216,6 +216,8 @@ export const OBSERVER_STALE = 2;
 export const OBSERVER_UNAVAILABLE = 3;
 /** Observer storage size in bytes and freshness states from the Host archive. Mirrors `GLOWCAP_OBSERVER_CLOSED`. */
 export const OBSERVER_CLOSED = 4;
+/** A behavior can report excessive nesting in out_reply.kind. The Host checks it only when consuming the reply. Mirrors `GLOWCAP_HOST_REPLY_TOO_DEEP`. */
+export const HOST_REPLY_TOO_DEEP = 2147483647;
 /** A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host). Mirrors `GLOWCAP_HOST_OUTBOUND_PREFIX_CAP`. */
 export const HOST_OUTBOUND_PREFIX_CAP = 32;
 /** A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host). Mirrors `GLOWCAP_HOST_DURABLE_ENTROPY_LEN`. */
@@ -485,7 +487,7 @@ export const ABORT_DOMAIN_FOREIGN = 2;
 /** The C contract fingerprint of `libglowcap_ocapn`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const OCAPN_ARCHIVE_FINGERPRINT = 2981119892791363602n;
 /** The C contract fingerprint of `libglowcap_host`. The loader compares it with the library's own before the first call and refuses a stale companion. */
-export const HOST_ARCHIVE_FINGERPRINT = 18398496320775675601n;
+export const HOST_ARCHIVE_FINGERPRINT = 3819382293348219081n;
 /** The C contract fingerprint of `libglowcap_driver`. The loader compares it with the library's own before the first call and refuses a stale companion. */
 export const DRIVER_ARCHIVE_FINGERPRINT = 2744601130443706053n;
 /** The C contract fingerprint of `libglowcap_net_transport_tcp`. The loader compares it with the library's own before the first call and refuses a stale companion. */

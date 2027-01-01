@@ -154,6 +154,19 @@ impl Context {
 	}
 }
 
+// Miri cannot call the native context constructor or destructor. A projection
+// test only retains this owner and must return every reference before exit.
+#[cfg(all(test, miri, feature = "loam", not(target_arch = "wasm32")))]
+pub(crate) fn with_projection_context(test: impl FnOnce(std::rc::Rc<ContextInner>)) {
+	let context = std::rc::Rc::new(ContextInner {
+		raw: core::ptr::null_mut(),
+		allocator: core::ptr::null_mut(),
+	});
+	test(context.clone());
+	let empty = std::rc::Rc::into_inner(context).expect("projection retained its context");
+	core::mem::forget(empty);
+}
+
 impl ContextInner {
 	#[cfg(target_arch = "wasm32")]
 	pub(crate) fn new() -> Result<Self> {

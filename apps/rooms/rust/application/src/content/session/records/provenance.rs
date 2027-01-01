@@ -46,7 +46,7 @@ pub fn encode(
 		})?,
 	)
 }
-pub fn decode(payloads: &[&[u8]]) -> Result<Private, Error> {
+pub fn decode(payloads: &[impl AsRef<[u8]>]) -> Result<Private, Error> {
 	if payloads.is_empty() {
 		return Ok(Private::default());
 	}
@@ -101,8 +101,7 @@ mod tests {
 
 	fn reopened(custody: &continuation::Custody) -> continuation::Custody {
 		let pages = encode(&Origins::default(), &Bridges::default(), custody).unwrap();
-		let payloads = pages.iter().map(Vec::as_slice).collect::<Vec<_>>();
-		decode(&payloads).unwrap().continuations
+		decode(&pages).unwrap().continuations
 	}
 
 	fn initial() -> (Key, continuation::Custody) {
@@ -312,10 +311,9 @@ mod tests {
 			assert!(provenance.iter().any(includes));
 			assert!(!workspace.iter().any(includes));
 		}
-		assert!(decode(&[]).unwrap().continuations.is_empty());
+		assert!(decode(&[] as &[&[u8]]).unwrap().continuations.is_empty());
 		let legacy = pages::encode(super::super::PROVENANCE.id, br#"{"outgoing":[],"bridges":[]}"#).unwrap();
-		let payloads = legacy.iter().map(Vec::as_slice).collect::<Vec<_>>();
-		assert!(decode(&payloads).unwrap().continuations.is_empty());
+		assert!(decode(&legacy).unwrap().continuations.is_empty());
 	}
 
 	#[test]

@@ -6,6 +6,7 @@
 
 use core::ffi::{c_int, c_uint};
 
+pub const MAX_VALUE_DEPTH: usize = 64;
 pub const VERSION_MAJOR: c_uint = 0;
 pub const VERSION_MINOR: c_uint = 1;
 pub const VERSION_PATCH: c_uint = 10;
@@ -122,6 +123,7 @@ pub const OBSERVER_CURRENT: c_uint = 1;
 pub const OBSERVER_STALE: c_uint = 2;
 pub const OBSERVER_UNAVAILABLE: c_uint = 3;
 pub const OBSERVER_CLOSED: c_uint = 4;
+pub const HOST_REPLY_TOO_DEEP: c_uint = 2147483647;
 pub const HOST_DURABLE_ENTROPY_LEN: usize = 16;
 pub const HOST_DURABLE_SWISS_LEN: usize = 50;
 pub const DEFAULT_PENDING_ACCEPTS: usize = 128;
@@ -176,7 +178,7 @@ pub const HINT_INTEGER: c_uint = 4;
 pub const HINTS_MAP: c_uint = 0;
 pub const HINTS_BOOLEAN_FALSE: c_uint = 1;
 pub const OCAPN_ARCHIVE_FINGERPRINT: u64 = 2981119892791363602;
-pub const HOST_ARCHIVE_FINGERPRINT: u64 = 18398496320775675601;
+pub const HOST_ARCHIVE_FINGERPRINT: u64 = 3819382293348219081;
 pub const DRIVER_ARCHIVE_FINGERPRINT: u64 = 2744601130443706053;
 pub const TCP_ARCHIVE_FINGERPRINT: u64 = 13011422555497147544;
 pub const TCP_PROFILE_TCP: c_uint = 1;

@@ -218,6 +218,7 @@ const constants = [_]Const{
     con("OBSERVER_STALE", cd, "GLOWCAP_OBSERVER_STALE", .uint, null),
     con("OBSERVER_UNAVAILABLE", cd, "GLOWCAP_OBSERVER_UNAVAILABLE", .uint, null),
     con("OBSERVER_CLOSED", cd, "GLOWCAP_OBSERVER_CLOSED", .uint, null),
+    con("HOST_REPLY_TOO_DEEP", cd, "GLOWCAP_HOST_REPLY_TOO_DEEP", .uint, null),
     con("HOST_DURABLE_ENTROPY_LEN", cd, "GLOWCAP_HOST_DURABLE_ENTROPY_LEN", .usize, null),
     con("HOST_DURABLE_SWISS_LEN", cd, "GLOWCAP_HOST_DURABLE_SWISS_LEN", .usize, null),
     con("DEFAULT_PENDING_ACCEPTS", cd, "GLOWCAP_DEFAULT_PENDING_ACCEPTS", .usize, null),
@@ -397,6 +398,7 @@ fn generateRust(gpa: std.mem.Allocator) ![]u8 {
         \\
         \\
     );
+    try out.print(gpa, "pub const MAX_VALUE_DEPTH: usize = {d};\n", .{model.max_value_depth});
     for (constants) |k| {
         try out.print(gpa, "pub const {s}: {s} = {d};\n", .{ k.stem, k.rust_ty.spelling(), k.value });
     }

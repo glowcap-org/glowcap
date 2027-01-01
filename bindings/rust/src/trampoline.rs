@@ -270,7 +270,9 @@ fn settle_reply(turn: *mut ffi::GlowcapHostTurn, outcome: TurnOutcome, out_reply
 			let mut arena = SendArena::default();
 			let (args_ptr, args_len) = match arena.build(&args) {
 				Ok(built) => built,
-				Err(_) => return turn_break(turn, "forward arguments failed to marshal"),
+				Err(error) => {
+					return turn_break(turn, error.message().unwrap_or("forward arguments failed to marshal"));
+				}
 			};
 			// SAFETY: `turn` is the `GlowcapHostTurn` the host passed to the running behavior callback, live until the
 			// callback returns; `wire` is a local `GlowcapReference` from `target.to_sys()`, `verb` borrows the owned
@@ -300,7 +302,15 @@ fn settle_reply(turn: *mut ffi::GlowcapHostTurn, outcome: TurnOutcome, out_reply
 			let mut arena = SendArena::default();
 			let c = match arena.one(&value) {
 				Ok(c) => c,
-				Err(_) => return turn_break(turn, "reply failed to marshal"),
+				Err(crate::send_arena::ProjectionError::TooDeep) => {
+					// Zig ignores unused replies and rolls back a turn that needs this value.
+					// SAFETY: the Host initialized the output slot and lends it for this callback.
+					unsafe { (*out_reply).kind = crate::abi_constants_gen::HOST_REPLY_TOO_DEEP };
+					return sys::OK;
+				}
+				Err(crate::send_arena::ProjectionError::Refused(_)) => {
+					return turn_break(turn, "reply failed to marshal");
+				}
 			};
 			// SAFETY: `out_reply` is the reply slot the host passed to the running behavior callback, valid for one
 			// write of a `GlowcapArgument` until the callback returns; `c`'s child pointers borrow `value` and `arena`,

@@ -242,3 +242,45 @@ fn a_refused_driver_keeps_its_context_until_the_finalizer_consumes_it() {
 	assert_eq!(refusal.primary_result, crate::sys::ERR_INVALID_ARGUMENT);
 	assert!(second.is_none());
 }
+
+#[test]
+fn registration_views_survive_transfer() {
+	#[cfg(miri)]
+	crate::context::with_projection_context(check_registration_views);
+	#[cfg(not(miri))]
+	check_registration_views(crate::Context::new().unwrap().retain_inner());
+}
+
+fn check_registration_views(context: Rc<crate::context::ContextInner>) {
+	let mut graph = registration();
+	graph.graph = Some(Graph {
+		schemas: vec![PageSchema { id: 97, version: 1 }],
+		requirement_verbs: vec!["get".into()],
+		max_pages: 2,
+		max_payload_bytes: 128,
+		max_edges: 1,
+	});
+	let prepared = core::hint::black_box(registration::Prepared::new(vec![registration(), graph], context, 17));
+	let declaration = &prepared.declarations[1];
+	let ptr = declaration.context.cast::<content::Callback>();
+	assert!(!ptr.is_null());
+	assert!(declaration.method_count > 0);
+	assert!(!declaration.graph.is_null());
+	// SAFETY: the prepared rows still own the declaration's tables.
+	unsafe {
+		let method = &*declaration.methods;
+		assert_eq!(core::slice::from_raw_parts(method.verb, method.verb_len), b"get");
+		let graph = &*declaration.graph;
+		assert_eq!(graph.schema_count, 1);
+		assert_eq!(graph.requirement_verb_count, 1);
+		assert_eq!((*graph.schemas).id, 97);
+		let verb = &*graph.requirement_verbs;
+		assert_eq!(core::slice::from_raw_parts(verb.verb, verb.verb_len), b"get");
+	}
+	let callbacks = prepared.into_callbacks(&std::rc::Weak::new());
+	// SAFETY: the declaration tables are gone, but the callback vector still owns the context.
+	let callback = unsafe { &*ptr };
+	assert_eq!(callback.host_id, 17);
+	assert!(callback.owner.get().is_some());
+	drop(callbacks);
+}

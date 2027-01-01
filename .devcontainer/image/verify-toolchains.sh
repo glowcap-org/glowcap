@@ -158,6 +158,9 @@ expect_pin_contains "rustc" RUST_VERSION rustc --version
 expect_pin_contains "cargo" RUST_VERSION cargo --version
 expect_ok "rustfmt" rustfmt --version
 expect_ok "clippy" cargo clippy --version
+if require_pin "Miri" MIRI_TOOLCHAIN; then
+    expect_ok "Miri" cargo "+${MIRI_TOOLCHAIN}" miri --version
+fi
 if rooms_wasm_version="$(python3 "${dir}/image/rooms-toolchain-version.py")"; then
     expect_contains "wasm-bindgen" "wasm-bindgen ${rooms_wasm_version}" wasm-bindgen --version
 else

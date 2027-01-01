@@ -221,11 +221,11 @@ impl Store {
 				)
 			},
 		)?;
-		let inner = Rc::new(AttachmentInner {
+		let inner = Rc::new_cyclic(|owner| AttachmentInner {
 			raw: Cell::new(raw),
 			store: Rc::clone(&self.inner),
 			host: shared,
-			callbacks: RefCell::new(Some(prepared.callbacks)),
+			callbacks: RefCell::new(Some(prepared.into_callbacks(owner))),
 			driving: Cell::new(false),
 			progress_changed: Default::default(),
 			storage_jobs: Cell::new(0),
@@ -238,11 +238,6 @@ impl Store {
 			#[cfg(target_arch = "wasm32")]
 			restores_changed: Default::default(),
 		});
-		if let Some(callbacks) = inner.callbacks.borrow_mut().as_mut() {
-			for callback in callbacks {
-				callback.owner = Rc::downgrade(&inner);
-			}
-		}
 		inner.host.loam.register(&inner);
 		Ok(Attachment { inner: Some(inner) })
 	}
