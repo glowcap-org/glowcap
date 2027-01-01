@@ -80,8 +80,6 @@ export function Confirm(
 	const [home] = useState(() => focusHomeOf(document.activeElement));
 	useEffect(() => {
 		if (!focusOnMount) return;
-		// The page goes to a question that opens past its edge, and is not put
-		// there.
 		keepButton.current?.focus({ preventScroll: true });
 		question.current?.scrollIntoView({ block: "nearest", behavior: still() ? "auto" : "smooth" });
 	}, [focusOnMount]);
