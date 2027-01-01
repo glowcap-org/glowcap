@@ -17,7 +17,7 @@
 //! bytes and the 500k extrapolation below is the warmed footprint plus
 //! one pool. The opt-in live phase complements that marginal-state figure with
 //! process RSS from real loopback sockets: every unique signed session fetches
-//! a published capability and remains open at the measurement barrier.
+//! a published capability, checks its reply and remains open at the measurement barrier.
 //!
 //! Run `zig build bench-peer-scaling` to measure and write the report under
 //! `zig-out/bench-reports/`. The `--smoke` argument (used by `zig build check`)
@@ -200,7 +200,7 @@ pub fn main(init: std.process.Init) !void {
     // so the two-process socket barrier stays exercised cheaply. The full run
     // (`zig build bench-peer-scaling`)
     // uses the large sample and writes the markdown and SVG report. Opt-in
-    // `--live` runs separate completion-loop server and load
+    // `--live` runs separate server and load
     // processes at stepped N; `--live-max=N` caps the largest step (default
     // 10000), and `--live-memory` has each server Host allocate through the
     // count a memory limit uses and reports the bytes it counted. The footprint *budget* is held by
@@ -224,6 +224,7 @@ pub fn main(init: std.process.Init) !void {
             live_max = try std.fmt.parseInt(usize, arg["--live-max=".len..], 10);
         } else if (!try live.parseWorkerArg(&worker_options, arg)) return error.UnknownArgument;
     }
+    if (!run_live and !worker_options.active() and (live_memory or worker_options.transport != .tcp)) return error.MissingLiveMode;
     if (worker_options.active()) {
         if (smoke or run_live or live_memory or live_max != 10_000) return error.AmbiguousLiveWorker;
         return live.runWorker(io, backing, worker_options);
@@ -250,7 +251,7 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (run_live) {
-        try live.run(io, backing, executable, smoke, live_max, live_memory);
+        try live.run(io, backing, executable, smoke, live_max, live_memory, worker_options.transport);
     } else if (smoke) {
         std.debug.print("peer_scaling phase2: skipped (pass --live for TCP loopback scale measurement)\n", .{});
     }

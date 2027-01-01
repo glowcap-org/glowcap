@@ -4,7 +4,23 @@
 ;; `run-command`, and site_report-test.rkt drives `quiet` with a fake load and
 ;; clock and `fast-cores-sharing-a-cache` with fake topologies.
 (require racket/string racket/format racket/system racket/file racket/future racket/list)
-(provide fast-cores fast-cores-sharing-a-cache run run-command quiet)
+(provide check-capacity-memory fast-cores fast-cores-sharing-a-cache run run-command quiet)
+
+(define (read-limit name)
+  (define path (build-path "/sys/fs/cgroup" name))
+  (and (file-exists? path) (string->number (string-trim (file->string path)))))
+
+;; The paired report retains half a million independent client Hosts.
+;; Budget 192 KiB per pair for both processes and kernel socket memory.
+;; Smaller standalone runs have their own caller-selected population.
+(define (check-capacity-memory
+         [available (* 1024 (string->number (cadr (regexp-match #px"MemAvailable:\\s+(\\d+)" (file->string "/proc/meminfo")))))]
+         [limit (read-limit "memory.max")]
+         [used (read-limit "memory.current")])
+  (define free (if (and limit used) (min available (- limit used)) available))
+  (when (< free (* 500000 192 1024))
+    (error 'site-report "insufficient memory for 500,000 sealed sessions (~a GiB available). Run bench-peer-scaling with a smaller --live-max instead."
+           (quotient free (expt 2 30)))))
 
 ;; The cores a bench may use, from rows of (core max-clock cache), where cache
 ;; names the core's last-level cache and #f means unknown: the cores at the
