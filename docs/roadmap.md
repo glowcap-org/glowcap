@@ -24,7 +24,7 @@ for changes that reach users.
   Measure descendant growth, reads under slow writes, churn and browser
   responsiveness. Revisit
   [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
-  if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
+  if a workload finds its limit ([access load plan](planning/access-load.md)).
 
 ### Check what survives a failure
 
@@ -35,20 +35,20 @@ what actually happened before changing what the system promises.
   managed owner commits. Prove recovery or explicit refusal, no premature
   publication and progress for independent owners. The retirement test
   injects a known failed write. A process kill stops every actor. Neither
-  exercises this failure ([plan to plan](planning/plan-to-plan.md)).
+  exercises this failure ([commit recovery plan](planning/commit-recovery.md)).
 
 - **Compare held calls after disconnect.** A byte-fed session that loses
   its transport discards received calls it had not run and reports
   `ReceivedInputDiscarded`. Send calls to Goblins and to glowcap from a
   partner that never reads and then closes, and compare how many run. If
   Goblins runs them all, run them here before the session retires
-  ([plan to plan](planning/plan-to-plan.md)).
+  ([held calls plan](planning/held-calls.md)).
 
 - **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
   mismatched record for the exact tree entering `dev`. Prove that a valid
   signed record passes. Build provenance on a published asset answers a
   different question. Use the existing `ci/gates.py` records and integrator
-  ([plan to plan](planning/plan-to-plan.md)).
+  ([integration evidence plan](planning/integration-evidence.md)).
 
 ### Finish the Rooms operator and reader experience
 
