@@ -4,7 +4,7 @@ import { getConv, put } from "../chat/convs.ts";
 import type { BridgeFacts } from "../chat/conversation.ts";
 import { NO_MEMBERS, NO_TYPERS, type RoomsStore } from "../store.ts";
 import type { RoomCarries } from "../../../../lib/room/message.ts";
-import type { RoomMemberState } from "../../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../../lib/room/presence.ts";
 import { isSubjectEmpty, type Subject } from "../../../../lib/room/subject.ts";
 
 /** What a room says it is about. The empty subject takes it down, so the room
@@ -73,7 +73,7 @@ export function setCarries(store: RoomsStore, key: string, carries: RoomCarries)
 export function membersOf(
 	store: RoomsStore,
 	key: string | null,
-): ReadonlyMap<string, RoomMemberState> {
+): RoomRoster {
 	return key == null ? NO_MEMBERS : store.get().members.get(key) ?? NO_MEMBERS;
 }
 

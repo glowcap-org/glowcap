@@ -11,7 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { assertEquals } from "../../support/assert.ts";
 import { fakeHandle } from "../../support/attached_link.ts";
 import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
-import { applyRoomPresence, type RoomMemberState } from "../../../lib/room/presence.ts";
+import { applyRoomPresence, type RoomRoster } from "../../../lib/room/presence.ts";
 import { memberProfileLabels } from "../../../lib/text/conversation.ts";
 import type { AppActs } from "../../../web/ui/state/app_acts.ts";
 import type { SessionActs } from "../../../web/ui/session/acts.ts";
@@ -28,7 +28,7 @@ const { ModalProvider } = await import("../../../web/ui/behavior/modal.ts");
 const home = dirId("127.0.0.1:1");
 
 /** The second line of each roster row, by member, as the pane draws it. */
-function words(members: ReadonlyMap<string, RoomMemberState>): Map<string, string> {
+function words(members: RoomRoster): Map<string, string> {
 	const store = new RoomsStore();
 	openDir(store, home, "127.0.0.1:1");
 	const conv = ensureRoom(store, home, "general", { persistId: "general" });

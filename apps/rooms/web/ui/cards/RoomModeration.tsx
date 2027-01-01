@@ -34,9 +34,9 @@ import { useConversationMembers } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import type { AdministeredBridge } from "../state/operations/capabilities.ts";
 import type { RoomConv } from "../state/chat/conversation.ts";
-import type { RoomMemberState } from "../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../lib/room/presence.ts";
 
-function membersToModerate(members: ReadonlyMap<string, RoomMemberState>, you: string): string[] {
+function membersToModerate(members: RoomRoster, you: string): string[] {
 	return [...members]
 		.filter(([name, standing]) => standing.online && name !== you)
 		.map(([name]) => name)

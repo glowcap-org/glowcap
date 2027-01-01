@@ -13,6 +13,7 @@ import { getConv, put } from "../chat/convs.ts";
 import { type DirView, saidSession } from "./directory.ts";
 import { refusedName } from "./refused_name.ts";
 import { retireRoomLineIds } from "../chat/items.ts";
+import type { RoomRoster } from "../../../../lib/room/presence.ts";
 import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import {
 	INVITATION_ENDED,
@@ -140,7 +141,11 @@ export function setRoomMembership(store: RoomsStore, key: string, next: RoomMemb
 /** Let go of who was in the rooms at `keys`. */
 export function forgetRosters(store: RoomsStore, keys: Iterable<string>): void {
 	const { members } = store.get();
-	const rosters = new Map(members);
-	for (const key of keys) rosters.delete(key);
-	if (rosters.size !== members.size) store.set({ members: rosters });
+	let rosters: Map<string, RoomRoster> | undefined;
+	for (const key of keys) {
+		if (!members.has(key)) continue;
+		rosters ??= new Map(members);
+		rosters.delete(key);
+	}
+	if (rosters) store.set({ members: rosters });
 }
