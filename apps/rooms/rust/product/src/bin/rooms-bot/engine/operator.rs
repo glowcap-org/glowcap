@@ -22,7 +22,7 @@ use super::{
 	feed::{Feed, HOSTING_DEADLINE},
 	shown_threads::turn_link,
 };
-use crate::bot::{
+use crate::{
 	ledger::TurnId,
 	record::OPERATE,
 	rooms::{Handle, OpenLiveError, Rooms, Share, ShareName},

@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::adapter::external::wire::Reply;
+use crate::adapter::external::wire::Reply;
 use serde_json::Value;
 
 #[test]

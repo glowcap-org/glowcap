@@ -6,7 +6,7 @@
 //! setting change waits for the harness's answer under its request id, and
 //! the settings members chose go to the bot to keep with the session.
 use super::{Command, Live};
-use crate::bot::harness::{Choices, Signal, Thread};
+use crate::harness::{Choices, Signal, Thread};
 use rooms_application::agents::thread::{
 	Change, Command as Offered, Context, Set, Setting, Thread as Shown, check_commands,
 };

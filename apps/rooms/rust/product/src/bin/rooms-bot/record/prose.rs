@@ -2,7 +2,7 @@
 //! pieces of one kind and one message grow one entry. Text one body cannot
 //! hold continues in a new entry of the same label.
 use super::{Label, Record, subagents::Role, text};
-use crate::bot::reply::NO_REPLY;
+use crate::reply::NO_REPLY;
 use rooms_application::live::transcript::{Body, Change, EntryId, MAX_BODY_BYTES, Refusal, Status};
 
 /// The text one entry grows with: pieces of one label, from one place, in

@@ -22,7 +22,6 @@ use serde_json::json;
 const WAIT_MS: u64 = 60_000;
 use std::path::Path;
 
-#[path = "offline_mentions.rs"]
 mod offline_mentions;
 
 const ROOM: &str = "attached-room";

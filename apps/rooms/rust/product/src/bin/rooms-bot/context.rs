@@ -282,7 +282,7 @@ mod tests {
 	/// files a line carries, reads back whole from both of its places.
 	#[test]
 	fn a_full_ring_of_the_widest_files_reads_back() {
-		use crate::bot::ledger::size::{widest, widest_trigger};
+		use crate::ledger::size::{widest, widest_trigger};
 		use rooms_application::room::line::MAX_MESSAGE_FILES;
 		let dir = Scratch::create("bot-context-widest");
 		let store = Store::open(&dir).unwrap();
@@ -313,7 +313,7 @@ mod tests {
 		ContextLine {
 			line: id.into(),
 			from: None,
-			files: vec![crate::bot::rooms::Attachment {
+			files: vec![crate::rooms::Attachment {
 				token: file.into(),
 				index: 0,
 				name: file.into(),

@@ -1,8 +1,8 @@
 //! A session opened and a turn run by `codex-acp` 2.15.0, relayed as the
 //! Codex plug's launch sets it up.
 use super::*;
-use crate::bot::adapter::{Options, codex};
-use crate::bot::harness::{Extensions, Permission};
+use crate::adapter::{Options, codex};
+use crate::harness::{Extensions, Permission};
 
 /// What the adapter wrote for one turn, in order, with a stand-in model
 /// service. Codex ran `sleep 12`, the client sent a second prompt while the

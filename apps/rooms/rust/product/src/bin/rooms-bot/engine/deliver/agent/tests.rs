@@ -4,10 +4,10 @@
 //! from the files it left.
 #![cfg(feature = "test-support")]
 use super::*;
-use crate::bot::engine::deliver::refusal::REWRITE_REFUSED;
-use crate::bot::rooms::Spot;
-use crate::bot::words::AGENT_LINE_LEFT;
-use crate::bot::{
+use crate::engine::deliver::refusal::REWRITE_REFUSED;
+use crate::rooms::Spot;
+use crate::words::AGENT_LINE_LEFT;
+use crate::{
 	classify::{Seq, Trigger},
 	engine::{Publishing, env::Core},
 	ledger::{AgentLine, Asked, Attempt, Content, Ledger, Part, Phase},
@@ -44,7 +44,7 @@ impl Rig {
 			root,
 			held: RefCell::new(None),
 		};
-		crate::bot::identity::seed(&rig.store()).unwrap();
+		crate::identity::seed(&rig.store()).unwrap();
 		rig
 	}
 
@@ -311,7 +311,7 @@ async fn a_rewrite_nobody_can_confirm_is_given_up_on_and_never_sent_again() {
 	assert_eq!(reply_sends(&rig), ["reply-op"]);
 	let book = rig.rooms().book().unwrap();
 	assert_eq!((book.len(), book[0].text.as_str()), (1, ""), "{book:?}");
-	assert!(rig.log().contains(crate::bot::words::MOVED_ON), "{}", rig.log());
+	assert!(rig.log().contains(crate::words::MOVED_ON), "{}", rig.log());
 	assert!(
 		rig.rooms().held().await.unwrap().is_empty(),
 		"the receipt was left held"
@@ -357,12 +357,7 @@ async fn a_rewrite_another_access_sent_is_decided_by_its_line_and_recorded_as_re
 			.map(|held| held.operation.clone())
 			.collect();
 		assert_eq!(replaced, ["reply-op"], "{applied}");
-		assert_eq!(
-			rig.log().contains(crate::bot::words::MOVED_ON),
-			!applied,
-			"{}",
-			rig.log()
-		);
+		assert_eq!(rig.log().contains(crate::words::MOVED_ON), !applied, "{}", rig.log());
 		let book = rig.rooms().book().unwrap();
 		assert_eq!(book[0].text, if applied { ANSWER } else { "" }, "{book:?}");
 	}

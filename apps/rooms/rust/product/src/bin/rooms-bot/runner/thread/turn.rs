@@ -2,8 +2,8 @@
 //! thread is handed back.
 use super::waiting::Requests;
 use super::*;
-use crate::bot::engine::DirectRun;
-use crate::bot::runner::{AskerPresence, AskerWatch, Deadline, OperatorListing};
+use crate::engine::DirectRun;
+use crate::runner::{AskerPresence, AskerWatch, Deadline, OperatorListing};
 
 /// How a turn on a thread stopped.
 enum Stop {
@@ -93,7 +93,7 @@ pub async fn take(
 /// What the bot logs of a waiting process that ended before it took a turn:
 /// its exit as the adapter reports it, then what the holding task noted.
 fn exited(ended: Ended) -> Vec<String> {
-	let how = match crate::bot::harness::adapter_exit(ended.code, &ended.tail) {
+	let how = match crate::harness::adapter_exit(ended.code, &ended.tail) {
 		Some((_, detail)) => format!("the waiting agent ended before it took the turn: {detail}"),
 		None => "the waiting agent ended before it took the turn".to_owned(),
 	};

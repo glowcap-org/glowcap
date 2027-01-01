@@ -37,7 +37,7 @@ mod operator;
 mod private;
 mod reaching;
 mod read;
-pub(in crate::bot) mod reopen;
+pub(crate) mod reopen;
 mod settle_old;
 mod shown_threads;
 mod steer;
@@ -137,7 +137,7 @@ pub fn failure_part<R: Rooms>(env: &Core<'_, R>, id: TurnId, reason: &str) -> Re
 		text.insert_str(0, super::reminders::CHECK_IN_PREFIX);
 	}
 	Ok(Part {
-		operation: crate::bot::identity::new_action(env.store.root())?,
+		operation: crate::identity::new_action(env.store.root())?,
 		text,
 	})
 }

@@ -4,7 +4,7 @@
 //! object, and waits parked for the conversation's next turn like one a turn
 //! left.
 use super::{Env, shown_threads::Origin};
-use crate::bot::{
+use crate::{
 	act,
 	error::Error,
 	harness::{Resume, Turn},
@@ -44,7 +44,7 @@ impl Reopened {
 			Self::Gone => fallback,
 			Self::SharedSessionLost => SHARED_SESSION_LOST,
 			Self::SharedSessionNotSaved(error) => {
-				let file = crate::bot::harness_sessions::SHARED_FILE;
+				let file = crate::harness::sessions::SHARED_FILE;
 				env.store.log(&format!("could not keep {file}: {error}"));
 				SHARED_SESSION_NOT_SAVED
 			}
@@ -128,13 +128,13 @@ pub(super) async fn start<'a, R: Rooms>(
 		.config
 		.prepare_agent_directory(env.store.root(), &managed_workdir)
 		.map_err(failed)?;
-	let inbox = crate::bot::inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
+	let inbox = crate::inbox::reach(env.store.root(), shared, &workdir, &managed_workdir);
 	let groups = env.store.groups().map_err(failed)?;
 	let state = env.store.harness_state(name, agent_stem);
 	let turn_file = env.store.turn_file(agent_stem).map_err(failed)?;
 	let home = home::path(env.store.root());
 	let instructions = match &env.config.instructions {
-		Some(path) => Some(crate::bot::config::instructions(path).map_err(failed)?),
+		Some(path) => Some(crate::config::instructions(path).map_err(failed)?),
 		None => None,
 	};
 	let system = prompt::system(&prompt::Facts {
@@ -178,14 +178,8 @@ pub(super) async fn start<'a, R: Rooms>(
 	};
 	let (_keep, mut shutdown) = watch::channel(false);
 	let opened = match session {
-		Some(_) => thread::open(invocation, crate::bot::fault::thread_idle(), &place, &mut shutdown),
-		None => thread::open_for_turn(
-			invocation,
-			crate::bot::fault::thread_idle(),
-			&place,
-			&mut shutdown,
-			true,
-		),
+		Some(_) => thread::open(invocation, crate::fault::thread_idle(), &place, &mut shutdown),
+		None => thread::open_for_turn(invocation, crate::fault::thread_idle(), &place, &mut shutdown, true),
 	};
 	let opened = match opened {
 		Ok(Ok(opened)) => opened,
@@ -205,7 +199,7 @@ pub(super) async fn start<'a, R: Rooms>(
 		shown: None,
 		system,
 	};
-	crate::bot::fault::slow_reopen().await;
+	crate::fault::slow_reopen().await;
 	if let Some(id) = session {
 		if shared || setup {
 			match started.process.resumed(&id).await {
@@ -241,10 +235,10 @@ pub fn park(started: Started<'_>) {
 #[cfg(all(test, feature = "test-support"))]
 #[tokio::test]
 async fn a_failed_shared_save_withholds_the_provider_receipt_and_names_the_failure() {
-	use crate::bot::{
+	use crate::{
 		config::SessionScope,
 		engine::fixture,
-		harness_sessions::SHARED_FILE,
+		harness::sessions::SHARED_FILE,
 		rooms::{ConversationId, Kind},
 	};
 	let mut parts = fixture::parts("setup-shared-save-failure");

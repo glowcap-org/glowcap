@@ -27,7 +27,7 @@ mod launch;
 
 use super::plug::{Event, NO_SERVERS, Open, Out, Plug, Start, Stop};
 use super::plug::{System, SystemMode};
-use crate::bot::harness::{
+use crate::harness::{
 	Skipped,
 	acp::{
 		self,

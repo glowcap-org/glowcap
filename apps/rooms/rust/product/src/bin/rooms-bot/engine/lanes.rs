@@ -9,7 +9,7 @@
 //! ledger, and the oldest unheld trigger gets a turn as soon as the turns
 //! older than it end. A restart reads again only the triggers after the
 //! cursor that no turn covers, which are all newer than every held one.
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	ledger::TurnId,
 	rooms::{ConversationId, Cursor, Kind},
@@ -199,7 +199,7 @@ impl Lanes {
 	}
 }
 
-impl<R: crate::bot::rooms::Rooms> super::Loop<'_, R> {
+impl<R: crate::rooms::Rooms> super::Loop<'_, R> {
 	/// Start the oldest waiting turn of an idle conversation while there is
 	/// room for another turn and the access is active.
 	pub(super) fn start_turns(&mut self) {
@@ -209,7 +209,7 @@ impl<R: crate::bot::rooms::Rooms> super::Loop<'_, R> {
 		// Each admitted conversation can show its own pending turn. The
 		// shared provider lease serializes the work those turns give it.
 		let limit = if self.env.config.shared_session() {
-			crate::bot::ledger::MAX_OPEN
+			crate::ledger::MAX_OPEN
 		} else {
 			super::MAX_TURNS
 		};
@@ -231,7 +231,7 @@ impl<R: crate::bot::rooms::Rooms> super::Loop<'_, R> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::ledger::MAX_TRIGGERS;
+	use crate::ledger::MAX_TRIGGERS;
 
 	fn queued(seq: u64) -> Queued {
 		Queued {

@@ -18,7 +18,7 @@
 //! `engine/settle_old.rs`, and
 //! which access sent what is `serve/access.rs`.
 use super::access;
-use crate::bot::{
+use crate::{
 	engine::{self, Core, Publishing},
 	error::{Error, LinkStage},
 	ledger::{Ledger, TurnId, Unlisted},
@@ -64,7 +64,7 @@ pub async fn replace_link(
 	let ends = Instant::now() + REPLACE_LIMIT;
 	let settled = settle_old_access(&rooms, store, ledger, shutdown, ends).await;
 	if settled.is_ok() && !*shutdown.borrow() {
-		let cleanup = crate::bot::reminders::settle_receipts(store.root(), &rooms, &grant);
+		let cleanup = crate::reminders::settle_receipts(store.root(), &rooms, &grant);
 		if let Ok(Err(error)) = timeout_at(ends, cleanup).await {
 			rooms.close().await;
 			return Err(error);

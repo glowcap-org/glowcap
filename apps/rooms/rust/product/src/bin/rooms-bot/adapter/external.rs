@@ -29,8 +29,8 @@ use super::{
 	Options,
 	plug::{Endpoint, Event, Open, Out, Plug, Stop},
 };
-use crate::bot::act::TURN_ENVIRONMENT;
-use crate::bot::harness::{
+use crate::act::TURN_ENVIRONMENT;
+use crate::harness::{
 	Extensions, FailureKind, Permission, Requested, Skipped,
 	acp::rpc::{self, Refusal},
 	lines,
@@ -126,7 +126,7 @@ pub struct External {
 
 /// The kinds of failure an agent can report, each with the code and class
 /// of the refusal that fails its turn that way, which
-/// [`refusal_kind`](crate::bot::harness::acp::refusal_kind) reads back as
+/// [`refusal_kind`](crate::harness::acp::refusal_kind) reads back as
 /// the kind. Every other kind is the bot's own to find.
 const REPORTABLE: [(FailureKind, i64, Option<&str>); 5] = [
 	(FailureKind::SignIn, rpc::AUTH_REQUIRED, None),
@@ -400,7 +400,7 @@ impl Plug for External {
 /// The directory that holds the agent socket of the bot whose directory is
 /// `root`, and each conversation's sessions beside it.
 fn directory_of(root: &Path) -> PathBuf {
-	crate::bot::store::harness_adapter(root, NAME)
+	crate::store::harness_adapter(root, NAME)
 }
 
 /// One line the adapter writes to the socket.

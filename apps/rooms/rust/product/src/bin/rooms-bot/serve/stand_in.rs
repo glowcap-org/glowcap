@@ -6,7 +6,7 @@
 use super::Prepared;
 #[cfg(feature = "test-support")]
 use super::{Serving, Start, serve};
-use crate::bot::{error::Error, request::Request};
+use crate::{error::Error, request::Request};
 use tokio::sync::watch;
 
 /// The flags a build with the stand-in adds to `serve`'s.
@@ -44,8 +44,8 @@ pub async fn run(directory: Directory, prepared: Prepared, shutdown: watch::Rece
 		facts,
 		linking: _,
 	} = prepared;
-	crate::bot::identity::seed(&store)?;
-	let rooms = crate::bot::rooms::files::Files::open(&directory);
+	crate::identity::seed(&store)?;
+	let rooms = crate::rooms::files::Files::open(&directory);
 	let start = if stored.is_none() {
 		Start::First(None)
 	} else {

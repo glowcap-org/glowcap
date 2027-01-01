@@ -3,7 +3,7 @@ use super::{
 	Cause, ConversationId, Deadline, Env, Finish, Inputs, Instant, Ran, Rooms, Run, Told, TurnId,
 	shown_threads::Origin, stopping, turn_link, watch,
 };
-use crate::bot::{
+use crate::{
 	engine::feed::Feed,
 	harness::{Act, Step},
 	ledger::AgentLine,
@@ -152,7 +152,7 @@ pub(super) fn ready_answers<'a, R: Rooms>(
 }
 
 /// Keep a new provider session while the turn holds the shared agent lease.
-pub(super) fn keep_opened_shared<R: Rooms>(env: &Env<'_, R>, session: &str) -> Result<(), crate::bot::error::Error> {
+pub(super) fn keep_opened_shared<R: Rooms>(env: &Env<'_, R>, session: &str) -> Result<(), crate::error::Error> {
 	env.harness_sessions
 		.borrow_mut()
 		.keep_shared(env.store, env.harness.name(), Some(session))
@@ -219,7 +219,7 @@ pub(super) fn keep_session<R: Rooms>(
 #[cfg(all(test, feature = "test-support"))]
 #[tokio::test(start_paused = true)]
 async fn a_turn_that_expired_before_admission_does_not_blame_the_agent() {
-	let parts = crate::bot::engine::fixture::parts("bot-expired-before-admission");
+	let parts = crate::engine::fixture::parts("bot-expired-before-admission");
 	let env = parts.env();
 	let (_stop, shutdown) = watch::channel(false);
 	let ends = Instant::now();
@@ -232,8 +232,8 @@ async fn a_turn_that_expired_before_admission_does_not_blame_the_agent() {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
-	let mut parts = crate::bot::engine::fixture::parts("bot-mismatched-session-on-stop");
-	parts.config.session_scope = crate::bot::config::SessionScope::Bot;
+	let mut parts = crate::engine::fixture::parts("bot-mismatched-session-on-stop");
+	parts.config.session_scope = crate::config::SessionScope::Bot;
 	let env = parts.env();
 	let conversation = ConversationId::new("room");
 	let settle = |finish, session: Option<&str>, attempted| {
@@ -259,7 +259,7 @@ fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
 	}
 	settle(Finish::TimedOut, Some("different"), None);
 	let reread = || {
-		crate::bot::harness_sessions::HarnessSessions::load(env.store)
+		crate::harness::sessions::HarnessSessions::load(env.store)
 			.unwrap()
 			.load_shared(env.store, None)
 			.unwrap()
@@ -273,11 +273,11 @@ fn a_terminal_stop_cannot_replace_the_accepted_shared_session() {
 #[cfg(all(test, feature = "test-support"))]
 #[test]
 fn the_shared_session_reset_waits_for_a_writable_state_path() {
-	use crate::bot::harness_sessions::{HarnessSessions, SHARED_FILE};
+	use crate::harness::sessions::{HarnessSessions, SHARED_FILE};
 	use std::fs;
 
-	let mut parts = crate::bot::engine::fixture::parts("bot-shared-reset-write-failure");
-	parts.config.session_scope = crate::bot::config::SessionScope::Bot;
+	let mut parts = crate::engine::fixture::parts("bot-shared-reset-write-failure");
+	parts.config.session_scope = crate::config::SessionScope::Bot;
 	let env = parts.env();
 	let name = env.harness.name();
 	keep_opened_shared(&env, "saved").unwrap();

@@ -13,7 +13,7 @@
 //! it held back while an extension handled its settling and that then
 //! failed, so the session waits on that prompt until Pi exits.
 use super::{command, withdrawn};
-use crate::bot::{
+use crate::{
 	adapter::plug::{Event, Out, Stop},
 	harness::{
 		acp::rpc::Refusal,

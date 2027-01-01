@@ -15,7 +15,7 @@ const CODEX_RECORDED: &str =
 /// The recorded Codex request's params, as the Codex plug shapes them.
 fn codex_recorded() -> Value {
 	let mut params = serde_json::from_str::<Value>(CODEX_RECORDED).unwrap()["params"].take();
-	crate::bot::adapter::codex::questions(&mut params);
+	crate::adapter::codex::questions(&mut params);
 	params
 }
 
@@ -382,7 +382,7 @@ fn a_codex_form_of_two_questions_asks_both() {
 	note["_meta"]["codex"]["questionId"] = json!("size");
 	properties["size"] = size;
 	properties["size_note"] = note;
-	crate::bot::adapter::codex::questions(&mut params);
+	crate::adapter::codex::questions(&mut params);
 	let mut asked = asked(Permission::Full);
 	let out = request(&mut asked, 3, "elicitation/create", params);
 	let first = question(

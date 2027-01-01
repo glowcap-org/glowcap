@@ -1,7 +1,7 @@
 //! Order an answer with the turn that sent it. A standard ACP response waits
 //! for its pipe write. The built-in adapter reports its independent receipt.
 use super::{AnswerDelivery, Event, Publisher, Writer, oneshot, watch};
-use crate::bot::{
+use crate::{
 	harness::{Act, Signal, Step},
 	runner::{input::WRITE_TIMEOUT, receipts::Receipts},
 };
@@ -107,7 +107,7 @@ impl Answers {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::runner::input::writer;
+	use crate::runner::input::writer;
 	use futures_util::FutureExt;
 	use std::process::Stdio;
 	use tokio::{
@@ -233,7 +233,7 @@ mod tests {
 	#[tokio::test]
 	async fn a_provider_receipt_settles_while_transcript_output_is_full() {
 		use super::super::events::ANSWER_BACKLOG;
-		use crate::bot::runner::receipts::read_tail;
+		use crate::runner::receipts::read_tail;
 		use std::time::Duration;
 
 		let mut child = Command::new("cat")

@@ -1,7 +1,7 @@
 //! The first start's read to the head of activity, where a new bot begins.
 use super::env::ends_serving;
 use super::{Backoff, Cursor, READ_DEADLINE, Rooms, Store, Wait, read_backoff, stopping, waited};
-use crate::bot::error::{Error, LinkStage};
+use crate::error::{Error, LinkStage};
 use tokio::{sync::watch, time::timeout};
 
 /// The stage of the link while this runs: only a first start reads to the

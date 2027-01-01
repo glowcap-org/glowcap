@@ -4,7 +4,7 @@
 //! wakes the scan, and a periodic look covers gaps in activity.
 //! A kind the session's owner chose for a room stands.
 use super::{Backoff, Env};
-use crate::bot::rooms::Rooms;
+use crate::rooms::Rooms;
 use rooms_application::content::session::workspace::MAX_CONVERSATIONS;
 use std::{convert::Infallible, time::Duration};
 
@@ -49,7 +49,7 @@ async fn told<R: Rooms>(env: &Env<'_, R>) -> Result<(), String> {
 		let Some((room, base)) = env.rooms.undeclared_room().await.map_err(|error| error.to_string())? else {
 			return Ok(());
 		};
-		let operation = crate::bot::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
+		let operation = crate::identity::new_action(env.store.root()).map_err(|error| error.to_string())?;
 		env.rooms
 			.declare_bot(&operation, &room, base)
 			.await

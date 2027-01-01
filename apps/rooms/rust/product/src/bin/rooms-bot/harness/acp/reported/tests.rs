@@ -1,7 +1,7 @@
 //! What a session reports of its thread, and how a reader's setting goes to
 //! the adapter and comes back.
 use super::*;
-use crate::bot::harness::{
+use crate::harness::{
 	Thread,
 	acp::run::testing::{Run, SESSION, setup},
 };
@@ -92,7 +92,7 @@ fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read
 
 /// What a member chose in the session, in the order of `sets`.
 fn chosen(sets: &[&Set]) -> Signal {
-	let mut chosen = crate::bot::harness::Chosen::default();
+	let mut chosen = crate::harness::Chosen::default();
 	for set in sets {
 		chosen.chose((*set).clone());
 	}

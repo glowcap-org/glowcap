@@ -14,7 +14,7 @@ use super::{
 	feed::{ENDED, HOSTING_DEADLINE, SETTLED, Slot},
 	shown_threads::Asked,
 };
-use crate::bot::{
+use crate::{
 	background,
 	error::Error,
 	fault::{self, Fail},

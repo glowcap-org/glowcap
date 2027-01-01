@@ -1,7 +1,7 @@
 //! One owner-only document holds two independent secrets. The Host seed
 //! keeps the bot's CapTP identity stable. The other 16 random bytes let the
 //! bot recognize its own agent actions after their local claims retire.
-use crate::bot::{error::Error, store::Store};
+use crate::{error::Error, store::Store};
 use hmac::{Hmac, KeyInit, Mac};
 use rooms_application::archive::identity::{FILE, Identity, MAX_BYTES};
 use rooms_application::fields::{Hex, lower_hex};

@@ -15,7 +15,7 @@
 //! copy numbers, and the answer: `{"entry": 8, "answer": {"choice": 0,
 //! "text": ""}}`.
 use super::{Env, feed::Slot};
-use crate::bot::{
+use crate::{
 	classify::ActLine,
 	harness::Asking,
 	record::STOP,

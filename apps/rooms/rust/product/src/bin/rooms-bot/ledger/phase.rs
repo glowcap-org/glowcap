@@ -2,7 +2,7 @@
 //! harness run got, and where each line of its reply stands. The ledger
 //! (`../ledger.rs`) owns the document and every change to it, and these are
 //! the values it stores.
-use crate::bot::{
+use crate::{
 	Declined, Error,
 	classify::{Asker, Seq, Trigger},
 	rooms::{Base, ConversationId, Cursor, Kind},

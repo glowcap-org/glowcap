@@ -1,7 +1,7 @@
 //! Standing thread publications use the same current attachment and exact room
 //! seat as the bot's ordinary conversation calls.
 use super::{Ask, Attached, Base, ConversationId, HOSTING_ENDED, Handle, RoomWatch, RoomsError, RoomsErrorKind, names};
-use crate::bot::rooms::PublicationRoutes;
+use crate::rooms::PublicationRoutes;
 use rooms_application::{
 	content::session::{
 		custody::{FieldKey, RoomSeat},

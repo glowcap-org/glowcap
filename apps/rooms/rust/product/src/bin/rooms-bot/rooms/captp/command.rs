@@ -1,7 +1,7 @@
 //! The one mapping from what the bot sends ([`Outgoing`]) to the session
 //! command that does it. A send, a look, a keep, and a release of one line all
 //! go through [`Command::of`], so the four can never name different commands.
-use crate::bot::rooms::{Does, Outgoing};
+use crate::rooms::{Does, Outgoing};
 use rooms_services::session::attached::Said;
 
 /// The session command that edits a numbered line's text.

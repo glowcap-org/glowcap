@@ -361,7 +361,7 @@ fn a_subagent_announced_before_the_prompt_belongs_to_the_earlier_audience() {
 #[test]
 fn a_subagents_calls_spend_the_turns_work_budget() {
 	let mut run = first_turn();
-	let size = crate::bot::runner::MAX_LINE_BYTES / 2;
+	let size = crate::runner::MAX_LINE_BYTES / 2;
 	let raw = json!("x".repeat(size));
 	let held = |id: &str| {
 		json!({"sessionUpdate": "tool_call_update", "toolCallId": id, "kind": "execute",

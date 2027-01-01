@@ -60,7 +60,7 @@ fn only_a_terminals_own_stop_call_stops_its_command() {
 #[cfg(feature = "test-support")]
 #[tokio::test]
 async fn a_line_the_session_refuses_before_dispatch_refuses_its_command() {
-	use crate::bot::rooms::{Echo, files::Files};
+	use crate::rooms::{Echo, files::Files};
 	use rooms_application::{content::session::custody::MAX_EFFECTS, room::links::LineLink};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-background-post");
 	let store = Store::open(&scratch.join("bot")).unwrap();
@@ -80,11 +80,11 @@ async fn a_line_the_session_refuses_before_dispatch_refuses_its_command() {
 		text: "",
 		does: &Does::Say {
 			links: links(),
-			place: crate::bot::rooms::Spot::default(),
+			place: crate::rooms::Spot::default(),
 		},
 	};
 	assert_eq!(
-		rooms.echoed(&line, &crate::bot::rooms::Cursor::start()).await.unwrap(),
+		rooms.echoed(&line, &crate::rooms::Cursor::start()).await.unwrap(),
 		Echo::Found
 	);
 }

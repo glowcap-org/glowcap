@@ -45,7 +45,7 @@
 //!   holds none. A receipt gone or unsent, or one the look cannot read, is
 //!   not recorded.
 use super::pace::within;
-use crate::bot::{
+use crate::{
 	engine::Core,
 	rooms::{Base, Handback, Outcome, Outgoing, Rooms, RoomsError, RoomsErrorKind, SEND_DEADLINE},
 	words::{RECEIPT_LEFT, REFUSED_LOOK},
@@ -174,7 +174,7 @@ pub(super) async fn leave<R: Rooms>(env: &Core<'_, R>, line: &Outgoing<'_>, base
 /// Why a refused receipt could not be recorded yet.
 pub(super) enum Left {
 	Looking(RoomsError),
-	Saving(crate::bot::error::Error),
+	Saving(crate::error::Error),
 }
 
 /// Log a receipt of `operation` the session refused to take back, once the

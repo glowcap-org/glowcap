@@ -199,7 +199,7 @@ pub async fn say(
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::ledger::TurnId;
+	use crate::ledger::TurnId;
 	use rooms_testing::scratch::Scratch;
 
 	fn route(grant: &str, conversation: &str, target: &str) -> Scope {
@@ -213,9 +213,9 @@ mod tests {
 	fn every_slot_can_confirm_its_widest_escaped_post() {
 		use rooms_application::content::session::workspace::MAX_ID_UNITS;
 		let dir = Scratch::create("direct-speech-capacity");
-		let store = crate::bot::store::Store::open(&dir).unwrap();
-		crate::bot::identity::seed(&store).unwrap();
-		let key = crate::bot::identity::action_key(store.root()).unwrap();
+		let store = crate::store::Store::open(&dir).unwrap();
+		crate::identity::seed(&store).unwrap();
+		let key = crate::identity::action_key(store.root()).unwrap();
 		let scope = route(&"a".repeat(64), &"\u{1}".repeat(MAX_ID_UNITS), &"b".repeat(64));
 		let text = "\u{1}".repeat(context::MAX_TEXT_BYTES + 1);
 		let operations: Vec<_> = (0..context::MAX_LINES).map(|_| key.mint().unwrap()).collect();

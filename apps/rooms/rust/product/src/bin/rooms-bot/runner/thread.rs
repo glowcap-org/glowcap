@@ -21,7 +21,7 @@ use super::{
 	receipts::Receipts,
 	spawn,
 };
-use crate::bot::{
+use crate::{
 	engine::stopping,
 	error::Error,
 	harness::{Act, Asking, Choices, FailureKind, Invocation, QuestionStatus, Signal, Step, Thread},
@@ -438,7 +438,7 @@ async fn hold(held: Held, mut commands: mpsc::UnboundedReceiver<Command>, events
 		notes.push(note.to_owned())
 	})
 	.await;
-	if let Some(line) = ended_between_turns(&whose, &phase, exited, crate::bot::harness::adapter_exit(code, &tail)) {
+	if let Some(line) = ended_between_turns(&whose, &phase, exited, crate::harness::adapter_exit(code, &tail)) {
 		log.line(&line);
 	}
 	events.ended(Ended { code, tail, notes });

@@ -1,7 +1,7 @@
 //! The Pi plug against Pi's own records: what it starts, what it asks first,
 //! and how each recording reads in the profile's terms.
 use super::*;
-use crate::bot::{
+use crate::{
 	adapter::plug::{NO_SERVERS, System, SystemMode},
 	harness::{Extensions, Permission, Prepare, Scanner},
 };

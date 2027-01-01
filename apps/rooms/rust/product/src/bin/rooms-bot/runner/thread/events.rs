@@ -1,7 +1,7 @@
 //! The process owner orders every event. An input receipt can fill a place
 //! the owner reserved, so its transcript entry stays with the originating turn.
 use super::AnswerDelivery;
-use crate::bot::harness::Signal;
+use crate::harness::Signal;
 use std::sync::{
 	Arc, OnceLock,
 	atomic::{AtomicUsize, Ordering},

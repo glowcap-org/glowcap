@@ -2,7 +2,7 @@
 //! receipt when the call failed, says whether the verb settled the action or
 //! leaves it to the serving loop.
 use super::super::{Budget, Step, Turn, failure};
-use crate::bot::{
+use crate::{
 	error::Error,
 	fault::{self, Kill},
 	opens::action::{self, Action, Outcome, What},
@@ -316,7 +316,7 @@ pub(super) async fn decided(
 
 /// Add the session's reason to the failure of a write it refused, from one
 /// look at the receipt within the look's time.
-pub(in crate::bot::act) async fn with_refusal<T>(
+pub(in crate::act) async fn with_refusal<T>(
 	live: &Live,
 	budget: &Budget,
 	operation: &str,

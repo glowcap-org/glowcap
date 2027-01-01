@@ -1,7 +1,7 @@
 //! JSON-RPC 2.0 as ACP frames it: one message per line. The bot numbers its
 //! own requests, so a response it reads carries one of those numbers, and a
 //! request the adapter makes keeps the id the adapter gave it.
-use crate::bot::harness::lines::line;
+use crate::harness::lines::line;
 use serde_json::{Value, json};
 
 /// The line is not JSON.

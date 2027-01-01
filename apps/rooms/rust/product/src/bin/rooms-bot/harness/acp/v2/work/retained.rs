@@ -2,7 +2,7 @@
 use super::{AudienceLimit, Key};
 use serde_json::{Map, Value};
 
-pub(in crate::bot::harness::acp::v2) const MAX_WORK_BYTES: usize = 4 * crate::bot::runner::MAX_LINE_BYTES;
+pub(in crate::harness::acp::v2) const MAX_WORK_BYTES: usize = 4 * crate::runner::MAX_LINE_BYTES;
 
 // Charge structural costs as well as string contents so a frame full of
 // small values cannot reserve many times its byte length after parsing.

@@ -1,6 +1,6 @@
 //! The systemd user unit and the commands that control it.
 use super::{Error, ownership::Stamp, shell};
-use crate::bot::serve::{LOGIN_FLAG, TERMINAL_EXIT};
+use crate::serve::{LOGIN_FLAG, TERMINAL_EXIT};
 use std::{
 	ffi::OsStr,
 	path::{Path, PathBuf},

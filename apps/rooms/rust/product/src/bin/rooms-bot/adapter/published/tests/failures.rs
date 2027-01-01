@@ -2,8 +2,8 @@
 //! with an internal error, by the launch's `failures`, and how the client
 //! reads that class.
 use super::*;
-use crate::bot::adapter::{Options, claude, codex};
-use crate::bot::harness::{Extensions, FailureKind, Permission, acp};
+use crate::adapter::{Options, claude, codex};
+use crate::harness::{Extensions, FailureKind, Permission, acp};
 
 /// Three turns `claude-agent-acp` 0.117.1 failed, recorded through the bot's
 /// relay while a stand-in model provider refused each request, with 400,

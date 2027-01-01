@@ -3,7 +3,7 @@
 //! [`Scanner`] as they are discarded, and the line is reported with the
 //! scalar members its top-level object held.
 use super::MAX_LINE_BYTES;
-use crate::bot::harness::{Scanner, Skipped};
+use crate::harness::{Scanner, Skipped};
 use tokio::io::{AsyncBufRead, AsyncBufReadExt};
 
 /// The note for a line longer than the runner reads.

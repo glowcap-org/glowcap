@@ -147,7 +147,7 @@ fn empty_shared_message_frames_still_spend_ids() {
 #[test]
 fn shared_tool_updates_bound_retained_fields_and_release_replaced_work() {
 	let mut run = first_turn();
-	let size = crate::bot::runner::MAX_LINE_BYTES / 2;
+	let size = crate::runner::MAX_LINE_BYTES / 2;
 	let patch = |id: &str, raw: Value, status: &str| {
 		current(
 			json!({"sessionUpdate":"tool_call_update", "toolCallId":id,

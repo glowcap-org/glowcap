@@ -67,12 +67,12 @@ Rooms processes calls in order, one at a time. It refuses new calls when
 <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/mcp.rs MAX_WAITING_CALLS -->16<!-- /value --> are waiting and drops a queued call with a refusal after <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs CALL_WAIT_LIMIT seconds -->20 seconds<!-- /value -->.
 Neither refusal takes an action.
 
-Pi’s timeout includes the queue wait, <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> to run the command and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs RECEIPT_RESERVE_SECONDS seconds -->20 seconds<!-- /value -->
+Pi’s timeout includes the queue wait, <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value --> to run the command and <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/harness/mcp.rs RECEIPT_RESERVE_SECONDS seconds -->20 seconds<!-- /value -->
 to return the answer. Claude Code and Codex set their own timeouts
 because ACP has no timeout field for a server connected over standard input.
 
 Cancelling a queued call removes it without a reply. For a running call,
-Rooms checks the session one last time and answers within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value -->.
+Rooms checks the session one last time and answers within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value -->.
 The client may discard that answer. Check `actions` before repeating the
 request. Closing the input lets the running call finish and refuses
 each waiting call.
@@ -112,7 +112,7 @@ Rooms posts the agent’s final message in the conversation. During a turn trigg
 The bot supplies the conversation and its own directory for each turn.
 The agent can’t choose a different bot directory through these commands.
 
-The following actions share a limit of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/actions.rs MAX_ACTIONS_PER_TURN -->12<!-- /value --> per turn.
+The following actions share a limit of <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/action_limit.rs MAX_ACTIONS_PER_TURN -->12<!-- /value --> per turn.
 
 - Post with `say` or `send`, join a listed room or issue a new `command`.
 - Create or cancel a schedule.
@@ -133,17 +133,17 @@ If the first write fails, it sends nothing.
 
 ### Time limits
 
-A command has at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->. Rooms shortens that limit when necessary to
-leave the agent <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SEND_RESERVE_MS milliseconds -->30 seconds<!-- /value --> to finish its reply. Reading standard input, connecting
+A command has at most <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->. Rooms shortens that limit when necessary to
+leave the agent <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs SEND_RESERVE_MS milliseconds -->30 seconds<!-- /value --> to finish its reply. Reading standard input, connecting
 to the session, opening a DM, posting, waiting for the room and saving the
 result all use the same time allowance.
 
-Rooms reserves the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> for a final check. If there’s too little time
+Rooms reserves the last <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs SETTLE_TAIL_MS milliseconds -->10 seconds<!-- /value --> for a final check. If there’s too little time
 for that check, the command stops before sending or counting an action.
 Once the bot counts an action, a later refusal or connection timeout
 still uses that slot.
 
-Claude Code’s default foreground command timeout is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs CLAUDE_BASH_DEFAULT_MS milliseconds -->120 seconds<!-- /value --> when the bot
+Claude Code’s default foreground command timeout is <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs CLAUDE_BASH_DEFAULT_MS milliseconds -->120 seconds<!-- /value --> when the bot
 starts it. Here’s how the agents handle long commands.
 
 | Agent | What happens |
@@ -154,7 +154,7 @@ starts it. Here’s how the agents handle long commands.
 
 **Ending a turn can leave commands running.** The agents start tools in
 separate operating system sessions. We verified this with Claude Code
-and Codex and checked Pi’s source. Rooms commands stop within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->.
+and Codex and checked Pi’s source. Rooms commands stop within <!-- value ../../apps/rooms/rust/product/src/bin/rooms-bot/act/time_budget.rs VERB_BUDGET_MS milliseconds -->100 seconds<!-- /value -->.
 For other commands, arrange a separate way to stop them.
 
 ### Can the bot read a file on an earlier message?

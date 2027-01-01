@@ -3,7 +3,7 @@
 //! agent's actions is part of the replacement: a list that fails refuses it,
 //! unless the old access is revoked, paused, or no longer held by the session.
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	ledger::{Asked, Unlisted},
 	rooms::{Base, ConversationId, Cursor, Kind, files::Files},
@@ -36,7 +36,7 @@ async fn last_look_keeps_the_note(label: &str, turn_open: bool) -> bool {
 	std::fs::create_dir_all(&session).unwrap();
 	let rooms = Files::open(&session);
 	let store = Store::open(&scratch.join("bot")).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
+	crate::identity::seed(&store).unwrap();
 	let mut ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	let conversation = ConversationId::new("c1");
 	let turn = ledger
@@ -106,16 +106,16 @@ async fn settled_within(
 	std::fs::create_dir_all(&session).unwrap();
 	let rooms = Files::open(&session);
 	let store = Store::open(&scratch.join("bot")).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
+	crate::identity::seed(&store).unwrap();
 	let ledger = Ledger::start(&store, Cursor::start()).unwrap();
 	prepare(&session, &store);
-	crate::bot::opens::action::note(
+	crate::opens::action::note(
 		store.root(),
 		&format!("{:032x}", 7),
-		&crate::bot::opens::action::Action::new(
-			crate::bot::ledger::TurnId(1),
-			crate::bot::opens::action::What::Say {
-				to: crate::bot::opens::action::Place::Here,
+		&crate::opens::action::Action::new(
+			crate::ledger::TurnId(1),
+			crate::opens::action::What::Say {
+				to: crate::opens::action::Place::Here,
 			},
 		),
 	)

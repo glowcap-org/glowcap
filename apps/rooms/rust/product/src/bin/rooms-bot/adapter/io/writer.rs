@@ -4,7 +4,7 @@
 //! so a batch is never split, and a full queue means only that the harness
 //! stopped reading for that many steps.
 use super::{Input, start_thread};
-use crate::bot::{Error, harness::acp::answer_delivery, runner::MAX_LINE_BYTES};
+use crate::{Error, harness::acp::answer_delivery, runner::MAX_LINE_BYTES};
 use std::{
 	io::{self, Write},
 	process::ChildStdin,
@@ -15,7 +15,7 @@ use tokio::sync::mpsc as lanes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-pub(in crate::bot::adapter) use tests::through_a_late_reader;
+pub(in crate::adapter) use tests::through_a_late_reader;
 
 /// How many steps' batches wait for a harness that stopped reading. The
 /// harness can be writing its own output while its input pipe is full, so

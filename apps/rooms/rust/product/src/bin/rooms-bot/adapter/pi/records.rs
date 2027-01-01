@@ -4,7 +4,7 @@
 //! in its RPC reference, and the recordings under
 //! `tests/bot_harness/pi/` show them.
 use super::paths::{Dirs, git_headers};
-use crate::bot::harness::{
+use crate::harness::{
 	acp::{
 		provider_refusal,
 		rpc::{self, Refusal},

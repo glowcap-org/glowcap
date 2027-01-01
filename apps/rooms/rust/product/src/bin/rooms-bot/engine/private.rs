@@ -1,7 +1,7 @@
 //! A direct reply can use a privately posted question only while it holds
 //! that exact route. Save the fence in the turn before the model sees text.
 use super::*;
-use crate::bot::{
+use crate::{
 	direct_context::{self, Speech},
 	ledger::Asked,
 };
@@ -9,7 +9,7 @@ use crate::bot::{
 pub(super) fn prepare<R: Rooms>(env: &Env<'_, R>, id: TurnId, asked: &Asked) -> Result<bool, Error> {
 	// A scheduled turn answers nobody's private line.
 	let unasked = env.ledger.borrow().scheduled(id).is_some();
-	if asked.kind != crate::bot::rooms::Kind::Direct || unasked {
+	if asked.kind != crate::rooms::Kind::Direct || unasked {
 		return Ok(true);
 	}
 	if let Some(known) = env.ledger.borrow().private_speech(id) {
@@ -107,7 +107,7 @@ pub(super) async fn notice<R: Rooms>(
 	id: TurnId,
 	stop: &mut watch::Receiver<bool>,
 ) -> Result<Option<Step>, Error> {
-	use crate::bot::{gate, ledger::Attempt};
+	use crate::{gate, ledger::Attempt};
 	let pending = {
 		let ledger = env.ledger.borrow();
 		let Some(Phase::Sending {
@@ -147,14 +147,14 @@ pub(super) async fn notice<R: Rooms>(
 /// one bounded read can prove the original route is already held.
 async fn wait_for_route<R: Rooms>(
 	env: &Core<'_, R>,
-	scope: &crate::bot::rooms::Scope,
+	scope: &crate::rooms::Scope,
 	events: &[Cursor],
 	until: u64,
 	stop: &mut watch::Receiver<bool>,
 ) -> Option<bool> {
-	use crate::bot::rooms::{Opening, RoomsErrorKind};
+	use crate::rooms::{Opening, RoomsErrorKind};
 	let budget = Duration::from_millis(rooms_application::direct::RECIPROCAL_ROUTE_TIMEOUT_MS);
-	let remaining = Duration::from_secs(until.saturating_sub(crate::bot::stamp::seconds())).min(budget);
+	let remaining = Duration::from_secs(until.saturating_sub(crate::stamp::seconds())).min(budget);
 	let deadline = Instant::now() + if remaining.is_zero() { budget } else { remaining };
 	let mut backoff = Backoff::standard();
 	loop {

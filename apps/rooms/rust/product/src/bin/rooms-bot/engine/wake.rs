@@ -5,7 +5,7 @@
 use super::*;
 
 pub(super) enum Woke {
-	CheckIn(crate::bot::reminders::CheckIn),
+	CheckIn(crate::reminders::CheckIn),
 	Stop,
 	Turn(Ended),
 	Finalized,
@@ -15,7 +15,7 @@ pub(super) enum Woke {
 	Removed,
 	/// The access stopped serving, so what is thinking ends.
 	Halted,
-	Read(Result<crate::bot::rooms::Batch, RoomsError>),
+	Read(Result<crate::rooms::Batch, RoomsError>),
 	Held,
 }
 
@@ -26,7 +26,7 @@ impl<R: Rooms> Loop<'_, R> {
 	pub(super) async fn wake(
 		&mut self,
 		shutdown: &mut watch::Receiver<bool>,
-		checkins: &mut tokio::sync::mpsc::Receiver<crate::bot::reminders::CheckIn>,
+		checkins: &mut tokio::sync::mpsc::Receiver<crate::reminders::CheckIn>,
 		pace: &ReadPace,
 	) -> (Woke, u64) {
 		self.take_removals();
@@ -61,7 +61,7 @@ impl<R: Rooms> Loop<'_, R> {
 		for (stem, turn) in store.removals() {
 			let mut stop = self.stop.clone();
 			self.fetching.push(Box::pin(async move {
-				crate::bot::inbox::remove_after_writes(store, &stem, turn, stopping(&mut stop)).await;
+				crate::inbox::remove_after_writes(store, &stem, turn, stopping(&mut stop)).await;
 				None
 			}));
 		}

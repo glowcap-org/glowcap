@@ -16,7 +16,7 @@
 //! Either way the lines held pass on at once in the order written and name
 //! no prompt, and the prompt still waits for its echo.
 use super::super::plug::{Event, Out};
-use crate::bot::harness::{
+use crate::harness::{
 	acp::{
 		bounds::Held,
 		rpc::{self, Message, Refusal},
@@ -34,7 +34,7 @@ const MAX_TIED: usize = 64;
 /// Why the prompts that wait fail when the adapter writes past what the
 /// plug holds behind an echo.
 fn too_many() -> Refusal {
-	Refusal::new(rpc::INTERNAL_ERROR, crate::bot::harness::acp::bounds::TOO_MANY_HELD)
+	Refusal::new(rpc::INTERNAL_ERROR, crate::harness::acp::bounds::TOO_MANY_HELD)
 }
 
 #[derive(Default)]

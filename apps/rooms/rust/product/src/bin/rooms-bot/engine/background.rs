@@ -22,7 +22,7 @@ use super::{
 	deliver::within,
 	feed::{HOSTING_DEADLINE, shown},
 };
-use crate::bot::{
+use crate::{
 	background::{
 		self, End, Reason, Row, State, Tail,
 		process::{Output, Process},
@@ -267,13 +267,13 @@ async fn start<'a, R: Rooms>(
 	stop: Rc<Notify>,
 	queue: input::Queue,
 ) -> Result<Option<Shown<'a, R>>, String> {
-	let said = |error: crate::bot::error::Error| error.to_string();
+	let said = |error: crate::error::Error| error.to_string();
 	if !row.directory.is_dir() {
 		return Err(format!("{} is not a directory", row.directory.display()));
 	}
 	let groups = env.store.groups().map_err(said)?;
 	let record = format!("background-{}", row.number);
-	crate::bot::group::require_vacant(&groups, &record).map_err(said)?;
+	crate::group::require_vacant(&groups, &record).map_err(said)?;
 	let pty = background::process::Terminal::open(Size::DEFAULT)
 		.map_err(|error| format!("opening a terminal for the command: {error}"))?;
 	let control = Control {

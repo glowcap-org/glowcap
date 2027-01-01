@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::harness::{Edit, Tool};
+use crate::harness::{Edit, Tool};
 use rooms_application::live::transcript::{Item, ItemState, MAX_BODY_BYTES, MAX_ENTRIES};
 
 mod closing;

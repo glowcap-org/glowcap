@@ -3,7 +3,7 @@
 //! are exact text, apart from a change to a file, which is a diff. A task
 //! handed to a subagent links the subagent's own transcript.
 use super::{Label, Record, label::exchange, text};
-use crate::bot::harness::{Edit, Tool};
+use crate::harness::{Edit, Tool};
 use rooms_application::live::{
 	Held,
 	transcript::{Body, Change, Ending, EntryId, Item, ItemState, MAX_ENTRIES, MAX_ITEMS, Refusal, Status},

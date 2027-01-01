@@ -39,7 +39,7 @@ fn each_command_reads_back_under_its_verbs_name() {
 			Command::Fail {
 				text: text(),
 				unbegun: true,
-				kind: Some(crate::bot::harness::FailureKind::UsageLimit),
+				kind: Some(crate::harness::FailureKind::UsageLimit),
 			},
 		),
 	];

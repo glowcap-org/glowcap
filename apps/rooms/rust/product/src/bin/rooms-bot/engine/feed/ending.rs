@@ -2,7 +2,7 @@
 //! idle while a command the turn left running still runs, and closed when
 //! the last of them ends.
 use super::{Feed, Inner, Lifecycle, Slot};
-use crate::bot::{
+use crate::{
 	engine::{
 		Env, Step as Next,
 		deliver::{Settling, settle_agent_line},
@@ -61,7 +61,7 @@ pub async fn end_running<R: Rooms>(
 		return Ok(Next::Stopped);
 	}
 	super::super::shown_threads::turn_link::settle_line(env, id)?;
-	crate::bot::engine::deliver::finish(env, id)?;
+	crate::engine::deliver::finish(env, id)?;
 	env.store.log(&format!("turn {} ended because {why}", id.0));
 	if let Some(feed) = env.feed(id) {
 		feed.stopped();
@@ -100,14 +100,14 @@ pub async fn finish<R: Rooms>(env: &Env<'_, R>, id: TurnId) {
 
 /// Claim the feed before its terminal writes start. A command that ends
 /// once it was claimed will find no idle feed to close.
-pub(in crate::bot::engine) fn take<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Option<Rc<Feed>> {
+pub(in crate::engine) fn take<R: Rooms>(env: &Env<'_, R>, id: TurnId) -> Option<Rc<Feed>> {
 	match env.feeds.borrow_mut().remove(&id) {
 		Some(Slot::Feed(feed)) => Some(feed),
 		Some(Slot::Without) | None => None,
 	}
 }
 
-pub(in crate::bot::engine) async fn close_owned<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: Rc<Feed>) {
+pub(in crate::engine) async fn close_owned<R: Rooms>(env: &Env<'_, R>, id: TurnId, feed: Rc<Feed>) {
 	feed.close(env.rooms).await;
 	if env.config.shared_session() {
 		env.operator.changed();

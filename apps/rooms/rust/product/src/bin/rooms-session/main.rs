@@ -5,16 +5,10 @@
 //! `--check-ready=<path>` validates the running peer's readiness file.
 //! Deployment images report health through the exit status. The public
 //! command requests the link explicitly when an operator reads it.
-#[path = "../announce.rs"]
-mod announce;
-#[path = "../bot_settings.rs"]
-mod bot_settings;
-#[path = "../deployment/mod.rs"]
 mod deployment;
 use rooms_application::failure::FailureCode;
 use rooms_services::session::{self, Config, Notice};
 use std::rc::Rc;
-#[path = "rooms-session/commands/mod.rs"]
 mod commands;
 
 /// A readiness mirror holds one sturdyref and a newline. Anything larger is
@@ -203,11 +197,11 @@ async fn start() -> Result<(), Stop> {
 
 fn announce_session(link: &str, management: &str) {
 	if rooms_services::announce::startup_links_visible() {
-		announce::announce(&format!(
+		rooms_product::announce(&format!(
 			"ROOMS-SESSION-LISTENING {link}\nROOMS-SESSION-MANAGEMENT {management}"
 		));
 	} else {
-		announce::announce("rooms session: ready");
+		rooms_product::announce("rooms session: ready");
 	}
 }
 

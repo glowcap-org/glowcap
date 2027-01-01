@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::store;
+use crate::store;
 use rooms_platform::storage::atomic;
 use rooms_testing::scratch::Scratch;
 

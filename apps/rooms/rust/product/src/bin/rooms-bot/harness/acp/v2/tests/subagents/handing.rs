@@ -1,7 +1,7 @@
 //! How the parent hands a subagent its task: in a call that refers to it, or
 //! in a message streamed in chunks. And how many subagents the client holds.
 use super::*;
-use crate::bot::harness::acp::{bounds::MAX_SUBAGENTS, v2::work::MAX_PRIOR_UPDATES};
+use crate::harness::acp::{bounds::MAX_SUBAGENTS, v2::work::MAX_PRIOR_UPDATES};
 
 /// A call of the parent's, `id`, whose content refers to `children`.
 fn refer(id: &str, children: &[&str]) -> Value {

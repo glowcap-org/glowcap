@@ -1,7 +1,7 @@
 //! A turn schedules work in its own conversation. An operator can inspect or
 //! cancel it with the same live grant and conversation custody keys.
 use super::{Budget, Turn, Verb, held, required, with_bot_view, with_view};
-use crate::bot::{
+use crate::{
 	config::Config,
 	error::Error,
 	harness,
@@ -96,7 +96,7 @@ pub(super) async fn operator(request: &Request, verb: Verb) -> Result<Value, Err
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::{
+	use crate::{
 		act::Budget,
 		classify::{Seq, Trigger},
 		harness::Permission,
@@ -117,7 +117,7 @@ mod tests {
 			model: None,
 			effort: None,
 			permission: Permission::Full,
-			extensions: crate::bot::harness::Extensions::None,
+			extensions: crate::harness::Extensions::None,
 			watch_detail: rooms_application::live::Detail::Outline,
 			deadline_secs: 60,
 			glowcap: "/bin/true".into(),

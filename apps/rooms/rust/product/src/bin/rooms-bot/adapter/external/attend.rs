@@ -13,7 +13,7 @@ use super::{
 		Shown, frame, turn_of, write_line,
 	},
 };
-use crate::bot::{act::TURN_ENVIRONMENT, error::Error, nonce, request::Request, runner::MAX_LINE_BYTES, store};
+use crate::{act::TURN_ENVIRONMENT, error::Error, nonce, request::Request, runner::MAX_LINE_BYTES, store};
 use nix::{
 	errno::Errno,
 	poll::{PollFd, PollFlags, PollTimeout, poll},
@@ -150,7 +150,7 @@ pub fn attend(request: &Request) -> Result<(), Error> {
 	let shared = Shared::default();
 	// Room for every retained session and a command for each open turn.
 	let slots = Arc::new(tokio::sync::Semaphore::new(
-		crate::bot::conversations::MAX_CONVERSATIONS + crate::bot::ledger::MAX_OPEN,
+		crate::conversations::MAX_CONVERSATIONS + crate::ledger::MAX_OPEN,
 	));
 	for stream in listener.incoming() {
 		let stream = match stream {

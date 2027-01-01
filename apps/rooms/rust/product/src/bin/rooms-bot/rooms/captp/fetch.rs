@@ -4,12 +4,12 @@
 //! `rooms_application::files::transfer::STALL_MS`, so a file that keeps
 //! arriving is saved however long it takes.
 use super::{Ask, Attached, map};
-use crate::bot::rooms::{Attachment, RoomsError};
+use crate::rooms::{Attachment, RoomsError};
 use rooms_services::session::attached;
 use std::{path::Path, pin::pin};
 
 impl Attached {
-	/// Save `attachment` as `destination`, as [`crate::bot::rooms::Rooms::fetch`] says.
+	/// Save `attachment` as `destination`, as [`crate::rooms::Rooms::fetch`] says.
 	pub(super) async fn fetched(
 		&self,
 		attachment: &Attachment,

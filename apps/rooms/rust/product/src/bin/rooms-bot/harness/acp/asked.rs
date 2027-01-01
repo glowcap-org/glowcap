@@ -10,7 +10,7 @@ use super::{
 	ceiling::{Ceiling, Verdict},
 	rpc,
 };
-use crate::bot::harness::{Act, Ask, Asking, Exchanged, Signal, Step};
+use crate::harness::{Act, Ask, Asking, Exchanged, Signal, Step};
 use rooms_application::live::transcript::{Answer, MAX_BODY_BYTES, MAX_ENTRIES, Request};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

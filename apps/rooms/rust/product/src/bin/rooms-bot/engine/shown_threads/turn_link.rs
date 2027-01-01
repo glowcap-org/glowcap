@@ -1,6 +1,6 @@
 //! Publish a conversation's agent session links independently of its provider.
 use super::{Env, Handle, Kind, LineRef, Origin, Rooms, Shown, Watch};
-use crate::bot::{
+use crate::{
 	engine::feed::Feed,
 	ledger::{MAX_OPEN, TurnId},
 	rooms::{ConversationId, PublicationRoutes},
@@ -13,10 +13,10 @@ use std::{
 use tokio::sync::watch;
 mod agent_line;
 mod view_budget;
-pub(in crate::bot::engine) use agent_line::settle_line;
+pub(in crate::engine) use agent_line::settle_line;
 use agent_line::{AgentNumber, Source, source};
 pub(super) use view_budget::{Disposition, open_standing, retire};
-pub(in crate::bot::engine) use view_budget::{host_transcript, withdraw_unlinked};
+pub(in crate::engine) use view_budget::{host_transcript, withdraw_unlinked};
 
 type Place<'a> = (TurnId, &'a ConversationId, Kind);
 pub(super) struct Turn {
@@ -103,7 +103,7 @@ impl Shared {
 			.map(|scope| {
 				let conversation = ConversationId::new(scope.conversation());
 				View {
-					stem: crate::bot::store::data_stem(&conversation, Some(&scope)),
+					stem: crate::store::data_stem(&conversation, Some(&scope)),
 					origin: Origin {
 						conversation,
 						kind: Kind::Direct,
@@ -151,7 +151,7 @@ impl Shared {
 	}
 }
 
-pub(in crate::bot::engine) fn host_has_ended(shown: &Shown, handle: Handle) -> bool {
+pub(in crate::engine) fn host_has_ended(shown: &Shown, handle: Handle) -> bool {
 	shown.shared.borrow().host_has_ended(handle)
 }
 
@@ -179,13 +179,7 @@ impl Pending {
 
 /// An existing session can show a new turn while it waits for the shared
 /// provider. The turn keeps its original route when the provider is busy.
-pub(in crate::bot::engine) fn queued<R: Rooms>(
-	env: &Env<'_, R>,
-	id: TurnId,
-	origin: &Origin,
-	stem: &str,
-	feed: &Rc<Feed>,
-) {
+pub(in crate::engine) fn queued<R: Rooms>(env: &Env<'_, R>, id: TurnId, origin: &Origin, stem: &str, feed: &Rc<Feed>) {
 	// A view being opened by an earlier turn must list that turn first.
 	if env.shown_threads.shared.borrow().busy(stem) {
 		return;
@@ -206,24 +200,19 @@ pub(in crate::bot::engine) fn queued<R: Rooms>(
 	}
 }
 
-pub(in crate::bot::engine) async fn running<R: Rooms>(
-	env: &Env<'_, R>,
-	place: Place<'_>,
-	feed: &Rc<Feed>,
-	shown: Handle,
-) {
+pub(in crate::engine) async fn running<R: Rooms>(env: &Env<'_, R>, place: Place<'_>, feed: &Rc<Feed>, shown: Handle) {
 	publish(env, shown, place, feed, source(env, place.0), None).await;
 }
 
 /// Rebind existing views and pending publications to the shared worker.
-pub(in crate::bot::engine) fn bind_shared_worker(shown: &Shown, watch: &Watch) {
+pub(in crate::engine) fn bind_shared_worker(shown: &Shown, watch: &Watch) {
 	shown.shared.borrow_mut().watch = Some(watch.clone());
 	shown.update_shared_watch(watch);
 }
 
 /// Bind the current worker and queue a view for a turn's conversation.
 /// The publisher can open it later without holding up the worker.
-pub(in crate::bot::engine) fn shared_view<R: Rooms>(
+pub(in crate::engine) fn shared_view<R: Rooms>(
 	env: &Env<'_, R>,
 	watch: Watch,
 	origin: &Origin,
@@ -593,7 +582,7 @@ async fn agent_line<R: Rooms>(env: &Env<'_, R>, (id, conversation, _): Place<'_>
 			return None;
 		}
 	};
-	let at = u64::try_from(crate::bot::stamp::since_epoch().as_millis()).ok()?;
+	let at = u64::try_from(crate::stamp::since_epoch().as_millis()).ok()?;
 	LineRef::new(line, nick, at).ok()
 }
 

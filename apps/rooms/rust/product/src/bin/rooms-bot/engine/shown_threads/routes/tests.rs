@@ -2,7 +2,7 @@ use super::{
 	super::{Kind, Watch, turn_link},
 	Origin, PublicationRoutes, inspect,
 };
-use crate::bot::{config::SessionScope, engine::fixture, rooms::ConversationId};
+use crate::{config::SessionScope, engine::fixture, rooms::ConversationId};
 use rooms_application::content::session::workspace::Intent;
 use rooms_services::session::attached::Snapshot;
 use serde_json::json;

@@ -1,11 +1,11 @@
 //! A serving loop over the stand-in session and the scripted agent's
 //! harness, for tests that drive [`Loop`] itself.
 use super::*;
-use crate::bot::{
+use crate::{
 	config::{Config, DEFAULT_CONVERSATION_LIMIT, DEFAULT_DEADLINE_SECS},
 	conversations::Conversations,
+	harness::sessions::HarnessSessions,
 	harness::{self, Own, Permission},
-	harness_sessions::HarnessSessions,
 	rooms::files::Files,
 	status::Facts,
 };

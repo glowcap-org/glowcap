@@ -10,7 +10,7 @@ use super::{
 	Options,
 	published::{Launch, UPDATE_THE_ADAPTER},
 };
-use crate::bot::harness::{
+use crate::harness::{
 	Extensions, Permission, Prepare,
 	acp::{asked::form, status_kind},
 	lines::str_at,

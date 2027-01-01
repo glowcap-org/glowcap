@@ -10,7 +10,7 @@
 //! The choice may also name, under [`name_written_only_choice`], the value
 //! it takes when the answer is only written.
 use super::asking;
-use crate::bot::harness::{Ask, Asking, lines::str_at};
+use crate::harness::{Ask, Asking, lines::str_at};
 use rooms_application::live::transcript::{Answer, MAX_BODY_BYTES};
 use serde_json::{Map, Value};
 

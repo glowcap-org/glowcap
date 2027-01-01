@@ -2,7 +2,7 @@
 //! time, until the replacement's deadline, a stop, or the old access ending.
 //! A line left over stays as the old access recorded it.
 use super::{Core, deliver, stopping};
-use crate::bot::{error::Error, rooms::Rooms, words::OLD_ACCESS_STOPPED};
+use crate::{error::Error, rooms::Rooms, words::OLD_ACCESS_STOPPED};
 use tokio::{
 	sync::watch,
 	time::{Instant, sleep_until},

@@ -16,7 +16,7 @@ thing in a terminal, on a server, and in a tab.
 | `rooms-runtime` | Shared execution over platform adapters: managed receipt execution, source-dependent supervision, direct messages, media and archives | `rooms-application`, `rooms-glowcap`, the Rust binding |
 | `rooms-platform` | The host side of those adapters: Tokio, operating-system entropy, leased filesystem storage, listeners, TLS trust, WebSocket byte channels, WebRTC signaling through a directory | the three above, the Rust binding |
 | `rooms-services` | The room server, the session peer, the archive peer, the IRC bridge and IRC server, the web server, and the interactive client | the four above |
-| `rooms-product` | The entry point of every Rooms executable, the [Rooms bot](product/src/bin/rooms-bot/mod.rs), the [deployment controller](product/src/deployment/mod.rs), workspace and roster supervision, and process proofs | `rooms-services` and its lower layers |
+| `rooms-product` | The entry point of every Rooms executable, the [Rooms bot](product/src/bin/rooms-bot/main.rs), the [deployment controller](product/src/bin/rooms-session/deployment/mod.rs), workspace and roster supervision, and process proofs | `rooms-services` and its lower layers |
 | `rooms-browser` | The browser side of the adapters and the exports the page calls: session controllers, IndexedDB storage, WebRTC signaling, transports | `rooms-application`, `rooms-glowcap`, `rooms-runtime`, the Rust browser binding |
 | `rooms-contract-proofs` | The application contracts replayed from recorded fixtures, on the host and as browser Wasm | `rooms-application` and the Rust binding on both targets, and the crates whose contracts it replays on each |
 | `rooms-testing` | Test support the crates share: the scratch directory guard, the child process guard, the local-set runner, the write gate, and a scripted clock. A host dev-dependency of `rooms-runtime`, `rooms-platform`, `rooms-services`, `rooms-product`, and `rooms-contract-proofs`, whose browser proof host also links it for the write gate. No Rooms executable links it, and it sits outside the default members | `rooms-glowcap`, Tokio |
@@ -154,30 +154,30 @@ rooms-rust-browser-test` runs them in Wasm. The
 ## Restoring a deployment
 
 Suppose Scout needs a seat in a private room before it can start. The
-[saved target](product/src/deployment/baseline/mod.rs) names the room and
-the bot. The [schedule](product/src/deployment/baseline/schedule.rs) puts
+[saved target](product/src/bin/rooms-session/deployment/baseline/mod.rs) names the room and
+the bot. The [schedule](product/src/bin/rooms-session/deployment/baseline/schedule.rs) puts
 Scout’s session and the room ahead of that seat, and the seat ahead of the
 agent. If the room itself needs repair, the operator approves that separately.
 
-The [controller](product/src/deployment/controller/mod.rs) accepts requests
+The [controller](product/src/bin/rooms-session/deployment/controller/mod.rs) accepts requests
 from the host, directory operators and holders of room grants. A room grant
 can add a named candidate to that room and restore its seat. Starting the
 agent requires a separate approval.
 
-During a [run](product/src/deployment/controller/run/execute.rs), independent
-checks can overlap. Each [live observation](product/src/deployment/live/resource.rs)
+During a [run](product/src/bin/rooms-session/deployment/controller/run/execute.rs), independent
+checks can overlap. Each [live observation](product/src/bin/rooms-session/deployment/live/resource.rs)
 pairs a proposed change with the handle that can perform it. The controller
 checks that proposal against the approval, applies one change at a time and
 reads back the result before a dependent step can use it.
 
-The [host](product/src/deployment/host/mod.rs) holds the deployment lock
+The [host](product/src/bin/rooms-session/deployment/host/mod.rs) holds the deployment lock
 across those changes, including child CLI commands. It keeps profile contents
-and checkout credentials out of the [operator report](product/src/deployment/controller/report.rs).
+and checkout credentials out of the [operator report](product/src/bin/rooms-session/deployment/controller/report.rs).
 An ordinary apply leaves unrelated state alone. Only the host can confirm
-[releasing a bot’s seats and grants](product/src/deployment/controller/retirement.rs),
-deleting its local project or performing a [reset](product/src/deployment/host/docker/reset/mod.rs).
+[releasing a bot’s seats and grants](product/src/bin/rooms-session/deployment/controller/retirement.rs),
+deleting its local project or performing a [reset](product/src/bin/rooms-session/deployment/host/docker/reset/mod.rs).
 
-The [management inventory](product/src/deployment/host/managed.rs) binds a bot key
+The [management inventory](product/src/bin/rooms-session/deployment/host/managed.rs) binds a bot key
 to the provider project the controller created or the host adopted. A full
 survey compares that inventory with the target. An omitted managed project
 goes through the same retirement review as an explicit removal. If the
@@ -191,7 +191,7 @@ recovery records that identify the rooms, sessions and grants it actually
 owns. An exported target cannot replace those records. Keep credentials,
 live handles and provider inventory out of the target.
 
-[Registration](product/src/deployment/host/registration.rs) and offline
+[Registration](product/src/bin/rooms-session/deployment/host/registration.rs) and offline
 validation compute the generation from the same decoded settings. Changing
 a default, a field name or the serialization order can change that generation.
 The [shared example](../test/operator/deployment.json) pins the result for
@@ -208,9 +208,9 @@ approve, give the review a new format identifier and document the upgrade.
 
 ### Where the infrastructure fits
 
-The controller decides when Scout can start. A [provider](product/src/deployment/provider.rs)
+The controller decides when Scout can start. A [provider](product/src/bin/rooms-session/deployment/provider.rs)
 finds the running session, prepares the working copy and starts the agent.
-[Docker Compose](product/src/deployment/host/docker/provider.rs) is the installed
+[Docker Compose](product/src/bin/rooms-session/deployment/host/docker/provider.rs) is the installed
 provider. It owns container IDs, paths inside containers, service discovery,
 volume checks and the commands that reach the services.
 
@@ -218,15 +218,15 @@ Consider a stop request. Scout’s name may still be in the target after
 someone replaces its session. The controller compares the running agent and
 session with the pair it reviewed. The provider checks both again under the
 write lock before stopping them. If the reply gets lost, the next run inspects
-what’s running. The [in-memory test](product/src/deployment/controller/run/memory.rs)
+what’s running. The [in-memory test](product/src/bin/rooms-session/deployment/controller/run/memory.rs)
 exercises replacement, queued work and a lost reply through the same controller.
 
 To add another provider, implement the traits and select it in
-[deployment/mod.rs](product/src/deployment/mod.rs). Keep infrastructure
+[deployment/mod.rs](product/src/bin/rooms-session/deployment/mod.rs). Keep infrastructure
 identifiers stable for the lifetime of each instance. A survey may use a
 snapshot. Writes need fresh observations, and a provider that cannot prove
 ownership must refuse deletion. Room membership, capability checks and
-grant revocation policy stay in [Rooms](product/src/deployment/live/mod.rs).
+grant revocation policy stay in [Rooms](product/src/bin/rooms-session/deployment/live/mod.rs).
 
 ## Building and checking
 

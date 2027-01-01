@@ -12,7 +12,7 @@
 //! sent and still holds, so the serving access leaves its receipt alone
 //! until a start finds this access holds it again
 //! (`engine/deliver/replaced.rs`, `../opens.rs`).
-use crate::bot::{
+use crate::{
 	error::Error,
 	rooms::{Base, ConversationId, Does},
 	store::Store,

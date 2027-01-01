@@ -13,7 +13,7 @@ mod events;
 mod origins;
 
 use super::plug::{Endpoint, Event, Open, Out, Plug, Stop, System, SystemMode};
-use crate::bot::harness::{
+use crate::harness::{
 	Skipped,
 	acp::{
 		answer_delivery,

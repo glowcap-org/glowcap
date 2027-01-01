@@ -6,7 +6,7 @@ use super::{
 	Delivery, finish,
 	pace::{MAX_REISSUES, Next, Tries},
 };
-use crate::bot::{
+use crate::{
 	engine::failure_part,
 	error::Error,
 	gate::Notice,
@@ -37,7 +37,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 		self.env.ledger.borrow_mut().reissue(
 			self.env.store,
 			self.id,
-			crate::bot::identity::new_action(self.env.store.root())?,
+			crate::identity::new_action(self.env.store.root())?,
 		)?;
 		Ok(Next::After(if tries.reissues <= MAX_REISSUES {
 			tries.standard.next()
@@ -86,7 +86,7 @@ impl<R: Rooms> Delivery<'_, '_, R> {
 				self.env.ledger.borrow_mut().rewrite_refused(
 					self.env.store,
 					self.id,
-					crate::bot::identity::new_action(self.env.store.root())?,
+					crate::identity::new_action(self.env.store.root())?,
 				)?;
 				return Ok(Next::Now);
 			}

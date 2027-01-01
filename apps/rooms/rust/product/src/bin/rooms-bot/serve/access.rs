@@ -15,7 +15,7 @@
 //! access sent is settled by its echo alone and recorded as replaced. One the
 //! session holds no receipt of is settled as any line is, by its echo, and
 //! sent again only when a complete read of activity shows none.
-use crate::bot::{
+use crate::{
 	engine::{self, Backoff},
 	error::{Error, LinkStage},
 	fault::{self, Fail},

@@ -69,9 +69,9 @@ struct Document {
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	scheduled: BTreeMap<TurnId, admission::Occurrence>,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
+	private: BTreeMap<TurnId, crate::direct_context::Speech>,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-	reply_routes: BTreeMap<TurnId, crate::bot::rooms::Scope>,
+	reply_routes: BTreeMap<TurnId, crate::rooms::Scope>,
 	#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
 	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
@@ -105,8 +105,8 @@ struct Document {
 #[derive(Clone)]
 pub struct Ledger {
 	scheduled: BTreeMap<TurnId, admission::Occurrence>,
-	private: BTreeMap<TurnId, crate::bot::direct_context::Speech>,
-	reply_routes: BTreeMap<TurnId, crate::bot::rooms::Scope>,
+	private: BTreeMap<TurnId, crate::direct_context::Speech>,
+	reply_routes: BTreeMap<TurnId, crate::rooms::Scope>,
 	agent: BTreeMap<TurnId, AgentLine>,
 	cursor: Cursor,
 	cursor_seq: Seq,
@@ -184,8 +184,8 @@ impl Ledger {
 				rows.get(id)
 					.and_then(Phase::conversation)
 					.is_none_or(|c| c.as_str() != speech.scope.conversation())
-					|| speech.scope.kind() != crate::bot::rooms::Kind::Direct
-					|| speech.text.len() > crate::bot::context::MAX_TEXT_BYTES + 6
+					|| speech.scope.kind() != crate::rooms::Kind::Direct
+					|| speech.text.len() > crate::context::MAX_TEXT_BYTES + 6
 			}) {
 			return Err(Error::unreadable(
 				FILE,
@@ -587,6 +587,6 @@ impl Ledger {
 }
 
 #[cfg(test)]
-pub(in crate::bot) mod size;
+pub(crate) mod size;
 #[cfg(test)]
 mod tests;

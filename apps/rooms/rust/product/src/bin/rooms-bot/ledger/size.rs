@@ -2,7 +2,7 @@
 
 use super::tests::part;
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{MAX_LABEL_BYTES, MAX_NAME_BYTES, Trigger},
 	rooms::{Attachment, Base, Does, Kind, LineLinks, Place, Spot, ThreadWord},
 };
@@ -16,11 +16,11 @@ use rooms_application::{
 
 /// Every text at its bound, made of control characters, which JSON writes at
 /// six bytes each.
-pub(in crate::bot) fn widest(bytes: usize) -> String {
+pub(crate) fn widest(bytes: usize) -> String {
 	"\u{1}".repeat(bytes)
 }
 
-pub(in crate::bot) fn widest_trigger(seq: u64) -> Trigger {
+pub(crate) fn widest_trigger(seq: u64) -> Trigger {
 	let file = Attachment {
 		token: widest(MAX_NAME_BYTES),
 		index: usize::MAX,
@@ -63,8 +63,8 @@ fn widest_links() -> LineLinks {
 fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 	let scratch = rooms_testing::scratch::Scratch::create("bot-ledger-size");
 	let store = Store::open(&scratch).unwrap();
-	crate::bot::identity::seed(&store).unwrap();
-	let key = crate::bot::identity::action_key(store.root()).unwrap();
+	crate::identity::seed(&store).unwrap();
+	let key = crate::identity::action_key(store.root()).unwrap();
 	let mut ledger = Ledger {
 		reply_routes: BTreeMap::new(),
 		private: BTreeMap::new(),
@@ -94,7 +94,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 		unsettled: false,
 	};
 	for id in 0..MAX_OPEN as u64 {
-		let scope: crate::bot::rooms::Scope = serde_json::from_value(serde_json::json!({
+		let scope: crate::rooms::Scope = serde_json::from_value(serde_json::json!({
 			"kind":"direct","grant":"f".repeat(64),"target":"e".repeat(64),
 			"conversation":widest(rooms_application::content::session::workspace::MAX_ID_UNITS)
 		}))
@@ -129,8 +129,8 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 		);
 		ledger.private.insert(
 			TurnId(u64::MAX - id),
-			crate::bot::direct_context::Speech {
-				text: format!("{} [cut]", widest(crate::bot::context::MAX_TEXT_BYTES)),
+			crate::direct_context::Speech {
+				text: format!("{} [cut]", widest(crate::context::MAX_TEXT_BYTES)),
 				scope,
 				operation: Some(key.mint().unwrap()),
 			},
@@ -169,7 +169,7 @@ fn the_ledger_at_every_bound_stays_under_the_size_it_reads_back() {
 	let running = ledger.encode().unwrap().len();
 	assert!(running <= MAX_LEDGER_BYTES, "{running} bytes");
 	// A sending row holds its lines in place of its triggers. Check that shape too.
-	let parts = (0..crate::bot::reply::MAX_PARTS)
+	let parts = (0..crate::reply::MAX_PARTS)
 		.map(|_| part(&key.mint().unwrap(), &widest(MAX_LINE_BYTES)))
 		.collect::<Vec<_>>();
 	for phase in ledger.rows.values_mut().filter(|phase| phase.is_open()) {

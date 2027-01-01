@@ -1,5 +1,5 @@
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::ActLine,
 	config::SessionScope,
 	engine::{acts, calls, fixture, shown_threads},
@@ -24,12 +24,12 @@ async fn a_replacement_waits_for_the_exact_views_in_flight_report() {
 		let env = parts.env();
 		let shown = &env.shown_threads;
 		let (watch, reports) = Watch::reporting_for_test(Change::Context(value));
-		let origin = crate::bot::engine::shown_threads::Origin {
-			conversation: crate::bot::rooms::ConversationId::new("room"),
+		let origin = crate::engine::shown_threads::Origin {
+			conversation: crate::rooms::ConversationId::new("room"),
 			kind: Kind::Room,
 			direct_scope: None,
 		};
-		let handle = crate::bot::engine::shown_threads::show(&env, Some(watch), origin, "room", 0)
+		let handle = crate::engine::shown_threads::show(&env, Some(watch), origin, "room", 0)
 			.await
 			.unwrap();
 		let host = session.join(format!("hosted-{}.json", handle.object.0));

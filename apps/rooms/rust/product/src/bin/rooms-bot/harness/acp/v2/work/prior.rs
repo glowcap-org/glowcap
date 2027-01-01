@@ -2,7 +2,7 @@
 //! session. Each id of that work is remembered, within a budget, so a late
 //! update without attribution cannot bring it into the current audience.
 use super::{AudienceLimit, Key, MAX_PRIOR_BYTES, MAX_PRIOR_UPDATES, Work, retained, text};
-use crate::bot::harness::lines::str_at;
+use crate::harness::lines::str_at;
 use serde_json::Value;
 use std::collections::HashSet;
 
@@ -43,7 +43,7 @@ fn background_calls(update: &Value) -> impl Iterator<Item = &str> {
 }
 
 impl Work {
-	pub(in crate::bot::harness::acp::v2) fn separate_audience(&mut self) -> bool {
+	pub(in crate::harness::acp::v2) fn separate_audience(&mut self) -> bool {
 		let budget = &mut self.prior_budget;
 		if std::mem::replace(&mut self.separate_audiences, true) {
 			self.prior_calls.extend(self.background.drain());
@@ -90,17 +90,17 @@ impl Work {
 		true
 	}
 
-	pub(in crate::bot::harness::acp::v2) fn prior_call(&self, id: &str) -> bool {
+	pub(in crate::harness::acp::v2) fn prior_call(&self, id: &str) -> bool {
 		self.prior_calls.contains(id)
 	}
 
-	pub(in crate::bot::harness::acp::v2) fn active_call(&self, id: &str) -> bool {
+	pub(in crate::harness::acp::v2) fn active_call(&self, id: &str) -> bool {
 		!self.prior_call(id) && self.calls.get(&Key::own(id)).is_some_and(|call| !call.ended())
 	}
 
 	/// Remember work excluded from this audience by stable ID so a later
 	/// patch without attribution cannot introduce it again.
-	pub(in crate::bot::harness::acp::v2) fn quarantine(&mut self, update: &Value) -> Result<(), AudienceLimit> {
+	pub(in crate::harness::acp::v2) fn quarantine(&mut self, update: &Value) -> Result<(), AudienceLimit> {
 		match str_at(update, "/sessionUpdate") {
 			Some("tool_call_update" | "tool_call_content_chunk") => {
 				if let Some(id) = str_at(update, "/toolCallId") {
@@ -144,7 +144,7 @@ impl Work {
 	}
 
 	/// An untagged patch can follow a record already owned by this audience.
-	pub(in crate::bot::harness::acp::v2) fn known_update(&self, update: &Value) -> bool {
+	pub(in crate::harness::acp::v2) fn known_update(&self, update: &Value) -> bool {
 		let held = |field: &str| str_at(update, field);
 		match held("/sessionUpdate") {
 			Some("tool_call_update" | "tool_call_content_chunk") => {
@@ -182,11 +182,7 @@ impl Work {
 	}
 
 	/// Note the tool calls a `state_update` lists as background work.
-	pub(in crate::bot::harness::acp::v2) fn listed(
-		&mut self,
-		update: &Value,
-		resumed: bool,
-	) -> Result<(), AudienceLimit> {
+	pub(in crate::harness::acp::v2) fn listed(&mut self, update: &Value, resumed: bool) -> Result<(), AudienceLimit> {
 		let mut calls = background_calls(update);
 		if !self.separate_audiences {
 			self.background.extend(calls.map(str::to_owned));

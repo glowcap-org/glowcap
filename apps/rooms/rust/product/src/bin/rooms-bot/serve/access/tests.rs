@@ -1,7 +1,7 @@
 //! The answers an ask collects about replaced lines.
 #![cfg(feature = "test-support")]
 use super::*;
-use crate::bot::{
+use crate::{
 	classify::{Seq, Trigger},
 	ledger::{Asked, Content, Part},
 	rooms::{Base, ConversationId, Cursor, Kind, files::Files},
@@ -51,7 +51,7 @@ async fn a_replaced_line_the_old_access_holds_is_left_in_the_ledger_by_its_look(
 		base: Base(0),
 		conversation,
 		text: "text".into(),
-		does: crate::bot::rooms::Does::plain(),
+		does: crate::rooms::Does::plain(),
 	};
 	ledger.part_replaced(&store, id, line.clone()).unwrap();
 	let (_stop, shutdown) = watch::channel(false);
@@ -73,7 +73,7 @@ async fn a_replaced_line_the_old_access_holds_is_left_in_the_ledger_by_its_look(
 /// the last list through the old access must still find its receipt.
 #[tokio::test]
 async fn a_late_open_is_recognized_after_a_start_removed_its_note() {
-	use crate::bot::{ledger::TurnId, opens::action};
+	use crate::{ledger::TurnId, opens::action};
 
 	for replacing in [false, true] {
 		let scratch = Scratch::create("bot-late-open-note");
@@ -81,10 +81,10 @@ async fn a_late_open_is_recognized_after_a_start_removed_its_note() {
 		std::fs::create_dir_all(&session).unwrap();
 		let rooms = Files::open(&session);
 		let store = Store::open(&scratch.join("bot")).unwrap();
-		crate::bot::identity::seed(&store).unwrap();
+		crate::identity::seed(&store).unwrap();
 		let mut snapshot = Ledger::start(&store, Cursor::start()).unwrap();
 		let legacy = format!("{:032x}", 17);
-		let new = crate::bot::identity::new_action(store.root()).unwrap();
+		let new = crate::identity::new_action(store.root()).unwrap();
 		for (peer, id) in [("ann", &legacy), ("bob", &new)] {
 			let open = opens::Open {
 				base: Base(1),

@@ -1,6 +1,6 @@
 use super::super::super::curtailing;
 use super::*;
-use crate::bot::{classify::Seq, rooms::Cursor};
+use crate::{classify::Seq, rooms::Cursor};
 
 fn line(id: &str, indexes: &[usize]) -> ContextLine {
 	ContextLine {
@@ -50,7 +50,7 @@ fn a_line_and_an_index_choose_one_file() {
 /// one's file.
 #[test]
 fn a_line_id_in_both_rings_chooses_the_newer_lines_file() {
-	use crate::bot::{classify::Trigger, rooms::ConversationId};
+	use crate::{classify::Trigger, rooms::ConversationId};
 	let scratch = rooms_testing::scratch::Scratch::create("bot-fetch-reused");
 	let store = store::Store::open(&scratch).unwrap();
 	let conversation = ConversationId::new("c1");
@@ -151,7 +151,7 @@ fn a_failed_fetch_is_told_in_words_the_agent_can_act_on() {
 /// client stopped it, each told as that. A turn still running gets its inbox.
 #[tokio::test]
 async fn a_command_that_holds_the_inbox_after_its_turn_ended_makes_nothing() {
-	use crate::bot::{
+	use crate::{
 		classify::Trigger,
 		ledger::{Asked, Ledger},
 		rooms::{ConversationId, Kind},

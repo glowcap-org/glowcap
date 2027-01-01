@@ -5,7 +5,7 @@
 //! still closing, and a turn or a setting change running a process for it,
 //! so a second process for the stem waits for the first.
 use super::{Event, Live, MAX_LIVE_THREADS, Signal};
-use crate::bot::rooms::{ConversationId, Handle, Scope};
+use crate::rooms::{ConversationId, Handle, Scope};
 use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use tokio::{
 	sync::{Notify, watch},
@@ -382,7 +382,7 @@ pub async fn vacated(threads: &RefCell<Threads>, stem: &str, scope: Option<&Scop
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::bot::runner::thread::{Command, Live, events::Publisher};
+	use crate::runner::thread::{Command, Live, events::Publisher};
 	use std::time::Duration;
 
 	#[tokio::test]
@@ -416,7 +416,7 @@ mod tests {
 		let threads = RefCell::new(Threads::default());
 		let (_, events) = Publisher::channel();
 		let (commands, mut incoming) = tokio::sync::mpsc::unbounded_channel::<Command>();
-		let (_, reported) = watch::channel(crate::bot::runner::thread::Reported::default());
+		let (_, reported) = watch::channel(crate::runner::thread::Reported::default());
 		let (exit, ended) = watch::channel(());
 		let task = tokio::spawn(async move {
 			assert!(incoming.recv().await.is_none());
@@ -450,7 +450,7 @@ mod tests {
 		let threads = RefCell::new(Threads::default());
 		let (publisher, events) = Publisher::channel();
 		let (commands, _command_rx) = tokio::sync::mpsc::unbounded_channel::<Command>();
-		let (_reported, reported_rx) = watch::channel(crate::bot::runner::thread::Reported::default());
+		let (_reported, reported_rx) = watch::channel(crate::runner::thread::Reported::default());
 		let (_ended_tx, ended) = watch::channel(());
 		let live = Live {
 			commands,
