@@ -3,7 +3,7 @@
 
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../state/chat/conversation.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./composer/Composer.tsx";
@@ -19,7 +19,7 @@ import { JumpToLatest } from "../controls/JumpToLatest.tsx";
 import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
-import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
+import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
 import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
@@ -41,15 +41,14 @@ import { PublishedSessionsProvider } from "../live/published_sessions.tsx";
 
 const parts = { Log, Composer };
 
-export function Conversation({ conv }: { conv: Conv | null }) {
+export const Conversation = memo(function Conversation({ conv }: { conv: Conv | null }) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const accessBlocked = useSessionPaused();
 	const acts = useSessionActs();
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
-	const dir = useConversationDirectory(conv);
-	const nick = dir?.saidNick ?? "";
+	const nick = useRoomsState((state) => conv == null ? "" : state.dirs.get(conv.dir)?.saidNick ?? "");
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
 	const takesFiles = useColumnTakesFiles(conv);
@@ -107,7 +106,6 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 		seen.current = { key, count, lastId: last?.id };
 		if (before.key !== key) {
 			arrive(positions.current.recall(key));
-			landed(false);
 			// The new log fades and rises at its final width. The roster control
 			// is the only action that animates the conversation's width.
 			const lines = log.current;
@@ -125,10 +123,11 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 			// A new tail can replace old lines when scrollback is full.
 			const oldTail = history.findLastIndex((item) => item.id === before.lastId);
 			// A line only a thread shows leaves nothing new below the reader.
-			if (anyInMain(history.slice(oldTail + 1))) landed(ownPost(last));
+			const appended = history.slice(oldTail + 1);
+			if (anyInMain(appended)) landed(ownPost(last));
 			else hold();
 			if (log.current != null && (oldTail >= 0 || before.count === 0)) {
-				fadeAppendedMessages(log.current, history.slice(oldTail + 1));
+				fadeAppendedMessages(log.current, appended);
 			}
 		}
 	}, [key, count, history, arrive, landed, hold]);
@@ -275,7 +274,7 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 			</PublishedSessionsProvider>
 		</ConversationPartsContext.Provider>
 	);
-}
+});
 
 /** The log, whose children are the rows a reader reads. */
 function logRows(region: HTMLElement): Element | null {

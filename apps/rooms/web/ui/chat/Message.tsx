@@ -209,7 +209,9 @@ function placeLineMenu(at: DOMRect, mine: boolean): { above: boolean; inward: bo
 	return { above: at.bottom + MENU_ROOM_PX > floor, inward };
 }
 
-function Bubble(
+// A new line joins the previous speaker's stack. Only the new or
+// changed bubble needs to render its text, files and menu again.
+const Bubble = memo(function Bubble(
 	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing }: {
 		item: ChatItem;
 		nick: string;
@@ -336,7 +338,7 @@ function Bubble(
 			)}
 		</div>
 	);
-}
+});
 
 // A group is rebuilt on every pass over the history, so identity says nothing.
 // What matters is whether it holds the same lines, and a line is only replaced

@@ -21,11 +21,11 @@ export function useComposerFit(
 		placeholder: string;
 	},
 ): void {
-	const nativeDraft = fitsContent && draft !== "";
+	const cssFitsDraft = fitsContent && draft !== "";
 	const fit = useCallback(() => {
 		const box = field.current;
 		if (!box) return;
-		if (nativeDraft) {
+		if (cssFitsDraft) {
 			box.style.height = "";
 			return;
 		}
@@ -37,15 +37,15 @@ export function useComposerFit(
 		box.style.height = "auto";
 		box.style.height = box.scrollHeight + "px";
 		if (around) around.style.minHeight = "";
-	}, [field, band, nativeDraft]);
+	}, [field, band, cssFitsDraft]);
 
 	// The placeholder is content too: a longer addressee wraps onto more lines.
-	const measured = nativeDraft ? null : draft;
+	const measured = cssFitsDraft ? null : draft;
 	useLayoutEffect(fit, [measured, placeholder, fit]);
 
 	const fitted = useRef(0);
 	useLayoutEffect(() => {
-		if (nativeDraft) return;
+		if (cssFitsDraft) return;
 		const box = band.current;
 		if (box === null) return;
 		const observer = new ResizeObserver(() => {
@@ -62,5 +62,5 @@ export function useComposerFit(
 		});
 		observer.observe(box);
 		return () => observer.disconnect();
-	}, [band, fit, nativeDraft]);
+	}, [band, fit, cssFitsDraft]);
 }

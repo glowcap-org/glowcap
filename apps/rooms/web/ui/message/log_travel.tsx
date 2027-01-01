@@ -13,7 +13,7 @@
 // drawn over the row after it either: it is let out as the two part.
 
 import { Component, type RefObject } from "react";
-import { firstEndingFrom } from "../behavior/end_scroll.ts";
+import { firstEndingFrom, messageStack } from "../behavior/end_scroll.ts";
 import { fillIn, move, pace, still, type Timing } from "../behavior/motion.ts";
 import { outOfMain } from "../../../lib/room/thread_line.ts";
 import type { Item } from "../state/chat/conversation.ts";
@@ -155,11 +155,17 @@ export function fadeAppendedMessages(log: HTMLElement, appended: readonly Item[]
 	);
 	if (ids.size === 0) return;
 	const { top, bottom } = view(log);
-	for (const [row, box] of rowsNear(log)) {
+	// Appends are at the tail. Walk back only until all new lines are
+	// accounted for, even when one speaker has a long stack.
+	for (const [row, box] of rowsNear(log).reverse()) {
 		if (box.bottom <= top || box.top >= bottom) continue;
-		for (const bubble of row.querySelectorAll<HTMLElement>(":scope > .stack > [data-chat-line]")) {
-			const id = bubble.dataset.chatLine;
-			if (id !== undefined && ids.has(id)) fillIn(bubble, .65);
+		const stack = messageStack(row);
+		if (stack == null) continue;
+		for (let part = stack.lastElementChild; part != null; part = part.previousElementSibling) {
+			const id = part.getAttribute("data-chat-line");
+			if (id == null || !ids.delete(id)) continue;
+			fillIn(part, .65);
+			if (ids.size === 0) return;
 		}
 	}
 }

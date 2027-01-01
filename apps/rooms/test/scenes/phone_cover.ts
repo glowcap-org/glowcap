@@ -297,6 +297,17 @@ export async function run(browser: Browser, port: number): Promise<void> {
 			fail(`a room left at ${JSON.stringify(left)} came back at ${JSON.stringify(back)}`);
 		}
 
+		// The log element is shared. A jump still drawing the room must never
+		// carry the next conversation below the screen.
+		await holdMoves(phone, true);
+		await phone.click("#jump");
+		const gliding = () => phone.locator("#log").evaluate((log) => getComputedStyle(log).transform !== "none");
+		if (!await gliding()) fail("the jump did not start a glide");
+		await showDirect(phone);
+		if (await gliding()) fail("the direct line inherited the room's unfinished glide");
+		await holdMoves(phone, false);
+		await showRoom(phone);
+
 		// A phone turned on its side has room for the wide layout, where the
 		// conversation scrolls in a region of its own. A reader at the end is
 		// at the end of whichever region scrolls, and turning the phone

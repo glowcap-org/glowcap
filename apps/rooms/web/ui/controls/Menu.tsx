@@ -60,6 +60,13 @@ function lastStop(menu: Element, back: boolean): Element | undefined {
 	return stops.at(back ? 0 : -1);
 }
 
+/** A menu owns its open state. A list of suggestions uses a plain ref
+ * because its field owns when the suggestions are offered. */
+interface MenuBox {
+	current: HTMLDivElement | null;
+	dismiss?: () => void;
+}
+
 /** Open state and the wiring that closes it, for one menu.
  *
  * `holder` goes on the element that contains both the control and the menu, so
@@ -80,17 +87,12 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 	setOpen: (open: boolean | ((was: boolean) => boolean)) => void;
 	holder: { current: HTMLDivElement | null };
 	trigger: { current: HTMLButtonElement | null };
-	layer: { current: HTMLDivElement | null };
+	layer: MenuBox;
 } {
 	const [open, setOpen] = useState(false);
 	const holder = useRef<HTMLDivElement>(null);
 	const trigger = useRef<HTMLButtonElement>(null);
-	const layer = useRef<HTMLDivElement>(null);
-	const hiddenBy = useContext(HiddenMenuOwner);
-	useLayoutEffect(() => {
-		if (!open || hiddenBy === null || holder.current?.closest("dialog[open]")) return;
-		setOpen(false);
-	}, [hiddenBy, open]);
+	const [layer] = useState<MenuBox>(() => ({ current: null, dismiss: () => setOpen(false) }));
 	useEffect(() => {
 		if (!open) return;
 		const inside = (at: Node | null) =>
@@ -129,7 +131,7 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
 			if (dismissOnDragOut) document.removeEventListener("pointerup", release, true);
 			document.removeEventListener("keydown", key);
 		};
-	}, [open, dismissOnDragOut, tabFromTrigger]);
+	}, [open, dismissOnDragOut, tabFromTrigger, layer]);
 	return { open, setOpen, holder, trigger, layer };
 }
 
@@ -174,7 +176,7 @@ export function MenuLayer(
 		anchor?: { current: HTMLElement | null };
 		/** Peer controls can move the trigger without resizing it. */
 		watchRow?: boolean;
-		layer: { current: HTMLDivElement | null };
+		layer: MenuBox;
 		/** What this menu is, for the rules that place it. Drawn in the top
 		 * layer, a menu sits inside none of the things that opened it (a message
 		 * from somebody else, the rail's foot), so what it is has to travel with it rather than be read off its
@@ -195,6 +197,8 @@ export function MenuLayer(
 	// stays there when a question opens over it, with its fields and their focus.
 	const top = useTopModalLayer();
 	const [host] = useState(top);
+	// Only an open layer follows its owner. Toggling the rail should not
+	// render the closed menu on every message in the log.
 	const hiddenBy = useContext(HiddenMenuOwner);
 	useLayoutEffect(() => {
 		const layer = box.current;
@@ -205,6 +209,7 @@ export function MenuLayer(
 				document.getElementById(hiddenBy)?.focus({ preventScroll: true });
 			}
 			layer.hidePopover();
+			box.dismiss?.();
 			return;
 		}
 		const root = document.documentElement;

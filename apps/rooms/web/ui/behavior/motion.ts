@@ -53,9 +53,9 @@ export function pace(distance: number): { duration: number; easing: string } {
 export type Timing = ReturnType<typeof pace>;
 
 /** Draw `what` `by` from where it stands, and let it travel there. */
-export function move(what: Element, by: number, timing: Timing): void {
+export function move(what: Element, by: number, timing: Timing): Animation | undefined {
 	if (Math.abs(by) < 1) return;
-	what.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
+	return what.animate([{ transform: `translateY(${by}px)` }, { transform: "translateY(0)" }], {
 		...timing,
 		composite: "add",
 	});
