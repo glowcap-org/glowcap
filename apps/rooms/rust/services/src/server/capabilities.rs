@@ -47,7 +47,7 @@ impl CapabilityQuery {
 					"the trace locator must advertise its exact trace-publish endpoint",
 				));
 			};
-			rooms_application::server::trace::producer_endpoint(endpoint).map_err(Error::refused)?;
+			rooms_application::web::channel::endpoint(endpoint).map_err(Error::refused)?;
 		}
 		Ok(Self {
 			directory,

@@ -37,32 +37,6 @@ impl rooms_glowcap::client::Deadline for HostPlatform {
 	}
 }
 
-#[cfg(test)]
-mod membership_tests;
-#[cfg(test)]
-mod tests;
-
-#[cfg(test)]
-mod conversation_tests;
-#[cfg(test)]
-mod directory_tests;
-#[cfg(test)]
-mod invitation_tests;
-#[cfg(test)]
-mod registration_tests;
-
-#[cfg(test)]
-mod introduction_tests;
-
-#[cfg(test)]
-mod signaling_tests;
-
-#[cfg(test)]
-mod direct_tests;
-
-#[cfg(test)]
-mod source_tests;
-
 impl rooms_glowcap::client::direct::publisher::Entropy for HostPlatform {
 	fn inbox_entropy(&self) -> Result<[u8; 32], rooms_glowcap::client::Error> {
 		let mut bytes = [0; 32];
@@ -70,15 +44,6 @@ impl rooms_glowcap::client::direct::publisher::Entropy for HostPlatform {
 		Ok(bytes)
 	}
 }
-
-#[cfg(test)]
-mod publisher_tests;
-
-#[cfg(test)]
-mod archive_tests;
-
-#[cfg(test)]
-mod attached_tests;
 
 impl rooms_runtime::wall_clock::WallClock for HostPlatform {
 	fn unix_millis(&self) -> Result<u64, rooms_runtime::wall_clock::Error> {

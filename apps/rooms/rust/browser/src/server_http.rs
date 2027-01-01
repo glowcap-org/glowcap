@@ -112,7 +112,7 @@ enum LocatorReply {
 #[wasm_bindgen(js_name = locateRoomsServer)]
 pub async fn locate(base: &str) -> Result<String, JsValue> {
 	let address = Url::new_with_base("locator", base)?.href();
-	let signal = AbortSignal::timeout_with_u32(rooms_application::web_front::ANSWER_TIMEOUT_MS);
+	let signal = AbortSignal::timeout_with_u32(rooms_application::web::ANSWER_TIMEOUT_MS);
 	let reply = match locator_reply(&address, &signal).await {
 		Ok(reply) => reply,
 		Err(Unread::Redirected) => LocatorReply::Redirected,

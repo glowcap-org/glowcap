@@ -16,7 +16,6 @@ use std::{
 	rc::Rc,
 };
 use tokio::sync::Notify;
-#[path = "admission_tests.rs"]
 mod admission_tests;
 mod recording_tests;
 pub(super) struct Memory {

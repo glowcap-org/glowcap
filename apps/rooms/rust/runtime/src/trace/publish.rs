@@ -440,7 +440,7 @@ fn set_connected(inner: &Inner, connected: bool, on_status: &Rc<dyn Fn(bool)>) {
 /// The producer route. The capability is never part of it: `run` sends the
 /// swiss as the socket's first message.
 pub(super) fn publish_target(scope: &str) -> Result<String, Error> {
-	Ok(rooms_application::server::trace::producer_endpoint(scope)
+	Ok(rooms_application::web::channel::endpoint(scope)
 		.map_err(Error::invalid)?
 		.into())
 }

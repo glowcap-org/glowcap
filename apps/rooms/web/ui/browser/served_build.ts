@@ -31,7 +31,7 @@ const DIGEST = new RegExp(`^[0-9a-f]{${UI_BUILD.digestLength}}$`);
  * static host labels the exported extensionless `ui-version` file as bytes. */
 const NAME_TYPES = ["text/plain", "application/octet-stream"];
 
-/** The build `response` names (`rooms_application::web_build`), else null. A
+/** The build `response` names (`rooms_application::web::build`), else null. A
  * static host that answers every path with the page is not naming a build, and
  * neither is a refused, empty, or mislabeled answer: each reads as no answer,
  * which never reloads. A mislabeled body is cancelled unread. */

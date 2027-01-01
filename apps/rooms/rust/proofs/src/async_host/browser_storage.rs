@@ -1,5 +1,4 @@
 //! Real IndexedDB ownership under Chromium, including abandoned write observers.
-#[path = "browser_storage/records.rs"]
 mod records;
 use rooms_application::text::DocumentText;
 use rooms_browser::{

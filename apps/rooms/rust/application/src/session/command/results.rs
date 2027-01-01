@@ -1,5 +1,5 @@
 //! Result-bearing command names consumed by managed workspace dispatch.
-crate::session::command::catalog! { Command {
+super::catalog! { Command {
 	TakeRoomLink,
 	EnsureRoomLink,
 	LinkRoom,

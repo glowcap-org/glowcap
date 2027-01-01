@@ -1,7 +1,7 @@
 //! Browser readers retain shared Loam facades. Narrowing and returned blobs
 //! keep the original session and upstream admission through every await.
 use super::*;
-use crate::{abort::Abort, attached::file_display};
+use crate::{abort::Abort, session::file_display};
 use rooms_application::archive::{Access, Filter, Record};
 use rooms_glowcap::client::archive::{Archive, Blob};
 use rooms_runtime::Error as RuntimeError;

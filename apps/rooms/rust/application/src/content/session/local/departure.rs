@@ -6,7 +6,7 @@ use crate::{
 		custody::{Coordinate, Custody, FieldKey, References, Role},
 		workspace::{Conversation, Id, Intent, Reconnect},
 	},
-	session::commands::Command,
+	session::command::Command,
 };
 
 pub(super) fn release<R: References>(

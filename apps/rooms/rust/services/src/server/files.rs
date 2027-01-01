@@ -189,7 +189,7 @@ pub(super) fn facet(
 		}
 		if let Some(shape) = posting {
 			let now = state.now();
-			let posted = super::receipts::Post {
+			let posted = super::posting::Post {
 				shared: &shared,
 				room: &room,
 				membership,

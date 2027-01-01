@@ -65,9 +65,9 @@ impl Announcement {
 		if let Some(locator) = &ready.trace_locator {
 			let parsed = glowcap::parse_locator(locator).map_err(|_| "server trace locator is invalid")?;
 			let endpoint = parsed
-				.require_string_hint(rooms_application::web_channel::HINT)
+				.require_string_hint(rooms_application::web::channel::HINT)
 				.map_err(|_| "server trace locator needs a byte channel")?;
-			rooms_application::web_channel::endpoint(endpoint)?;
+			rooms_application::web::channel::endpoint(endpoint)?;
 		}
 		if let Some(endpoint) = &ready.local_endpoint {
 			endpoint.validate()?;

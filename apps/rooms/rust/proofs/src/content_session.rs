@@ -8,10 +8,7 @@ use rooms_application::{
 		permissions::{self, InvalidPolicy, Permission},
 		session::{self, custody, requirements, workspace},
 	},
-	session::{
-		command::{Effect, Route},
-		commands,
-	},
+	session::command::{self, Effect, Route},
 };
 use serde_json::{Value, json};
 mod departure;
@@ -166,11 +163,11 @@ fn alloc_fields() -> Vec<u64> {
 fn mappings() {
 	use requirements::{Conditional, Target};
 	assert_eq!(Conditional::ImportsAuthority.workspace(), &[ManageCustody]);
-	for route in commands::Command::ALL
+	for route in command::Command::ALL
 		.iter()
 		.copied()
 		.map(Route::Workspace)
-		.chain(commands::results::Command::ALL.iter().copied().map(Route::Result))
+		.chain(command::results::Command::ALL.iter().copied().map(Route::Result))
 		.chain(Effect::ALL.iter().copied().map(Route::Effect))
 	{
 		let name = match route {
@@ -178,7 +175,7 @@ fn mappings() {
 			Route::Result(c) => serde_json::to_value(c).unwrap(),
 			Route::Effect(c) => serde_json::to_value(c).unwrap(),
 		};
-		if route == Route::Result(commands::results::Command::LinkRoom) {
+		if route == Route::Result(command::results::Command::LinkRoom) {
 			assert_eq!(Route::parse(name.as_str().unwrap()), None);
 			assert_eq!(requirements::command(route), None);
 			continue;
@@ -186,10 +183,10 @@ fn mappings() {
 		assert_eq!(Route::parse(name.as_str().unwrap()), Some(route));
 		let requirement = requirements::command(route).unwrap();
 		match route {
-			Route::Workspace(commands::Command::ClearWorkspace) => {
+			Route::Workspace(command::Command::ClearWorkspace) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace, ManageCustody]);
 			}
-			Route::Workspace(commands::Command::SetRoomProfile) => {
+			Route::Workspace(command::Command::SetRoomProfile) => {
 				assert_eq!(requirement.workspace, &[ReplaceWorkspace]);
 			}
 			_ => assert!(requirement.workspace.contains(&InteractWorkspace)),
@@ -210,11 +207,11 @@ fn mappings() {
 		);
 	}
 	for command in [
-		commands::Command::ReplaceOperationsCapabilities,
-		commands::Command::ReplaceOperationsBundle,
-		commands::Command::SelectArchive,
-		commands::Command::DropRoomModerator,
-		commands::Command::DropRoomManager,
+		command::Command::ReplaceOperationsCapabilities,
+		command::Command::ReplaceOperationsBundle,
+		command::Command::SelectArchive,
+		command::Command::DropRoomModerator,
+		command::Command::DropRoomManager,
 	] {
 		assert_eq!(
 			requirements::command(Route::Workspace(command)).unwrap().workspace,
@@ -222,9 +219,9 @@ fn mappings() {
 		);
 	}
 	for command in [
-		commands::Command::LeaveDirectory,
-		commands::Command::LeaveConversation,
-		commands::Command::CloseDirect,
+		command::Command::LeaveDirectory,
+		command::Command::LeaveConversation,
+		command::Command::CloseDirect,
 	] {
 		assert!(
 			requirements::command(Route::Workspace(command))

@@ -5,7 +5,7 @@ use bytes::Bytes;
 use glowcap::{HintValue, Locator, iroh};
 use http_body_util::Full;
 use hyper::{Request, Response, StatusCode, body::Incoming};
-use rooms_application::web_relay;
+use rooms_application::web::relay;
 use rooms_platform::{serving::endpoint::Endpoint, websocket::WsBytes};
 
 use std::{
@@ -318,7 +318,7 @@ impl Relay {
 
 	fn target(&self, input: &str) -> Result<Target, (StatusCode, &'static str)> {
 		let invalid = (StatusCode::BAD_REQUEST, "rooms: unparseable relay target locator\n");
-		if input.len() > web_relay::MAX_TARGET_BYTES {
+		if input.len() > relay::MAX_TARGET_BYTES {
 			return Err(invalid);
 		}
 		let current = self.location.borrow().clone();
@@ -451,7 +451,7 @@ async fn connect_and_pump(
 				.unwrap_or("");
 			let mut stream = tokio::select! {
 				_ = super::stopped(&mut stopping) => return Ok(()),
-				result = tokio::time::timeout(Duration::from_millis(web_relay::IROH_DIAL_TIMEOUT_MS.into()), iroh::Stream::connect(&locator.designator, address, iroh::Reachability::Discovery)) => result.map_err(|_| "iroh relay dial timed out")?.map_err(|e| e.to_string())?,
+				result = tokio::time::timeout(Duration::from_millis(relay::IROH_DIAL_TIMEOUT_MS.into()), iroh::Stream::connect(&locator.designator, address, iroh::Reachability::Discovery)) => result.map_err(|_| "iroh relay dial timed out")?.map_err(|e| e.to_string())?,
 			};
 			let result = pump(ws, &mut stream, stop).await;
 			crate::cleanup::combine(result, stream.close().await.map_err(|e| e.to_string()))

@@ -32,9 +32,6 @@ pub const REFUSED_REASON: &str = "rooms trace: this endpoint requires its capabi
 pub const PRODUCER_LIMIT_CLOSE_CODE: u16 = 1013;
 pub const PUBLISH_PATH: &str = "/publish";
 pub const CHANNEL_PATH: &str = "/captp";
-/// The exporter owns the exact producer route, including deployment prefixes.
-/// Credentials come only from the separately held publication token.
-pub use crate::web_channel::endpoint as producer_endpoint;
 /// What a non-upgrade request is told.
 pub const NOT_A_SOCKET: &str = "rooms trace: viewers connect an OCapN byte channel at /captp, and producers connect /publish and send the trace capability as their first message\n";
 
