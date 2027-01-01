@@ -38,6 +38,8 @@ workload deadline panics.
 | Row | Measured work | Actor checks |
 | --- | --- | --- |
 | Ordinary | Construct input, send positional call, await and move decoded text | One call with the expected input and output |
+| Observation | Decode a Tasks Watcher reply with a 56-byte cursor and 32 notices | One poll, all fields and every notice checked |
+| Refusal | Decode the same reply with text in place of the last symbol | One poll, refuse after 31 notices |
 | Preparation | Snapshot input, query sequence, validate and retain mutation arguments | One query and no mutation |
 | Submission | Send retained mutation, await and decode capability | One submission and one effect |
 | Replay | Send the same retained mutation, await and decode capability | One submission and no additional effect |
@@ -48,8 +50,9 @@ The wide rows have no generated wrapper, so only the raw client runs them. The
 served behavior is the cost under test.
 
 Preparation runs before submission and replay timing. Replay also submits once
-before timing. Both clients retain the target, sequence, input string and
-argument vector. The actor keeps only the latest receipt, so its history does
+before timing. Both clients retain an independent target for the
+request and own the capabilities in their replies. Each keeps the sequence
+and the input string in the argument vector. The actor keeps only the latest receipt, so its history does
 not grow with the sample count. These calls do not measure durable Loam
 commits or recovery.
 
@@ -63,8 +66,12 @@ directly, so Rust does not count those allocations again. Transport allocations
 outside those contexts remain outside that meter's scope.
 
 Rows report successful allocation requests, requested bytes and the outstanding
-byte change while holding the result. Requested bytes are demand, not peak
-memory or copied bytes. The timing sample vector is reserved beforehand.
+byte change while holding the result. The two drop columns measure net
+changes during release of that result alone. A negative number means the
+allocator got bytes back. The request and connection are still live.
+
+Requested bytes measure demand. The timing sample vector is reserved
+beforehand.
 
 The message pass forwards TCP through an observer that counts every outer
 Syrup operation by direction. The Host trace skips control frames.
@@ -83,7 +90,9 @@ Both ordinary paths copy the borrowed input into one string and move the reply
 string. Both preparation paths copy the input once before querying the
 sequence, then move it into one retained vector with an owned operation string.
 Submission and replay borrow that vector and add no wrapper payload snapshot.
-The generated path adds zero wrapper payload copies over raw calls.
+Both observation decoders move the cursor and notice strings into the
+result. Each reserves one vector for 32 string headers. Refusing the last
+notice drops the partial vector before the measurement ends.
 
 The report records the source hashes behind this comparison. It does not count
 all binding, codec, transport or system copies. Allocation demand and frame

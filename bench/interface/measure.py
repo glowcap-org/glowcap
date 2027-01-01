@@ -181,6 +181,9 @@ def inventory():
 def copy_sources():
     sources = [
         "bench/interface/src/workflow.rs",
+        "bench/interface/src/observation.rs",
+        "bench/interface/src/peer.rs",
+        "bindings/rust/src/promise.rs",
         "tools/interface/templates/receipt.rs",
         "tools/interface/templates/references.rs",
         "tools/interface/templates/support.rs",
@@ -271,7 +274,7 @@ def smoke(binary):
         raise RuntimeError(f"interface benchmark exited {result.returncode}")
     rows = records(result.stdout)
     for client in ("raw", "generated"):
-        for row in ("ordinary", "preparation", "submission", "replay", "wide", "wide-reply"):
+        for row in ("ordinary", "observation", "refusal", "preparation", "submission", "replay", "wide", "wide-reply"):
             if client == "generated" and row in ("wide", "wide-reply"):
                 continue
             matches = [
@@ -285,6 +288,10 @@ def smoke(binary):
             alloc = next(record for record in matches if "rust_allocations" in record)
             wire = next(record for record in matches if "outbound_frames" in record)
             assert int(alloc["native_allocations"]) > 0
+            if row == "observation":
+                assert alloc["rust_drop_delta"] < 0, alloc
+            elif row == "refusal":
+                assert alloc["rust_drop_delta"] == 0, alloc
             assert int(wire["outbound_frames"]) > 0 and int(wire["logical_calls"]) == 1
             assert int(wire["committed_effects"]) == int(row == "submission")
     print(result.stdout, end="")
