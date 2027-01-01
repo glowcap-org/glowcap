@@ -11,7 +11,7 @@
 // slash. `nickRefusal` admits `irc/bo` as a perfectly ordinary Rooms name, so
 // nothing about the shape of a name says whether it is one. Only a claim does.
 
-import { MAX_SEAT_PREFIX } from "../../../lib/application_data.ts";
+import { MAX_SEAT_PREFIX } from "../../../lib/generated/application_data.ts";
 
 /** A prefix must end with its separator.
  *

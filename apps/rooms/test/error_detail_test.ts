@@ -15,7 +15,7 @@ import {
 } from "../web/ui/session/changes/acquisition.ts";
 import { NICK_TAKEN, ROOMS_FAILURES, RoomsError, roomsErrorIn } from "../lib/error_codes.ts";
 import { BreakCause, BreakReason, parseLocator, VowBroken } from "@glowcap/runtime";
-import { roomsErrorOf } from "../lib/enter_room.ts";
+import { roomsErrorOf } from "../lib/peer/enter_room.ts";
 import { HINT_RENDEZVOUS_RELAY } from "./support/relay_hint.ts";
 import { initializeApplication } from "./support/application.ts";
 import { formatRoomsSturdyref } from "./support/sturdyref.ts";

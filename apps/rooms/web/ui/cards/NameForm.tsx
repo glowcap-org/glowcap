@@ -12,7 +12,7 @@ import { useSessionActs } from "../session/acts.ts";
 import { Field } from "../controls/Field.tsx";
 import { identifierField } from "../behavior/field.ts";
 import { useRoomsState } from "../state/use_state.ts";
-import { MAX_NICK } from "../../../lib/application_data.ts";
+import { MAX_NICK } from "../../../lib/generated/application_data.ts";
 import { nickRefusal } from "../rust/nickname.ts";
 import { NAME_ASK_GROUP } from "../behavior/change_groups.ts";
 import type { NameAsk } from "../state/store.ts";

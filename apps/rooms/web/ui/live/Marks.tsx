@@ -3,7 +3,7 @@
 // that stands alone carries its meaning as its accessible name. One that
 // stands beside words is decoration.
 import type { ReactNode } from "react";
-import type { ENDING_WORDS, ENTRY_STATUSES, PROGRESS_OPEN_WORDS } from "../../../lib/application_data.ts";
+import type { ENDING_WORDS, ENTRY_STATUSES, PROGRESS_OPEN_WORDS } from "../../../lib/generated/application_data.ts";
 import { liveStatusWords, liveStopName, liveStopping } from "../../../lib/text/live.ts";
 import type { ControlPress } from "./control.tsx";
 import { useFilledIn } from "./filled_in.ts";

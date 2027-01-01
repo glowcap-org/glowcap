@@ -1,7 +1,7 @@
 // A direct session watch is read from the currently installed reciprocal
 // inbox. Keep one read in flight for the displayed route.
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { THREAD_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { noSubscription, useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { noteTrouble } from "../state/all.ts";

@@ -4,7 +4,7 @@
 import type { DirId } from "../../web/ui/rust/directory_id.ts";
 import { type ComponentProps, useEffect, useState } from "react";
 import { MemoryRouter } from "react-router";
-import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import type { TranscriptEntry } from "../../lib/live/transcript.ts";
 import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
 import { MemberCard } from "../../web/ui/cards/MemberCard.tsx";

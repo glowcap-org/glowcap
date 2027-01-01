@@ -10,7 +10,7 @@ import { outcome } from "../changes/outcome.ts";
 import { coverForReload, finishCommittedMove, uncoverReload } from "../../browser/opening_screen.ts";
 import { writeDmMode } from "../../server/dm_transport.ts";
 import { viewPreferences } from "../../state/view/view_preferences.ts";
-import { parseRoomsViewState } from "../../../../lib/view_state.ts";
+import { parseRoomsViewState } from "../../state/view/view_state.ts";
 
 type Configuration = Pick<
 	WorkspaceActs,

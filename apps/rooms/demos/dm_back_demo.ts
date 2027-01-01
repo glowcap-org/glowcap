@@ -2,7 +2,7 @@
 // the bidirectional completion of the three-party handoff, over loopback TCP.
 //
 // This is the Chromium-free sibling of `test/proofs/dm_proof.ts`: it
-// drives the same `lib/room/client.ts` `DirectMessage` the browser page uses, so it
+// drives the Deno sender in `lib/peer/direct_message.ts`, so it
 // proves the sender half (`Session.sendRedeeming` surfacing the direct exporter
 // session, ADR-0034) without a browser. Carol never listens, exactly like a
 // browser peer.
@@ -22,14 +22,16 @@
 import process from "node:process";
 import * as tcp from "@glowcap/tcp";
 import { formatPeerUri, TRANSPORT_KEYED_RELAY } from "@glowcap/runtime";
-import { recordingReplyDm } from "../lib/dm_reply.ts";
-import { inboxPublisher } from "../lib/dm_inbox.ts";
+import { recordingReplyDm } from "../lib/peer/dm_reply.ts";
+import { inboxPublisher } from "../lib/peer/dm_inbox.ts";
 import { startServer } from "../test/support/installed_server.ts";
-import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/locator.ts";
-import { enterOrOpen } from "../lib/enter_room.ts";
-import { DirectMessage, Directory, Room } from "../lib/room/client.ts";
+import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/peer/locator.ts";
+import { enterOrOpen } from "../lib/peer/enter_room.ts";
+import { DirectMessage } from "../lib/peer/direct_message.ts";
+import { Directory } from "../lib/peer/directory.ts";
+import { Room } from "../lib/peer/room/client.ts";
 import { DemoSessions, waitUntil } from "./dm_handoff.ts";
-import { openRoomsRuntime } from "../lib/runtime.ts";
+import { openRoomsRuntime } from "../lib/peer/runtime.ts";
 
 const ROOM = "lobby";
 const DM_TEXT = "hi Bob, privately, from a non-listening sender";

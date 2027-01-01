@@ -8,7 +8,7 @@ import { namedRoomRow } from "../support/conversation_row.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { removeCapability, takeCapability } from "../page/capability_set.ts";
 import { fail } from "../support/fail.ts";
-import { roomsLocator } from "../../lib/locator.ts";
+import { roomsLocator } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 
 const root = new URL("../../../../", import.meta.url).pathname;

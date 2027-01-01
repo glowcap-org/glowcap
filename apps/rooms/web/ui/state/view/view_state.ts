@@ -1,9 +1,10 @@
 // Browser preferences carry presentation choices and no session authority.
 // This is the whole of them: what a presentation export carries and an import
 // restores. Where each is kept in the browser is the storage binding's
-// decision (ui/store/view_preferences.ts).
+// decision (`view_preferences.ts`).
 import * as z from "zod/mini";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "./application_data.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/generated/application_data.ts";
 
 export const ThemeSchema = z.enum(["light", "dark"]);
 /** The Rooms page theme. */
@@ -34,6 +35,6 @@ export const DEFAULT_ROOMS_VIEW_STATE: RoomsViewState = {
 
 export function parseRoomsViewState(value: unknown): RoomsViewState {
 	const parsed = z.safeParse(RoomsViewStateSchema, value);
-	if (!parsed.success) throw new Error("Invalid browser view preferences");
+	if (!parsed.success) throw new LocalRefusal("not-export", { cause: parsed.error });
 	return parsed.data;
 }

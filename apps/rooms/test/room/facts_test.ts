@@ -21,18 +21,17 @@ import {
 	MAX_SUBJECT_DESCRIPTION,
 	MAX_SUBJECT_LINK,
 	SUBJECT_LINK_SCHEME,
-} from "../../lib/application_data.ts";
+} from "../../lib/generated/application_data.ts";
 import { lineCost } from "../../lib/limits.ts";
 import {
 	readCarries,
 	readLineBytes,
 	readListed,
 	readPresence,
-	readRoomEvent,
 	readRoomFacts,
 	readSubject,
-} from "../../lib/room/client.ts";
-import { parseDirectoryWatchSnapshot, parseRooms } from "../../lib/directory_publications.ts";
+} from "../../lib/room/message.ts";
+import { parseDirectoryWatchSnapshot, parseRooms, readRoomEvent } from "../../lib/directory_publications.ts";
 import { assertEquals } from "../assert.ts";
 import { registrationId } from "../support/registration.ts";
 

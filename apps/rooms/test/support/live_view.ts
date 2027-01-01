@@ -3,7 +3,7 @@
 /// <reference lib="dom" />
 import { createElement } from "react";
 import { pageMarkup } from "./page_markup.ts";
-import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import type { Transcript, TranscriptEntry } from "../../lib/live/transcript.ts";
 import { type Frame, frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";

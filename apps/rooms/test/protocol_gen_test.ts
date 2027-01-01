@@ -10,12 +10,12 @@ import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
 import * as gen from "../clients/deno/protocol_gen.ts";
 import * as spec from "../lib/protocol.ts";
-import * as data from "../lib/protocol_data.ts";
+import * as data from "../lib/generated/protocol_data.ts";
 import { isRegistrationId, readRoomEvent, ROOM_EVENT_KINDS, RoomInfoSchema } from "../lib/directory_publications.ts";
 import { ROOM_MEMBERSHIP_KINDS } from "../lib/room/membership.ts";
 import { PresenceSchema, SEAT_PHASES } from "../lib/room/presence.ts";
 import { readPresence } from "../lib/room/message.ts";
-import { roomInboxBehavior } from "../lib/room/inbox.ts";
+import { roomInboxBehavior } from "../lib/peer/room/inbox.ts";
 import { assertEquals } from "./assert.ts";
 
 const REGISTRATION_ID = "00000000-0000-4000-8000-000000000001";

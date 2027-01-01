@@ -8,11 +8,11 @@
 import { designatorHostPort, type Host, type Runtime, type Session, TRANSPORT_TCP } from "@glowcap/runtime";
 import { Reachability } from "@glowcap/iroh";
 
-import { dial as dialWithRuntime, roomsHost, roomsLocator } from "../../lib/locator.ts";
+import { dial as dialWithRuntime, roomsHost, roomsLocator } from "../../lib/peer/locator.ts";
 import { roomsSturdyrefLocator } from "./sturdyref.ts";
 import { isUriLocator } from "../../lib/doors.ts";
 import { roomsIdentityDoors } from "./routes.ts";
-import { cleartextOf, openRoomsRuntime } from "../../lib/runtime.ts";
+import { cleartextOf, openRoomsRuntime } from "../../lib/peer/runtime.ts";
 import { assert } from "../assert.ts";
 import { drainStdout, readAnnounced, readAnnouncedPort } from "./announce.ts";
 import { spawnOwned, stopOwned } from "./children.ts";

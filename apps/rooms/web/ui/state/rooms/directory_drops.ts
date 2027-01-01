@@ -4,7 +4,7 @@
 
 import { CONNECTION_DROP_MS } from "./directory.ts";
 import type { DirId } from "../../rust/directory_id.ts";
-import { realTimers } from "../../../../lib/after_clock.ts";
+import { realTimers } from "../../browser/after_clock.ts";
 import { patchDir } from "./dirs.ts";
 import { forgetRosters } from "./rooms.ts";
 import type { RoomsStore } from "../store.ts";

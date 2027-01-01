@@ -3,7 +3,7 @@
 // Both use the same record, so presentation code sees one file contract.
 
 import { type Argument, Ref } from "@glowcap/runtime";
-import { ATTACHMENT_RECORD_SPAN, MAX_IMAGE_DIM, MAX_MESSAGE_FILES } from "./application_data.ts";
+import { ATTACHMENT_RECORD_SPAN, MAX_IMAGE_DIM, MAX_MESSAGE_FILES } from "./generated/application_data.ts";
 import { attachmentRefusal } from "./limits.ts";
 
 /** One attachment as a member sees it: what the file is, and the live

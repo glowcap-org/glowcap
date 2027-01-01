@@ -2,13 +2,13 @@
 import { type Argument, type Ref, RemotePromise, type Session } from "@glowcap/runtime";
 import { withVirtualClock } from "../../../bindings/ts/test/channel_pair.ts";
 import { refFromId } from "../../../bindings/ts/runtime/value.ts";
-import { ask, askRef } from "../lib/ask.ts";
+import { ask, askRef } from "../lib/peer/ask.ts";
 import { errorMessage } from "../lib/error_message.ts";
-import { Directory } from "../lib/directory.ts";
-import { DirectoryPeering, type DurableRoom } from "../lib/peering.ts";
-import { openManagedRoom } from "../lib/managed_room.ts";
+import { Directory } from "../lib/peer/directory.ts";
+import { DirectoryPeering, type DurableRoom } from "../lib/peer/peering.ts";
+import { openManagedRoom } from "../lib/peer/managed_room.ts";
 import { fetchBlob } from "./support/archive/files.ts";
-import { BLOB_CHUNK } from "../lib/application_data.ts";
+import { BLOB_CHUNK } from "../lib/generated/application_data.ts";
 import { assert, assertEquals } from "./assert.ts";
 
 function peer(answer: Argument | Promise<Argument>) {

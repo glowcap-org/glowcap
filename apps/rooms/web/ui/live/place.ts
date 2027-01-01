@@ -3,7 +3,7 @@
 // stands inside the place, so a kind a reader names by where it stands,
 // rather than by what it holds, reads it there.
 import { createContext, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { isRoomAuthor } from "../../../lib/room/author.ts";
 import type { LineRef } from "../../../lib/live/line_ref.ts";

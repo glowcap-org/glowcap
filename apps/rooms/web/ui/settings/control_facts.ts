@@ -1,6 +1,6 @@
 // What a settings card says of a held control: its name, its permissions, and
 // where the links it publishes lead.
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import { accessText as text } from "../../../lib/text/access.ts";
 import { described, type HeldControl, knownLabel, OWN_CONTROL } from "../session/access/held_control.ts";
 

@@ -1,6 +1,6 @@
 // Closing a directory ends an introduction it is waiting for, and gives back an answer that comes late.
 import { Ref, type Session } from "@glowcap/runtime";
-import { Directory } from "../lib/directory.ts";
+import { Directory } from "../lib/peer/directory.ts";
 import { assert } from "./assert.ts";
 
 const REGISTRATION = "11111111-1111-4111-8111-111111111111";

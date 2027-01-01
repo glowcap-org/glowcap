@@ -1,7 +1,7 @@
 // An access label is counted in UTF-8 bytes, the unit the session process
 // refuses it in (`access_label_fits` in rooms-application): the page asks one
 // rule where it issues an access and where it renames one.
-import { MAX_ACCESS_LABEL_BYTES } from "../lib/application_data.ts";
+import { MAX_ACCESS_LABEL_BYTES } from "../lib/generated/application_data.ts";
 import { accessLabelFits } from "../lib/limits.ts";
 import { accessLabelSaid } from "../lib/text/access.ts";
 import { assert } from "./assert.ts";

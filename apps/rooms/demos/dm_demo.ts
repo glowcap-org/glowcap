@@ -6,8 +6,8 @@
 import { startServer } from "../test/support/installed_server.ts";
 import * as tcp from "@glowcap/tcp";
 import { runDmHandoff } from "./dm_handoff.ts";
-import { loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/locator.ts";
-import { openRoomsRuntime } from "../lib/runtime.ts";
+import { loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/peer/locator.ts";
+import { openRoomsRuntime } from "../lib/peer/runtime.ts";
 
 runDmHandoff({
 	label: "rooms-dm",

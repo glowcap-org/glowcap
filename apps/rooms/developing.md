@@ -634,13 +634,13 @@ The server therefore enforces limits:
 | `rust/product/` | Private executable entry points, workspace and roster supervision, and process proofs |
 | `rust/testing/` | Test support the crates share, listed in the [crate map](rust/README.md) |
 | `web/ui/` | The browser page: React components, the store, the session projection |
-| `web/ui/content/emoji.ts` | The tray, shortcode substitution and completion share this curated table. For full coverage, generate it from a pinned CLDR release. |
-| `web/compiler.json` | The production compiler invocation and additional source-identity inputs |
 | `deno.json` | TypeScript dependencies and checks for the application |
-| `web/vite.config.ts` | Browser bundling and the development server |
+| `web/vite.config.ts`, `web/compiler.json` | The bundler and development server, and the compiler run that makes the release page |
 | `web/dev/dev.ts`, `web/dev/bot.ts` | The internal process owner called by `zig build rooms-dev`, and the dev bots it runs |
 | `web/deploy/` | The Compose deployment |
-| `lib/` | The Rooms protocol as TypeScript, for the browser page, the Deno client, the demos, and the tests |
+| `lib/` | The shapes that cross the wire or storage, and the limits and rules on them |
+| `lib/generated/` | The tables generated from Rust and Zig, never edited by hand |
+| `lib/peer/` | The code of a Deno program that joins a room itself, which the page never imports |
 | `lib/text/` | Every sentence the page shows a reader |
 | `clients/` | One terminal client per language beside its generated protocol table |
 | `irc/` | The IRC guide, and the line grammar the TypeScript tests read |

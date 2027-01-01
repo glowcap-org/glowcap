@@ -3,8 +3,8 @@
 // generated ABI names, because the browser bundle carries it and the page has
 // the Rust application in place of the runtime: a `@glowcap/runtime` import
 // keeps the runtime's `node:fs` loader in the deno-compiled page. Opening an
-// identity route into its doors needs the locator parser, so that lives in
-// `routes.ts` beside the composition it inverts.
+// identity route into its doors needs the locator parser, so the tests that do
+// it hold their own (`test/support/routes.ts`).
 
 import { TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 

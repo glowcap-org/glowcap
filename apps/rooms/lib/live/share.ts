@@ -1,7 +1,7 @@
 // The shapes every kind's state shares: bounded text, counts, words, and the
 // controls a share shows.
 import * as z from "zod/mini";
-import { MAX_WORD_BYTES } from "../application_data.ts";
+import { MAX_WORD_BYTES } from "../generated/application_data.ts";
 
 /** Text a kind bounds at `max` bytes. Text within that bound has no more
  * code units than bytes, so this refuses nothing the kind allows and counts

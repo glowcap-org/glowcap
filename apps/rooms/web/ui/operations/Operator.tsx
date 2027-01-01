@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../controls/Button.tsx";
 import { useSessionActs } from "../session/acts.ts";
 import { listRow } from "./operator_choice.ts";
-import type { OperatorCategory, OperatorResetScope } from "../../../lib/operator_vocabulary.ts";
+import type { OperatorCategory, OperatorResetScope } from "../../../lib/operator/vocabulary.ts";
 import type { RoomsOperatorState, StewardshipView } from "../state/operations/capabilities.ts";
 import { OperatorReferences } from "./OperatorReferences.tsx";
 import { useOperatorActs } from "./operator_acts.tsx";

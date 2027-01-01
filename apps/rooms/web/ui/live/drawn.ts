@@ -2,7 +2,7 @@
 // each with. A line asks this of its links before the code that draws the
 // cards is here, to hold a place for each (`LiveLines.tsx`). How each kind is
 // drawn is a row in `kinds.ts`, which loads with that code.
-import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 
 const DRAWN = { [TRANSCRIPT_KIND]: true, [TERMINAL_KIND]: true };
 

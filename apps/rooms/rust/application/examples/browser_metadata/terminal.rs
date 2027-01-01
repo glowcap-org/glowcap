@@ -147,7 +147,7 @@ fn follow(detail: Detail, depth: Depth) -> Result<Follow, String> {
 	})
 }
 
-/// The states a follower holds, as `lib/live/terminal_sample.ts`.
+/// The states a follower holds, as `lib/generated/terminal_sample.ts`.
 pub fn samples() -> Result<String, String> {
 	let brief = follow(Detail::Full, Depth::Brief)?;
 	let whole = follow(Detail::Full, Depth::Whole)?;

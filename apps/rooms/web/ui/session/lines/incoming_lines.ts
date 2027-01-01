@@ -39,7 +39,7 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 
 import * as state from "../../state/all.ts";
 import { keptLinks } from "../../state/chat/conversation.ts";
-import { sameArchiveCoordinates } from "../../../../lib/archive/coordinates.ts";
+import { sameArchiveCoordinates } from "../../../../lib/archive/record.ts";
 import { lineNotShowable } from "../../content/text.ts";
 import { maybeNotify } from "../../content/notify.ts";
 import { applicationModule } from "../../rust/application.ts";

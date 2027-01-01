@@ -2,7 +2,7 @@
 // it supervises the way the page does, through its `/relay`.
 
 import { bareLocator, HANDSHAKE_TIMEOUT_MS, Session, webSocketChannel } from "@glowcap/runtime";
-import { roomsHost } from "../../lib/locator.ts";
+import { roomsHost } from "../../lib/peer/locator.ts";
 import { DIRECTORY, LIST } from "../../lib/protocol.ts";
 import { spawnOwned, stopOwned } from "../support/children.ts";
 import { ROOT, WEB } from "../support/paths.ts";

@@ -14,32 +14,32 @@
  * named is not, and one a client does not know is skipped. A room that never
  * states the fact has not said it lacks anything, and a client keeps every
  * control for existing features. Publishing a profile requires explicit support. */
-export { CARRIES } from "./protocol_data.ts";
+export { CARRIES } from "./generated/protocol_data.ts";
 /** Displayed room capabilities. The Rust membership client reads the wire features. */
 export const ROOM_FEATURES = ["previews", "typing", "profiles"] as const;
 export type RoomFeature = typeof ROOM_FEATURES[number];
 
 /** The room calls `notify("room", "", "typing", nick, on)` when a member
  * starts or stops typing. The notice carries no text and is never stored. */
-export { TYPING } from "./protocol_data.ts";
+export { TYPING } from "./generated/protocol_data.ts";
 
 /** The room calls `notify("room", text, "offline", ...names)` to mark known
  * members offline. A room carrying presence moments sends blank text for the
  * roster snapshot at arrival and display text for a live disconnect. */
-export { OFFLINE } from "./protocol_data.ts";
-export { LEAVE } from "./protocol_data.ts";
+export { OFFLINE } from "./generated/protocol_data.ts";
+export { LEAVE } from "./generated/protocol_data.ts";
 
 /** Both the verb and the tag, like `leave`. `away(reason)` says this
  * membership has stepped away and `away("")` says it is back, and the room
  * states the same word about a member. No facet is handed over, because a
  * member's standing is theirs to state and the room knows which membership is
  * calling. */
-export { AWAY } from "./protocol_data.ts";
+export { AWAY } from "./generated/protocol_data.ts";
 
 /** On an exact participant seat, setProfile(kind, about) publishes its
  * introduction to current room members. Both empty strings clear it. */
-export { PROFILE, PROFILES, SET_PROFILE } from "./protocol_data.ts";
+export { PROFILE, PROFILES, SET_PROFILE } from "./generated/protocol_data.ts";
 /** Native roomMembers() returns current seats as [name, memberKind, about]
  * triples. Kind and introduction are self-declared and empty when unset.
  * Only a live room seat can ask, including an observer seat. */
-export { ROOM_MEMBERS } from "./protocol_data.ts";
+export { ROOM_MEMBERS } from "./generated/protocol_data.ts";

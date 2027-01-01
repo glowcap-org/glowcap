@@ -139,7 +139,7 @@ Each service is one module and one binary: `server` (`rooms-server`),
 
 The [browser guide](browser/README.md) names the exports the page
 constructs and how bytes and strings cross the Wasm boundary.
-`lib/application_data.ts` is generated from the application crate's shared
+`lib/generated/application_data.ts` is generated from the application crate's shared
 limits and boot capabilities. Generate it with:
 
 ```sh

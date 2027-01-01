@@ -1,8 +1,8 @@
 // Peering publication leases retain deterministic revoke and release semantics across failure and overlap.
 import type { Argument, Session } from "@glowcap/runtime";
 import { refFromId } from "../../../bindings/ts/runtime/value.ts";
-import type { Directory } from "../lib/directory.ts";
-import { DirectoryPeering, type DurableRoom, RoomPublication } from "../lib/peering.ts";
+import type { Directory } from "../lib/peer/directory.ts";
+import { DirectoryPeering, type DurableRoom, RoomPublication } from "../lib/peer/peering.ts";
 import { PUBLISH_DURABLE_ROOM, REVOKE } from "../lib/protocol.ts";
 import { assert } from "./assert.ts";
 

@@ -17,17 +17,19 @@
 
 import { formatPeerUri, TRANSPORT_KEYED_RELAY } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
-import { recordingReplyDm } from "../../lib/dm_reply.ts";
-import { inboxPublisher } from "../../lib/dm_inbox.ts";
+import { recordingReplyDm } from "../../lib/peer/dm_reply.ts";
+import { inboxPublisher } from "../../lib/peer/dm_inbox.ts";
 import { reapOwned } from "../support/children.ts";
 import { fail } from "../support/fail.ts";
 import { startServer } from "../support/installed_server.ts";
-import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../../lib/locator.ts";
-import { enterOrOpen } from "../../lib/enter_room.ts";
-import { DirectMessage, Directory, Room } from "../../lib/room/client.ts";
+import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../../lib/peer/locator.ts";
+import { enterOrOpen } from "../../lib/peer/enter_room.ts";
+import { DirectMessage } from "../../lib/peer/direct_message.ts";
+import { Directory } from "../../lib/peer/directory.ts";
+import { Room } from "../../lib/peer/room/client.ts";
 import { waitUntil } from "../../demos/dm_handoff.ts";
 import { DM } from "../../lib/protocol.ts";
-import { openRoomsRuntime } from "../../lib/runtime.ts";
+import { openRoomsRuntime } from "../../lib/peer/runtime.ts";
 
 const ROOM = "lobby";
 

@@ -2,7 +2,7 @@
 // calls it, and the turn's askers, whose copies do not, post a stop act while
 // the turn is under way.
 import { liveStopRefused } from "../../../../lib/text/live.ts";
-import { TRANSCRIPT_STOP_VERB } from "../../../../lib/application_data.ts";
+import { TRANSCRIPT_STOP_VERB } from "../../../../lib/generated/application_data.ts";
 import type { Transcript } from "../../../../lib/live/transcript.ts";
 import { askedTurn, useAct } from "../act.ts";
 import { type ControlPress, useControl } from "../control.tsx";

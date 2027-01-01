@@ -1,6 +1,6 @@
 // Registration commits identity and name together, without a callback acknowledgment.
 import { type Behavior, Ref, secondaryFailures, type Session } from "@glowcap/runtime";
-import { DirectoryRegistration } from "../lib/directory_registration.ts";
+import { DirectoryRegistration } from "../lib/peer/directory_registration.ts";
 import { assert, assertEquals } from "./assert.ts";
 
 const ID = "11111111-1111-4111-8111-111111111111";

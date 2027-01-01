@@ -3,9 +3,7 @@
 // a glyph, its canonical code, and its search keywords are stated once.
 //
 // Curated rather than the full Unicode set: every entry earns its place in a
-// chat about software. Widening this into a generated CLDR-backed table is
-// named in `developing.md`. The shape here is already the one a generator
-// would fill.
+// chat about software.
 
 interface EmojiEntry {
 	/** The emoji itself, what insertion puts in the draft. */

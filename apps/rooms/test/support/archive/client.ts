@@ -5,15 +5,15 @@
 // that any binding can call, and it lives with the tests that make that claim.
 
 import type { Argument, Ref, Session } from "@glowcap/runtime";
-import { ask, askRef } from "../../../lib/ask.ts";
+import { ask, askRef } from "../../../lib/peer/ask.ts";
 import type { Attachment, AttachmentSource } from "../../../lib/attachment.ts";
 import { sendWithAttachments } from "./files.ts";
 import {
 	MAX_ARCHIVE_CONTEXT_BYTES,
 	MAX_ARCHIVE_CONVERSATION_BYTES,
 	MAX_ARCHIVE_READ,
-} from "../../../lib/application_data.ts";
-import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
+} from "../../../lib/generated/application_data.ts";
+import type { ArchiveDurableShareView } from "../../../lib/archive/share.ts";
 import {
 	type ArchiveLine,
 	type ArchiveRecord,
@@ -22,8 +22,8 @@ import {
 	parseArchiveRecord,
 } from "../../../lib/archive/record.ts";
 import { archiveRecordRow } from "./row.ts";
-import type { ArchiveFilter } from "../../../lib/archive/scope.ts";
-import { parseRoomsSturdyref } from "../../../lib/locator.ts";
+import type { ArchiveFilter } from "../../../lib/archive/share.ts";
+import { parseRoomsSturdyref } from "../../../lib/peer/locator.ts";
 
 export const ALL_ARCHIVE_RECORDS: ArchiveFilter = {
 	source: null,

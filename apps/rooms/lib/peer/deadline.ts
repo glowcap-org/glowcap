@@ -13,7 +13,7 @@
 
 import { abortable } from "@glowcap/runtime";
 
-import { errorMessage } from "./error_message.ts";
+import { errorMessage } from "../error_message.ts";
 
 /** A partner accepted a request and did not answer it in time. */
 export class Unanswered extends Error {

@@ -1,7 +1,7 @@
 // The way from the directory pane to the Deployment page, with how the
 // deployment stands, once that is known. Either link to the directory opens it.
 import { deploymentLead } from "../../../lib/text/ops.ts";
-import type { OperationsCapability } from "../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import { kept, useArrived } from "../behavior/lazy.ts";
 import { DEPLOYMENT_PAGE, paneForCap } from "../state/operations/panes.ts";
 import { OpsDoor } from "./Subpage.tsx";

@@ -2,8 +2,8 @@
 import type { UseView } from "../state/access.ts";
 import type { MemberProfile } from "../../../lib/room/presence.ts";
 import * as z from "zod/mini";
-import { MAX_LINE_LINKS, MAX_SUBJECT_LINK, MAX_WORD_BYTES } from "../../../lib/application_data.ts";
-import { ARCHIVE_SHARE_KINDS } from "../../../lib/archive/handover.ts";
+import { MAX_LINE_LINKS, MAX_SUBJECT_LINK, MAX_WORD_BYTES } from "../../../lib/generated/application_data.ts";
+import { ARCHIVE_SHARE_KINDS } from "../../../lib/archive/share.ts";
 import type { DirectoryMember, RoomEvent, RoomInfo } from "../../../lib/directory_publications.ts";
 import type { Presence } from "../../../lib/room/presence.ts";
 import type { RoomFacts } from "../../../lib/room/message.ts";

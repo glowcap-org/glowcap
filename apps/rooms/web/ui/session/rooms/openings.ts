@@ -3,7 +3,7 @@
 import type { AcquisitionTarget, OpeningsUnderWay } from "../../state/rooms/under_way.ts";
 import { roomsErrorIn, SESSION_REQUEST_TIMED_OUT } from "../../../../lib/error_codes.ts";
 import { connectionLost, LocalRefusal } from "../../../../lib/text/failure.ts";
-import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
+import { SESSION_CONTENT } from "../../../../lib/generated/session_content_data.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import type { RoomsSession } from "../session.ts";
 import { LINK_WAIT_MS } from "../link/link.ts";

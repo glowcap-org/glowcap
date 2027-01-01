@@ -1,5 +1,5 @@
 // Scroll memory remains bounded to the most recently visited workspace positions.
-import { SESSION_CONTENT } from "../lib/session_content_data.ts";
+import { SESSION_CONTENT } from "../lib/generated/session_content_data.ts";
 import { ScrollMemory } from "../web/ui/behavior/scroll_memory.ts";
 import { assert } from "./assert.ts";
 import { initializeApplication } from "./support/application.ts";

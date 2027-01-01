@@ -10,7 +10,7 @@ import { type Browser, type BrowserContext, chromium, type Page } from "playwrig
 import { reapOwned } from "../support/children.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
-import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
+import { ROOMS_FAILURES } from "../../lib/generated/failure_data.ts";
 import { reachDirectoryOnCard } from "../page/harness.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import {

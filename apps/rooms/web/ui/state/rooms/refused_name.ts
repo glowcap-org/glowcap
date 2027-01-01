@@ -1,5 +1,5 @@
 // The refusals that ask a reader for another name in a directory.
-import { NICK_NEEDED, NICK_NOT_ALLOWED, NICK_TAKEN, NICK_TOO_LONG } from "../../../../lib/failure_data.ts";
+import { NICK_NEEDED, NICK_NOT_ALLOWED, NICK_TAKEN, NICK_TOO_LONG } from "../../../../lib/generated/failure_data.ts";
 
 const REFUSED_NAMES = [NICK_NEEDED, NICK_NOT_ALLOWED, NICK_TAKEN, NICK_TOO_LONG] as const;
 

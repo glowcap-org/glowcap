@@ -6,8 +6,8 @@
 import { startServer } from "../test/support/installed_server.ts";
 import * as iroh from "@glowcap/iroh";
 import { runDmHandoff, waitUntil } from "./dm_handoff.ts";
-import { roomsHost } from "../lib/locator.ts";
-import { openRoomsRuntime } from "../lib/runtime.ts";
+import { roomsHost } from "../lib/peer/locator.ts";
+import { openRoomsRuntime } from "../lib/peer/runtime.ts";
 
 // An iroh endpoint is dialable by direct address only once it has learned one.
 const DIRECT_ADDRESSES_MS = 20_000;

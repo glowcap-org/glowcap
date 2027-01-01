@@ -6,7 +6,7 @@ import type {
 	RoomsManagedIssuance,
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../../lib/generated/session_content_data.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import type { ManagementPowers } from "./access_powers.ts";
 import { canTryNow, type DescribedControl, type HeldControl, saved } from "./held_control.ts";

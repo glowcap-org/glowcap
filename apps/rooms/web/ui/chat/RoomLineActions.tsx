@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
-import { MAX_ROOM_AUDIENCE } from "../../../lib/application_data.ts";
-import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
+import { MAX_ROOM_AUDIENCE } from "../../../lib/generated/application_data.ts";
+import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/generated/session_content_data.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { memberAbout, roomAudienceText } from "../../../lib/text/conversation.ts";
 import { refusalText } from "../../../lib/text/failure.ts";

@@ -13,8 +13,8 @@ import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/page/harn
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";
 import { retryCountdown } from "../../apps/rooms/lib/text/admission.ts";
 import { sessionEffectOne } from "../../apps/rooms/lib/text/page.ts";
-import { ROOMS_FAILURES } from "../../apps/rooms/lib/failure_data.ts";
-import { INTRODUCTION_PER_MINUTE } from "../../apps/rooms/lib/application_data.ts";
+import { ROOMS_FAILURES } from "../../apps/rooms/lib/generated/failure_data.ts";
+import { INTRODUCTION_PER_MINUTE } from "../../apps/rooms/lib/generated/application_data.ts";
 
 const ROOT = new URL("../../", import.meta.url).pathname;
 import { WEB } from "../../apps/rooms/test/support/paths.ts";

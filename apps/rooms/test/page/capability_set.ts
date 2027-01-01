@@ -1,6 +1,6 @@
 import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
-import { OPERATIONS_CAPABILITIES } from "../../lib/application_data.ts";
+import { OPERATIONS_CAPABILITIES } from "../../lib/generated/application_data.ts";
 import { capabilityUriLabel } from "../../lib/text/holdings.ts";
 
 export async function savedCapabilityNames(tab: Page): Promise<string[]> {

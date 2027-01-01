@@ -1,6 +1,6 @@
 // The rooms an operator ticks, over a directory the page's test changes.
 import { type ComponentProps, useState } from "react";
-import { filterTerms } from "../../lib/operator_vocabulary.ts";
+import { filterTerms } from "../../lib/operator/vocabulary.ts";
 import { operatorForgetRetiring } from "../../lib/text/operator.ts";
 import { SessionActsProvider } from "../../web/ui/session/acts.ts";
 import type { RoomsOperatorState, StewardshipView } from "../../web/ui/state/operations/capabilities.ts";

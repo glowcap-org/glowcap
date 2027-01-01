@@ -1,7 +1,7 @@
 // The operator's acts on many rows: all that a search or a filter leaves, and
 // the ones a reader ticked. The directory takes either a batch at a time.
 
-import { narrowed, type OperatorCategory, type OperatorRetireBatch } from "../../../lib/operator_vocabulary.ts";
+import { narrowed, type OperatorCategory, type OperatorRetireBatch } from "../../../lib/operator/vocabulary.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import {
 	operatorSweepFilterRequired,

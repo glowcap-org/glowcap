@@ -20,14 +20,14 @@ import {
 	retainSecondaryFailure,
 	type Session,
 } from "@glowcap/runtime";
-import { type Attachment, attachmentCapabilities, readAttachments } from "./attachment.ts";
-import { DIRECT_READY, DM } from "./protocol.ts";
+import { type Attachment, attachmentCapabilities, readAttachments } from "../attachment.ts";
+import { DIRECT_READY, DM } from "../protocol.ts";
 import { askWithCapabilities } from "./ask.ts";
 import type { Directory } from "./directory.ts";
 import { PostedLine } from "./posted_line.ts";
 import { refuseCapabilityArguments, releaseUnexpectedCapabilityArguments } from "./argument_custody.ts";
-import { MAX_LINE } from "./application_data.ts";
-import { lineCost } from "./limits.ts";
+import { MAX_LINE } from "../generated/application_data.ts";
+import { lineCost } from "../limits.ts";
 
 /** The direct protocol accepted on a public inbox or reply route. Messages and
  * reciprocal route delivery are the whole contract. */

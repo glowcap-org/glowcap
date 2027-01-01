@@ -1,10 +1,10 @@
 // The page's link preview requests, which outlive the composers that show them.
-import { type AfterClock, realTimers } from "../../../../lib/after_clock.ts";
+import { type AfterClock, realTimers } from "../../browser/after_clock.ts";
 import * as state from "../../state/all.ts";
 import type { RoomsStore } from "../../state/store.ts";
 import type { DraftKey } from "../../state/chat/convs.ts";
 import { type DraftPreview, fetchPreview, previewFailure } from "../../state/chat/link_preview.ts";
-import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../../../../lib/application_data.ts";
+import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../../../../lib/generated/application_data.ts";
 
 /** How long the page holds one preview request: the Rooms server's bound on
  * its work, then the page's wait for any answer from that server. */

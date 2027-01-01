@@ -2,7 +2,7 @@
 // names the session by the number its head links, and the session's copy is
 // asked for through that turn. Chips and acts read the session's state here.
 import { useMemo, useRef, useSyncExternalStore } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript, type Transcript } from "../../../lib/live/transcript.ts";

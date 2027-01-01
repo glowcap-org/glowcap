@@ -9,8 +9,8 @@ import { parseLocator, Runtime } from "@glowcap/runtime";
 import type { Session } from "@glowcap/runtime";
 import { provider } from "@glowcap/onion";
 import { runClient } from "../clients/deno/client.ts";
-import type { RoomsDial } from "../lib/locator.ts";
-import { roomsHost } from "../lib/locator.ts";
+import type { RoomsDial } from "../lib/peer/locator.ts";
+import { roomsHost } from "../lib/peer/locator.ts";
 import { startServer } from "../test/support/installed_server.ts";
 
 const DIRECTORY_PUBLISH_BUDGET_MS = 240_000;

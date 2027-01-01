@@ -2,7 +2,7 @@
 import { assertEquals } from "../assert.ts";
 import { applyRoomPresence, type Presence, type RoomMemberState } from "../../lib/room/presence.ts";
 import { readPresence } from "../../lib/room/message.ts";
-import { MAX_PROFILE_BATCH, MAX_ROOM_OFFLINE } from "../../lib/application_data.ts";
+import { MAX_PROFILE_BATCH, MAX_ROOM_OFFLINE } from "../../lib/generated/application_data.ts";
 
 Deno.test("leaving removes only that room membership and a rejoin starts fresh", () => {
 	const current = new Map<string, RoomMemberState>([

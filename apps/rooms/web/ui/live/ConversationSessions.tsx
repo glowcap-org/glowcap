@@ -1,7 +1,7 @@
 // The composer's way into the agent sessions in its room or direct conversation.
 import { Suspense, useEffect, useReducer, useSyncExternalStore } from "react";
 import { arriving, kept } from "../behavior/lazy.ts";
-import { THREAD_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { type Conv, roomSeat } from "../state/chat/conversation.ts";

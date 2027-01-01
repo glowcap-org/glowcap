@@ -1,3 +1,10 @@
+/** One named object the inspect capability can see. */
+export interface DiagnosticRow {
+	kind: string;
+	name: string;
+	note: string;
+}
+
 /** One transport seat, as the admin capability reports it: the server's
  * catalog entry (name, description, an optional reference page, what an `up`
  * may carry) plus its live state. The server names the set, so an operator

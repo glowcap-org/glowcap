@@ -7,7 +7,7 @@
 // first reports its status and, when its stderr is piped, what it said, so the
 // failure names the process rather than the deadline.
 import { OutputClosed, readAnnouncement } from "../../../_demo/orchestrator.ts";
-import { loopbackTcpDesignator } from "../../lib/locator.ts";
+import { loopbackTcpDesignator } from "../../lib/peer/locator.ts";
 import { within } from "./wait.ts";
 
 interface Announcement {

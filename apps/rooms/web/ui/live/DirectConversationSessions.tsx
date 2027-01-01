@@ -1,7 +1,7 @@
 // Read a direct conversation's session and recover any suspended questions
 // only after the reader opens a DM.
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { THREAD_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import type { Conv } from "../state/chat/conversation.ts";
 import {
 	ContinuedDirectNotice,

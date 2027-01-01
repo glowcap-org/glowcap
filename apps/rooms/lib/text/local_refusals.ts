@@ -1,5 +1,5 @@
 // Local refusal keys own their sentence and retry advice together.
-import { MAX_ROOM_AUDIENCE } from "../application_data.ts";
+import { MAX_ROOM_AUDIENCE } from "../generated/application_data.ts";
 import type { RoomsFailureRetry } from "../error_codes.ts";
 import { roomMade, roomMayExist } from "./admission.ts";
 import { partNotLoaded } from "./page.ts";

@@ -7,7 +7,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { MAX_CONFLICT_REPREPARATIONS } from "../../web/ui/session/changes/acquisition.ts";
 import { sessionTryNow } from "../../lib/text/page.ts";
-import { ROOMS_FAILURES, type RoomsErrorCode } from "../../lib/failure_data.ts";
+import { ROOMS_FAILURES, type RoomsErrorCode } from "../../lib/generated/failure_data.ts";
 import { reachFailure } from "../support/browser_failure.ts";
 import { fixture } from "../support/session_acts.ts";
 import { editSaid, fakeHandle, noCeilings } from "../support/attached_link.ts";

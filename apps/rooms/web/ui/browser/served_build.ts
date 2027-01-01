@@ -1,7 +1,7 @@
 // The build this page runs, and how it asks its server which build it serves.
 // A tab does not reload into the same build twice in a row, so a server that
 // names one build and serves another cannot loop it.
-import { SERVER_ANSWER_TIMEOUT_MS, UI_BUILD } from "../../../lib/application_data.ts";
+import { SERVER_ANSWER_TIMEOUT_MS, UI_BUILD } from "../../../lib/generated/application_data.ts";
 import { reloadPage } from "./base_path.ts";
 import { type PageStorage, sessionArea } from "./storage.ts";
 

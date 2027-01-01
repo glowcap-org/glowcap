@@ -1,13 +1,13 @@
 // Render shared operator facts without loading a protocol client or Host.
-import type { OperatorPage, StewardshipRow } from "../../../../lib/operator_rows.ts";
-import type { OperatorSnapshot } from "../../../../lib/operator_snapshot.ts";
+import type { OperatorPage, StewardshipRow } from "../../../../lib/operator/rows.ts";
+import type { OperatorSnapshot } from "../../../../lib/operator/snapshot.ts";
 import type { RoomsOperatorState } from "./capabilities.ts";
-import { MAX_OPERATOR_PAGE } from "../../../../lib/application_data.ts";
+import { MAX_OPERATOR_PAGE } from "../../../../lib/generated/application_data.ts";
 import {
 	OPERATOR_CATEGORIES,
 	type OperatorCategory,
 	type OperatorFilter,
-} from "../../../../lib/operator_vocabulary.ts";
+} from "../../../../lib/operator/vocabulary.ts";
 
 function viewOf(row: StewardshipRow) {
 	return {

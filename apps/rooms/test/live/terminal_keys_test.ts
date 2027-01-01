@@ -1,6 +1,6 @@
 // The bytes a reader's keys and pastes send a command's terminal, and how
 // typing waits for the call before it.
-import { MAX_CALL_BYTES } from "../../lib/application_data.ts";
+import { MAX_CALL_BYTES } from "../../lib/generated/application_data.ts";
 import { keyBytes, type KeyPress, textBytes } from "../../web/ui/live/terminal/keys.ts";
 import { cutCall, typist } from "../../web/ui/live/terminal/typing.ts";
 import { assertEquals } from "../assert.ts";

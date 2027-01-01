@@ -10,9 +10,9 @@ import type {
 	OperatorSessionRow,
 	OperatorTroubleRow,
 	StewardshipRow,
-} from "../../../../lib/operator_rows.ts";
-import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/application_data.ts";
+} from "../../../../lib/operator/rows.ts";
+import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator/vocabulary.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/generated/application_data.ts";
 
 /** One durable room this tab published into this directory while it holds the
  * peering capability. The lease behind the row lives in the data layer. What

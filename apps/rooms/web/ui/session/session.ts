@@ -43,7 +43,7 @@ import {
 	type ObservationView,
 	type WorkspaceSnapshot,
 } from "./model.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import { accessAnswers as text, savedControlSource } from "../../../lib/text/access_answers.ts";
 import { TrackedJobs } from "./changes/tracked_jobs.ts";
 

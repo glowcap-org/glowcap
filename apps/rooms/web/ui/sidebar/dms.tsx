@@ -33,7 +33,7 @@ import { useSessionActs } from "../session/acts.ts";
 import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { NO_MEMBERS } from "../state/store.ts";
-import { MAX_NICK } from "../../../lib/application_data.ts";
+import { MAX_NICK } from "../../../lib/generated/application_data.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";

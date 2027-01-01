@@ -18,7 +18,7 @@ import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { anyOpsHeld } from "../state/operations/capabilities.ts";
-import type { RoomsSettingsTab } from "../../../lib/view_state.ts";
+import type { RoomsSettingsTab } from "../state/view/view_state.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { HomeChoosing } from "./Connection.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";

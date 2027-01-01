@@ -14,7 +14,7 @@ import {
 	TERMINAL_RGB_WORD,
 	TERMINAL_STATUS_WORDS,
 	TERMINAL_WITHHELD_WORD,
-} from "../../../../lib/application_data.ts";
+} from "../../../../lib/generated/application_data.ts";
 import { ControlSchema } from "../../../../lib/live/share.ts";
 import { applicationProjection, terminalDrawingOf } from "../../rust/application.ts";
 

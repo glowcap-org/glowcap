@@ -16,8 +16,8 @@
 // more than a page it would be counting what was sent.
 
 import { useState } from "react";
-import { OPERATOR_REFERENCE_KINDS } from "../../../lib/application_data.ts";
-import type { OperatorReferenceKind } from "../../../lib/operator_vocabulary.ts";
+import { OPERATOR_REFERENCE_KINDS } from "../../../lib/generated/application_data.ts";
+import type { OperatorReferenceKind } from "../../../lib/operator/vocabulary.ts";
 import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { Button } from "../controls/Button.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";

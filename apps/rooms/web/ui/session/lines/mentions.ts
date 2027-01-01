@@ -1,5 +1,5 @@
 // Both the command and room controls write one complete selection for the original room.
-import { MAX_ROOM_AUDIENCE } from "../../../../lib/application_data.ts";
+import { MAX_ROOM_AUDIENCE } from "../../../../lib/generated/application_data.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { applicationModule } from "../../rust/application.ts";
 import * as state from "../../state/all.ts";

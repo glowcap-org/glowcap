@@ -53,7 +53,7 @@ import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from ".
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { Wordmark } from "../controls/icons.tsx";
 import { SettingsButton } from "../controls/SettingsButton.tsx";
-import { MAX_ROOM } from "../../../lib/application_data.ts";
+import { MAX_ROOM } from "../../../lib/generated/application_data.ts";
 import { Foot } from "./Foot.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";

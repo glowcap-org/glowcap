@@ -1,7 +1,7 @@
 // The published session permission groups, and what each command asks for,
 // held to the powers that must stay apart.
 
-import { SESSION_COMMAND_REQUIREMENTS, SESSION_CONTENT } from "../lib/session_content_data.ts";
+import { SESSION_COMMAND_REQUIREMENTS, SESSION_CONTENT } from "../lib/generated/session_content_data.ts";
 import { fail } from "./support/fail.ts";
 
 Deno.test("session content metadata keeps workspace, custody and target powers separate", () => {

@@ -5,7 +5,7 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { OPS_CATALOG } from "../state/operations/catalog.ts";
 import { formatOpsBundle, type OpsBundleDraft, parseOpsBundleDraft } from "../state/operations/bundle.ts";
 import { type SessionActs, useSessionActs } from "../session/acts.ts";
-import type { OperationsCapability } from "../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import { useSessionPaused } from "../state/use_state.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";

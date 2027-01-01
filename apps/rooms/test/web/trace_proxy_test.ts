@@ -5,15 +5,15 @@
 // judges every socket: its admission mark and its typed refusal must both
 // arrive through the carried leg unchanged.
 
-import { TRACE_REFUSED_CLOSE_CODE } from "../../lib/application_data.ts";
+import { TRACE_REFUSED_CLOSE_CODE } from "../../lib/generated/application_data.ts";
 import { assert } from "../assert.ts";
 import { ROOT, WEB } from "../support/paths.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { until, within } from "../support/wait.ts";
 import { roomsTest, waitForHttp } from "../support/rooms_server.ts";
 import { spawnOwned, stopOwned } from "../support/children.ts";
-import { connectTraceViewer } from "../../lib/trace_view.ts";
-import { roomsLocator } from "../../lib/locator.ts";
+import { connectTraceViewer } from "../../lib/peer/trace_view.ts";
+import { roomsLocator } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 
 async function readSwiss(stateDir: string): Promise<string> {

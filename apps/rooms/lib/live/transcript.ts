@@ -20,7 +20,7 @@ import {
 	TRANSCRIPT_MAX_PRODUCER_BYTES,
 	TRANSCRIPT_MAX_ROOM_ASKERS,
 	TRANSCRIPT_MAX_TITLE_BYTES,
-} from "../application_data.ts";
+} from "../generated/application_data.ts";
 import { LineRefSchema } from "./line_ref.ts";
 import { isRoomAuthor } from "../room/author.ts";
 import { ControlSchema, Count, LinkedSchema, Moment, parseState, text, Word } from "./share.ts";

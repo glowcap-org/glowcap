@@ -7,10 +7,10 @@
 
 import { startServer } from "../test/support/installed_server.ts";
 import { formatPeerUri } from "@glowcap/runtime";
-import { roomsHost } from "../lib/locator.ts";
+import { roomsHost } from "../lib/peer/locator.ts";
 import * as iroh from "@glowcap/iroh";
 import { runDmHandoff } from "./dm_handoff.ts";
-import { openRoomsRuntime } from "../lib/runtime.ts";
+import { openRoomsRuntime } from "../lib/peer/runtime.ts";
 
 runDmHandoff({
 	label: "rooms-dm-iroh-discovery",

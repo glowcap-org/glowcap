@@ -1,6 +1,6 @@
 //! A file name written in prose is a claim the compiler cannot see.
 //!
-//! Comments and app docs cite sources by name, "`lib/room/client.ts` keeps
+//! Comments and app docs cite sources by name, "`lib/peer/room/client.ts` keeps
 //! the retry", and a rename or move leaves every such sentence pointing at
 //! nothing. The doc-drift rule already calls a moved file the commonest drift
 //! with no prose to read. This holds the apps trees to it mechanically: every

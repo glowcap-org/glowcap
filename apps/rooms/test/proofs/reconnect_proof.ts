@@ -75,7 +75,7 @@ import { makeRoom, openRailRoom, roomLink } from "../support/private_room_page.t
 import { roomLocator } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
 import { delay } from "../support/wait.ts";
-import { UI_BUILD } from "../../lib/application_data.ts";
+import { UI_BUILD } from "../../lib/generated/application_data.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 

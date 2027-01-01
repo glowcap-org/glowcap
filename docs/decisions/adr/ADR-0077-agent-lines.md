@@ -454,7 +454,7 @@ The design builds on these shipped parts:
 - A room states what it carries, and a reader skips a word it does not know
   ([carries](../../../apps/rooms/rust/application/src/room/carries.rs)).
 - A poster rewrites its own line through the authority `post` returns
-  ([line authority](../../../apps/rooms/lib/posted_line.ts)).
+  ([line authority](../../../apps/rooms/lib/peer/posted_line.ts)).
 - The session's journal reads in bounded batches and reports a gap to a
   reader that fell behind
   ([activity](../../../apps/rooms/rust/runtime/src/session/managed/activity.rs)).

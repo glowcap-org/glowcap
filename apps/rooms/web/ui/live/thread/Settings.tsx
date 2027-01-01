@@ -11,7 +11,7 @@
 // words as plain text. The session's view is the one place a setting changes.
 import { liveSettingRefused } from "../../../../lib/text/live.ts";
 import { useCallback, useId, useLayoutEffect, useRef, useState } from "react";
-import { THREAD_SET_VERB } from "../../../../lib/application_data.ts";
+import { THREAD_SET_VERB } from "../../../../lib/generated/application_data.ts";
 import type { Thread, ThreadSetting } from "../../../../lib/live/thread.ts";
 import {
 	liveSessionPrepare,
