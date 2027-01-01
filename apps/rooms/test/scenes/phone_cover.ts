@@ -125,6 +125,25 @@ function rowTravels(tab: Page): Promise<number[]> {
 	);
 }
 
+/** A wrapped draft grows in place and clearing it gives the log its space back. */
+async function wrapDraft(phone: Page): Promise<void> {
+	const field = phone.locator("#line");
+	const height = () => field.evaluate((box) => box.clientHeight);
+	const empty = await height();
+	await field.fill("a draft that wraps across the phone ".repeat(3));
+	await twoFrames(phone);
+	const wrapped = await height();
+	if (wrapped <= empty) fail("the phone clipped a wrapped draft");
+	if (await field.evaluate((box) => CSS.supports("field-sizing", "content") && box.style.height !== "")) {
+		fail("the composer overrode the browser's draft height");
+	}
+	await atFoot(phone, READER);
+	await field.fill("");
+	await twoFrames(phone);
+	if (await height() !== empty) fail("clearing the draft left the composer expanded");
+	await atFoot(phone, READER);
+}
+
 /** A phone covered by a sheet shows the same place when the sheet goes. */
 export async function run(browser: Browser, port: number): Promise<void> {
 	const phone = await joinAs(browser, port, READER, { room: PHONE_ROOM, viewport: { width: 360, height: 640 } });
@@ -139,6 +158,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		}
 		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 		await atFoot(phone, READER);
+		await wrapDraft(phone);
 
 		// Lines that land under a sheet keep the page at its end there, so it
 		// is already where the reader left it when the sheet goes.

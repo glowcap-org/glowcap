@@ -326,7 +326,8 @@
 	margin: 0;
 	outline: none;
 	resize: none;
-	height: var(--control-h);
+	field-sizing: content;
+	height: auto;
 	min-height: var(--control-h);
 	max-height: min(140px, calc(var(--view-height, 100dvh) * 0.3));
 }

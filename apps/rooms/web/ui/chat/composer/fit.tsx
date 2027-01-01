@@ -1,8 +1,12 @@
 // How tall the message field is.
 //
-// CSS caps the field height. Refit the draft when the column rewraps it.
+// Let the browser size a draft in one pass where it can. WebKit can
+// leave a wrapped placeholder short of its last line, so measure empty
+// fields and refit them when the column changes width.
 
 import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
+
+const fitsContent = globalThis.CSS?.supports("field-sizing", "content");
 
 export function useComposerFit(
 	{ field, band, draft, placeholder }: {
@@ -17,9 +21,14 @@ export function useComposerFit(
 		placeholder: string;
 	},
 ): void {
+	const nativeDraft = fitsContent && draft !== "";
 	const fit = useCallback(() => {
 		const box = field.current;
 		if (!box) return;
+		if (nativeDraft) {
+			box.style.height = "";
+			return;
+		}
 		// Measuring lets the field go to one row for a moment. The band keeps
 		// its height through that, or the log above would be laid out taller
 		// and a reader near its start moved.
@@ -28,13 +37,15 @@ export function useComposerFit(
 		box.style.height = "auto";
 		box.style.height = box.scrollHeight + "px";
 		if (around) around.style.minHeight = "";
-	}, [field, band]);
+	}, [field, band, nativeDraft]);
 
 	// The placeholder is content too: a longer addressee wraps onto more lines.
-	useLayoutEffect(fit, [draft, placeholder, fit]);
+	const measured = nativeDraft ? null : draft;
+	useLayoutEffect(fit, [measured, placeholder, fit]);
 
 	const fitted = useRef(0);
 	useLayoutEffect(() => {
+		if (nativeDraft) return;
 		const box = band.current;
 		if (box === null) return;
 		const observer = new ResizeObserver(() => {
@@ -51,5 +62,5 @@ export function useComposerFit(
 		});
 		observer.observe(box);
 		return () => observer.disconnect();
-	}, [band, field, fit]);
+	}, [band, fit, nativeDraft]);
 }
