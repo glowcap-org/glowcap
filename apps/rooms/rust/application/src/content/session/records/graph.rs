@@ -13,6 +13,12 @@ pub struct GraphPage<'a> {
 	pub field_count: usize,
 }
 
+impl AsRef<[u8]> for GraphPage<'_> {
+	fn as_ref(&self) -> &[u8] {
+		self.payload
+	}
+}
+
 /// A saved graph read without its provenance, the origins of sent lines and
 /// bridges and the direct continuations. Those pages are the largest part of a
 /// busy session, and few reads use them.
@@ -26,7 +32,7 @@ pub struct Reading<R: References> {
 /// The parts of one graph, with its provenance still encoded.
 struct Parts<'a, R: References> {
 	reading: Reading<R>,
-	provenance: Vec<&'a [u8]>,
+	provenance: &'a [GraphPage<'a>],
 }
 
 /// Read everything but the provenance, whose place in the graph and field
@@ -54,7 +60,7 @@ pub fn decode_graph<R: References, C>(
 		},
 		provenance,
 	} = decode_parts(input, restore)?;
-	let private = super::provenance::decode(&provenance)?;
+	let private = super::provenance::decode(provenance)?;
 	super::check_outgoing(&private.outgoing, &custody)?;
 	super::provenance::check_bridges(&private.bridges, &custody)?;
 	let record = super::super::workspace::Record {
@@ -71,7 +77,7 @@ pub fn decode_graph<R: References, C>(
 	Ok(record)
 }
 fn decode_parts<'a, R: References>(
-	input: &[GraphPage<'a>],
+	input: &'a [GraphPage<'a>],
 	mut restore: impl FnMut(usize, Coordinate, usize) -> Result<RetainedField<R>, Error>,
 ) -> Result<Parts<'a, R>, Error> {
 	super::check_budget(input.iter().map(|page| page.payload))?;
@@ -87,8 +93,7 @@ fn decode_parts<'a, R: References>(
 	if input[..workspace_len].iter().any(|page| page.field_count != 0) {
 		return Err(Error::Fields);
 	}
-	let payloads: Vec<_> = input[..workspace_len].iter().map(|page| page.payload).collect();
-	let (intent, fence) = super::decode_workspace(&payloads)?;
+	let (intent, fence) = super::decode_workspace(&input[..workspace_len])?;
 	let mut at = workspace_len;
 	let mut custody = custody::Custody::default();
 	let custody_start = at;
@@ -117,7 +122,7 @@ fn decode_parts<'a, R: References>(
 	if input[at..at + count].iter().any(|page| page.field_count != 0) {
 		return Err(Error::Fields);
 	}
-	let provenance = input[at..at + count].iter().map(|page| page.payload).collect();
+	let provenance = &input[at..at + count];
 	at += count;
 	let mut receipts = Vec::new();
 	while at < input.len() {
@@ -128,8 +133,7 @@ fn decode_parts<'a, R: References>(
 		if input[at + 1..at + count].iter().any(|page| page.field_count != 0) {
 			return Err(Error::Fields);
 		}
-		let payloads: Vec<_> = input[at..at + count].iter().map(|page| page.payload).collect();
-		let receipt = effects::restore(&payloads, input[at].field_count, |coordinate, index| {
+		let receipt = effects::restore(&input[at..at + count], input[at].field_count, |coordinate, index| {
 			restore(at, coordinate, index)
 		})?;
 		if receipts

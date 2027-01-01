@@ -686,6 +686,8 @@ int32_t glowcap_host_session_open_accepted(GlowcapHost *host, const uint8_t *tra
 #define GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT 0
 /* glowcap_host_new local_turn_budget: no cap. Safe only when every partner is trusted. */
 #define GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED 4294967295
+/* A behavior may return OK with this out_reply.kind when its result exceeds the nesting limit. The Host reports ValueTooDeep only if it reads the reply. Never valid as an argument or child. */
+#define GLOWCAP_HOST_REPLY_TOO_DEEP 2147483647
 /* Minimum out_prefix capacity for glowcap_host_session_take_outbound. */
 #define GLOWCAP_HOST_OUTBOUND_PREFIX_CAP 32
 /* Observer byte storage. */

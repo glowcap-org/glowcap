@@ -123,6 +123,7 @@ fn file_receipts_carry_the_rooms_normalized_caption() {
 	let entrance = world.open(1, "Garden", RoomPolicy::Open);
 	let alice = world.join(1, &entrance, "Alice").membership;
 	world.join(2, &entrance, "Bob");
+	world.join(3, &entrance, "Chris");
 	for (caption, normalized, expected) in [("", true, "picture.png"), ("caption", false, "caption")] {
 		let description = crate::files::FileDescription::parse("picture.png", "image/png", 3, 2, 2).unwrap();
 		world.rooms.attach(&entrance.room, alice, description, 0).unwrap();
@@ -138,6 +139,8 @@ fn file_receipts_carry_the_rooms_normalized_caption() {
 				Some(Delivery { caller: 1, request: 1 }),
 			)
 			.unwrap();
+		// Each reader needs a capability minted on its own connection.
+		assert_eq!(wire::batches(&mutation.effects.tells).count(), 3);
 		assert!(
 			matches!(notices(&mutation.effects, 1)[0], Notice::Receipt { normalized: changed, line, files, .. } if *changed == normalized && line.text == expected && files.len() == 1)
 		);
@@ -161,6 +164,7 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 		world
 			.rooms
 			.correlate(&entrance.room, alice, 1, operation, line, &mut mutation);
+		assert_eq!(wire::batches(&mutation.effects.tells).count(), 2);
 		let own = notices(&mutation.effects, 1);
 		assert!(matches!(own[0], Notice::CorrelatedLine { operation: id, .. } if id == operation));
 		assert!(matches!(notices(&mutation.effects, 2)[0], Notice::Line { .. }));
@@ -188,4 +192,39 @@ fn correlation_belongs_to_the_exact_calling_subscription_and_preserves_the_full_
 		.rooms
 		.correlate(&entrance.room, alice, 2, "foreign", line, &mut delegated);
 	assert!(matches!(notices(&delegated.effects, 1)[0], Notice::Line { .. }));
+}
+
+#[test]
+fn batching_preserves_every_inbox_and_its_exact_arguments() {
+	let mut world = World::new(true);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let seats = ["Alice", "Bob", "Chris", "Dana", "Eve"];
+	let mut members = Vec::new();
+	for (index, nick) in seats.iter().enumerate() {
+		members.push(world.join(index as u32 + 1, &entrance, nick).membership);
+	}
+	for (index, member) in members.into_iter().enumerate() {
+		let caller = index as u32 + 1;
+		let mut tells = Vec::new();
+		for receipt in [None, None, Some(Delivery { caller, request: 7 })] {
+			let (_, mutation) = world
+				.rooms
+				.post_delivered(&entrance.room, member, "same text", Default::default(), 1, receipt)
+				.unwrap();
+			tells.extend(mutation.effects.tells);
+		}
+		let mut delivered = 0;
+		for batch in wire::batches(&tells) {
+			let first = &batch[0].notice;
+			let args = wire::arguments(first, &mut ValueEncoder).unwrap();
+			for tell in batch {
+				assert!(core::ptr::eq(tell, &tells[delivered]));
+				assert_eq!(wire::verb(first), wire::verb(&tell.notice));
+				assert_eq!(args, wire::arguments(&tell.notice, &mut ValueEncoder).unwrap());
+				delivered += 1;
+			}
+		}
+		assert_eq!(delivered, tells.len());
+		assert_eq!(wire::batches(&tells[..seats.len()]).count(), 1);
+	}
 }

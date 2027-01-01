@@ -2,7 +2,7 @@
 //! map or scope-to-capability reconstruction enters these requests.
 use super::*;
 use rooms_application::{
-	server::operations::operator::{Category, Filter, MAX_QUERY, filter::MAX_FILTER, page::MAX_CURSOR, view::PageRows},
+	server::operations::operator::{Category, Filter, MAX_QUERY, filter::MAX_FILTER, page::MAX_CURSOR},
 	session::operations::mutation::Kind,
 };
 use rooms_glowcap::client::workspace::OperationsReader;
@@ -287,20 +287,7 @@ impl RoomsManagedOperationsReader {
 					.operator_page(category, &cursor, &query, &filter)
 					.await
 					.map_err(RuntimeError::from)?;
-				let rows = match page.rows {
-					PageRows::Stewardships(rows) => serde_json::to_value(rows),
-					PageRows::Links(rows) => serde_json::to_value(rows),
-					PageRows::Registrations(rows) => serde_json::to_value(rows),
-					PageRows::Sessions(rows) => serde_json::to_value(rows),
-					PageRows::Rooms(rows) => serde_json::to_value(rows),
-					PageRows::References(rows) => serde_json::to_value(rows),
-					PageRows::Trouble(rows) => serde_json::to_value(rows),
-				}
-				.map_err(RuntimeError::invalid_by)?;
-				json(
-					&serde_json::json!({"revision":page.revision,"next":page.next,"total":page.total,"rows":rows})
-						.to_string(),
-				)
+				json(&serde_json::to_string(&page).map_err(RuntimeError::invalid_by)?)
 			})
 	}
 }

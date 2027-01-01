@@ -144,25 +144,15 @@ fn encode_with<'a, R: References, C>(
 		provenance: provenance::encode(&record.outgoing, &record.bridges, &record.continuations)?,
 		effects: record.effects.0.iter().map(encode_effect).collect::<Result<_, _>>()?,
 	};
-	check_budget(
-		output
-			.workspace
-			.iter()
-			.map(Vec::as_slice)
-			.chain(output.custody.iter().map(|p| p.payload.as_slice()))
-			.chain(output.provenance.iter().map(Vec::as_slice))
-			.chain(output.effects.iter().flatten().map(|p| p.payload.as_slice())),
-	)?;
-	check_reservations(
-		record,
-		output
-			.workspace
-			.iter()
-			.map(Vec::as_slice)
-			.chain(output.custody.iter().map(|page| page.payload.as_slice()))
-			.chain(output.provenance.iter().map(Vec::as_slice))
-			.chain(output.effects.iter().flatten().map(|page| page.payload.as_slice())),
-	)?;
+	let payloads = output
+		.workspace
+		.iter()
+		.map(Vec::as_slice)
+		.chain(output.custody.iter().map(|page| page.payload.as_slice()))
+		.chain(output.provenance.iter().map(Vec::as_slice))
+		.chain(output.effects.iter().flatten().map(|page| page.payload.as_slice()));
+	check_budget(payloads.clone())?;
+	check_reservations(record, payloads)?;
 	Ok(output)
 }
 type Origins = provenance::Origins;
@@ -190,7 +180,7 @@ pub fn encode_workspace(intent: &Intent, fence: Fence) -> Result<Vec<Vec<u8>>, E
 fn encode_raw_workspace(intent: &RawValue, fence: Fence) -> Result<Vec<Vec<u8>>, Error> {
 	pages::encode(WORKSPACE.id, &serde_json::to_vec(&Workspace { fence, intent })?)
 }
-pub fn decode_workspace(payloads: &[&[u8]]) -> Result<(Intent, Fence), Error> {
+pub fn decode_workspace(payloads: &[impl AsRef<[u8]>]) -> Result<(Intent, Fence), Error> {
 	let bytes = pages::decode(WORKSPACE.id, payloads)?;
 	let stored: Workspace<'_> = serde_json::from_slice(&bytes)?;
 	let intent = Intent::decode(stored.intent.get()).map_err(|e| match e {
@@ -243,7 +233,7 @@ fn restore_custody<R: References>(
 	first: bool,
 	mut restore: impl FnMut(Coordinate, usize) -> Result<RetainedField<R>, Error>,
 ) -> Result<(), Error> {
-	let body = pages::decode(CUSTODY.id, &[payload])?;
+	let body = pages::decode(CUSTODY.id, core::slice::from_ref(&payload))?;
 	let data: Fields = serde_json::from_slice(&body)?;
 	match (first, data.next_identity) {
 		(true, Some(next)) => custody.set_next_identity(next),
@@ -266,7 +256,7 @@ fn restore_custody<R: References>(
 /// Only the first custody page owns the durable sender identity high water mark.
 /// Advancing it preserves every strong field and the other physical pages.
 pub fn advance_identity_sequence(payload: &[u8], next: crate::fields::SafeInteger) -> Result<Option<Vec<u8>>, Error> {
-	let body = pages::decode(CUSTODY.id, &[payload])?;
+	let body = pages::decode(CUSTODY.id, core::slice::from_ref(&payload))?;
 	let mut data: Fields = serde_json::from_slice(&body)?;
 	if data.next_identity == Some(next) {
 		return Ok(None);

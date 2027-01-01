@@ -45,6 +45,8 @@ BEND_REQUIREMENT="${BEND_VERSION}-lean-${LEAN_VERSION}"
 # dep Rust and rustup: The Rust binding, the iroh and WebRTC transports, and Rooms.
 RUST_VERSION="1.100.1"
 RUSTUP_INIT_VERSION="1.29.4"
+# dep Miri: Checks Rust pointer lifetimes at the C boundary under both borrowing models.
+MIRI_TOOLCHAIN="nightly-2027-01-01"
 
 # --- JavaScript / TypeScript ---
 # dep Deno: The TypeScript binding, Rooms' web client, ocapnviz and the browser tests.

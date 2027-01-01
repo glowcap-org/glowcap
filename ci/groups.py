@@ -187,6 +187,7 @@ GROUPS = (
                 # reuses that cache.
                 build("zig build rust-lint"),
                 gate("zig build bindings-fmt-check"),
+                build("zig build rust-miri"),
                 gate("zig build bindings"),
                 gate("zig build bindings-package-check"),
                 gate("zig build bindings-noise-relay-listen"),

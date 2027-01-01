@@ -6,6 +6,18 @@ use std::rc::Rc;
 #[cfg(feature = "async")]
 use crate::{Error, Result, sys};
 
+/// Reserve a complete C descriptor array before lending pointers to it.
+/// A local allocation failure has no C diagnostic to read.
+#[cfg(feature = "async")]
+#[inline]
+pub(crate) fn descriptor_buffer<T>(len: usize) -> Result<Vec<T>> {
+	let mut buffer = Vec::new();
+	buffer
+		.try_reserve_exact(len)
+		.map_err(|_| Error::with_transport_detail(sys::ERR_INTERNAL, None))?;
+	Ok(buffer)
+}
+
 /// An opaque capability identity in one Host. It is never a wire position and
 /// its shape does not reveal whether the target is local, remote, or routed
 /// through a handoff. `PartialEq` and `Hash` read that immutable identity only.
@@ -605,6 +617,7 @@ mod tests {
 			assert_eq!(
 				SendArena::default()
 					.one(&value)
+					.map_err(crate::Error::from)
 					.err()
 					.expect("nested released clone refused")
 					.kind(),

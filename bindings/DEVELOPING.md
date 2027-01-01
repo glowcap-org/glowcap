@@ -273,5 +273,23 @@ Each binding also has its own steps:
 Each suite step runs the binding's test program (`test/main` for Deno, Python, and Racket,
 `cargo test` for Rust) against the installed archives.
 
+When changing how Rust lends memory to C, run `zig build rust-miri`.
+The tests read arguments after their owner moves and access a callback
+after its registration tables are gone. CI runs these tests under both
+of Miri’s borrowing models, Stacked Borrows and Tree Borrows.
+Run `zig build rust-test` to exercise the binding against the C library.
+
+The devcontainer includes the pinned nightly alongside stable Rust. For
+a host checkout, install the same version from the repository root.
+
+```sh
+toolchain=$(source .devcontainer/pins.sh && echo "$MIRI_TOOLCHAIN")
+rustup toolchain install "$toolchain" --profile minimal --component miri,rust-src
+zig build rust-miri
+```
+
+Add a Rust-only test for each new pointer lifetime and list its full name
+in [the Miri check](../tools/check/rust-miri.sh). A missing name fails the check.
+
 [`examples/c/host_embedder_pump.c`](../examples/c/host_embedder_pump.c) is the
 small compiled reference for feed, drain, refusal, and EOF.

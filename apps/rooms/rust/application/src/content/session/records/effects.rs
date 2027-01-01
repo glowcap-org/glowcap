@@ -96,7 +96,7 @@ pub fn encode_effect<R: References>(receipt: &EffectReceipt<R>) -> Result<Vec<Pa
 	Ok(output)
 }
 pub(super) fn restore<R: References>(
-	payloads: &[&[u8]],
+	payloads: &[super::GraphPage<'_>],
 	field_count: usize,
 	restore: impl FnMut(Coordinate, usize) -> Result<RetainedField<R>, Error>,
 ) -> Result<EffectReceipt<R>, Error> {

@@ -459,6 +459,9 @@
 	text-wrap: pretty;
 }
 .confirm {
+	/* scrollIntoView measures the question before it settles. Leave a row
+	   gap below the buttons after they move down into place. */
+	scroll-margin-block: var(--gap-row) calc(var(--gap-row) + var(--motion-rise));
 	gap: var(--gap-row);
 	padding-block-start: 8px;
 	/* It settles into place from a little above rather than appearing between

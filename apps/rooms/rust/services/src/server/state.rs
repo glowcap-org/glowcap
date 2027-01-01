@@ -513,18 +513,25 @@ impl State {
 	/// capabilities are given back: a member asked to leave hears the room's
 	/// word on the inbox that goes back a moment later.
 	pub fn apply_rooms(&self, effects: rooms::Effects<u64, Ref>) {
-		for tell in effects.tells {
-			let Some(mut encoder) = self.minter(tell.connection) else {
+		for batch in rooms::wire::batches(&effects.tells) {
+			let mut recipients = batch.iter();
+			let Some((first, mut encoder)) =
+				recipients.find_map(|tell| self.minter(tell.connection).map(|e| (tell, e)))
+			else {
 				continue;
 			};
-			let verb = rooms::wire::verb(&tell.notice);
-			match rooms::wire::arguments(&tell.notice, &mut encoder) {
+			let verb = rooms::wire::verb(&first.notice);
+			match rooms::wire::arguments(&first.notice, &mut encoder) {
 				Ok(args) => {
-					self.tell(tell.connection, &tell.inbox, verb, &args);
+					self.tell_on(encoder.session, &first.inbox, verb, &args);
+					for tell in recipients {
+						self.tell(tell.connection, &tell.inbox, verb, &args);
+					}
 				}
 				Err(cause) => self.report(Notice::Undelivered { verb, cause }),
 			}
 		}
+		drop(effects.tells);
 		self.announce(&effects.events);
 		for release in effects.releases {
 			self.give_back(release.connection, release.capability);
@@ -563,13 +570,13 @@ impl State {
 	/// Every watcher hears each directory event in its own shape.
 	pub(super) fn announce(&self, events: &[rooms_application::directory::Event]) {
 		for event in events {
-			// Drawn once per shape, not once per watcher.
-			let drawn = [
-				wire::event::<Arguments>(event, Shape::Baseline),
-				wire::event::<Arguments>(event, Shape::Publication),
-			];
+			let (mut baseline, mut publication) = (None, None);
 			for (connection, observer, shape) in self.policy.watchers() {
-				let args = &drawn[(shape == Shape::Publication) as usize];
+				let args = match shape {
+					Shape::Baseline => &mut baseline,
+					Shape::Publication => &mut publication,
+				}
+				.get_or_insert_with(|| wire::event::<Arguments>(event, shape));
 				self.tell(connection, observer, NOTIFY, args);
 			}
 		}
@@ -599,10 +606,13 @@ impl State {
 		let Some(held) = self.connections.get(&connection) else {
 			return false;
 		};
-		match held.session.tell(target, verb, args) {
+		self.tell_on(&held.session, target, verb, args)
+	}
+	fn tell_on(&self, session: &Session, target: &Ref, verb: &'static str, args: &[Argument]) -> bool {
+		match session.tell(target, verb, args) {
 			Ok(()) => true,
 			Err(cause) => {
-				if held.session.is_open() {
+				if session.is_open() {
 					self.report(Notice::Undelivered { verb, cause });
 				}
 				false

@@ -66,9 +66,8 @@ fn fence<C>(mut record: workspace::Record<References, C>, stored: &[&[u8]]) {
 	);
 	assert!(record.fence.admits(8, 8));
 	assert!(!record.fence.admits(9, 8), "a base from the future is stale");
-	let pages: Vec<_> = changed.iter().map(Vec::as_slice).collect();
 	assert_eq!(
-		records::decode_workspace(&pages).unwrap(),
+		records::decode_workspace(&changed).unwrap(),
 		(record.intent, record.fence)
 	);
 }

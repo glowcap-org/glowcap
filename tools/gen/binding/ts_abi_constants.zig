@@ -363,6 +363,10 @@ pub const groups = [_]Group{
         },
     },
     .{
+        .doc = "A behavior can report excessive nesting in out_reply.kind. The Host checks it only when consuming the reply.",
+        .entries = &.{kd("HOST_REPLY_TOO_DEEP", "GLOWCAP_HOST_REPLY_TOO_DEEP")},
+    },
+    .{
         .doc = "A host outbound buffer capacity, or a durable swiss-number entropy or length, in bytes (libglowcap_host).",
         .entries = &.{
             kd("HOST_OUTBOUND_PREFIX_CAP", "GLOWCAP_HOST_OUTBOUND_PREFIX_CAP"),

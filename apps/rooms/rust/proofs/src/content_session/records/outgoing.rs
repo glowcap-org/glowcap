@@ -176,9 +176,11 @@ pub(super) fn run() {
 	let reading = records::decode_reading(&saved.pages, restore).unwrap();
 	assert_eq!(reading.intent, graph.intent);
 	assert_eq!(reading.custody.fields().count(), graph.custody.fields().count());
-	let provenance: Vec<_> = encoded.provenance.iter().map(Vec::as_slice).collect();
 	assert_eq!(
-		records::decode_provenance(&provenance).unwrap().outgoing.as_slice(),
+		records::decode_provenance(&encoded.provenance)
+			.unwrap()
+			.outgoing
+			.as_slice(),
 		graph.outgoing.as_slice()
 	);
 	assert_eq!(graph.outgoing.as_slice(), &[update().origin]);

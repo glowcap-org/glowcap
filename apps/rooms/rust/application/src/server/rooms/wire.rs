@@ -1,13 +1,13 @@
 //! Room request decoding and member notices in the shape `room::inbox::read`
 //! parses. File records need a capability minted on the hearing member's
 //! connection, so the adapter supplies the encoder, one blob at a time.
-use super::notice::{Blob, Notice};
+use super::notice::{Blob, Notice, Tell};
 use crate::room::{
 	DataEncoder,
 	inbox::{AUTHORITY_CHANGED, ENDED, POLICY_CHANGED, ROOM},
 	message::ChangeKind,
 };
-use alloc::{string::String, vec::Vec};
+use alloc::{string::String, sync::Arc, vec::Vec};
 
 /// Decode a membership's attachment request. Shape errors and a room refusing
 /// a file description have different wire outcomes. Generic file parsing does
@@ -64,6 +64,23 @@ pub fn verb(notice: &Notice) -> &'static str {
 		Notice::ReceiptRejected(_) => crate::room::receipt::REJECTED,
 		_ => crate::room::inbox::NOTIFY,
 	}
+}
+
+/// Consecutive recipients that can use one set of arguments. Only an ordinary
+/// line without files is independent of the connection and subscriber. Keep
+/// delivery order even when a receipt splits a broadcast.
+pub fn batches<C, R>(tells: &[Tell<C, R>]) -> impl Iterator<Item = &[Tell<C, R>]> {
+	tells.chunk_by(|a, b| match (&a.notice, &b.notice) {
+		(
+			Notice::Line { line, marker, files },
+			Notice::Line {
+				line: other,
+				marker: change,
+				files: attachments,
+			},
+		) => files.is_empty() && attachments.is_empty() && marker == change && Arc::ptr_eq(line, other),
+		_ => false,
+	})
 }
 
 /// The arguments one notice carries: the display line first, its tag and

@@ -117,6 +117,8 @@ pub const GlowcapLocatorView = shared.GlowcapLocatorView;
 
 pub const GLOWCAP_DESIGNATOR_SCHEME_ADDRESS = shared.transport_provider.GLOWCAP_DESIGNATOR_SCHEME_ADDRESS;
 pub const GLOWCAP_DESIGNATOR_SCHEME_KEY = shared.transport_provider.GLOWCAP_DESIGNATOR_SCHEME_KEY;
+/// Only the outermost out_reply.kind can report a failed depth check.
+pub const GLOWCAP_HOST_REPLY_TOO_DEEP: u32 = 0x7fffffff;
 pub const GLOWCAP_HOST_OUTBOUND_PREFIX_CAP: usize = 32;
 pub const GLOWCAP_LOCAL_TURN_BUDGET_DEFAULT: u32 = 0;
 pub const GLOWCAP_LOCAL_TURN_BUDGET_UNBOUNDED: u32 = std.math.maxInt(u32);

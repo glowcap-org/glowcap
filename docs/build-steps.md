@@ -305,6 +305,7 @@ consumable and decide no Zig semantics.
 zig build bindings               # Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)
 zig build bindings-package-check # Build and exercise detached Rust, Python and Racket packages and dry-run JSR publication (needs cargo, uv, racket and deno)
 zig build rust-test              # Run the Rust binding's tests against the installed C ABI archives (needs cargo); part of bindings, bindings-onion
+zig build rust-miri              # Check Rust binding pointers under Stacked Borrows and Tree Borrows (needs Miri)
 zig build rust-binding-lint      # Lint the Rust binding library, tests, and examples with Clippy (needs cargo); part of rust-lint, rust-test
 zig build deno-test              # Run the TypeScript binding's test suite on Deno against the installed C ABI archives (needs deno); part of bindings
 zig build bun-test               # Run the TypeScript binding's test suite on Bun, the same binding as Deno (needs bun); part of bindings

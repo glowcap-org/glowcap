@@ -95,7 +95,7 @@ glowcap_pins_require_hex64() {
 #   manual - a generation move; bump prints the procedure instead of editing
 # ---------------------------------------------------------------------------
 
-GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base claude-agent-acp zig zls bend rust rustup-init deno node npm bun playwright uv python serena ruff mypy claude codex opencode pi devcontainer-cli racket goblins"
+GLOWCAP_PINS_DEPS="debian distroless rooms-bot-base claude-agent-acp zig zls bend rust rustup-init miri deno node npm bun playwright uv python serena ruff mypy claude codex opencode pi devcontainer-cli racket goblins"
 
 glowcap_pins_dep_var() {
     case "$1" in
@@ -108,6 +108,7 @@ glowcap_pins_dep_var() {
         bend) echo BEND_VERSION ;;
         rust) echo RUST_VERSION ;;
         rustup-init) echo RUSTUP_INIT_VERSION ;;
+        miri) echo MIRI_TOOLCHAIN ;;
         deno) echo DENO_VERSION ;;
         node) echo NODE_VERSION ;;
         npm) echo NPM_VERSION ;;
@@ -150,7 +151,8 @@ glowcap_pins_dep_gate() {
         zig) echo "zig build check with the new toolchain" ;;
         zls) echo "rebuild + post-create.sh (verify-toolchains)" ;;
         bend) echo ".agents/skills/work/bin/glowcap-dev python3 ci/gates.py run bend-proofs" ;;
-        rust) echo "zig build check (rust-test rides it)" ;;
+        rust) echo "zig build check rust-test rust-lint" ;;
+        miri) echo "zig build rust-miri" ;;
         rustup-init | deno | node | bun) echo "zig build check" ;;
         playwright) echo "rebuild (the browser's system libraries), then zig build rooms-web-page and siblings" ;;
         python) echo "rebuild (Serena installs against it, so its requires-python bounds the pin), then zig build ocapn-conformance" ;;
@@ -205,6 +207,12 @@ glowcap_pins_query_version() {
         rust) glowcap_pins_fetch https://static.rust-lang.org/dist/channel-rust-stable.toml \
             | awk '/^\[pkg\.rust\]$/ { in_rust = 1; next }
                    in_rust && /^version = / { gsub(/[^0-9.]/, "", $3); print $3; in_rust = 0 }' ;;
+        # A nightly can ship without Miri on one of the image platforms.
+        miri) glowcap_pins_fetch https://static.rust-lang.org/dist/channel-rust-nightly.toml \
+            | awk '/^date = / { date = $3; gsub(/"/, "", date) }
+                   /^\[/ { miri = /^\[pkg\.miri-preview\.target\.(aarch64|x86_64)-unknown-linux-gnu\]$/ }
+                   miri && /^available = true$/ { available++ }
+                   END { if (available == 2) print "nightly-" date }' ;;
         rustup-init) glowcap_pins_fetch https://static.rust-lang.org/rustup/release-stable.toml \
             | awk -F"'" '/^version = / && !done { print $2; done = 1 }' ;;
         deno) glowcap_pins_github_latest_tag denoland/deno | sed 's/^v//' ;;
@@ -260,6 +268,7 @@ glowcap_pins_require_version() {
     case "${dep}" in
         debian | distroless | rooms-bot-base) pattern='^sha256:[0-9a-f]{64}$' ;;
         zls | goblins) pattern='^[0-9a-f]{40}$' ;;
+        miri) pattern='^nightly-[0-9]{4}-[0-9]{2}-[0-9]{2}$' ;;
         racket) pattern='^[0-9]+\.[0-9]+(\.[0-9]+)?$' ;;
         *) pattern='^[0-9]+\.[0-9]+\.[0-9]+$' ;;
     esac

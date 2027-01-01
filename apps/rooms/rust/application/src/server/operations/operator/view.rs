@@ -120,7 +120,8 @@ impl Snapshot {
 		Ok(())
 	}
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(untagged)]
 pub enum PageRows {
 	Stewardships(Rows<Stewardship>),
 	Links(Rows<Link>),
@@ -130,7 +131,7 @@ pub enum PageRows {
 	References(Rows<Reference>),
 	Trouble(Rows<Trouble>),
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize)]
 pub struct Page {
 	pub revision: Revision,
 	pub next: Nullable<Cursor>,
@@ -153,4 +154,23 @@ pub fn validate_query(scope: &str, query: &str) -> Result<(), Refusal> {
 		return Err(Refusal::Text);
 	}
 	Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn browser_pages_keep_revision_digits_and_send_rows_without_a_category_wrapper() {
+		let page = Page {
+			revision: Revision::new(9007199254740993).unwrap(),
+			next: Nullable::Null,
+			total: SafeInteger::ZERO,
+			rows: PageRows::Rooms(Rows::new(alloc::vec![]).unwrap()),
+		};
+		assert_eq!(
+			serde_json::to_value(page).unwrap(),
+			serde_json::json!({"revision": "9007199254740993", "next": null, "total": 0, "rows": []})
+		);
+	}
 }

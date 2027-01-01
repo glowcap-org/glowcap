@@ -165,7 +165,15 @@ pub(super) struct Callback {
 	/// One Rc and Host id per fixed registration, with no per-call allocation.
 	pub diagnostics: Rc<crate::context::ContextInner>,
 	pub host_id: u64,
-	pub owner: std::rc::Weak<super::AttachmentInner>,
+	pub owner: std::cell::OnceCell<std::rc::Weak<super::AttachmentInner>>,
+}
+impl Callback {
+	fn attachment(&self) -> Result<Rc<super::AttachmentInner>> {
+		self.owner
+			.get()
+			.and_then(std::rc::Weak::upgrade)
+			.ok_or_else(|| invalid("content attachment is closed"))
+	}
 }
 pub struct Call<'a> {
 	pub(super) raw: *mut ffi::GlowcapLoamCall,
@@ -529,10 +537,7 @@ pub(super) unsafe extern "C" fn invoke(
 	// `glowcap_loam_attachment_release`, so it outlives every callback.
 	let context = unsafe { &*(ctx.cast::<Callback>()) };
 	boundary(Some(context), "loam-content.invoke-panic", || {
-		let owner = context
-			.owner
-			.upgrade()
-			.ok_or_else(|| invalid("content attachment is closed"))?;
+		let owner = context.attachment()?;
 		let mut call = Call {
 			raw,
 			owner: &owner,
@@ -578,10 +583,7 @@ pub(super) unsafe extern "C" fn admit_forward(
 	// `glowcap_loam_attachment_release`, so it outlives every callback.
 	let context = unsafe { &*(ctx.cast::<Callback>()) };
 	boundary(Some(context), "loam-content.forward-admission-panic", || {
-		let owner = context
-			.owner
-			.upgrade()
-			.ok_or_else(|| invalid("content attachment is closed"))?;
+		let owner = context.attachment()?;
 		let mut call = Call {
 			raw,
 			owner: &owner,

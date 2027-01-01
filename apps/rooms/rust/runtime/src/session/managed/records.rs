@@ -268,14 +268,14 @@ pub const OTHER_FORM: &str = "a saved record is in another stored form";
 /// of it come or go. One without is the `nth` of its schema. Pages with
 /// references hold unique keys, and the others each have their own `nth`, so
 /// no two find the same row.
-fn unchanged(
+fn unchanged<'f>(
 	saved: &[records::GraphPage<'_>],
 	schema: records::Schema,
 	nth: usize,
 	payload: &[u8],
-	fields: &[&Field],
+	fields: impl ExactSizeIterator<Item = &'f Field> + Clone,
 ) -> Option<usize> {
-	let at = match fields.first() {
+	let at = match fields.clone().next() {
 		Some(Field::Retained(from)) => from.page,
 		Some(Field::Held(_)) => return None,
 		None => saved.iter().position(|page| page.schema == schema.id)? + nth,
@@ -284,33 +284,41 @@ fn unchanged(
 	let same = (page.schema, page.version, page.field_count) == (schema.id, schema.version, fields.len())
 		&& page.payload == payload
 		&& fields
-			.iter()
 			.enumerate()
 			.all(|(field, held)| matches!(held, Field::Retained(from) if *from == Location { page: at, field }));
 	same.then_some(at)
 }
 
 /// One page of a replacement, which keeps its saved row when it is unchanged.
-struct Candidate<'a> {
-	kept: Option<loam::Page<'a>>,
-	schema: records::Schema,
-	payload: &'a [u8],
-	fields: Vec<GraphField<'a>>,
+enum Candidate<'a> {
+	Keep(loam::Page<'a>),
+	Write {
+		schema: PageSchema,
+		payload: &'a [u8],
+		fields: Vec<GraphField<'a>>,
+	},
 }
 impl<'a> Candidate<'a> {
-	fn new(
+	fn new<'f>(
 		input: Invocation<'a>,
 		saved: &[records::GraphPage<'_>],
 		schema: records::Schema,
 		nth: usize,
 		payload: &'a [u8],
-		fields: &[&Field],
+		fields: impl ExactSizeIterator<Item = &'f Field> + Clone,
 	) -> Result<Self> {
-		Ok(Self {
-			kept: unchanged(saved, schema, nth, payload, fields).and_then(|at| input.graph?.get(at.checked_sub(1)?)),
-			schema,
+		if let Some(page) =
+			unchanged(saved, schema, nth, payload, fields.clone()).and_then(|at| input.graph?.get(at.checked_sub(1)?))
+		{
+			return Ok(Self::Keep(page));
+		}
+		Ok(Self::Write {
+			schema: PageSchema {
+				id: schema.id,
+				version: schema.version,
+			},
 			payload,
-			fields: fields.iter().map(|field| field.graph(input)).collect::<Result<_>>()?,
+			fields: fields.map(|field| field.graph(input)).collect::<Result<_>>()?,
 		})
 	}
 	fn referenced(
@@ -320,19 +328,26 @@ impl<'a> Candidate<'a> {
 		nth: usize,
 		page: &'a records::Page<'_, References>,
 	) -> Result<Self> {
-		let fields: Vec<_> = page.fields.iter().map(reference).collect();
-		Self::new(input, saved, schema, nth, &page.payload, &fields)
+		Self::new(
+			input,
+			saved,
+			schema,
+			nth,
+			&page.payload,
+			page.fields.iter().map(reference),
+		)
 	}
 	fn page(&self) -> GraphPage<'_> {
-		match self.kept {
-			Some(page) => GraphPage::Keep(page),
-			None => GraphPage::Write {
-				schema: PageSchema {
-					id: self.schema.id,
-					version: self.schema.version,
-				},
-				payload: self.payload,
-				fields: &self.fields,
+		match self {
+			Self::Keep(page) => GraphPage::Keep(*page),
+			Self::Write {
+				schema,
+				payload,
+				fields,
+			} => GraphPage::Write {
+				schema: *schema,
+				payload,
+				fields,
 			},
 		}
 	}
@@ -348,7 +363,7 @@ pub fn replace(call: &mut Call<'_>, input: Invocation<'_>, record: &mut Record) 
 	let encoded = records::encode_replacement(record, &stored, input.content_revision)
 		.map_err(|_| loam::refusal("session record exceeds its profile"))?;
 	let saved = graph(input)?;
-	let plain = |schema, nth, payload| Candidate::new(input, &saved, schema, nth, payload, &[]);
+	let plain = |schema, nth, payload| Candidate::new(input, &saved, schema, nth, payload, core::iter::empty());
 	let referenced = |schema, nth, page| Candidate::referenced(input, &saved, schema, nth, page);
 	let pages: Vec<_> = (encoded.workspace.iter().enumerate().skip(1))
 		.map(|(nth, payload)| plain(records::WORKSPACE, nth, payload))
@@ -366,10 +381,14 @@ pub fn replace_effects(call: &mut Call<'_>, input: Invocation<'_>, record: &Reco
 	let pages = input
 		.graph
 		.ok_or_else(|| loam::refusal("session graph is not prepared"))?;
-	let kept: Vec<_> = pages
+	let saved = graph(input)?;
+	// Loam numbers child pages from zero. The codec includes the root first.
+	let children = &saved[1..];
+	let kept_count = children
 		.iter()
-		.take_while(|page| page.schema().id != records::EFFECT.id)
-		.collect();
+		.take_while(|page| page.schema != records::EFFECT.id)
+		.count();
+	let kept = &children[..kept_count];
 	let effects: Vec<_> = record
 		.effects
 		.as_slice()
@@ -379,27 +398,17 @@ pub fn replace_effects(call: &mut Call<'_>, input: Invocation<'_>, record: &Reco
 		.map_err(|_| loam::refusal("effect receipt exceeds its profile"))?;
 	let sequence_page = kept
 		.iter()
-		.position(|page| page.schema().id == records::CUSTODY.id)
+		.position(|page| page.schema == records::CUSTODY.id)
 		.ok_or_else(|| loam::refusal("custody sequence page is absent"))?;
-	let sequence = records::advance_identity_sequence(kept[sequence_page].payload(), record.custody.next_identity())
+	let sequence = records::advance_identity_sequence(kept[sequence_page].payload, record.custody.next_identity())
 		.map_err(|_| loam::refusal("invalid custody line sequence"))?;
-	let sequence_fields: Vec<_> = if sequence.is_some() {
-		(0..kept[sequence_page].field_count())
-			.map(|index| GraphField::Retained {
-				page: kept[sequence_page],
-				index,
-			})
-			.collect()
-	} else {
-		Vec::new()
-	};
 	let payloads = || {
 		core::iter::once(input.payload)
 			.chain(kept.iter().enumerate().map(|(at, page)| {
 				if at == sequence_page {
-					sequence.as_deref().unwrap_or_else(|| page.payload())
+					sequence.as_deref().unwrap_or(page.payload)
 				} else {
-					page.payload()
+					page.payload
 				}
 			}))
 			.chain(effects.iter().flatten().map(|page| page.payload.as_slice()))
@@ -407,20 +416,15 @@ pub fn replace_effects(call: &mut Call<'_>, input: Invocation<'_>, record: &Reco
 	records::check_budget(payloads()).map_err(|_| loam::refusal("session record exceeds its profile"))?;
 	records::check_reservations(record, payloads())
 		.map_err(|_| loam::refusal("outgoing settlement exceeds available session capacity"))?;
-	let saved = graph(input)?;
 	let written: Vec<_> = (effects.iter().flatten().enumerate())
 		.map(|(nth, page)| Candidate::referenced(input, &saved, records::EFFECT, nth, page))
 		.collect::<Result<_>>()?;
-	let candidate: Vec<_> = kept
+	let candidate: Vec<_> = pages
 		.iter()
-		.copied()
+		.take(kept.len())
 		.enumerate()
 		.map(|(at, page)| match sequence.as_deref() {
-			Some(payload) if at == sequence_page => GraphPage::Write {
-				schema: page.schema(),
-				payload,
-				fields: &sequence_fields,
-			},
+			Some(payload) if at == sequence_page => GraphPage::Update { page, payload },
 			_ => GraphPage::Keep(page),
 		})
 		.chain(written.iter().map(Candidate::page))
@@ -458,26 +462,27 @@ pub fn settle_effect(
 		}
 	}
 	let encoded = records::encode_effect(receipt).map_err(|_| loam::refusal("effect receipt exceeds its profile"))?;
-	let fields: Vec<Vec<_>> = encoded
+	let fields: Vec<_> = encoded
 		.iter()
-		.map(|page| {
-			page.fields
-				.iter()
-				.map(|field| reference(field).graph(input))
-				.collect::<Result<_>>()
-		})
+		.flat_map(|page| &page.fields)
+		.map(|field| reference(field).graph(input))
 		.collect::<Result<_>>()?;
+	let mut remaining = fields.as_slice();
 	let candidate: Vec<_> = pages
 		.iter()
 		.take(start)
 		.map(GraphPage::Keep)
-		.chain(encoded.iter().zip(&fields).map(|(page, fields)| GraphPage::Write {
-			schema: PageSchema {
-				id: records::EFFECT.id,
-				version: records::EFFECT.version,
-			},
-			payload: &page.payload,
-			fields,
+		.chain(encoded.iter().map(|page| {
+			let (fields, rest) = remaining.split_at(page.fields.len());
+			remaining = rest;
+			GraphPage::Write {
+				schema: PageSchema {
+					id: records::EFFECT.id,
+					version: records::EFFECT.version,
+				},
+				payload: &page.payload,
+				fields,
+			}
 		}))
 		.chain(pages.iter().skip(end).map(GraphPage::Keep))
 		.collect();
@@ -531,7 +536,8 @@ mod tests {
 		});
 		let at = |page, field| Field::Retained(Location { page, field });
 		let (source, target, other) = (at(3, 0), at(3, 1), at(2, 0));
-		let receipt = |nth, payload, fields: &[&Field]| unchanged(&saved, records::EFFECT, nth, payload, fields);
+		let receipt =
+			|nth, payload, fields: &[&Field]| unchanged(&saved, records::EFFECT, nth, payload, fields.iter().copied());
 
 		assert_eq!(receipt(1, b"second", &[&source, &target]), Some(3));
 		assert_eq!(receipt(0, b"second", &[&source, &target]), Some(3));
@@ -541,7 +547,7 @@ mod tests {
 		assert_eq!(receipt(1, b"second", &[&source]), None);
 		assert_eq!(receipt(1, b"second", &[]), None);
 
-		let custody = |nth, payload| unchanged(&saved, records::CUSTODY, nth, payload, &[]);
+		let custody = |nth, payload| unchanged(&saved, records::CUSTODY, nth, payload, core::iter::empty());
 		assert_eq!(custody(0, b"sequence"), Some(1));
 		assert_eq!(custody(0, b"advanced"), None);
 		assert_eq!(custody(1, b"sequence"), None);

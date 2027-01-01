@@ -136,6 +136,15 @@ pub enum GraphPage<'a> {
 	},
 }
 
+impl<'a> GraphPage<'a> {
+	fn fields(&self) -> &'a [GraphField<'a>] {
+		match self {
+			Self::Write { fields, .. } => fields,
+			Self::Keep(_) | Self::Update { .. } => &[],
+		}
+	}
+}
+
 impl Call<'_> {
 	/// Borrow the canonical foreign URI from an explicitly requested restored
 	/// recipe. Local and live recipes return None. The borrow ends
@@ -197,53 +206,10 @@ impl Call<'_> {
 	/// Temporary field and descriptor spines retire when this setter returns.
 	/// They contain no transaction state or independent persistence authority.
 	pub fn replace_graph(&mut self, payload: &[u8], pages: &[GraphPage<'_>]) -> Result<()> {
-		let fields: Vec<Vec<_>> = pages
-			.iter()
-			.map(|page| match page {
-				GraphPage::Keep(_) | GraphPage::Update { .. } => Ok(Vec::new()),
-				GraphPage::Write { fields, .. } => fields.iter().map(GraphField::to_sys).collect(),
-			})
-			.collect::<Result<_>>()?;
-		let candidates: Vec<_> = pages
-			.iter()
-			.zip(&fields)
-			.map(|(page, fields)| match page {
-				GraphPage::Keep(page) => ffi::GlowcapLoamPageReplacement {
-					keep: page.handle(),
-					schema: 0,
-					version: 0,
-					payload: core::ptr::null(),
-					payload_len: 0,
-					fields: core::ptr::null(),
-					field_count: 0,
-				},
-				GraphPage::Update { page, payload } => ffi::GlowcapLoamPageReplacement {
-					keep: page.handle(),
-					schema: 0,
-					version: 0,
-					payload: payload.as_ptr(),
-					payload_len: payload.len(),
-					fields: core::ptr::null(),
-					field_count: 0,
-				},
-				GraphPage::Write { schema, payload, .. } => ffi::GlowcapLoamPageReplacement {
-					keep: core::ptr::null(),
-					schema: schema.id,
-					version: schema.version,
-					payload: payload.as_ptr(),
-					payload_len: payload.len(),
-					fields: fields.as_ptr(),
-					field_count: fields.len(),
-				},
-			})
-			.collect();
-		check(
-			// SAFETY: `self.raw` is the call handle the C side passed to the enclosing callback; `Call`'s lifetime ties
-			// this borrow to that callback, which keeps the handle live until it returns; `payload` is a borrowed slice
-			// and `candidates` a local `Vec`, whose pointers and lengths stay live for the call, as do the `payload`
-			// slices and the `fields` spines they point to; the callee copies the candidate once and retains none of
-			// them.
-			unsafe {
+		with_replacements(pages, |candidates| {
+			// SAFETY: the callback owns this call. The root payload and the page
+			// and field arrays stay live until the copying setter returns.
+			check(unsafe {
 				ffi::glowcap_loam_call_replace_graph_copying(
 					self.raw,
 					payload.as_ptr(),
@@ -251,7 +217,117 @@ impl Call<'_> {
 					candidates.as_ptr(),
 					candidates.len(),
 				)
-			},
-		)
+			})
+		})
 	}
+}
+
+fn with_replacements(
+	pages: &[GraphPage<'_>],
+	apply: impl FnOnce(&[ffi::GlowcapLoamPageReplacement]) -> Result<()>,
+) -> Result<()> {
+	// Finish the backing array before lending any part of it to C. Pages
+	// may share a source slice, so check the aggregate size independently.
+	let count = pages
+		.iter()
+		.try_fold(0usize, |n, page| n.checked_add(page.fields().len()))
+		.ok_or_else(|| invalid("too many graph fields"))?;
+	let mut raw = crate::value::descriptor_buffer(count)?;
+	for field in pages.iter().flat_map(GraphPage::fields) {
+		raw.push(field.to_sys()?);
+	}
+	let mut candidates = crate::value::descriptor_buffer(pages.len())?;
+	let mut remaining = raw.as_slice();
+	for page in pages {
+		candidates.push(match page {
+			GraphPage::Keep(page) => ffi::GlowcapLoamPageReplacement {
+				keep: page.handle(),
+				schema: 0,
+				version: 0,
+				payload: core::ptr::null(),
+				payload_len: 0,
+				fields: core::ptr::null(),
+				field_count: 0,
+			},
+			GraphPage::Update { page, payload } => ffi::GlowcapLoamPageReplacement {
+				keep: page.handle(),
+				schema: 0,
+				version: 0,
+				payload: payload.as_ptr(),
+				payload_len: payload.len(),
+				fields: core::ptr::null(),
+				field_count: 0,
+			},
+			GraphPage::Write {
+				schema,
+				payload,
+				fields,
+			} => {
+				let (fields, rest) = remaining.split_at(fields.len());
+				remaining = rest;
+				ffi::GlowcapLoamPageReplacement {
+					keep: core::ptr::null(),
+					schema: schema.id,
+					version: schema.version,
+					payload: payload.as_ptr(),
+					payload_len: payload.len(),
+					fields: fields.as_ptr(),
+					field_count: fields.len(),
+				}
+			}
+		});
+	}
+	apply(&candidates)
+}
+
+#[test]
+fn replacement_fields_follow_their_pages() {
+	let token = 0_u8;
+	let original = ffi::GlowcapLoamPage {
+		handle: core::ptr::from_ref(&token).cast(),
+		schema: 7,
+		version: 1,
+		payload: core::ptr::null(),
+		payload_len: 0,
+		field_count: 2,
+	};
+	let page = Page(&original);
+	let held = Ref::bare_id(42);
+	let fields = [GraphField::Retained { page, index: 1 }, GraphField::Held(held.clone())];
+	let write = |fields| GraphPage::Write {
+		schema: page.schema(),
+		payload: b"body",
+		fields,
+	};
+	let pages = [
+		write(&fields),
+		GraphPage::Keep(page),
+		write(&[]),
+		GraphPage::Update { page, payload: b"new" },
+		write(&fields[1..]),
+	];
+	with_replacements(&pages, |rows| {
+		let [first, kept, empty, updated, last] = rows else {
+			panic!("page count changed")
+		};
+		assert_eq!(kept.keep, original.handle);
+		assert!(kept.payload.is_null());
+		assert_eq!(updated.keep, original.handle);
+		assert_eq!(updated.payload_len, 3);
+		for row in [kept, empty, updated] {
+			assert_eq!(row.field_count, 0);
+		}
+		assert_eq!((first.field_count, last.field_count), (2, 1));
+		// SAFETY: the projection owns both field slices through this callback.
+		let (pair, single) = unsafe { (core::slice::from_raw_parts(first.fields, 2), &*last.fields) };
+		assert_eq!((pair[0].page, pair[0].index), (original.handle, 1));
+		assert_eq!(pair[1].reference.id, 42);
+		assert_eq!(last.fields, first.fields.wrapping_add(2));
+		assert_eq!(single.reference.id, 42);
+		Ok(())
+	})
+	.unwrap();
+
+	held.begin_release().unwrap();
+	assert!(with_replacements(&pages, |_| panic!("staged a released reference")).is_err());
 }

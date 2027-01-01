@@ -1,5 +1,6 @@
 //! Admitted effects retain physical room for sender settlement and diagnostics.
 use super::super::{custody::Outcome, workspace};
+use super::pages::{BODY, HEADER};
 use super::*;
 use alloc::collections::BTreeSet;
 
@@ -13,8 +14,6 @@ const RESULT_GROWTH: usize = 64 * 1024;
 // reason is encoded once, with at most six JSON bytes per UTF-16 unit, plus
 // the field and outcome envelope. Sender reservations already cover this cost.
 const OBSERVATION_GROWTH: usize = 6 * custody::MAX_OBSERVATION_REASON_UNITS + 64;
-const HEADER: usize = 14;
-const BODY: usize = PAGE_BYTES - HEADER;
 
 fn size(value: &impl Serialize) -> Result<usize, Error> {
 	Ok(serde_json::to_vec(value)?.len())

@@ -43,9 +43,9 @@ fn load_contract() -> Contract {
 
 fn main() {
 	println!("cargo:rerun-if-env-changed=DOCS_RS");
-	// Rustdoc needs declarations, not native libraries. docs.rs has no SDK
-	// and forbids network access, so it must not enter archive resolution.
-	if std::env::var_os("DOCS_RS").is_some() {
+	// Neither docs.rs nor the Miri interpreter links the native SDK. Keep
+	// both independent of local archives and release downloads.
+	if std::env::var_os("DOCS_RS").is_some() || std::env::var_os("CARGO_CFG_MIRI").is_some() {
 		return;
 	}
 	let manifest_dir = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap());

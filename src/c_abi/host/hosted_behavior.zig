@@ -76,9 +76,8 @@ pub const HostedBehavior = struct {
         turn: *actors.Turn,
         verb: ?[]const u8,
         c_args: []const shared.GlowcapArgument,
-        reply: *shared.GlowcapArgument,
-    ) error{ForeignBehaviorBroke}!void {
-        reply.* = shared.zero_argument;
+    ) error{ ForeignBehaviorBroke, ValueTooDeep }!?shared.GlowcapArgument {
+        var reply = shared.zero_argument;
         const code = self.behavior(
             self.ctx,
             @ptrCast(turn),
@@ -86,12 +85,18 @@ pub const HostedBehavior = struct {
             if (verb) |method| method.len else 0,
             if (c_args.len > 0) c_args.ptr else null,
             c_args.len,
-            reply,
+            &reply,
         );
         if (code != shared.GLOWCAP_OK) {
             turn.refusal_code = code;
             return error.ForeignBehaviorBroke;
         }
+        if (turn.forwarded) return null;
+        // Opaque local frames copy their result. A wire reply nobody
+        // receives is never converted, even if the binding hit its limit.
+        if (turn.opaque_message == null and !turn.answerIsHeard()) return null;
+        if (reply.kind == c.GLOWCAP_HOST_REPLY_TOO_DEEP) return error.ValueTooDeep;
+        return reply;
     }
 
     /// Run the foreign callback over `c_args` and read its reply into the turn
@@ -118,12 +123,7 @@ pub const HostedBehavior = struct {
         verb: ?[]const u8,
         c_args: []shared.GlowcapArgument,
     ) anyerror!model.Argument {
-        var reply: shared.GlowcapArgument = undefined;
-        try self.invoke(turn, verb, c_args, &reply);
-        if (turn.forwarded) return .{ .void = {} };
-        // A reply nobody receives is left with the behavior, so a capability
-        // in it gains no name on the session.
-        if (!turn.answerIsHeard()) return .{ .void = {} };
+        const reply = try self.invoke(turn, verb, c_args) orelse return .{ .void = {} };
         return switch (turn.origin) {
             .served => try marshal.hostReplyFromC(inst, session, turn.arena, reply, false),
             .local, .eventual => try marshal.hostReplyFromC(inst, session, turn.arena, reply, true),
@@ -151,9 +151,7 @@ pub const HostedBehavior = struct {
             host_turn.releaseValues(input_values);
             return err;
         };
-        var reply: shared.GlowcapArgument = undefined;
-        try self.invoke(turn, input.verb, c_args, &reply);
-        if (turn.forwarded) return;
+        const reply = try self.invoke(turn, input.verb, c_args) orelse return;
         const value = try shared.valueFromCWith(driver_core.Value, error{}, inst, marshal.decodeHostCapability, turn.arena, reply, 0, false);
         try host_turn.prepareLocalReply(value);
     }

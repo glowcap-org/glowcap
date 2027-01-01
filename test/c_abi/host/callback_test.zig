@@ -299,6 +299,9 @@ fn deferringBehavior(
 fn optionalDeferringBehavior(ctx: ?*anyopaque, turn: ?*cd.GlowcapHostTurn, _: ?[*]const u8, _: usize, _: ?[*]const c.GlowcapArgument, _: usize, out: ?*c.GlowcapArgument) callconv(.c) i32 {
     const seen: *OptionalDefer = @ptrCast(@alignCast(ctx.?));
     out.?.* = argBase();
+    // A tell and a successfully deferred call both ignore the returned
+    // value, even if a binding reports that it exceeded the depth limit.
+    out.?.kind = cd.GLOWCAP_HOST_REPLY_TOO_DEEP;
     const asked = cd.glowcap_host_turn_has_answer(turn, &seen.answer_before);
     if (asked != c.GLOWCAP_OK) return asked;
     const deferred = cd.glowcap_host_turn_defer_if_answer(turn, &seen.resolver);
