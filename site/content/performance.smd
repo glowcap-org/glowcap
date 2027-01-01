@@ -440,13 +440,25 @@ namespace with a limit of 524,288 file descriptors.
 <tr><td>100,000</td><td>11,860</td><td>851,168</td><td>8.39</td><td>575,956</td><td>2.247</td></tr>
 <tr><td>500,000</td><td>12,040</td><td>4,108,696</td><td>8.19</td><td>2,681,952</td><td>14.201</td></tr>
 </tbody></table>
-<p class="bench-note">The next test times one complete connection, from opening the socket through the handshake, fetching the first object and closing the socket. The client and server each run on a separate core.</p>
+<p class="bench-stamp">Session opening measured separately at <a href="https://github.com/glowcap-org/glowcap/commit/93fe6a723032e7c3961c829bff809661f259bb56"><code>93fe6a723</code></a> on the same host.</p>
+<p class="bench-note">How long until you can call the first object? On loopback, a fresh client connects, fetches a reference and closes. Each run uses 300 warmups and 3,000 samples, with one core per side.</p>
 <table>
-<thead><tr><th>transport</th><th>median (µs)</th><th>p99 (µs)</th><th>mean (µs)</th></tr></thead>
+<thead><tr><th>transport</th><th>interval</th><th>median (µs)</th><th>p99 (µs)</th><th>mean (µs)</th></tr></thead>
 <tbody>
-<tr><td>tcp</td><td>263.68</td><td>380.34</td><td>272.82</td></tr>
-<tr><td>noise-tcp</td><td>1896.16</td><td>2734.48</td><td>1951.67</td></tr>
+<tr><td>tcp</td><td>ready</td><td>245.57</td><td>401.03</td><td>254.19</td></tr>
+<tr><td>tcp</td><td>connect</td><td>231.75</td><td>369.97</td><td>239.57</td></tr>
+<tr><td>tcp</td><td>fetch</td><td>13.81</td><td>21.2</td><td>14.62</td></tr>
+<tr><td>tcp</td><td>close</td><td>16.3</td><td>37.46</td><td>17.54</td></tr>
+<tr><td>tcp</td><td>total</td><td>262.03</td><td>432</td><td>271.72</td></tr>
+<tr><td>tcp</td><td>control</td><td>263.65</td><td>419.68</td><td>272.43</td></tr>
+<tr><td>noise-tcp</td><td>ready</td><td>1874.1</td><td>2712.01</td><td>1935.05</td></tr>
+<tr><td>noise-tcp</td><td>connect</td><td>1850.78</td><td>2679.96</td><td>1912.13</td></tr>
+<tr><td>noise-tcp</td><td>fetch</td><td>22.22</td><td>30.31</td><td>22.92</td></tr>
+<tr><td>noise-tcp</td><td>close</td><td>20.86</td><td>35.5</td><td>21.71</td></tr>
+<tr><td>noise-tcp</td><td>total</td><td>1896.5</td><td>2731.72</td><td>1956.76</td></tr>
+<tr><td>noise-tcp</td><td>control</td><td>1909.37</td><td>2875.8</td><td>1979.64</td></tr>
 </tbody></table>
+<p class="bench-note">Ready spans client creation through the first successful fetch. Total includes close. The control repeats the full cycle with just one timer. Each percentile comes from individual samples, so the columns won’t add up.</p>
 ```
 
 # Repeat the measurements
