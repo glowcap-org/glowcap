@@ -28,7 +28,7 @@ use std::{cell::Cell, rc::Rc};
 mod public_membership;
 mod publication_link;
 mod selection;
-pub(super) use public_membership::subscribe_publication;
+pub(super) use public_membership::{leave_publication, subscribe_publication};
 pub(super) use publication_link::link_publication;
 use selection::{By, Selected};
 
@@ -95,6 +95,19 @@ pub(super) fn entrance(
 		call(&shared, &mut state, connection, &session, &entrance, verb, args)
 	}
 }
+/// The seat `connection` holds in `entrance`'s room, ended when the join
+/// that took it carried `join`. The caller gives up only its own seat, so a
+/// spent or withdrawn entrance still takes it.
+fn leave_seat(
+	state: &mut State,
+	connection: u64,
+	entrance: &Entrance,
+	join: &join_token::JoinToken,
+) -> Result<Argument, String> {
+	let effects = state.rooms.leave_through(connection, entrance, join).map_err(refusal)?;
+	state.apply_rooms(effects);
+	Ok(Argument::Void)
+}
 /// One call on a room entrance, from a caller whose arrival is already
 /// charged. The entrance's own reference charges it, and so does the
 /// directory verb that names the room.
@@ -117,16 +130,9 @@ fn call(
 		})
 	};
 	if verb == LEAVE {
-		// The caller gives up the seat its connection holds, so a spent or
-		// withdrawn entrance still takes it. The join token names which seat.
 		let values: Vec<_> = args.iter().map(Value).collect();
 		let join = join_token::entrance_leave(&values).ok_or(join_token::LEAVE_SHAPE)?;
-		let effects = state
-			.rooms
-			.leave_through(connection, entrance, &join)
-			.map_err(refusal)?;
-		state.apply_rooms(effects);
-		return Ok(Argument::Void);
+		return leave_seat(state, connection, entrance, &join);
 	}
 	if !state.rooms.gate_open(connection, entrance, &state.authority) {
 		return Err(withdrawn());

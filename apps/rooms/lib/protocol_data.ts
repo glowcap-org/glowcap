@@ -16,6 +16,7 @@ export const ENTER = "enter";
 export const ENTER_PUBLICATION = "enterPublication";
 export const LINK_PUBLICATION = "linkPublication";
 export const SUBSCRIBE_PUBLICATION = "subscribePublication";
+export const LEAVE_PUBLICATION = "leavePublication";
 export const LIST = "list";
 export const LIST_PUBLICATIONS = "listPublications";
 export const NAMED_PUBLICATIONS = "namedPublications";

@@ -225,7 +225,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Work<P> {
 									// A sent join keeps its entrance until its outcome is
 									// known, so a removed row can leave a seat it landed.
 									if let Some(retirement) = &work.retirement {
-										retirement.sent(continuation, reply_bytes);
+										retirement.sent(continuation, reply_bytes, &verb, &args);
 									}
 									Phase::Executing {
 										execution,

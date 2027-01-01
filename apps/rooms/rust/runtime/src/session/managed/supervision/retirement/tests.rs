@@ -33,7 +33,7 @@ async fn late_seat_and_interrupted_leave_keep_the_exact_receiver() {
 			})
 			.unwrap();
 		let owner = Owner::new(host.clone());
-		owner.begin("membership-0");
+		owner.begin();
 		pending(owner.close()).await;
 		assert_eq!(calls.get(), 0, "pending admission cannot guess a target");
 		owner.ready(seat.clone()).unwrap();
@@ -56,7 +56,7 @@ async fn an_unconfirmed_admission_retires_locally() {
 	rooms_testing::local_set::run(async {
 		let host = Host::from_seed([125; 32]).unwrap();
 		let owner = Owner::new(host.clone());
-		owner.begin("membership-0");
+		owner.begin();
 		owner.unconfirmed();
 		for _ in 0..2 {
 			owner.close().await.unwrap();
@@ -85,7 +85,7 @@ async fn a_retired_job_forfeits_only_a_pending_admission_and_wakes_its_close() {
 		// A retired job confirmed no endpoint, so the close waiting on its
 		// admission returns at once and sends no leave.
 		let owner = Owner::new(host.clone());
-		owner.begin("membership-0");
+		owner.begin();
 		let close = owner.close();
 		tokio::pin!(close);
 		poll_fn(|cx| {
@@ -104,7 +104,7 @@ async fn a_retired_job_forfeits_only_a_pending_admission_and_wakes_its_close() {
 		assert!(matches!(*owner.outcome.borrow(), Outcome::Unconfirmed));
 		// An outcome the job already reported stays, and its close leaves.
 		let seated = Owner::new(host.clone());
-		seated.begin("membership-0");
+		seated.begin();
 		seated.ready(seat.clone()).unwrap();
 		seated.forfeit();
 		assert!(matches!(*seated.outcome.borrow(), Outcome::Ready(_)));
@@ -136,10 +136,10 @@ fn refusing(host: &Host, refusal: &'static str) -> (Ref, Rc<Cell<usize>>) {
 async fn a_leave_refused_for_good_is_not_sent_again() {
 	rooms_testing::local_set::run(async {
 		let host = Host::from_seed([127; 32]).unwrap();
-		let (seat, calls) = refusing(&host, "room has no method leave");
+		let (seat, calls) = refusing(&host, "invitation-ended: this room invitation has ended");
 		let owner = Owner::new(host.clone());
 		owner.retire(Retired::Removed);
-		owner.begin("membership-0");
+		owner.begin();
 		owner.ready(seat.clone()).unwrap();
 		let refused = owner.close().await.unwrap_err();
 		assert!(final_refusal(&refused), "{refused}");
@@ -156,6 +156,26 @@ async fn a_leave_refused_for_good_is_not_sent_again() {
 }
 
 #[tokio::test]
+async fn a_refusal_with_no_code_keeps_the_leave_trying() {
+	rooms_testing::local_set::run(async {
+		let host = Host::from_seed([129; 32]).unwrap();
+		let (seat, calls) = refusing(&host, "unknown directory method leave");
+		let owner = Owner::new(host.clone());
+		owner.retire(Retired::Removed);
+		owner.begin();
+		owner.ready(seat.clone()).unwrap();
+		let refused = owner.close().await.unwrap_err();
+		assert!(!final_refusal(&refused), "{refused}");
+		assert!(owner.leaves_alone(), "a refusal with no code tries again with backoff");
+		owner.close().await.unwrap_err();
+		assert_eq!(calls.get(), 2, "each attempt sends the leave");
+		drop((owner, seat));
+		host.close(PendingWork::Cancel).await.unwrap();
+	})
+	.await;
+}
+
+#[tokio::test]
 async fn a_busy_room_keeps_the_leave_trying() {
 	rooms_testing::local_set::run(async {
 		let host = Host::from_seed([128; 32]).unwrap();
@@ -163,7 +183,7 @@ async fn a_busy_room_keeps_the_leave_trying() {
 		let (seat, calls) = refusing(&host, busy);
 		let owner = Owner::new(host.clone());
 		owner.retire(Retired::Removed);
-		owner.begin("membership-0");
+		owner.begin();
 		owner.ready(seat.clone()).unwrap();
 		let refused = owner.close().await.unwrap_err();
 		assert!(!final_refusal(&refused), "{refused}");

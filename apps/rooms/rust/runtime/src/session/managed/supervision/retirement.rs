@@ -1,7 +1,7 @@
 //! Private lifetime custody can only retire the exact returned name or seat.
 use crate::session::managed::Retired;
 use glowcap::{Argument, Host, Ref, Result, loam};
-use rooms_application::{content::session::custody, room::join_token::JoinToken};
+use rooms_application::{content::session::custody, room::join_token};
 use std::{
 	cell::{Cell, RefCell},
 	future::Future,
@@ -71,17 +71,13 @@ pub(in crate::session::managed) struct Owner {
 	pub(super) direct_thread: RefCell<super::direct_thread::Publication>,
 	pub(super) exact_registration: Option<custody::FieldKey<custody::DirectoryInbox>>,
 	outcome: RefCell<Outcome>,
-	/// The room join's dispatch custody, held from a sent join until its
-	/// outcome confirms a seat or refusal, or until a removed row's leave
-	/// through the entrance settles.
+	/// The room join's dispatch custody and the leave that ends its seat,
+	/// held from a sent join until its outcome confirms a seat or refusal, or
+	/// until a removed row's leave through the entrance settles.
 	entrance: RefCell<Option<Entrance>>,
 	/// The connection a sent room join went through, when the host can name
 	/// it. A seat that join took ends with it.
 	entered: RefCell<Option<glowcap::Session>>,
-	/// The token the current admission's join carries: its admission id. A
-	/// leave through the entrance names it, so it ends only the seat that
-	/// join took and never one a later join took.
-	join: RefCell<Option<JoinToken>>,
 	phase: Cell<Phase>,
 	observation: Mutex<Option<Observation>>,
 	changed: Notify,
@@ -100,24 +96,40 @@ impl Owner {
 			outcome: RefCell::new(Outcome::Unstarted),
 			entrance: RefCell::new(None),
 			entered: RefCell::new(None),
-			join: RefCell::new(None),
 			phase: Cell::new(Phase::Serving),
 			observation: Mutex::new(None),
 			changed: Notify::new(),
 			lifetime: RefCell::new(None),
 		}
 	}
-	/// The admission `admission` starts. A room join carries it as its token.
-	pub(in crate::session::managed) fn begin(&self, admission: &str) {
-		*self.join.borrow_mut() = JoinToken::new(admission);
+	/// An admission starts.
+	pub(in crate::session::managed) fn begin(&self) {
 		*self.outcome.borrow_mut() = Outcome::Pending;
 		self.changed.notify_waiters();
 	}
-	/// A room join was sent through `entrance`, whose target 0 is the room's
-	/// entrance. Other admissions keep none, since only a room seat is left
-	/// through its entrance.
-	pub(in crate::session::managed) fn sent(&self, entrance: loam::Continuation, reply_bytes: usize) {
-		if self.room.is_some() {
+	/// A room join was sent as `verb` with `args` through `entrance`, whose
+	/// target 0 is the object that took it: the room's entrance, or the
+	/// directory that lists the room. Its leave goes to that same object and
+	/// carries the join's own token, and the publication when a directory
+	/// took the join (`join_token::leave_of_join`). Other admissions keep
+	/// none, since only a room seat is left this way.
+	pub(in crate::session::managed) fn sent(
+		&self,
+		entrance: loam::Continuation,
+		reply_bytes: usize,
+		verb: &str,
+		args: &[Argument],
+	) {
+		let leave = join_token::leave_of_join(verb).and_then(|(leave, carried)| {
+			let carried = carried
+				.iter()
+				.map(|at| args.get(*at).cloned())
+				.collect::<Option<Vec<_>>>()?;
+			Some((leave, carried))
+		});
+		if self.room.is_some()
+			&& let Some((leave, carried)) = leave
+		{
 			// tolerant: an entrance whose connection cannot be read keeps its
 			// leave, which then waits for the room's answer to count it done.
 			*self.entered.borrow_mut() = entrance
@@ -127,6 +139,8 @@ impl Owner {
 			*self.entrance.borrow_mut() = Some(Entrance {
 				continuation: entrance,
 				reply_bytes,
+				leave,
+				carried,
 			});
 		}
 	}
@@ -323,8 +337,8 @@ impl Owner {
 		}
 	}
 	/// Send the argument-free leave to the confirmed seat, or, when no seat
-	/// was confirmed, the leave that names the join's token through the held
-	/// entrance.
+	/// was confirmed, the leave that names the join's token to the object
+	/// that took the join.
 	fn leave(&self, seat: Option<Ref>) -> Result<Observation> {
 		let leave = rooms_application::protocol_data::LEAVE;
 		if let Some(seat) = seat {
@@ -335,13 +349,10 @@ impl Owner {
 		let entrance = entrance
 			.as_ref()
 			.ok_or_else(|| loam::refusal("the room entrance is no longer held"))?;
-		let join = self
-			.join
-			.borrow()
-			.as_ref()
-			.map(|join| Argument::from(join.as_str()))
-			.ok_or_else(|| loam::refusal("the room join's token is not held"))?;
-		let mut execution = entrance.continuation.execute(0, leave, &[join], entrance.reply_bytes)?;
+		let mut execution =
+			entrance
+				.continuation
+				.execute(0, entrance.leave, &entrance.carried, entrance.reply_bytes)?;
 		Ok(Box::pin(async move {
 			match execution.completed().await? {
 				loam::EffectResult::Ready(answer) => Ok(answer),
@@ -352,11 +363,15 @@ impl Owner {
 	}
 }
 
-/// A sent room join's dispatch custody: target 0 is the room's entrance.
+/// A sent room join's dispatch custody: target 0 is the object that took it.
 struct Entrance {
 	continuation: loam::Continuation,
 	/// The reply bound the join was sent under, which its leave keeps.
 	reply_bytes: usize,
+	/// The leave that ends the join's seat, and the join's own arguments it
+	/// carries.
+	leave: &'static str,
+	carried: Vec<Argument>,
 }
 
 /// Whether the room refused a leave because this connection holds no seat.
@@ -365,19 +380,19 @@ fn unseated(error: &glowcap::Error) -> bool {
 		.is_some_and(|failure| failure.code == rooms_application::failure::FailureCode::NotRoomMember)
 }
 /// Whether a leave's refusal stays the same on every retry: the place
-/// answered and refused it for a reason other than a passing limit (a verb
-/// it does not know, or an invitation that has ended), or the object the
-/// leave names is gone. A transport failure or a busy server can change.
+/// answered with a coded refusal that is not a passing limit (an invitation
+/// that has ended, say), or the object the leave names is gone. A refusal
+/// with no code, a transport failure, or a busy server can change, so the
+/// leave is tried again.
 pub(in crate::session::managed) fn final_refusal(error: &glowcap::Error) -> bool {
 	use rooms_application::failure::{Failure, Retry};
 	if error.is_publication_not_found() {
 		return true;
 	}
-	let Some(message) = error.application_message() else {
-		return false;
-	};
-	Failure::parse(message)
-		.is_none_or(|failure| !failure.code.admission() && failure.code.definition().retry != Retry::Soon)
+	error
+		.application_message()
+		.and_then(Failure::parse)
+		.is_some_and(|failure| !failure.code.admission() && failure.code.definition().retry != Retry::Soon)
 }
 /// `final_refusal` for the failure a retired membership's worker ended
 /// with, whose leave is the worker's cleanup.

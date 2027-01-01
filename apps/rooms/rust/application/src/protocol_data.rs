@@ -16,6 +16,7 @@ pub const ENTER: &str = "enter";
 pub const ENTER_PUBLICATION: &str = "enterPublication";
 pub const LINK_PUBLICATION: &str = "linkPublication";
 pub const SUBSCRIBE_PUBLICATION: &str = "subscribePublication";
+pub const LEAVE_PUBLICATION: &str = "leavePublication";
 pub const LIST: &str = "list";
 pub const LIST_PUBLICATIONS: &str = "listPublications";
 pub const NAMED_PUBLICATIONS: &str = "namedPublications";

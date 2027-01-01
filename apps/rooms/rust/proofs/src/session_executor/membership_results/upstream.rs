@@ -35,6 +35,10 @@ struct Upstream {
 	/// join replaces the seat and its token. A leave through the entrance
 	/// gives the seat up only when it names that token.
 	seated: std::cell::RefCell<Option<String>>,
+	/// Whether the seat was taken through the directory by publication, so
+	/// its leave goes to the directory as `leavePublication` and the
+	/// directory knows no plain `leave`.
+	by_publication: Cell<bool>,
 	/// How many leaves through the entrance the room answered.
 	entrance_leaves: Cell<usize>,
 	/// How many coming registrations answer with an unknown outcome.
@@ -42,8 +46,8 @@ struct Upstream {
 	/// How many coming leaves the room refuses as busy, a refusal a later
 	/// leave can get past.
 	refuse_leaves: Cell<usize>,
-	/// How many coming leaves the room answers as a verb it does not know,
-	/// a refusal no later leave gets past.
+	/// How many coming leaves the room refuses with a coded refusal no later
+	/// leave gets past.
 	forget_leaves: Cell<usize>,
 	/// How the room answers the next seat leave when the seat is already
 	/// gone: a moderator asked the member out, or the room ended.
@@ -59,7 +63,9 @@ impl Upstream {
 	fn refused_leave(&self) -> Option<glowcap::Error> {
 		if let Some(left) = self.forget_leaves.get().checked_sub(1) {
 			self.forget_leaves.set(left);
-			return Some(loam::refusal("room has no method leave"));
+			return Some(loam::refusal(
+				rooms_application::failure::FailureCode::InvitationEnded.line("this room invitation has ended"),
+			));
 		}
 		let left = self.refuse_leaves.get().checked_sub(1)?;
 		self.refuse_leaves.set(left);
@@ -73,18 +79,24 @@ impl Content for Upstream {
 		Requirement::new(&[], &[])
 	}
 	fn references(&self, input: Invocation<'_>) -> Result<Vec<loam::ReferenceRequest>> {
-		Ok(if matches!(input.verb, "subscribe" | "register") {
-			(0..3)
-				.map(loam::ReferenceRequest::Restore)
-				.chain(core::iter::once(loam::ReferenceRequest::SaveLive(
-					Ref::try_from(&input.args[if input.verb == "register" { 2 } else { 1 }]).unwrap(),
-				)))
-				.collect()
-		} else if input.verb == "inbox" {
-			vec![loam::ReferenceRequest::Restore(3)]
-		} else {
-			Vec::new()
-		})
+		Ok(
+			if matches!(input.verb, "subscribe" | "subscribePublication" | "register") {
+				let inbox = match input.verb {
+					"subscribe" => 1,
+					_ => 2,
+				};
+				(0..3)
+					.map(loam::ReferenceRequest::Restore)
+					.chain(core::iter::once(loam::ReferenceRequest::SaveLive(
+						Ref::try_from(&input.args[inbox]).unwrap(),
+					)))
+					.collect()
+			} else if input.verb == "inbox" {
+				vec![loam::ReferenceRequest::Restore(3)]
+			} else {
+				Vec::new()
+			},
+		)
 	}
 	fn invoke(&self, call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 		match input.verb {
@@ -169,10 +181,23 @@ impl Content for Upstream {
 			// A leave through the entrance gives up the seat the connection
 			// holds under the leave's join token. A connection with no seat
 			// under that token is told so.
-			"leave" if input.payload == b"entrance" => {
+			// A seat the directory took by publication is left there by
+			// publication and token, and the directory knows no plain leave.
+			"leave" | rooms_application::protocol_data::LEAVE_PUBLICATION if input.payload == b"entrance" => {
+				use rooms_application::room::join_token;
 				let args: Vec<_> = input.args.iter().map(rooms_glowcap::Value).collect();
-				let join = rooms_application::room::join_token::entrance_leave(&args)
-					.ok_or_else(|| loam::refusal(rooms_application::room::join_token::LEAVE_SHAPE))?;
+				let publication = input.verb == rooms_application::protocol_data::LEAVE_PUBLICATION;
+				if publication != self.by_publication.get() {
+					return Err(loam::refusal(format!("unknown directory method {}", input.verb)));
+				}
+				let join = if publication {
+					join_token::publication_leave(&args)
+						.filter(|(named, _)| *named == "exact-publication")
+						.map(|(_, join)| join)
+						.ok_or_else(|| loam::refusal(join_token::LEAVE_PUBLICATION_SHAPE))?
+				} else {
+					join_token::entrance_leave(&args).ok_or_else(|| loam::refusal(join_token::LEAVE_SHAPE))?
+				};
 				if let Some(refused) = self.refused_leave() {
 					return Err(refused);
 				}
@@ -216,14 +241,25 @@ impl Content for Upstream {
 				}
 				Ok(Argument::Void)
 			}
-			"subscribe" => {
+			"subscribe" | "subscribePublication" => {
 				assert_eq!(
 					input.payload, b"entrance",
 					"replacement entrance cannot redirect admitted work"
 				);
-				let [nick, inbox, join] = input.args else {
+				let by_publication = input.verb == "subscribePublication";
+				let subscription = if by_publication {
+					let [publication, subscription @ ..] = input.args else {
+						panic!("a publication join names its publication")
+					};
+					assert_eq!(publication.as_str(), Some("exact-publication"));
+					subscription
+				} else {
+					input.args
+				};
+				let [nick, inbox, join] = subscription else {
 					panic!("exact subscription inputs")
 				};
+				self.by_publication.set(by_publication);
 				let join = rooms_application::room::join_token::JoinToken::new(join.as_str().unwrap())
 					.expect("the join carries its token");
 				assert!(nick.as_str().is_some_and(rooms_application::room::inbox::valid_nick));
@@ -404,6 +440,7 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			break_registrations: Cell::new(0),
 			refuse_leaves: Cell::new(0),
 			forget_leaves: Cell::new(0),
+			by_publication: Cell::new(false),
 			seat_gone: Cell::new(None),
 			registered: Default::default(),
 			break_profile: Cell::new(false),

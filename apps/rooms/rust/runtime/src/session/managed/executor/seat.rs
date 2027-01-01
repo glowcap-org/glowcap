@@ -82,7 +82,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Seat<P> {
 		drop(superseded);
 		let retirement = owner.memberships.retirement(id);
 		if let Some(retirement) = &retirement {
-			retirement.begin(id);
+			retirement.begin();
 		}
 		Ok(Self {
 			owner: Rc::downgrade(owner),

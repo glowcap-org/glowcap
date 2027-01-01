@@ -41,7 +41,7 @@ pub(super) fn root(state: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Re
 		let (connection, _) = super::rooms::caller(&mut state.borrow_mut())?;
 		if !matches!(
 			verb,
-			rooms_application::directory::UNWATCH | signal::DONE | signal::DECLINE
+			rooms_application::directory::UNWATCH | creation::LEAVE_PUBLICATION | signal::DONE | signal::DECLINE
 		) {
 			state.borrow_mut().ingress(connection)?;
 		}
@@ -52,7 +52,7 @@ pub(super) fn root(state: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Re
 		// effects admitted at subscription, creation and introduction owners.
 		// A verb answered later is charged by its owner, once it has its seat.
 		let class = match verb {
-			rooms_application::directory::UNWATCH | signal::DONE | signal::DECLINE => {
+			rooms_application::directory::UNWATCH | creation::LEAVE_PUBLICATION | signal::DONE | signal::DECLINE => {
 				Some(rooms_application::admission::Class::Cleanup)
 			}
 			creation::OPEN | creation::OPEN_MANAGED => Some(rooms_application::admission::Class::Create),
@@ -85,6 +85,7 @@ pub(super) fn root(state: Shared) -> impl FnMut(Option<&str>, &[Argument]) -> Re
 			| creation::LINK
 			| creation::PRIVATE_LINK => super::rooms::directory_verb(&state, connection, verb, args),
 			creation::SUBSCRIBE_PUBLICATION => super::rooms::subscribe_publication(&state, connection, args),
+			creation::LEAVE_PUBLICATION => super::rooms::leave_publication(&state, connection, args),
 			creation::LINK_PUBLICATION => super::rooms::link_publication(&state, connection, args),
 			member::REGISTER => registration::register(&state, connection, args),
 			member::OFFER_INBOX => offer_inbox(&state, connection, args),

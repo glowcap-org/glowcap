@@ -12,6 +12,7 @@ use super::*;
 use rooms_application::content::session::workspace;
 use rooms_glowcap::client::workspace::Workspace;
 use tokio::sync::watch;
+mod by_name;
 mod journal;
 mod leave_acts;
 mod seat_ends;
@@ -117,6 +118,7 @@ pub(super) async fn run(
 	journal::run(&scene, &mut reported).await;
 	leave_acts::run(&scene, &clock, &mut reported).await;
 	shared_seat::run(&scene, &mut reported).await;
+	by_name::run(&scene, &mut reported).await;
 	*platform.clock_ms.borrow_mut() = None;
 	activity.close().await.unwrap();
 }

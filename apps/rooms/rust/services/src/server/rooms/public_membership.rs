@@ -61,3 +61,45 @@ pub(in crate::server) fn subscribe_publication(
 		}
 	}
 }
+/// A directory's `leavePublication(publication, join)`: the leave for a
+/// seat a `subscribePublication` took, sent to the directory that took the
+/// join. It ends the seat the same way the room's own entrance does,
+/// wherever the publication's room is held. It is cleanup, so the directory
+/// root charges it as such and no ingress limit refuses it.
+pub(in crate::server) fn leave_publication(
+	shared: &Shared,
+	connection: u64,
+	args: &[Argument],
+) -> Result<Argument, String> {
+	use rooms_application::room::join_token;
+	let values: Vec<_> = args.iter().map(rooms_glowcap::Value).collect();
+	let (publication, join) = join_token::publication_leave(&values).ok_or(join_token::LEAVE_PUBLICATION_SHAPE)?;
+	let mut state = shared.borrow_mut();
+	match selection::select(&state, selection::By::Publication(publication))? {
+		Selected::Irc(publication) => {
+			let session = selection::session(&state, connection)?;
+			drop(state);
+			super::super::irc::rooms::call(
+				shared,
+				&publication,
+				rooms_application::room::policy::MembershipKind::Participant,
+				connection,
+				&session,
+				LEAVE,
+				&[join.as_str().into()],
+			)
+		}
+		Selected::Foreign(entrance) => {
+			// The relayed join took its seat over this server's own
+			// connection, so the relayed leave ends it there by its token.
+			let seat = state.reserve()?;
+			let host = state.host.clone();
+			super::super::answer::later(&state, seat, creation::LEAVE_PUBLICATION, async move {
+				host.send(&entrance, LEAVE, &[join.as_str().into()])
+					.await
+					.map_err(super::super::answer::relayed_refusal)
+			})
+		}
+		Selected::Local(entrance) => super::leave_seat(&mut state, connection, &entrance, &join),
+	}
+}
