@@ -1,6 +1,6 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
 import { Suspense, useLayoutEffect, useState } from "react";
-import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";

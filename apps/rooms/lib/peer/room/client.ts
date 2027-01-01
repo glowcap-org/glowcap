@@ -22,43 +22,19 @@
 
 import { Ref, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Session } from "@glowcap/runtime";
-import { type Attachment } from "../attachment.ts";
-import { LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../protocol.ts";
+import { type Attachment } from "../../attachment.ts";
+import { LEAVE, POST, SET_SUBJECT, SUBSCRIBE } from "../../protocol.ts";
 import { RoomLinks } from "./links.ts";
 import { readMembershipAnswer } from "./membership.ts";
 import { RoomMessageStream } from "./message_stream.ts";
 import { settleCapabilityCleanup } from "../capability_cleanup.ts";
 import { roomInboxBehavior } from "./inbox.ts";
 import { answerWithin } from "../deadline.ts";
-import { REQUEST_TIMEOUT_MS } from "../application_data.ts";
-
-// The client's public names are reachable through this module.
-export { Directory } from "../directory.ts";
-export { readRoomEvent, type RoomEvent, type RoomInfo, type RoomPage } from "../directory_publications.ts";
-export { DirectMessage } from "../direct_message.ts";
-export { DirectoryPeering, type DurableRoom, RoomPublication } from "../peering.ts";
-export { PostedLine } from "../posted_line.ts";
-export { RoomManager } from "./manager.ts";
-export {
-	type Message,
-	readCarries,
-	readLineBytes,
-	readLineChange,
-	readLineId,
-	readListed,
-	readPresence,
-	readRoomFacts,
-	readSubject,
-	type RoomCarries,
-	type RoomFacts,
-	roomRecordAt,
-} from "./message.ts";
-export { isSubjectEmpty, type Subject, subject, subjectRefusal, SubjectSchema } from "./subject.ts";
-
+import { REQUEST_TIMEOUT_MS } from "../../generated/application_data.ts";
 import { ask, askWithCapabilities } from "../ask.ts";
 import { PostedLine, postedLineResult } from "../posted_line.ts";
-import type { Message } from "./message.ts";
-import { type Subject, subjectRefusal } from "./subject.ts";
+import type { Message } from "../../room/message.ts";
+import { type Subject, subjectRefusal } from "../../room/subject.ts";
 
 /** A membership in a chat room. Get one with `Room.subscribe`, read
  * `messages`, call `say`, and `leave` when you are done. */

@@ -5,7 +5,7 @@
 // name's shape says whether it belongs to a bridge. Only a claim does.
 
 import { BridgePrefixes } from "../support/bridge/prefix.ts";
-import { MAX_SEAT_PREFIX } from "../../lib/application_data.ts";
+import { MAX_SEAT_PREFIX } from "../../lib/generated/application_data.ts";
 import { nickRefusal } from "../../lib/limits.ts";
 import { assertEquals } from "../assert.ts";
 

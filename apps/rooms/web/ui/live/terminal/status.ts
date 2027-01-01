@@ -1,5 +1,5 @@
 // How a command stands, in the marks and words every piece of work shares.
-import { TERMINAL_EXITED_WORD } from "../../../../lib/application_data.ts";
+import { TERMINAL_EXITED_WORD } from "../../../../lib/generated/application_data.ts";
 import { liveExited, liveProgressWords, liveRunning } from "../../../../lib/text/live.ts";
 import type { ProgressWord } from "../Marks.tsx";
 import type { TerminalStatus } from "./drawing.ts";

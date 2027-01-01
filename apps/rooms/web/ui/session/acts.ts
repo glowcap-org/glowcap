@@ -11,15 +11,14 @@ import type {
 	OperatorFilter,
 	OperatorResetScope,
 	OperatorRetireBatch,
-} from "../../../lib/operator_vocabulary.ts";
+} from "../../../lib/operator/vocabulary.ts";
 import type { OperatorInventoryScope } from "../state/operations/capabilities.ts";
 import type { OperatorActivity } from "./operations/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
-import type { RoomAuthorityKind } from "../../../lib/room/authority.ts";
 import type { LineAct } from "../../../lib/room/thread_line.ts";
-import type { RoomPolicy } from "../../../lib/room/policy.ts";
+import type { RoomAuthorityKind, RoomPolicy } from "../../../lib/room/policy.ts";
 import type { DmConv, ViewerDirection } from "../state/chat/conversation.ts";
-import type { OperationsCapability } from "../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import type { DmMode } from "../server/dm_transport.ts";
 import type { RoomDestination } from "../state/joining/joining.ts";
 import type { RefusedJoin } from "../state/joining/refused_joins.ts";
@@ -190,7 +189,7 @@ export interface WorkspaceActs {
 	offerDurableArchive(key: string, peer?: string, records?: "line" | "standing"): Promise<string>;
 	readArchiveShare(id: string): Promise<string>;
 	dropArchiveShare(id: string): void;
-	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/handover.ts").ArchiveDurableShareView[]>;
+	listIssuedArchiveShares(): Promise<readonly import("../../../lib/archive/share.ts").ArchiveDurableShareView[]>;
 	revokeIssuedArchiveShare(id: string): Promise<string>;
 }
 

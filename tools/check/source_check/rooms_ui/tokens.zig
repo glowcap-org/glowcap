@@ -161,7 +161,7 @@ pub fn checkRoomsGapSteps(
 /// A partner that stays connected and never answers is not a failure anything
 /// reports: the send is in flight, the session is open, and the promise is
 /// pending, so a wait without a bound is a wait for the life of the tab. That
-/// reasoning is written at `apps/rooms/lib/deadline.ts`, and `ask()` is the one
+/// reasoning is written at `apps/rooms/lib/peer/deadline.ts`, and `ask()` is the one
 /// helper that carries it, but a `send` in a lifecycle method is not a verb
 /// and does not pass through `ask`, which is how the room goodbye came to have
 /// no bound. Its cleanup sat in the `finally` behind that send, so a room that

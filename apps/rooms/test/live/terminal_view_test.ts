@@ -14,7 +14,7 @@ import {
 	TERMINAL_MAX_COLUMNS,
 	TERMINAL_MAX_HISTORY_ROWS,
 	TERMINAL_MAX_ROWS,
-} from "../../lib/application_data.ts";
+} from "../../lib/generated/application_data.ts";
 import {
 	TERMINAL_CLEARED_WHOLE,
 	TERMINAL_EXITED_BRIEF,
@@ -27,7 +27,7 @@ import {
 	TERMINAL_SILENT_EXITED_WHOLE,
 	TERMINAL_SILENT_WHOLE,
 	TERMINAL_STOPPED_BRIEF,
-} from "../../lib/live/terminal_sample.ts";
+} from "../../lib/generated/terminal_sample.ts";
 import { liveExited, liveProgressWords, liveRunning } from "../../lib/text/live.ts";
 import {
 	liveOutputCleared,

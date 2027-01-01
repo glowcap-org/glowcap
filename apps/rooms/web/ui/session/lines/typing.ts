@@ -9,7 +9,7 @@
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";
 import type { RoomsManagedTyping } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { AfterClock } from "../../../../lib/after_clock.ts";
+import type { AfterClock } from "../../browser/after_clock.ts";
 import { type LinkPort, type Stamp, stampOf } from "../link/link_port.ts";
 
 /** Where a typing refusal is reported. */

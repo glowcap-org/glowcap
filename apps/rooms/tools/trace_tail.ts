@@ -11,11 +11,11 @@
 // needs, where the endpoint is, and the capability that admits a socket. There
 // is no second secret to find and nothing to assemble.
 //
-// The viewer contract itself lives in `lib/trace_view.ts`, shared with the
+// The viewer contract itself lives in `lib/peer/trace_view.ts`, shared with the
 // browser proofs, so this adds a rendering and not a fifth implementation of
 // how to read the feed.
 
-import { connectTraceViewer, traceLine, type TraceRecord } from "../lib/trace_view.ts";
+import { connectTraceViewer, traceLine, type TraceRecord } from "../lib/peer/trace_view.ts";
 
 const usage = `Tail a Rooms server's live trace.
 

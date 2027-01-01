@@ -9,7 +9,7 @@ import type {
 	RoomsManagedIssuance,
 	RoomsManagedWorkspace,
 } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../../lib/generated/session_content_data.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import type { LocalRefusalKey } from "../../../../lib/text/local_refusals.ts";
 import { settleSubmit, type SubmissionOutcome } from "../changes/acquisition.ts";

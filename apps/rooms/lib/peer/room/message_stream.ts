@@ -1,7 +1,7 @@
 // Bounded single-consumer delivery for capability-bearing room messages.
 
-import type { Message } from "./message.ts";
-import { MAX_ROOM_MESSAGE_BACKLOG } from "../application_data.ts";
+import type { Message } from "../../room/message.ts";
+import { MAX_ROOM_MESSAGE_BACKLOG } from "../../generated/application_data.ts";
 
 /** Keep unread messages outside the platform stream queue so cancellation can
  * release their capability occurrences. A zero high-water mark means enqueue

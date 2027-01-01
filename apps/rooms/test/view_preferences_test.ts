@@ -5,8 +5,9 @@
 /// <reference lib="dom" />
 
 import "./support/match_media.ts";
-import { assertEquals } from "./assert.ts";
-import { DEFAULT_ROOMS_VIEW_STATE } from "../lib/view_state.ts";
+import { assert, assertEquals } from "./assert.ts";
+import { LocalRefusal } from "../lib/text/failure.ts";
+import { DEFAULT_ROOMS_VIEW_STATE, parseRoomsViewState } from "../web/ui/state/view/view_state.ts";
 
 const kept = new Map<string, string>();
 Object.defineProperty(globalThis, "localStorage", {
@@ -83,4 +84,14 @@ Deno.test("view preferences: a browser that blocks storage keeps the defaults an
 	assertEquals(store.get().railOpen, !defaultRecord.railOpen, "the choice holds for this load");
 	assertEquals(store.get().trouble.length, 1, "and the reader hears it was not kept");
 	stop();
+});
+
+Deno.test("view preferences: an export with a damaged view is refused as any other bad file is", () => {
+	let refused: unknown = null;
+	try {
+		parseRoomsViewState({ ...DEFAULT_ROOMS_VIEW_STATE, theme: "sepia" });
+	} catch (error) {
+		refused = error;
+	}
+	assert(LocalRefusal.is(refused, "not-export"), "the reader is told the file is not a Rooms export");
 });

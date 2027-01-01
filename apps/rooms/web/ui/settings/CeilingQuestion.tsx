@@ -3,7 +3,7 @@
 // reaches, or a custom limit picked in the row that offers it.
 import { useId } from "react";
 import { accessText as text, allowedPermissions } from "../../../lib/text/access.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import { PermissionFields, permissionSummary } from "./PermissionFields.tsx";
 import { Choice, Choices } from "../controls/Choices.tsx";
 

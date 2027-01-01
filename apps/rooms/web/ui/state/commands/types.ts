@@ -3,7 +3,7 @@
 // The catalog and the parser both need these. Neither owns them.
 
 import type { MemberProfile } from "../../../../lib/room/presence.ts";
-import type { Theme } from "../../../../lib/view_state.ts";
+import type { Theme } from "../view/view_state.ts";
 import type { Conv } from "../chat/conversation.ts";
 
 /** Where a command's authority comes from. See `commands.ts`. */

@@ -4,7 +4,7 @@
 // It is one line whatever the command prints, so a line that holds one
 // never changes height under its reader.
 import { terminalStopRefused } from "../../../../lib/text/live.ts";
-import { TERMINAL_STOP_VERB } from "../../../../lib/application_data.ts";
+import { TERMINAL_STOP_VERB } from "../../../../lib/generated/application_data.ts";
 import { ClampLabel } from "../../controls/Clamp.tsx";
 import { ControlRefused, useControl } from "../control.tsx";
 import type { LiveDrawn } from "../kind.ts";

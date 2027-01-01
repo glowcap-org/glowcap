@@ -23,7 +23,7 @@ import { useSessionActs } from "../session/acts.ts";
 import type { FilterAnswers } from "../controls/list_filter.ts";
 import { Said } from "../controls/Said.tsx";
 import { Tick, TickAll, TickBar } from "../controls/TickBar.tsx";
-import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator_vocabulary.ts";
+import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator/vocabulary.ts";
 import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {

@@ -23,7 +23,7 @@ import { liveRoomNames, type LiveRooms } from "../state/rooms/directory.ts";
 import { foreignName } from "../state/rooms/member_identity.ts";
 import { applicationModule } from "../rust/application.ts";
 import type { Command, CommandHere } from "../state/commands/types.ts";
-import { MAX_ROOM_AUDIENCE } from "../../../lib/application_data.ts";
+import { MAX_ROOM_AUDIENCE } from "../../../lib/generated/application_data.ts";
 
 /** A command as the composer lists it, a room's or an agent's. */
 export type ListedCommand = Pick<Command, "name" | "summary" | "needsArgument">;

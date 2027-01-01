@@ -1,12 +1,12 @@
 // Two-stage managed-room creation and its capability-occurrence ownership.
 
 import { Ref, retainCleanupFailures } from "@glowcap/runtime";
-import { ROOM_ID_BYTES } from "./application_data.ts";
+import { ROOM_ID_BYTES } from "../generated/application_data.ts";
 import { refuseCapabilityArguments } from "./argument_custody.ts";
 import { ask, askWithCapabilities, type RequestSession } from "./ask.ts";
 import { parseRoomsSturdyref } from "./locator.ts";
-import { OPEN_MANAGED, ROOM_AUTHORITIES } from "./protocol.ts";
-import { OPEN_ROOM_POLICY, type RoomPolicy } from "./room/policy.ts";
+import { OPEN_MANAGED, ROOM_AUTHORITIES } from "../protocol.ts";
+import { OPEN_ROOM_POLICY, type RoomPolicy } from "../room/policy.ts";
 
 /** Whether a durable room identifier is in the opaque managed-room namespace.
  * Length decides it: public names are at least one character shorter, so a

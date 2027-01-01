@@ -3,7 +3,7 @@
 // session.
 /// <reference lib="dom" />
 import "../support/match_media.ts";
-import { TRANSCRIPT_MAX_TITLE_BYTES } from "../../lib/application_data.ts";
+import { TRANSCRIPT_MAX_TITLE_BYTES } from "../../lib/generated/application_data.ts";
 import { liveDuration, liveProgressWords, liveStatusWords } from "../../lib/text/live.ts";
 import {
 	liveAnswerField,

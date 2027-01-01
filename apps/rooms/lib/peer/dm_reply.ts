@@ -11,8 +11,8 @@
 import { type Behavior, type Ref, type Session } from "@glowcap/runtime";
 import { settleCapabilityCleanup } from "./capability_cleanup.ts";
 import { directMessageReceiverBehavior } from "./direct_message.ts";
-import { DM } from "./protocol.ts";
-import { errorMessage } from "./error_message.ts";
+import { DM } from "../protocol.ts";
+import { errorMessage } from "../error_message.ts";
 
 /** Build a `dm` Host publication that pushes each received text to `inbox` and answers
  * the caller with `replyText(received)`, over the arriving connection. The reply

@@ -3,7 +3,7 @@
 import { Ref, type Session } from "@glowcap/runtime";
 import type { Argument } from "@glowcap/runtime";
 import { ask } from "./ask.ts";
-import { EDIT } from "./protocol.ts";
+import { EDIT } from "../protocol.ts";
 import { throwAfterReleasingCapabilities } from "./argument_custody.ts";
 
 /** Room replies pair the notification ID with the exact line authority. */

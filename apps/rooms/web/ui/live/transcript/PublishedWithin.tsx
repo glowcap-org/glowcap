@@ -1,7 +1,7 @@
 // A fast turn can close before its conversation's session publishes. The
 // standing session can open from that turn only if it lists the original line.
 import { useMemo, useSyncExternalStore } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/generated/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY, roomSeat } from "../../state/chat/conversation.ts";

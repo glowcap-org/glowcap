@@ -2,7 +2,7 @@
 // knows no kind beyond this table and `opened_kinds.ts`. A link whose kind has
 // no row here draws nothing and is never followed. A new kind is its word in
 // `drawn.ts`, a row in each table, and its components.
-import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { TERMINAL_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { type DrawnWord, drawsCard } from "./drawn.ts";
 import type { LiveLineKind } from "./kind.ts";
 import { terminalKind } from "./terminal/kind.ts";

@@ -1,7 +1,7 @@
 // A resumed DM has a turn watch of its own. The reader can open the active
 // turn without looking up the old agent line or its containing session.
 import { type Ref, useContext, useMemo } from "react";
-import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
 import {
 	liveDirectContinuationChecking,

@@ -2,9 +2,28 @@
 
 import type { Ref, Session } from "@glowcap/runtime";
 import { ask } from "../ask.ts";
-import { LINK } from "../protocol.ts";
-import { type RoomAuthorityChange, roomAuthorityToken } from "./authority.ts";
+import { LINK } from "../../protocol.ts";
+import type { RoomAuthorityKind } from "../../room/policy.ts";
+import { parseRoomsSturdyref } from "../locator.ts";
 import { RoomManager } from "./manager.ts";
+
+const swissDecoder = new TextDecoder("utf-8", { fatal: true });
+
+/** A pushed authority retirement. `token` identifies the exact sturdyref
+ * generation that ended, so a delayed notice cannot erase a later grant. */
+export interface RoomAuthorityChange {
+	readonly kind: RoomAuthorityKind;
+	readonly token: string;
+}
+
+/** The opaque durable-publication identity carried by a Rooms sturdyref.
+ * Applications compare it for lifecycle synchronization. Transport, codec,
+ * and CapTP profile selection remain owned below this layer. */
+function roomAuthorityToken(sturdyref: string): string {
+	const token = swissDecoder.decode(parseRoomsSturdyref(sturdyref).swissnum);
+	if (token === "") throw new Error("a room authority sturdyref has no publication identity");
+	return token;
+}
 
 /** The durable authority one room membership has accumulated: the room
  * sturdyref and the manager sturdyref, with the tokens that name them. */

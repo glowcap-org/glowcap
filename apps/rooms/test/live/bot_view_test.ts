@@ -5,9 +5,9 @@
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BOT_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { BOT_KIND, TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import { parseBot } from "../../lib/live/bot.ts";
-import { BOT_CLOSED, BOT_IDLE, BOT_TWO_TURNS } from "../../lib/live/bot_sample.ts";
+import { BOT_CLOSED, BOT_IDLE, BOT_TWO_TURNS } from "../../lib/generated/bot_sample.ts";
 import { liveBotStatusWords } from "../../lib/text/live.ts";
 import { liveLoading } from "../../lib/text/live_parts.ts";
 import { liveBotIdle, liveBotTurns } from "../../lib/text/live_opened.ts";

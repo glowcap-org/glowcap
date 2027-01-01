@@ -1,19 +1,26 @@
 // Admission and ownership for calls to one room membership inbox.
 
 import type { Behavior } from "@glowcap/runtime";
-import { attachmentCapabilities, readAttachments } from "../attachment.ts";
+import { attachmentCapabilities, readAttachments } from "../../attachment.ts";
 import {
 	type CapabilityReleaser,
 	refuseCapabilityArguments,
 	releaseUnclaimedCapabilityArguments,
 	releaseUnexpectedCapabilityArguments,
 } from "../argument_custody.ts";
-import { type Message, readLineChange, readLineId, readPresence, readRoomFacts, roomRecordAt } from "./message.ts";
-import { MEMBERSHIP_ENDED, NOTIFY, ROOM_AUTHORITY_CHANGED, ROOM_POLICY_CHANGED } from "../protocol.ts";
-import { parseRoomPolicy } from "./policy.ts";
-import type { RoomAuthorityChange } from "./authority.ts";
-import { MAX_LINE, MAX_NICK } from "../application_data.ts";
-import { lineCost, nickRefusal } from "../limits.ts";
+import {
+	type Message,
+	readLineChange,
+	readLineId,
+	readPresence,
+	readRoomFacts,
+	roomRecordAt,
+} from "../../room/message.ts";
+import { MEMBERSHIP_ENDED, NOTIFY, ROOM_AUTHORITY_CHANGED, ROOM_POLICY_CHANGED } from "../../protocol.ts";
+import { parseRoomPolicy } from "../../room/policy.ts";
+import type { RoomAuthorityChange } from "./links.ts";
+import { MAX_LINE, MAX_NICK } from "../../generated/application_data.ts";
+import { lineCost, nickRefusal } from "../../limits.ts";
 
 /** What a room's calls change for this client. A typing flag and a policy
  * change are checked and answered, and it shows neither. */

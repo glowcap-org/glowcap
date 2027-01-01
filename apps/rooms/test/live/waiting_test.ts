@@ -19,7 +19,7 @@ import { liveSessionOpenName } from "../../lib/text/session_chips.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../lib/text/live_opened.ts";
 import { waitForActConfirmation } from "../../web/ui/live/act.ts";
 import { parseTranscript, type Transcript } from "../../lib/live/transcript.ts";
-import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
+import { WHOLE_FULL_SAMPLE } from "../../lib/generated/transcript_sample.ts";
 import type { LivePlace } from "../../web/ui/live/place.ts";
 import { assert, assertEquals } from "../assert.ts";
 

@@ -23,7 +23,7 @@ import { Button } from "../controls/Button.tsx";
 import type { OperatorSweepPlan } from "./operator_retiring.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
-import { MAX_OPERATOR_RETIRE_BATCH } from "../../../lib/application_data.ts";
+import { MAX_OPERATOR_RETIRE_BATCH } from "../../../lib/generated/application_data.ts";
 import { Said } from "../controls/Said.tsx";
 import { useOperatorActivity } from "./operator_activity.tsx";
 

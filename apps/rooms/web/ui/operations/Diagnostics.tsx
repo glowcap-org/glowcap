@@ -14,7 +14,7 @@
 // inventing one by reading the note's prose would make a join out of a
 // sentence.
 
-import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
 import { InspectSection } from "./InspectSection.tsx";
 import {
 	inspectBootstrap,

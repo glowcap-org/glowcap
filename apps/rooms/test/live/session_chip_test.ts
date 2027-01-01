@@ -10,7 +10,7 @@ import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TRANSCRIPT_KIND } from "../../lib/application_data.ts";
+import { TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
 import {
 	liveBotStatusWords,
 	liveContextShort,
@@ -26,7 +26,7 @@ import {
 import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "../../lib/text/session_chips.ts";
 import { liveContextTokens, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { parseTranscript } from "../../lib/live/transcript.ts";
-import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
+import { WHOLE_FULL_SAMPLE } from "../../lib/generated/transcript_sample.ts";
 import type { Conv, Item } from "../../web/ui/state/chat/conversation.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";

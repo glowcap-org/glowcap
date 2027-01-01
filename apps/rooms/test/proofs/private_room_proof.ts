@@ -49,7 +49,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-private`.
 
 import { SERVER } from "../support/paths.ts";
-import { parseRoomsSturdyref } from "../../lib/locator.ts";
+import { parseRoomsSturdyref } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 import {
 	inviteWithoutTheRoom,

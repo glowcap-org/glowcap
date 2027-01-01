@@ -3,7 +3,7 @@
 // because the kind refuses a field it does not know, and every word and bound
 // is the kind's own, generated from it.
 import * as z from "zod/mini";
-import { BOT_MAX_NAME_BYTES, BOT_MAX_TURNS, BOT_STATUS_WORDS } from "../application_data.ts";
+import { BOT_MAX_NAME_BYTES, BOT_MAX_TURNS, BOT_STATUS_WORDS } from "../generated/application_data.ts";
 import { LinkedSchema, parseState, text } from "./share.ts";
 
 /** A bot's state. */

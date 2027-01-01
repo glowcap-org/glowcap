@@ -14,7 +14,7 @@ import {
 } from "../web/ui/content/complete.ts";
 import { EMOJI_TABLE } from "../web/ui/content/emoji.ts";
 import "./support/browser_application.ts";
-import { ROOM_MENTIONS } from "../lib/application_data.ts";
+import { ROOM_MENTIONS } from "../lib/generated/application_data.ts";
 import { PICKER, ROOM_MENTIONS_OFFERED, substituteEmoji } from "../web/ui/content/text.ts";
 import { lineMentions } from "../web/ui/content/markdown.ts";
 import { actionIn, commandIn, noticeIn } from "../web/ui/state/commands/commands.ts";

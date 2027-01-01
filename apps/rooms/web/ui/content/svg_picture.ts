@@ -7,7 +7,7 @@
 // that PNG. What a reader saves is still the file's own bytes.
 
 import type { SvgPicture } from "../state/chat/conversation.ts";
-import { MAX_ATTACHMENT_BYTES } from "../../../lib/application_data.ts";
+import { MAX_ATTACHMENT_BYTES } from "../../../lib/generated/application_data.ts";
 
 /** The longest side, in device pixels, an SVG is drawn at. A vector has no
  * size of its own past the one it declares, and this keeps one drawing near

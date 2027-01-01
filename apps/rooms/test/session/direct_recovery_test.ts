@@ -22,7 +22,7 @@ import { SessionRequests } from "../../web/ui/session/requests.ts";
 import { cannotSendRegistrationEnded } from "../../lib/text/conversation.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
 import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
-import { RUNNING_BOUND_MS } from "../../lib/application_data.ts";
+import { RUNNING_BOUND_MS } from "../../lib/generated/application_data.ts";
 import type { DirectIntent, WorkspaceSnapshot } from "../../web/ui/session/model.ts";
 import type { ConversationOpening } from "../../web/ui/session/rooms/openings.ts";
 import { acquireDirect } from "../../web/ui/session/rooms/direct.ts";

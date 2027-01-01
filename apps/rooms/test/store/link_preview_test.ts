@@ -12,7 +12,7 @@ await initializeApplication();
 const state = await import("../../web/ui/state/all.ts");
 const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 const { previewFailure, previewSelection, previewTargets } = await import("../../web/ui/state/chat/link_preview.ts");
-const { ROOMS_FAILURES } = await import("../../lib/failure_data.ts");
+const { ROOMS_FAILURES } = await import("../../lib/generated/failure_data.ts");
 
 function setup(name: string, service: string | null = "http://rooms.example/") {
 	const store = new state.RoomsStore();

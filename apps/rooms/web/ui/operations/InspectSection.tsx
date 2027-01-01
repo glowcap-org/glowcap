@@ -3,7 +3,7 @@
 // per kind, and the operator page draws the work budgets with it, the one
 // inventory the operator's own rows do not hold.
 
-import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
+import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
 import type { OpsInspectSection } from "../../../lib/text/ops.ts";
 import { Section } from "./Section.tsx";
 

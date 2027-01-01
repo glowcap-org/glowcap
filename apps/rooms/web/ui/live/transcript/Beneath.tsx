@@ -6,7 +6,7 @@
 // foot also names the step each object is on, so a reader sees the work move
 // there while each step above keeps its one line.
 import { type ReactNode, useId } from "react";
-import { PROGRESS_OPEN_WORDS } from "../../../../lib/application_data.ts";
+import { PROGRESS_OPEN_WORDS } from "../../../../lib/generated/application_data.ts";
 import { liveStillRunning } from "../../../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../../../lib/live/transcript.ts";
 import { ClampLabel } from "../../controls/Clamp.tsx";

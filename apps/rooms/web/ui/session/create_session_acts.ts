@@ -37,7 +37,7 @@ import {
 } from "../../../lib/text/failure.ts";
 import { localNetworkBlock } from "../server/local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../lib/error_codes.ts";
-import { SESSION_RESTORATION_FAILED } from "../../../lib/failure_data.ts";
+import { SESSION_RESTORATION_FAILED } from "../../../lib/generated/failure_data.ts";
 import { dmAddress, joinAddress, roomAddress } from "../state/route_address.ts";
 import {
 	type AskedRoom,

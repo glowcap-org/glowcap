@@ -2,7 +2,7 @@
 // itself generated, read back, and changed one field at a time. The kitchen
 // sink and the tests both draw from here, so neither writes state by hand.
 import { invariant } from "../../../lib/invariant.ts";
-import { BRIEF_OUTLINE_SAMPLE, WHOLE_FULL_SAMPLE } from "../../../lib/live/transcript_sample.ts";
+import { BRIEF_OUTLINE_SAMPLE, WHOLE_FULL_SAMPLE } from "../../../lib/generated/transcript_sample.ts";
 import { parseTranscript, type Transcript, type TranscriptHead } from "../../../lib/live/transcript.ts";
 import type { Followed } from "../session/following.ts";
 import { isClosed } from "./transcript/progress.ts";

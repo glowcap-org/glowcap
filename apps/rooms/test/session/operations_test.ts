@@ -15,7 +15,7 @@ import {
 import { settle } from "../support/wait.ts";
 import { browserFailure } from "../support/browser_failure.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
-import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
+import { OPERATOR_CATEGORIES } from "../../lib/operator/vocabulary.ts";
 import type { OperationsSession } from "../../web/ui/session/operations/operations.ts";
 import { operationSelection } from "../../web/ui/session/operations/operations_selection.ts";
 import type { SessionEffects } from "../../web/ui/session/changes/effects.ts";

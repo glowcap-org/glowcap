@@ -22,7 +22,7 @@ import {
 	opsSearchPlaceholder,
 } from "../../../lib/text/operator.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
-import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
+import { operatorSearchHasWords } from "../../../lib/operator/vocabulary.ts";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { Refusal } from "../controls/Refusal.tsx";

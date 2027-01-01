@@ -10,9 +10,9 @@
 import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Argument, Session } from "@glowcap/runtime";
 import type { RoomsDirectoryDial } from "./locator.ts";
-import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "./application_data.ts";
-import type { RoomPolicy } from "./room/policy.ts";
-import { DIRECTORY, ENTER, INTRODUCE, LINK, LIST_PUBLICATIONS, NOTIFY, OPEN, WATCH_PUBLICATIONS } from "./protocol.ts";
+import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "../generated/application_data.ts";
+import type { RoomPolicy } from "../room/policy.ts";
+import { DIRECTORY, ENTER, INTRODUCE, LINK, LIST_PUBLICATIONS, NOTIFY, OPEN, WATCH_PUBLICATIONS } from "../protocol.ts";
 import { ask, askRef } from "./ask.ts";
 import { type DirectoryRegisterOptions, DirectoryRegistration } from "./directory_registration.ts";
 import {
@@ -23,7 +23,7 @@ import {
 	type RoomEvent,
 	type RoomInfo,
 	type RoomPage,
-} from "./directory_publications.ts";
+} from "../directory_publications.ts";
 import { parseRoomsSturdyref } from "./locator.ts";
 import {
 	refuseCapabilityArguments,

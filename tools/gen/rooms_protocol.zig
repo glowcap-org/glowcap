@@ -22,7 +22,7 @@ const human_spec = "apps/rooms/lib/protocol.ts";
 pub const source = "tools/gen/rooms_protocol.zig";
 
 pub const outputs = [_]Output{
-    .{ .path = "apps/rooms/lib/protocol_data.ts", .generate = @import("rooms_protocol/data_ts.zig").generate },
+    .{ .path = "apps/rooms/lib/generated/protocol_data.ts", .generate = @import("rooms_protocol/data_ts.zig").generate },
     .{ .path = "apps/rooms/rust/application/src/protocol_data.rs", .generate = @import("rooms_protocol/data_rust.zig").generate },
     .{ .path = "apps/rooms/clients/deno/protocol_gen.ts", .generate = @import("rooms_protocol/ts.zig").generate },
     .{ .path = "apps/rooms/clients/python/_protocol_gen.py", .generate = @import("rooms_protocol/python.zig").generate },

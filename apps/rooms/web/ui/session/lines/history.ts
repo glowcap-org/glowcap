@@ -12,7 +12,7 @@ import type { AttachedSessionFiles, HeldFile } from "./attached_files.ts";
 import type { PresentedFile } from "./files.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/record.ts";
 import { archiveRecordDocument, parseArchiveRecordDocument } from "../../../../lib/archive/record_document.ts";
-import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/application_data.ts";
+import { MAX_ARCHIVE_READ, MAX_ARCHIVE_RECORDS } from "../../../../lib/generated/application_data.ts";
 import { conversationIdentity, type WorkspaceSnapshot } from "../model.ts";
 import { projectAttachedHistoryRead } from "./history_reconciliation.ts";
 import { convByPersistId, setArchiveTarget, toast } from "../../state/all.ts";

@@ -3,7 +3,7 @@ import type { Browser, Page } from "playwright";
 import { fail } from "../support/fail.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { parseLocator } from "@glowcap/runtime";
-import { loopbackTcpDesignator } from "../../lib/locator.ts";
+import { loopbackTcpDesignator } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
 import { saveAndReload } from "../../lib/text/controls.ts";
 import { joinNeedsAddress } from "../../lib/text/join.ts";

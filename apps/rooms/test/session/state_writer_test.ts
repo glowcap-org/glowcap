@@ -7,7 +7,7 @@ import type { RoomInfo } from "../../lib/directory_publications.ts";
 import type { Presence } from "../../lib/room/presence.ts";
 import { initializeApplication } from "../support/application.ts";
 import { unsentGone, unsentGoneWithAccess } from "../../lib/text/conversation.ts";
-import { ROOM_SENDER } from "../../lib/protocol_data.ts";
+import { ROOM_SENDER } from "../../lib/generated/protocol_data.ts";
 
 const state = await import("../../web/ui/state/all.ts");
 const { dirId } = await import("../../web/ui/rust/directory_id.ts");

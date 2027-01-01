@@ -19,7 +19,7 @@ import {
 	FOLLOW_PASSING_STOPS,
 	FOLLOW_REMEMBERED_STOPS,
 	FOLLOW_STOPS,
-} from "../../../lib/application_data.ts";
+} from "../../../lib/generated/application_data.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";

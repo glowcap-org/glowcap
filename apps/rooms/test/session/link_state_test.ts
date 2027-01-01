@@ -14,8 +14,8 @@ import {
 	PROBE_BACKSTOP_MS,
 	QUIET_PROBE_MS,
 } from "../../web/ui/session/link/link.ts";
-import { ROOMS_ERROR_CODES, ROOMS_FAILURES } from "../../lib/failure_data.ts";
-import { CALL_BOUND_MS } from "../../lib/application_data.ts";
+import { ROOMS_ERROR_CODES, ROOMS_FAILURES } from "../../lib/generated/failure_data.ts";
+import { CALL_BOUND_MS } from "../../lib/generated/application_data.ts";
 const { told } = await import("../../web/ui/app/SessionLinkNotice.tsx");
 
 /** A link whose dials answer from the test. */

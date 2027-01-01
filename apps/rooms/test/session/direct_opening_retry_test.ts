@@ -11,7 +11,7 @@ import { assert, assertEquals } from "../assert.ts";
 import { fakeHandle } from "../support/attached_link.ts";
 import { fixture } from "../support/session_acts.ts";
 import { pressState } from "../support/markup.ts";
-import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
+import { DIRECT_UNCERTAIN } from "../../lib/generated/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import { directReconnect } from "../../lib/text/direct_reconnect.ts";
 import { supervisionReport } from "../../web/ui/session/supervision_report.ts";

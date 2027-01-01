@@ -19,7 +19,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 
 import * as tcp from "@glowcap/tcp";
 import { init } from "@glowcap/web";
-import { roomsHostOptions } from "../../lib/profile.ts";
+import { roomsHostOptions } from "../../lib/peer/profile.ts";
 import { reapOwned } from "../support/children.ts";
 import { roomPortOf } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";

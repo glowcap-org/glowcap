@@ -1,7 +1,7 @@
 import { type Ref, retainSecondaryFailure, type Session } from "@glowcap/runtime";
 import { ask, askRef } from "./ask.ts";
 import type { Directory } from "./directory.ts";
-import { PUBLICATION_READY, PUBLISH_DURABLE_ROOM, REVOKE } from "./protocol.ts";
+import { PUBLICATION_READY, PUBLISH_DURABLE_ROOM, REVOKE } from "../protocol.ts";
 
 export interface DurableRoom {
 	readonly reference: Ref;

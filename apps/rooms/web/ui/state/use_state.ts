@@ -16,7 +16,7 @@ import {
 	type State,
 } from "./all.ts";
 import { serverAskFor } from "../../../lib/text/session.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import type { Conv } from "./chat/conversation.ts";
 import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import type { DirView } from "./rooms/directory.ts";

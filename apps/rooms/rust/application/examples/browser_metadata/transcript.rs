@@ -273,7 +273,7 @@ fn follow(detail: Detail, words: &[&str], depth: Depth) -> Result<Follow, String
 	})
 }
 
-/// The states a follower holds, as `lib/live/transcript_sample.ts`.
+/// The states a follower holds, as `lib/generated/transcript_sample.ts`.
 pub fn samples() -> Result<String, String> {
 	let sample = built()?;
 	let mut text = format!("// {HEADER}\n");

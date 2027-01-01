@@ -1,8 +1,8 @@
 // The typing level a composer sends.
 
-import { type AfterClock, realTimers } from "../../../../lib/after_clock.ts";
+import { type AfterClock, realTimers } from "../../browser/after_clock.ts";
 import { type Conv, conversationCarries } from "../../state/chat/conversation.ts";
-import { TYPING_IDLE_MS, TYPING_RENEW_MS } from "../../../../lib/application_data.ts";
+import { TYPING_IDLE_MS, TYPING_RENEW_MS } from "../../../../lib/generated/application_data.ts";
 
 /** One composer's typing level, as one conversation hears it.
  *

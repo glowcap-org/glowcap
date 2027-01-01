@@ -8,12 +8,7 @@
 // page.html reads it before the first paint. Everything else is Rooms' own
 // and lives in the Rooms record.
 import * as z from "zod/mini";
-import {
-	parseRoomsViewState,
-	type RoomsViewState,
-	RoomsViewStateSchema,
-	ThemeSchema,
-} from "../../../../lib/view_state.ts";
+import { parseRoomsViewState, type RoomsViewState, RoomsViewStateSchema, ThemeSchema } from "./view_state.ts";
 import type { RoomsStore } from "../store.ts";
 import { noteTrouble } from "../all.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";

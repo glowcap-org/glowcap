@@ -2,7 +2,7 @@
 // relay, launched by the Rust product's web process tests. The HTTP front and
 // directory are the Rust binaries under test.
 import { init } from "@glowcap/web";
-import { roomsHostOptions } from "../../lib/profile.ts";
+import { roomsHostOptions } from "../../lib/peer/profile.ts";
 import { DIRECTORY, LIST } from "../../lib/protocol.ts";
 
 const base = Deno.args[0];

@@ -16,7 +16,7 @@
 // `/relay`.
 
 import { addressDesignator, listen, locator as tcpLocator, type Server } from "@glowcap/tcp";
-import { DIRECTORY } from "./protocol.ts";
+import { DIRECTORY } from "../protocol.ts";
 import {
 	designatorHostPort,
 	Host,
@@ -28,7 +28,7 @@ import {
 } from "@glowcap/runtime";
 import type { Ref } from "@glowcap/runtime";
 import { roomsHostOptions, type RoomsHostPosture } from "./profile.ts";
-import { isUriLocator } from "./doors.ts";
+import { isUriLocator } from "../doors.ts";
 /** A loopback TCP designator for an ephemeral/bound port. */
 export function loopbackTcpDesignator(port: number): string {
 	return addressDesignator("127.0.0.1", port);

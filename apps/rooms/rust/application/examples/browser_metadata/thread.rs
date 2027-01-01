@@ -158,7 +158,7 @@ fn follow(controls: Vec<Word>) -> Result<Follow, String> {
 	})
 }
 
-/// The states a follower holds, as `lib/live/thread_sample.ts`.
+/// The states a follower holds, as `lib/generated/thread_sample.ts`.
 pub fn samples() -> Result<String, String> {
 	let operates = follow(vec![operate()?])?;
 	let watches = follow(Vec::new())?;

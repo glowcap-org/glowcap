@@ -5,7 +5,12 @@
 // at all: a reveal holds leaves, so a form has no depth to bound.
 
 import { BridgeFieldSchema, type BridgeForm, BridgeFormSchema } from "../../lib/bridge/form.ts";
-import { MAX_FORM_ACTIONS, MAX_FORM_FIELDS, MAX_FORM_LABEL, MAX_FORM_VALUE } from "../../lib/application_data.ts";
+import {
+	MAX_FORM_ACTIONS,
+	MAX_FORM_FIELDS,
+	MAX_FORM_LABEL,
+	MAX_FORM_VALUE,
+} from "../../lib/generated/application_data.ts";
 import { assertEquals } from "../assert.ts";
 import * as z from "zod/mini";
 

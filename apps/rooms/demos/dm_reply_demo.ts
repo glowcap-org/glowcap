@@ -23,11 +23,11 @@
 import process from "node:process";
 import * as tcp from "@glowcap/tcp";
 
-import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/locator.ts";
+import { dial, loopbackTcpDesignator, roomsHost, roomsListen } from "../lib/peer/locator.ts";
 import { DM } from "../lib/protocol.ts";
-import { recordingReplyDm } from "../lib/dm_reply.ts";
+import { recordingReplyDm } from "../lib/peer/dm_reply.ts";
 import { DemoSessions, waitUntil } from "./dm_handoff.ts";
-import { openRoomsRuntime } from "../lib/runtime.ts";
+import { openRoomsRuntime } from "../lib/peer/runtime.ts";
 
 const TEXT = "hi Bob, from Alice";
 const REPLY = "re: hi Bob, from Alice";

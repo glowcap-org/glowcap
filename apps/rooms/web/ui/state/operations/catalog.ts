@@ -5,7 +5,7 @@
 // modal's ask. Four lists about one fact would drift, so this table is the one they all read, keyed by the `OperationsCapability` vocabulary the
 // store already speaks.
 
-import { BOOT_CAPS, type OperationsCapability } from "../../../../lib/application_data.ts";
+import { BOOT_CAPS, type OperationsCapability } from "../../../../lib/generated/application_data.ts";
 import {
 	opsDiagnosticsLabel,
 	opsDiagnosticsLead,

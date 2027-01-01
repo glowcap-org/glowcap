@@ -155,7 +155,7 @@ its departure in the workspace.
 
 The directory holds one introduction for the exact registration and opening
 for up to <!-- value ../../apps/rooms/rust/application/src/directory/introduction.rs WAIT_MS milliseconds -->10 seconds<!-- /value -->.
-The client allows <!-- value ../../apps/rooms/lib/application_data.ts INTRODUCTION_TIMEOUT_MS milliseconds -->25 seconds<!-- /value --> for the call, including redemption.
+The client allows <!-- value ../../apps/rooms/lib/generated/application_data.ts INTRODUCTION_TIMEOUT_MS milliseconds -->25 seconds<!-- /value --> for the call, including redemption.
 Waiting for a signaling route has a separate bound. Ending the wait does not
 cancel an admitted change or discard its receipt.
 

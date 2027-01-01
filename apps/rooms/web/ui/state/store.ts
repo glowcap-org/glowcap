@@ -18,17 +18,17 @@ import type { Interaction } from "./operations/deployment.ts";
 import type { OpeningsUnderWay } from "./rooms/under_way.ts";
 import { permitted, type UseView } from "./access.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import type { ProbeOutcome } from "../server/server_probe.ts";
-import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
+import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "./view/view_state.ts";
 import type { Act, Edits, Remembered } from "./joining/intent.ts";
 import type { DraftPreview } from "./chat/link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ArchiveShareView, ArchiveTargetView } from "./chat/archive_model.ts";
 import type { AttachmentView, Conv, Invitation, Item, Unread } from "./chat/conversation.ts";
 import type { RoomMemberState } from "../../../lib/room/presence.ts";
-import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
-import type { ListenerRow } from "../../../lib/listeners.ts";
+import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
+import type { ListenerRow } from "../../../lib/operator/server_rows.ts";
 import type { DirView } from "./rooms/directory.ts";
 import type {
 	OpsHeld,
@@ -38,7 +38,7 @@ import type {
 	TroubleRow,
 } from "./operations/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import type { OperationsCapability } from "../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import { type Layers, NO_LAYERS } from "./view/layers.ts";
 import type { ToastNotice } from "./view/toast.ts";
 

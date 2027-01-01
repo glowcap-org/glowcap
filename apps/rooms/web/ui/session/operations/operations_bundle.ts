@@ -3,7 +3,7 @@
 import { projectedError } from "../../../../lib/error_codes.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
-import type { OperationsCapability } from "../../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/generated/application_data.ts";
 import type { OperationsActs } from "../acts.ts";
 import { formatOpsBundle, parseOpsBundleDraft } from "../../state/operations/bundle.ts";
 import { OPS_CATALOG } from "../../state/operations/catalog.ts";

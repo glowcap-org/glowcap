@@ -1,5 +1,5 @@
 // The operator command and its receipt share the batch bound.
-import type { OperatorRetireBatch } from "../../../../lib/operator_vocabulary.ts";
+import type { OperatorRetireBatch } from "../../../../lib/operator/vocabulary.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { OperatorBatch } from "../acts.ts";
 

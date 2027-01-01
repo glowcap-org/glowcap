@@ -7,7 +7,7 @@ import { initializeApplication } from "../support/application.ts";
 import { SubmissionRefused } from "../../web/ui/session/changes/acquisition.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
-import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
+import { ROOMS_FAILURES } from "../../lib/generated/failure_data.ts";
 import { timedOutOutcome } from "../support/attached_link.ts";
 
 await initializeApplication();

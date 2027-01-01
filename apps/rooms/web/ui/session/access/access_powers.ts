@@ -1,6 +1,6 @@
 // What an access grants and what a control may do, as the session describes
 // them, and the rules that derive one from the other.
-import type { RoomsPermission } from "../../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../../lib/generated/session_content_data.ts";
 
 interface PolicyView {
 	permissions: RoomsPermission[];

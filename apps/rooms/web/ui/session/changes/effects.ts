@@ -16,7 +16,7 @@ import { watchReceipt } from "./effects_watch.ts";
 import { SubmissionRefused, submitCommand } from "./acquisition.ts";
 import { completeResult } from "./completion.ts";
 import { Committed } from "./committed.ts";
-import { SESSION_CONTENT } from "../../../../lib/session_content_data.ts";
+import { SESSION_CONTENT } from "../../../../lib/generated/session_content_data.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 
 import { gesturesConflict, gestureScope } from "./gestures.ts";

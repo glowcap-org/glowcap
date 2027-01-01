@@ -10,7 +10,7 @@
 // its timer down keeps an event loop scheduled for the full deadline after the
 // answer already arrived, and the op sanitiser does not report it.
 
-import { answerWithin, claimWithin, Unanswered } from "../lib/deadline.ts";
+import { answerWithin, claimWithin, Unanswered } from "../lib/peer/deadline.ts";
 import { assertEquals } from "./assert.ts";
 
 Deno.test("an answer that arrives is the answer, deadline or no deadline", async () => {

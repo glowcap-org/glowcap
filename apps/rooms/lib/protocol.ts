@@ -22,7 +22,7 @@
 // fresh room capability is what makes "rooms" plural.
 
 /** The name the server publishes the directory under and clients fetch it by. */
-export { DIRECTORY } from "./protocol_data.ts";
+export { DIRECTORY } from "./generated/protocol_data.ts";
 
 /** What the inspect object answers.
  *
@@ -37,7 +37,7 @@ export { DIRECTORY } from "./protocol_data.ts";
  * Whoever holds it sees every room the directory holds, private ones by
  * their label with their occupants. A private room is absent from the
  * user-facing `list` and `watch`, and visible through this link. */
-export { SNAPSHOT } from "./protocol_data.ts";
+export { SNAPSHOT } from "./generated/protocol_data.ts";
 
 /** Directory methods a client sends. `open(name, private?)` creates a room and
  * returns its entrance, erroring if a public name is taken. `enter(name)`
@@ -80,25 +80,25 @@ export { SNAPSHOT } from "./protocol_data.ts";
  * session may instead use `openPrivateLink`, which commits the opaque recovery
  * key and answers its sturdyref as one idempotent directory act, with no
  * temporary reference to strand if the answer is lost. */
-export { OPEN } from "./protocol_data.ts";
+export { OPEN } from "./generated/protocol_data.ts";
 /** Rooms creation with explicit management authority. Baseline `open` is the
  * room-only operation. This first answers a room entrance
  * reference and one-use bootstrap reference. `roomAuthorities` on the
  * bootstrap returns the durable room-entry and manager sturdyrefs as strings. */
-export { OPEN_MANAGED, ROOM_AUTHORITIES } from "./protocol_data.ts";
+export { OPEN_MANAGED, ROOM_AUTHORITIES } from "./generated/protocol_data.ts";
 /** Persist and return one private-room sturdyref from an opaque recovery key.
  * This is one directory act so a lost answer never strands a live room between
  * creation and link publication. */
-export { OPEN_PRIVATE_LINK } from "./protocol_data.ts";
-export { ENTER } from "./protocol_data.ts";
+export { OPEN_PRIVATE_LINK } from "./generated/protocol_data.ts";
+export { ENTER } from "./generated/protocol_data.ts";
 /** Enter the exact public-room generation named by a list/watch record. */
-export { ENTER_PUBLICATION } from "./protocol_data.ts";
+export { ENTER_PUBLICATION } from "./generated/protocol_data.ts";
 /** Subscribe to one exact public publication through the held directory.
  * `subscribePublication(id, nick, inbox)` answers the ordinary membership tuple.
  * A room of another directory answers its own entrance, where the caller subscribes.
  * Holding the directory and publication is enough for cold recovery. No display
  * name resolves a replacement room. */
-export { SUBSCRIBE_PUBLICATION } from "./protocol_data.ts";
+export { SUBSCRIBE_PUBLICATION } from "./generated/protocol_data.ts";
 export {
 	LIST,
 	LIST_PUBLICATIONS,
@@ -106,16 +106,16 @@ export {
 	UNWATCH_PUBLICATIONS,
 	WATCH,
 	WATCH_PUBLICATIONS,
-} from "./protocol_data.ts";
+} from "./generated/protocol_data.ts";
 /** The directory's preferred durable location, derived from live listeners. */
-export { ADVERTISED_LOCATION } from "./protocol_data.ts";
+export { ADVERTISED_LOCATION } from "./generated/protocol_data.ts";
 
 /** The opt-in directory-peering capability and the exact lease it returns.
  * `publishDurableRoom(name, room)` adds one source-session-owned foreign room, and
  * `revoke()` removes only that exact publication generation. */
-export { PUBLISH_DURABLE_ROOM } from "./protocol_data.ts";
+export { PUBLISH_DURABLE_ROOM } from "./generated/protocol_data.ts";
 /** Wait until the publication's handed room has resolved to a live object. */
-export { PUBLICATION_READY, REVOKE } from "./protocol_data.ts";
+export { PUBLICATION_READY, REVOKE } from "./generated/protocol_data.ts";
 
 /** Return the stable sturdyref for one existing room: `link(name)`. The Host
  * answers the complete link, composing its durable entrance publication with
@@ -127,7 +127,7 @@ export { PUBLICATION_READY, REVOKE } from "./protocol_data.ts";
  * lets the public in to post. A room that lets the public in to watch
  * refuses with `read-only-membership`, and a private room answers as a name
  * with no room. */
-export { LINK, LINK_PUBLICATION } from "./protocol_data.ts";
+export { LINK, LINK_PUBLICATION } from "./generated/protocol_data.ts";
 
 /** Room and membership methods a client sends. `subscribe(nick, inboxCap,
  * voucher?)` returns `[seat, kind, subject, files, identity]`. The client sends
@@ -151,7 +151,7 @@ export { LINK, LINK_PUBLICATION } from "./protocol_data.ts";
  * wrong connection. It is proof, created by the name capability (`VOUCHER`),
  * that the caller is the held name's holder. Without one, a name held elsewhere
  * is refused. */
-export { POST, SUBSCRIBE } from "./protocol_data.ts";
+export { POST, SUBSCRIBE } from "./generated/protocol_data.ts";
 /** Methods on the reference `post` answers with: the line it just made.
  *
  * Holding that reference is the authority to change or withdraw that one line,
@@ -162,7 +162,7 @@ export { POST, SUBSCRIBE } from "./protocol_data.ts";
  * The authority can be handed on. A member can give their line's reference to
  * somebody they want able to take it down, and a room can keep its own copy to
  * give whoever it wants moderating, with no concept of a moderator. */
-export { EDIT, WITHDRAW } from "./protocol_data.ts";
+export { EDIT, WITHDRAW } from "./generated/protocol_data.ts";
 /** Replace the files on a line already posted: `refile(caption, ...keep)`.
  *
  * `keep` is the indices of this line's current files, in the order the poster
@@ -176,22 +176,22 @@ export { EDIT, WITHDRAW } from "./protocol_data.ts";
  * is the only verb that changes the set. Refiling a line down to no files and
  * no caption withdraws it, because an empty line is nothing. A line that
  * carries links is not empty, and only `withdraw` takes it back. */
-export { REFILE } from "./protocol_data.ts";
+export { REFILE } from "./generated/protocol_data.ts";
 
 /** The tags a room puts at the third argument of a line it sends. The note
  * below lists them all and says why an unknown one is skipped. */
-export { LINE } from "./protocol_data.ts";
+export { LINE } from "./generated/protocol_data.ts";
 /** Ask a room what it kept of its own conversation. A server that keeps no
  * history refuses the optional verb, distinct from an enabled room answering
  * with an empty retained tail. */
-export { EDITED, HISTORY, WITHDRAWN } from "./protocol_data.ts";
+export { EDITED, HISTORY, WITHDRAWN } from "./generated/protocol_data.ts";
 /** The tag a room puts on a line whose file set changed: `refiled`, id, then
  * the complete new run of file records. The client replaces that line's whole
  * set from the records. Native rooms reuse each live blob reference on the
  * receiving connection, so retaining a file does not require downloading it
  * again. A client that predates this skips the tag and keeps showing the
  * files it already had, which is stale but never wrong. */
-export { LINE_BYTES, REFILED, SUBJECT, WATCHING } from "./protocol_data.ts";
+export { LINE_BYTES, REFILED, SUBJECT, WATCHING } from "./generated/protocol_data.ts";
 export {
 	AWAY,
 	CARRIES,
@@ -234,10 +234,10 @@ export {
 /** Arrival tags: whether this occupancy is a directory name. An older client
  * skips them. `/join` of a locator seats from this, not from a question asked
  * before `subscribe`. */
-export { LISTED, UNLISTED } from "./protocol_data.ts";
+export { LISTED, UNLISTED } from "./generated/protocol_data.ts";
 /** The steward's verb: ask a member, by nick, to leave. A steward is
  * handed out by the room manager's `giveSteward` or by the operator capability, never asked of the room by a nickname. */
-export { KICK } from "./protocol_data.ts";
+export { KICK } from "./generated/protocol_data.ts";
 /** Ask a steward which room publication it governs. The answer is the room's
  * public identity digest, never its bearer swiss number, so a client can prove
  * a handed-over steward belongs to the room without gaining room authority.
@@ -245,7 +245,7 @@ export { KICK } from "./protocol_data.ts";
  * manager's identity, and the seat answers `roomIdentity` with that same
  * public digest, so a member can prove a handed manager or moderator link
  * belongs to the room they stand in, however they came in. */
-export { GOVERNS, MANAGED_ROOM_IDENTITY, ROOM_IDENTITY } from "./protocol_data.ts";
+export { GOVERNS, MANAGED_ROOM_IDENTITY, ROOM_IDENTITY } from "./generated/protocol_data.ts";
 
 /** What this room calls itself: `called()`.
  *
@@ -255,20 +255,20 @@ export { GOVERNS, MANAGED_ROOM_IDENTITY, ROOM_IDENTITY } from "./protocol_data.t
  * a private room was reconstituted from a link and has no label left to give.
  * `/join` of a locator with nothing after it asks this rather than inventing
  * a name. */
-export { CALLED } from "./protocol_data.ts";
+export { CALLED } from "./generated/protocol_data.ts";
 
 /** Direct question: `private()`. Answers `"private"` or `"listed"`. Join does
  * not ask this. Listed-ness arrives on subscribe as `LISTED` / `UNLISTED`. */
-export { PRIVATE } from "./protocol_data.ts";
+export { PRIVATE } from "./generated/protocol_data.ts";
 /** Exact room admission policy: `access()` answers `public`, `invite-only`, or
  * `private`. `private()` answers only whether the room is listed. */
-export { ROOM_POLICY, ROOM_POLICY_CHANGED } from "./protocol_data.ts";
+export { ROOM_POLICY, ROOM_POLICY_CHANGED } from "./generated/protocol_data.ts";
 /** A live seat answers whether it is an observer or participant. */
-export { MEMBERSHIP_KIND } from "./protocol_data.ts";
+export { MEMBERSHIP_KIND } from "./generated/protocol_data.ts";
 /** Mint one consumable entrance from a participant membership. */
-export { MINT_INVITATION } from "./protocol_data.ts";
+export { MINT_INVITATION } from "./generated/protocol_data.ts";
 /** Claim a one-shot entrance with a retry receipt chosen by the claimant. */
-export { CLAIM_INVITATION } from "./protocol_data.ts";
+export { CLAIM_INVITATION } from "./generated/protocol_data.ts";
 
 /** The method on the subject facet in `subscribe`'s answer:
  * `setSubject(description, link?)`, what this room is about. A participant
@@ -287,7 +287,7 @@ export { CLAIM_INVITATION } from "./protocol_data.ts";
  * repeats the link and never calls it, so setting one shares it with everyone
  * who can read the room. The room's host refuses a link that does not parse as
  * a sturdyref, and a link always needs a description. */
-export { SET_SUBJECT } from "./protocol_data.ts";
+export { SET_SUBJECT } from "./generated/protocol_data.ts";
 
 /** Ask a room or its manager for the current durable entry link: `link()`.
  *
@@ -395,7 +395,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
  * browser peer arrives over relayed TCP while being reachable at a webrtc or
  * noise-relay designator. So this is not a property of the member's own
  * transport, and keying the directory's connections would close it. */
-export { REGISTER } from "./protocol_data.ts";
+export { REGISTER } from "./generated/protocol_data.ts";
 /** The method on the name capability `register` answers with: `voucher()`.
  *
  * A registered name is held by a connection, and the capability is that
@@ -406,7 +406,7 @@ export { REGISTER } from "./protocol_data.ts";
  * `subscribe` or a replacement `register` while the registration stands and
  * dies with it, so the name's lifetime is still the connection's. Nothing
  * durable is created here. */
-export { INTRODUCE, VOUCHER } from "./protocol_data.ts";
+export { INTRODUCE, VOUCHER } from "./generated/protocol_data.ts";
 
 /** Offer the directory an inbox to introduce one registered peer to:
  * `offerInbox(forNick, forRegistrationId, opening, inbox)`.
@@ -432,7 +432,7 @@ export { INTRODUCE, VOUCHER } from "./protocol_data.ts";
  *
  * Inbox ownership is keyed by registration ID. A reused nickname therefore
  * receives new authority rather than inheriting the prior holder's inbox. */
-export { OFFER_INBOX } from "./protocol_data.ts";
+export { OFFER_INBOX } from "./generated/protocol_data.ts";
 
 /** WebRTC signaling, carried by the directory (ADR-0035).
  *
@@ -474,18 +474,18 @@ export {
 	SIGNAL_DECLINE,
 	SIGNAL_DONE,
 	SIGNAL_OFFER,
-} from "./protocol_data.ts";
+} from "./generated/protocol_data.ts";
 
 /** An exact registered name answers this without changing an exchange. A
  * retained managed route uses it to recheck its source and registration before
  * accepting an incoming transport. Retired names refuse. */
-export { SIGNAL_CHECK } from "./protocol_data.ts";
+export { SIGNAL_CHECK } from "./generated/protocol_data.ts";
 
 /** The verbs a signaling inbox and a signaling reply capability answer:
  * `offer(id, sdp, from?)` and `candidate(id, ice)` on the member's filed inbox,
  * `accepted(id)`, `answer(sdp)`, `candidate(ice)`, and `reject(reason)` on the
  * offerer's `reply`. */
-export { SIG_ACCEPTED, SIG_ANSWER, SIG_CANDIDATE, SIG_OFFER, SIG_REJECT } from "./protocol_data.ts";
+export { SIG_ACCEPTED, SIG_ANSWER, SIG_CANDIDATE, SIG_OFFER, SIG_REJECT } from "./generated/protocol_data.ts";
 
 /** Media in room messages. An attachment is uploaded to the room, and the room
  * hands every member a live reference to the blob it hosts. Direct messages
@@ -541,12 +541,12 @@ export { SIG_ACCEPTED, SIG_ANSWER, SIG_CANDIDATE, SIG_OFFER, SIG_REJECT } from "
  * predates attachments reads the first two arguments and shows the caption,
  * skipping the tag and the records as it skips a presence change, so the shape
  * is additive on the wire. */
-export { ATTACH, POST_FILES } from "./protocol_data.ts";
+export { ATTACH, POST_FILES } from "./generated/protocol_data.ts";
 
 /** Upload-capability verbs: `write(chunk)` appends bytes to the file being
  * uploaded after publication, and `discard()` throws it away, as when a file
  * is removed from a half-written message. */
-export { DISCARD, WRITE } from "./protocol_data.ts";
+export { DISCARD, WRITE } from "./generated/protocol_data.ts";
 
 /** The verb a blob capability answers: `read(offset, maxLen)` returns the
  * bytes at `offset`, at most `min(maxLen, BLOB_CHUNK)` of them, and an empty
@@ -555,7 +555,7 @@ export { DISCARD, WRITE } from "./protocol_data.ts";
  *
  * A read past the arrived prefix waits until that file advances. Completion
  * answers the terminal empty slice, and failure breaks the wait. */
-export { READ } from "./protocol_data.ts";
+export { READ } from "./generated/protocol_data.ts";
 
 /** The verb a member's exported inbox answers:
  * `dm(text, reply?, ...fileRecords)`.
@@ -590,7 +590,7 @@ export { READ } from "./protocol_data.ts";
  * set past `MAX_MESSAGE_FILES`. The last bound stops a line's files compounding
  * across refiles. A peer may answer nothing and grant no line-changing
  * authority, as a room may. */
-export { DM } from "./protocol_data.ts";
+export { DM } from "./generated/protocol_data.ts";
 
 /** Establish the reply half of a direct line without inventing a chat message.
  * A peer that cannot dial the requester's advertised carrier may dial in the
@@ -599,14 +599,14 @@ export { DM } from "./protocol_data.ts";
  * accepts this route delivery as part of its base protocol. A receiver retains
  * it for later sends, or releases it when it replies only to messages, which
  * carry their own routes. Refusal is a failed delivery, never readiness. */
-export { DIRECT_READY } from "./protocol_data.ts";
+export { DIRECT_READY } from "./generated/protocol_data.ts";
 
 /** Directory register-inbox notice that another member requested a direct
  * introduction. A target may answer by opening the reciprocal route. */
-export { DIRECT_REQUESTED, REQUEST_DIRECT } from "./protocol_data.ts";
+export { DIRECT_REQUESTED, REQUEST_DIRECT } from "./generated/protocol_data.ts";
 /** Resolve a nickname to the directory-issued identity of its current live
  * registration. The registration ID is comparison data, not bearer authority. */
-export { MEMBER_REGISTRATION } from "./protocol_data.ts";
+export { MEMBER_REGISTRATION } from "./generated/protocol_data.ts";
 
 /** The one callback verb, on whatever inbox a client hands over.
  *
@@ -642,8 +642,8 @@ export { MEMBER_REGISTRATION } from "./protocol_data.ts";
  * `notify("room", "", "roomAuthorityChanged", kind, token, claimable)`
  * invalidates the room or steward generation. Its line text is blank, like the
  * existing listed-status notification. */
-export { NOTIFY } from "./protocol_data.ts";
+export { NOTIFY } from "./generated/protocol_data.ts";
 /** `notify` tag: this room no longer holds the membership behind the inbox. */
-export { MEMBERSHIP_ENDED } from "./protocol_data.ts";
+export { MEMBERSHIP_ENDED } from "./generated/protocol_data.ts";
 /** `notify` tag: invalidate the room link alone or it and its moderator. */
-export { ROOM_AUTHORITY_CHANGED } from "./protocol_data.ts";
+export { ROOM_AUTHORITY_CHANGED } from "./generated/protocol_data.ts";

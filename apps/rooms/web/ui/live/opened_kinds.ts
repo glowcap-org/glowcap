@@ -3,7 +3,7 @@
 // a reader opens a line. A kind here that `kinds.ts` also names reads the same
 // line, and a kind only an opened view reaches, such as the thread a turn runs
 // within or a bot behind its operator link, has a row here alone.
-import { BOT_KIND, TERMINAL_KIND, THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { BOT_KIND, TERMINAL_KIND, THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { botOpened } from "./bot/opened.ts";
 import type { LiveKind } from "./kind.ts";
 import { terminalOpened } from "./terminal/opened.ts";

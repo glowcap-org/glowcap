@@ -8,8 +8,8 @@ import {
 	type OperatorFilter,
 	type OperatorNarrowing,
 	sameList,
-} from "../../../../lib/operator_vocabulary.ts";
-import { parseOperatorPage, parseOperatorSnapshotJson } from "../../../../lib/operator_snapshot.ts";
+} from "../../../../lib/operator/vocabulary.ts";
+import { parseOperatorPage, parseOperatorSnapshotJson } from "../../../../lib/operator/snapshot.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import type { RoomsOperatorState } from "../../state/operations/capabilities.ts";
 import {

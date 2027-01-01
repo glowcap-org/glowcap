@@ -11,7 +11,7 @@ import { projectedError } from "../../../../lib/error_codes.ts";
 type ConflictKey = "acquisition-conflict" | "access-issue-conflict" | "access-edit-conflict";
 type UnknownKey = "acquisition-unknown" | "access-issue-unknown" | "access-edit-unknown" | "access-share-unheld";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
-import type { OperationsCapability } from "../../../../lib/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/generated/application_data.ts";
 
 // A proved conflict installed no custody, so re-preparation at a newer
 // revision is safe. The bound settles an unstable workspace as a refusal

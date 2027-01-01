@@ -2,7 +2,7 @@
 // browser follows a room's standing publication directly, or a turn's link
 // in a conversation that has no standing publication.
 import { useMemo } from "react";
-import { THREAD_KIND } from "../../../lib/application_data.ts";
+import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
 import { useRoomsStore } from "../state/use_state.ts";

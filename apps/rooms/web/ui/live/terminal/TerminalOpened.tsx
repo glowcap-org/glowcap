@@ -13,7 +13,7 @@ import {
 	TERMINAL_RGB_WORD,
 	TERMINAL_STOP_VERB,
 	TERMINAL_WITHHELD_WORD,
-} from "../../../../lib/application_data.ts";
+} from "../../../../lib/generated/application_data.ts";
 import {
 	liveOutputCleared,
 	liveOutputGone,

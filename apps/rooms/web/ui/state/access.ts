@@ -1,7 +1,7 @@
 // How this page may use its session: whether its access stands, and what it
 // permits.
 
-import type { RoomsPermission } from "../../../lib/session_content_data.ts";
+import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 
 export interface UseView {
 	status: "active" | "paused" | "revoked" | "outOfScope";

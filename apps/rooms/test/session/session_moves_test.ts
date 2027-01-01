@@ -15,7 +15,7 @@ import { RoomsSession } from "../../web/ui/session/session.ts";
 import type { AppActs } from "../../web/ui/state/app_acts.ts";
 import { refusalText } from "../../lib/text/failure.ts";
 import { browserFailure } from "../support/browser_failure.ts";
-import { ROOMS_FAILURES } from "../../lib/failure_data.ts";
+import { ROOMS_FAILURES } from "../../lib/generated/failure_data.ts";
 import { SESSION_STATE_UNREADABLE, SESSION_UNREACHABLE } from "../../lib/error_codes.ts";
 import { fakeHandle } from "../support/attached_link.ts";
 import { PAGE_STATE, withPageGlobals } from "../support/page_globals.ts";

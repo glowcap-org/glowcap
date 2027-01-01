@@ -6,8 +6,8 @@
 /// <reference lib="dom" />
 import "../support/match_media.ts";
 import { createElement as h, type DragEvent } from "react";
-import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
-import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
+import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/generated/application_data.ts";
+import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/generated/thread_sample.ts";
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import type { Item } from "../../web/ui/state/chat/conversation.ts";
 import { Composer } from "../../web/ui/chat/composer/Composer.tsx";

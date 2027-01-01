@@ -22,7 +22,7 @@
 // demo's own member roster, so an attached room may have other people in it,
 // chatting away. They are shown in the transcripts but never counted.
 
-import { loopbackTcpDesignator } from "../lib/locator.ts";
+import { loopbackTcpDesignator } from "../lib/peer/locator.ts";
 import { readAnnouncedLocator } from "../test/support/announce.ts";
 import {
 	buildRust,

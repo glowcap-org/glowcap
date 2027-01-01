@@ -8,7 +8,7 @@
 // a headless browser to learn the same fact.
 
 import { blobType, fetchesOnArrival, fileSize, kindOf, pictureOf, presentedKind } from "../web/ui/state/chat/media.ts";
-import { MAX_ATTACHMENT_BYTES } from "../lib/application_data.ts";
+import { MAX_ATTACHMENT_BYTES } from "../lib/generated/application_data.ts";
 import { attachmentRefusal, AUTO_IMAGE_BYTES } from "../lib/limits.ts";
 import { assertEquals } from "./assert.ts";
 

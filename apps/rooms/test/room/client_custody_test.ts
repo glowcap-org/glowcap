@@ -1,10 +1,10 @@
 // Room clients release surplus, late, and malformed capability occurrences at the inbox boundary.
 import { type Argument, type Behavior, Ref, type Session } from "@glowcap/runtime";
 import type { Attachment } from "../../lib/attachment.ts";
-import { Room } from "../../lib/room/client.ts";
+import { Room } from "../../lib/peer/room/client.ts";
 import { LEAVE, LINE, NOTIFY, SUBSCRIBE } from "../../lib/protocol.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { postedLineResult } from "../../lib/posted_line.ts";
+import { postedLineResult } from "../../lib/peer/posted_line.ts";
 
 function ref(): Ref {
 	return Object.create(Ref.prototype) as Ref;

@@ -6,13 +6,13 @@ import {
 	OPERATOR_REFERENCE_KINDS,
 	OPERATOR_ROOM_KINDS,
 	OPERATOR_VISIBILITIES,
-} from "../../../lib/application_data.ts";
+} from "../../../lib/generated/application_data.ts";
 import {
 	filterTerms,
 	type OperatorFilter,
 	type OperatorReferenceKind,
 	withFilterTerms,
-} from "../../../lib/operator_vocabulary.ts";
+} from "../../../lib/operator/vocabulary.ts";
 import {
 	operatorFilterEmpty,
 	operatorFilterIrc,

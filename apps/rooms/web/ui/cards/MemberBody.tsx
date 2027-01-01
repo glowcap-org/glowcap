@@ -2,7 +2,7 @@
 // introduction they wrote, and what the reader can do about them.
 
 import { useRef, useState } from "react";
-import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.ts";
+import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/generated/session_content_data.ts";
 import { factThisIs, memberDirectMessages, memberProfileLabels } from "../../../lib/text/conversation.ts";
 import {
 	memberAMember,
