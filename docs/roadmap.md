@@ -8,22 +8,15 @@ sources: []
 
 ## What starts next
 
-The [opening measurements](../bench/README.md#session-opening) tell us
-what a new client pays to fetch its first object. Next, find out how
-many sealed connections the server can keep open at once.
+We’ve [measured session opening and capacity](https://glowcap.org/performance/#live-sessions)
+on both TCP transports. Next, measure the work an application does to
+decide whether a caller can read or change an object.
 
 A regression in recovery, access checks or protocol behavior takes
 precedence over this list. Follow the [release procedure](maintaining.md)
 for changes that reach users.
 
-### Measure the cost of a connection and a grant
-
-- **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
-  Give every load connection its own fresh identity and seal the stream
-  between its socket and raw peer. Keep the product's duplicate-session
-  refusal. Record the setup and completed run beside the
-  [cleartext result](https://glowcap.org/performance/#live-sessions)
-  ([session measurements](planning/session-cost.md)).
+### Measure what a grant costs
 
 - **Measure access under load.** Follow the
   [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
