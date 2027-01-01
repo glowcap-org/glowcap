@@ -538,7 +538,7 @@ test "forDirectAddresses signs #f for empty, an entry for present — the exact 
     const loc_empty: model.PeerLocator = .{ .transport = "clear-keyed-tcp", .designator = "abc", .hints = empty };
     const bytes_empty = try syrup.encodePeerLocatorRecord(allocator, loc_empty);
     defer allocator.free(bytes_empty);
-    try std.testing.expectEqualStrings("<10'ocapn-peer9'clear-keyed-tcp3\"abcf>", bytes_empty);
+    try std.testing.expectEqualStrings("<10'ocapn-peer15'clear-keyed-tcp3\"abcf>", bytes_empty);
 
     // Byte-identical to a hand-written `emptyFalse` locator, the helper
     // reproduces the signed spelling exactly, not a lookalike.

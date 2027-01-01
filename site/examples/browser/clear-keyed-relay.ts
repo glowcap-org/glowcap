@@ -1,4 +1,4 @@
-import { connector, clearKeyed } from "@glowcap/relay";
+import { clearKeyed, connector } from "@glowcap/relay";
 import { init } from "@glowcap/web";
 
 const relayUrl = "wss://relay.example/relay";

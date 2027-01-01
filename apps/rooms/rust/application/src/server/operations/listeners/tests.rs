@@ -17,6 +17,15 @@ impl Environment for Env {
 }
 
 #[test]
+fn every_listener_name_round_trips_through_the_cli_and_wire() {
+	for transport in TRANSPORTS {
+		let name = transport.name();
+		assert_eq!(Ask::parse(name).unwrap(), (transport, Ask::default()));
+		assert_eq!(Ask::read(&[t(name)]).unwrap(), (transport, Ask::default()));
+	}
+}
+
+#[test]
 fn an_up_is_read_exactly() {
 	let (transport, ask) = Ask::read(&[
 		t(Transport::ClearKeyedTcp.name()),

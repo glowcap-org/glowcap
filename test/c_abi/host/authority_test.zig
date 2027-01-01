@@ -413,22 +413,23 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     try expectOk(cd.glowcap_host_new(&server_seed, server_seed.len, frame_cap, 1, c.GLOWCAP_CODEC_SYRUP, c.GLOWCAP_CAPTP_V1_0, c.GLOWCAP_FEATURE_FULL, 0, 1, &server));
     defer _ = cd.glowcap_host_release(server);
 
-    try ensureAdvertisedLocator(client, "clear-keyed-tcp");
+    const transport = model.transport.clear_keyed_tcp;
+    try ensureAdvertisedLocator(client, transport);
     var hint_entries: [1]model.HintEntry = undefined;
     try setAdvertisedLocator(server, .{
-        .transport = "clear-keyed-tcp",
+        .transport = transport,
         .designator = &designator,
         .hints = model.Hints.forDirectAddresses(hint, &hint_entries),
     });
 
     var accepted: ?*cd.GlowcapHostSession = null;
-    try expectOk(openAcceptedKeyed(server, "clear-keyed-tcp", &designator, hint, &accepted));
+    try expectOk(openAcceptedKeyed(server, transport, &designator, hint, &accepted));
     defer _ = cd.glowcap_host_session_release(accepted);
     var dialed: ?*cd.GlowcapHostSession = null;
     try expectOk(openDialed(
         client,
-        "clear-keyed-tcp",
-        9,
+        transport.ptr,
+        transport.len,
         &designator,
         designator.len,
         &dialed,
@@ -453,7 +454,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     );
     try std.testing.expectEqual(std.math.maxInt(usize), transport_name_len);
     try expectOk(cd.glowcap_host_session_transport_name(dialed, &transport_name, &transport_name_len));
-    try std.testing.expectEqualStrings("clear-keyed-tcp", transport_name.?[0..transport_name_len]);
+    try std.testing.expectEqualStrings(transport, transport_name.?[0..transport_name_len]);
     const borrowed_transport_name = transport_name;
 
     try std.testing.expectEqual(
@@ -510,7 +511,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     try expectOk(cd.glowcap_host_session_profile(dialed, &captp_version, &codec, &features));
     try expectOk(cd.glowcap_host_session_transport_name(dialed, &transport_name, &transport_name_len));
     try std.testing.expectEqual(borrowed_transport_name, transport_name);
-    try std.testing.expectEqualStrings("clear-keyed-tcp", transport_name.?[0..transport_name_len]);
+    try std.testing.expectEqualStrings(transport, transport_name.?[0..transport_name_len]);
 
     var identity: cd.GlowcapPartnerIdentity = undefined;
     try expectOk(cd.glowcap_host_session_partner_identity(dialed, &identity));
@@ -540,7 +541,7 @@ test "libglowcap_host: one PartnerIdentity reports session key, durable name, an
     try std.testing.expectEqual(std.math.maxInt(u32), features);
     try expectOk(cd.glowcap_host_session_transport_name(dialed, &transport_name, &transport_name_len));
     try std.testing.expectEqual(borrowed_transport_name, transport_name);
-    try std.testing.expectEqualStrings("clear-keyed-tcp", transport_name.?[0..transport_name_len]);
+    try std.testing.expectEqualStrings(transport, transport_name.?[0..transport_name_len]);
 }
 
 // ── Dial planner (glowcap_host_plan_dial) ────────────────────────────────────

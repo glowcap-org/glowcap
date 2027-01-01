@@ -23,7 +23,19 @@ const MAX_LIVE: usize = 8;
 pub const MAX_OPTION_VALUE: usize = 64 * 1024;
 const MAX_ASK_VALUE: usize = 4096;
 const MAX_ASK_OPTIONS: usize = 8;
-const MAX_TRANSPORT_NAME: usize = 16;
+// Bound the name echoed in a refusal without excluding a supported profile.
+const MAX_TRANSPORT_NAME: usize = {
+	let mut longest = 0;
+	let mut i = 0;
+	while i < TRANSPORTS.len() {
+		let len = TRANSPORTS[i].name().len();
+		if len > longest {
+			longest = len;
+		}
+		i += 1;
+	}
+	longest
+};
 const MAX_ID: u64 = 1_000_000;
 
 /// The transports a seat exists for, in the order `list` answers them.
