@@ -9,7 +9,8 @@ import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { noSubscription, useRoomsState } from "../state/use_state.ts";
 import { useSessionOrNull } from "../session/context.tsx";
 import { coordinate } from "../session/model.ts";
-import { SessionRow, type StandingSession } from "./SessionRow.tsx";
+import { SessionRow } from "./SessionRow.tsx";
+import type { StandingSession } from "./published_sessions.tsx";
 
 /** The list of a direct line's sessions, once its reader opens it. */
 const loadDirectSessions = kept(() => import("./DirectConversationSessions.tsx"));

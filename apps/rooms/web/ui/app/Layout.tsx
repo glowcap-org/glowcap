@@ -16,28 +16,28 @@ import { Sidebar } from "../sidebar/Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
 import { SurfaceScope } from "../controls/Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
-import { SessionEffectNotice } from "../panes/SessionEffectNotice.tsx";
-import { NameAsk } from "../panes/NameAsk.tsx";
-import { ServerAsk } from "../panes/ServerAsk.tsx";
-import { SessionLinkNotice } from "../panes/SessionLinkNotice.tsx";
-import { SessionPausedNotice } from "../panes/SessionPausedNotice.tsx";
-import { Stream } from "../panes/Stream.tsx";
-import { WritingProvider } from "../panes/writing.tsx";
-import { Members } from "../panes/Members.tsx";
+import { SessionEffectNotice } from "../settings/recovery/SessionEffectNotice.tsx";
+import { NameAsk } from "../cards/NameAsk.tsx";
+import { ServerAsk } from "../setup/ServerAsk.tsx";
+import { SessionLinkNotice } from "./SessionLinkNotice.tsx";
+import { SessionPausedNotice } from "../chat/SessionPausedNotice.tsx";
+import { Conversation } from "../chat/Conversation.tsx";
+import { WritingProvider } from "../chat/writing.tsx";
+import { Members } from "../chat/Members.tsx";
 import { GoesWithPage } from "../behavior/commitment.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { Settings } from "../settings/Settings.tsx";
-import { Help } from "../panes/Help.tsx";
-import { opsAddressOf } from "../ops/address.ts";
+import { Help } from "../help/Help.tsx";
+import { opsAddressOf } from "../state/operations/address.ts";
 import { DirectoryCard } from "../cards/DirectoryCard.tsx";
 import { MemberCard } from "../cards/MemberCard.tsx";
 import { ConvCard } from "../cards/ConvCard.tsx";
-import { ErrorDetail } from "../panes/ErrorDetail.tsx";
-import { Viewer } from "../panes/Viewer.tsx";
+import { ErrorDetail } from "../controls/ErrorDetail.tsx";
+import { Viewer } from "../chat/viewer/Viewer.tsx";
 import { Toasts } from "../controls/Toast.tsx";
 import { dirWhere } from "../content/text.ts";
 import { arriving } from "../behavior/lazy.ts";
-import { loadOpsPage } from "../ops/loads.ts";
+import { loadOpsPage } from "../operations/loads.ts";
 import { LoadingSurface, OneWait } from "../controls/Loading.tsx";
 import { JoinFormProvider } from "../rooms/join_form.tsx";
 import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./tab_effects.tsx";
@@ -241,7 +241,7 @@ export function Layout() {
 										)
 										: (
 											<>
-												<Stream conv={conv} />
+												<Conversation conv={conv} />
 												<ErrorBoundary part="member list" over={conv?.key}>
 													<div
 														className="roster-slot"

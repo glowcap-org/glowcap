@@ -28,11 +28,15 @@ import type { RoomInfo } from "../../lib/directory_publications.ts";
 import { attributes, pressState } from "../support/markup.ts";
 import type { AppActs } from "../../web/ui/state/app_acts.ts";
 import type { SessionActs } from "../../web/ui/session/acts.ts";
-import { WritingProvider } from "../../web/ui/panes/writing.tsx";
+import { WritingProvider } from "../../web/ui/chat/writing.tsx";
 import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
 import { SessionActsProvider } from "../../web/ui/session/acts.ts";
 import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
-import { followStartedJoin, type StartedJoin, useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
+import {
+	followStartedJoin,
+	type StartedJoin,
+	useComposerReconnect,
+} from "../../web/ui/chat/composer/ComposerReconnect.tsx";
 import { RoomRecovery } from "../../web/ui/cards/RoomRecovery.tsx";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
 import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";

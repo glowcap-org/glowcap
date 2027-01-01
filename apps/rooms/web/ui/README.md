@@ -44,15 +44,15 @@ Visual rules:
 An agent's session opens in a dialog over its conversation, and it is drawn from the same parts as the main chat. The
 code that draws both has two layers.
 
-- **Foundations** are the parts both views are made of: the log (`panes/Log.tsx`) with its day and author rules and its
-  motion, a line and its author (`panes/Message.tsx`), a line's live card and its marks, and the composer
-  (`panes/Composer.tsx`) with its fitting. A foundation never asks which view it stands in. What differs reaches it
+- **Foundations** are the parts both views are made of: the log (`chat/Log.tsx`) with its day and author rules and its
+  motion, a line and its author (`chat/Message.tsx`), a line's live card and its marks, and the composer
+  (`chat/composer/Composer.tsx`) with its fitting. A foundation never asks which view it stands in. What differs reaches it
   through a slot the view fills: what stands before the lines, in their place when there are none, under a line, and
   beside the send.
   A line's card is announced once, as its line arrives. After that a screen reader hears only the words that say how the
   work stands, which name the card's button too, so the button itself says only the turn's title and that it opens the
   full record.
-- **Compositions** are the main chat (`panes/Stream.tsx`) and the session (`live/thread/ThreadView.tsx`). Each is a thin
+- **Compositions** are the main chat (`chat/Conversation.tsx`) and the session (`live/thread/ThreadView.tsx`). Each is a thin
   file that fills those slots and owns everything its view says that the other does not.
 
 A part belongs in a foundation when a reader of either view needs it to look and act the same. It belongs in a
@@ -83,13 +83,17 @@ session shows these of its own:
 ## Where a file goes
 
 `main.tsx` starts the page, and everything else belongs to a folder. The table runs from the top of the page down, and
-a file imports only from its own row or a lower one, so a reader can follow the page down from `main.tsx`.
+a file imports only from its own folder or a lower row, so a reader can follow the page down from `main.tsx` and read
+one screen without the others. `controls/` and `behavior/` may import each other, and so may the last three.
 `zig build source-check` holds that order.
 
 | Folder | Holds |
 | --- | --- |
 | `app/` | The page put together: its layout, routes and browser tab. `app/start/` holds the steps that open it |
-| `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `rooms/`, `settings/`, `ops/`, `gallery/`, `mycelium/` | One part of the screen each |
+| `help/` | Help |
+| `sidebar/`, `chat/`, `operations/`, `settings/`, `gallery/` | The screens. `chat/` is the conversation: its log, its members and its composer |
+| `setup/`, `cards/`, `live/` | What a screen shows inside it: choosing a session and a server, the cards that open over the page, and the shared live objects a bot or agent posts |
+| `message/`, `rooms/` | How a message is drawn, and how a room or directory is named and shown |
 | `controls/`, `behavior/` | The buttons, fields and list parts every screen shares, and their focus, motion, scrolling and waiting |
 | `session/` | Everything that talks to the open session |
 | `content/` | What a message holds: text, files, links and emoji |
@@ -116,7 +120,7 @@ is grouped by subject: `workspace/`, `rooms/`, `lines/`, `access/` and `operatio
 loading the Rust application to showing the app. A second, small entry,
 `ground.js`, starts the mycelium under the page ([shared renderer](../../../../ui/mycelium/live.ts)). It loads on its own so the threads come up under the
 opening screen while `page.js` is still arriving. Touch-first devices and browsers without WebGPU show the
-plain background. Both entries share `mycelium/link.ts`, which is how `page.js` fades
+plain background. Both entries share `app/ground_link.ts`, which is how `page.js` fades
 the threads away while every connection is lost. When one returns they grow in again and a few sparks run along them.
 
 - **Production build.** The app's Vite configuration runs through Deno's pinned toolchain and publishes the entries as
@@ -220,8 +224,8 @@ Settings tabs divide by subject:
 
 ### Pages under an Operations page
 
-A second job on an Operations page gets a page of its own, such as **Deployment** under **Operator**. `ops/panes.ts`
-lists it beside its parent with its address word, and whatever opens the parent opens it. `ops/Subpage.tsx` draws the row
+A second job on an Operations page gets a page of its own, such as **Deployment** under **Operator**. `state/operations/panes.ts`
+lists it beside its parent with its address word, and whatever opens the parent opens it. `operations/Subpage.tsx` draws the row
 that leads there, with a tag for how it stands, and the head that leads back. The parent stays marked in the navigation.
 
 ### Sub-cards and files

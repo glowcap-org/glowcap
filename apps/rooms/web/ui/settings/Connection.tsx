@@ -43,7 +43,7 @@ import { Field } from "../controls/Field.tsx";
 import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import { Select } from "../controls/Select.tsx";
-import { ServerCard } from "./ServerCard.tsx";
+import { ServerCard } from "../setup/ServerCard.tsx";
 
 /** Which press is choosing home: the select, or the server's own directory. */
 export type HomeChoosing = "select" | "served";

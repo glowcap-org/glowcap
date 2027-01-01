@@ -5,7 +5,7 @@ import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 const { RoomsStore } = await import("../web/ui/state/store.ts");
 const { forgetDir, openDir, patchDir } = await import("../web/ui/state/rooms/dirs.ts");
-const { bindGroundToConnections } = await import("../web/ui/mycelium/link.ts");
+const { bindGroundToConnections } = await import("../web/ui/app/ground_link.ts");
 const { dirId } = await import("../web/ui/rust/directory_id.ts");
 const a = dirId("ocapn://a");
 const b = dirId("ocapn://b");

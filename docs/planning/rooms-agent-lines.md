@@ -281,6 +281,6 @@ Each step is one commit with its own test, and none waits on another.
   loads), `live_opened.ts` (the view it opens), and
   `session_chips.ts` (the chips beside the send). A control's press and its refusal are
   `control.tsx`, and the transcript's stop is `transcript/Stop.tsx`. A row that changes size tells the stream
-  through `apps/rooms/web/ui/panes/log_row.ts`.
+  through `apps/rooms/web/ui/message/log_row.ts`.
 - The page's log, modal stack, and text catalog: `apps/rooms/web/ui/` and
   `apps/rooms/lib/text/`.

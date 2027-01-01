@@ -3,7 +3,7 @@
 // label this page has never seen still draws.
 import { liveChildNamed, liveDiffLabel, liveNoOutput, liveTrimmed } from "../../../../lib/text/live_opened.ts";
 import type { TranscriptBody, TranscriptEntry } from "../../../../lib/live/transcript.ts";
-import { RichText } from "../../panes/RichText.tsx";
+import { RichText } from "../../message/RichText.tsx";
 import { StatusMark } from "../Marks.tsx";
 import { Request } from "./Request.tsx";
 

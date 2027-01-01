@@ -26,8 +26,8 @@ export async function showSetup(
 ): Promise<void> {
 	standAtFrontOfPrivilegedAddress();
 	const [{ SessionSetup }, { SetupWorkspaceRows }] = await Promise.all([
-		import("../../panes/SessionSetup.tsx"),
-		import("../../panes/SavedWorkspaces.tsx"),
+		import("../../setup/SessionSetup.tsx"),
+		import("../../setup/SavedWorkspaces.tsx"),
 		markAssembled(),
 	]);
 	sessions.recover(pin);

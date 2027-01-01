@@ -18,7 +18,7 @@
 // reader sees it.
 import { liveOpenName } from "../../../lib/text/live.ts";
 import { liveGone } from "../../../lib/text/live_opened.ts";
-import { RichText } from "../panes/RichText.tsx";
+import { RichText } from "../message/RichText.tsx";
 import type { Frame } from "./frame.ts";
 import type { LiveLineReading } from "./kind.ts";
 import { LiveNote } from "./LiveNote.tsx";

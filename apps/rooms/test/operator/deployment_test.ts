@@ -9,15 +9,15 @@ import {
 	placeOf,
 	receipt,
 	reviewClosed,
-} from "../../web/ui/ops/deployment/interaction.ts";
-import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/ops/deployment/report.ts";
-import { branches, dependencies, resource, told, work } from "../../web/ui/ops/deployment/tree.ts";
-import { inventory } from "../../web/ui/ops/deployment/inventory.ts";
-import { standing } from "../../web/ui/ops/deployment/Standing.tsx";
-import { opsAddressOf } from "../../web/ui/ops/address.ts";
-import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/ops/panes.ts";
-import { holds, leaving, type Seen } from "../../web/ui/ops/deployment/Held.tsx";
-import { Plan } from "../../web/ui/ops/deployment/Plan.tsx";
+} from "../../web/ui/operations/deployment/interaction.ts";
+import { parseReport, type Report, REVIEW_FORMAT } from "../../web/ui/operations/deployment/report.ts";
+import { branches, dependencies, resource, told, work } from "../../web/ui/operations/deployment/tree.ts";
+import { inventory } from "../../web/ui/operations/deployment/inventory.ts";
+import { standing } from "../../web/ui/operations/deployment/Standing.tsx";
+import { opsAddressOf } from "../../web/ui/state/operations/address.ts";
+import { DEPLOYMENT_PAGE, opsAddress, opsPlaceOf, paneForCap } from "../../web/ui/state/operations/panes.ts";
+import { holds, leaving, type Seen } from "../../web/ui/operations/deployment/Held.tsx";
+import { Plan } from "../../web/ui/operations/deployment/Plan.tsx";
 import { deployment as copy } from "../../lib/text/deployment.ts";
 import { assert, assertEquals } from "../assert.ts";
 import review from "./deployment.json" with { type: "json" };

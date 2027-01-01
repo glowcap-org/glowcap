@@ -26,7 +26,7 @@ import { useCommitments, useLeavePage } from "../behavior/commitment.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useSessionPermission } from "../state/use_state.ts";
-import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
+import { INTRODUCTION_GROUP } from "../behavior/change_groups.ts";
 import { dmSaid } from "./DirectoryFacts.tsx";
 import type { MemberView } from "./MemberCard.tsx";
 import { MemberProfileEditor } from "./MemberProfileEditor.tsx";

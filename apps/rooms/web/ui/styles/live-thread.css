@@ -368,7 +368,7 @@
 	padding: 0 var(--opened-side);
 }
 /* The session reads as the conversation does, in a dialog: its lines are the
-   conversation's log (panes/Log.tsx), with the newest nearest the composer.
+   conversation's log (chat/Log.tsx), with the newest nearest the composer.
    The card grows with its lines, as a turn's record does, until the screen
    holds no more and they scroll. The rows take the dialog's edge, where its
    composer stands too, as the log's rows and field share theirs. */

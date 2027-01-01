@@ -37,7 +37,7 @@ import {
 	sessionMoveThisBrowser,
 	sessionStayAttached,
 } from "../../../lib/text/session_settings.ts";
-import { SESSION_ATTACH_GROUP } from "./change_groups.ts";
+import { SESSION_ATTACH_GROUP } from "../behavior/change_groups.ts";
 import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
@@ -51,7 +51,7 @@ import { Said } from "../controls/Said.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { LinkForm } from "./LinkForm.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
-import { useRequestReload } from "./request_reload.ts";
+import { useRequestReload } from "../behavior/request_reload.ts";
 import { useChangeGroup, useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";

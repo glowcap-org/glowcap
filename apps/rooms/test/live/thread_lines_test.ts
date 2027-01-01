@@ -10,18 +10,18 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_sample.ts";
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import type { Item } from "../../web/ui/state/chat/conversation.ts";
-import { Composer } from "../../web/ui/panes/Composer.tsx";
+import { Composer } from "../../web/ui/chat/composer/Composer.tsx";
 import { rememberRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
 import { useRoomsState } from "../../web/ui/state/use_state.ts";
 import { type AppActs, AppActsProvider } from "../../web/ui/state/app_acts.ts";
-import { useFileDrop } from "../../web/ui/composer/files.ts";
-import { useColumnTakesFiles } from "../../web/ui/panes/writing.tsx";
+import { useFileDrop } from "../../web/ui/chat/composer/files.ts";
+import { useColumnTakesFiles } from "../../web/ui/chat/writing.tsx";
 import { draftKey } from "../../web/ui/state/chat/convs.ts";
 import { patchDir } from "../../web/ui/state/rooms/dirs.ts";
 import { setRoomMembership } from "../../web/ui/state/rooms/rooms.ts";
 import { setDraft } from "../../web/ui/state/chat/drafts.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { Stream } from "../../web/ui/panes/Stream.tsx";
+import { Conversation } from "../../web/ui/chat/Conversation.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { blocksOf } from "../../web/ui/content/log_blocks.ts";
 import { frameOf } from "../../web/ui/live/frame.ts";
@@ -273,7 +273,7 @@ Deno.test("each composer's band follows the region its conversation scrolls in, 
 	);
 	assert(view.includes(`${compose}</div></div>`), "and its composer ends the band and the record");
 	const page = onPage(
-		h(Stream, { conv: room }),
+		h(Conversation, { conv: room }),
 		at("bo"),
 	);
 	const region = page.indexOf('<div class="log-scroll end-scroll"');
@@ -302,8 +302,8 @@ Deno.test("no composer writes a height the page shares", () => {
 		}
 	};
 	scan(ui);
-	for (const entry of Deno.readDirSync(new URL("composer/", ui))) {
-		const text = Deno.readTextFileSync(new URL(`composer/${entry.name}`, ui));
-		assert(!text.includes("documentElement"), `composer/${entry.name} writes nothing on the page's root`);
+	for (const entry of Deno.readDirSync(new URL("chat/composer/", ui))) {
+		const text = Deno.readTextFileSync(new URL(`chat/composer/${entry.name}`, ui));
+		assert(!text.includes("documentElement"), `chat/composer/${entry.name} writes nothing on the page's root`);
 	}
 });

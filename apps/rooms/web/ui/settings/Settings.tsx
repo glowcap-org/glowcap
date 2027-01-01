@@ -13,7 +13,7 @@ import { useSessionActs } from "../session/acts.ts";
 import { type DmMode, dmMode } from "../server/dm_transport.ts";
 import { useSession } from "../session/context.tsx";
 import { useRoomsState, useServerGate, useSessionPermission } from "../state/use_state.ts";
-import { SettingsHead } from "./SettingsHead.tsx";
+import { SettingsHead } from "../controls/SettingsHead.tsx";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
@@ -23,13 +23,13 @@ import { arriving, kept } from "../behavior/lazy.ts";
 import type { HomeChoosing } from "./Connection.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
-import { useRequestReload } from "./request_reload.ts";
+import { useRequestReload } from "../behavior/request_reload.ts";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { settingsConnectionTab, settingsTitle } from "../../../lib/text/settings.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
 import { Surface, useAsyncAction } from "../behavior/async_action.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
-import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "./change_groups.ts";
+import { BOT_LINK_GROUP, SERVER_ADDRESS_GROUP } from "../behavior/change_groups.ts";
 
 const loadSettingsSession = kept(() => import("./Session.tsx"));
 

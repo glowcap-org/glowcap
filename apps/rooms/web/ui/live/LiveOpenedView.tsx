@@ -9,7 +9,7 @@ import { liveGone, liveJumpToLatest, liveLatest } from "../../../lib/text/live_o
 import { JumpToLatest } from "../controls/JumpToLatest.tsx";
 import { OPEN } from "../behavior/motion.ts";
 import { useEndScroll } from "../behavior/end_scroll.ts";
-import { LogRowContext, useRowTravel } from "../panes/log_row.ts";
+import { LogRowContext, useRowTravel } from "../message/log_row.ts";
 import type { Frame } from "./frame.ts";
 import { LiveNote } from "./LiveNote.tsx";
 import { readRows, type RecordStanding, RecordStood, standRecord, travelRecord } from "./record_travel.ts";

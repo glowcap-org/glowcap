@@ -21,7 +21,7 @@ import {
 } from "../../../../lib/text/live_opened.ts";
 import type { ChatItem, Item } from "../../state/chat/conversation.ts";
 import { Icon, type IconName } from "../../controls/icons.tsx";
-import type { LineAside } from "../../panes/Message.tsx";
+import type { LineAside } from "../../message/conversation_parts.ts";
 
 /** Where a line asked a turn: in the room, in the session, in a direct
  * conversation, or as the agent's own line on a scheduled check-in. */

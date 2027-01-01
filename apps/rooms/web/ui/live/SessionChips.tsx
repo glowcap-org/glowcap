@@ -42,7 +42,7 @@ import { keyOf, type Wanted } from "../session/following.ts";
 import { selectedFrom } from "./followed.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
-import type { StandingSession } from "./SessionRow.tsx";
+import type { StandingSession } from "./published_sessions.tsx";
 import { HeldView } from "./HeldView.tsx";
 import { liveKind } from "./kinds.ts";
 import { LivePlaceProvider, turnLink, useLinePlace, usePublicTurnPlace } from "./place.ts";

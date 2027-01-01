@@ -4,7 +4,7 @@ description: How to use the Operator, Listeners, Peering and Visualizer pages in
 audience: human
 sources:
   - resource: /apps/rooms/rust/application/src/server/operations/operator.rs
-  - resource: /apps/rooms/web/ui/ops/
+  - resource: /apps/rooms/web/ui/operations/
 ---
 
 # The Operations page

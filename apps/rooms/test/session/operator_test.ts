@@ -17,7 +17,7 @@ import {
 	sweepConfirmation,
 	sweepRefused,
 } from "../../lib/text/operator.ts";
-import { planChoice, planSweep } from "../../web/ui/ops/operator_retiring.ts";
+import { planChoice, planSweep } from "../../web/ui/operations/operator_retiring.ts";
 import { LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
