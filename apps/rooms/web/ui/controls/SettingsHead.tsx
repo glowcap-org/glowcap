@@ -121,7 +121,7 @@ export function SettingsHead(
 			    said nothing. */
 			}
 			{notifyErr
-				? <Said id={id("notifyHint")} kind="warning">{notifyErr}</Said>
+				? <Said id={id("notifyHint")} kind="warning" copies>{notifyErr}</Said>
 				: notifyOn && typeof Notification !== "undefined" && Notification.permission !== "granted"
 				? <Said id={id("notifyHint")} kind="warning">{notifyBlocked}</Said>
 				: null}

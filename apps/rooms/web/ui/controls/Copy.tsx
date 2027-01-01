@@ -23,7 +23,7 @@ import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
 import { useAppActs } from "../state/app_acts.ts";
-import { factPending } from "../../../lib/text/controls.ts";
+import { copyError, factPending } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
 /** How long the reply stands. Long enough to read after the eye comes back to
@@ -99,6 +99,13 @@ export function CopyButton({ text, label, ...button }: CopyButtonProps) {
 			<Said copied={copied} />
 		</span>
 	);
+}
+
+/** The control at the end of an error's words, which copies all of them. */
+export function CopyError(
+	{ text, tone, size = "small" }: { text: string } & Pick<IconButtonProps, "tone" | "size">,
+) {
+	return <CopyButton className="said-copy" text={text} label={copyError} size={size} variant="ghost" tone={tone} />;
 }
 
 type CopyFieldProps = {

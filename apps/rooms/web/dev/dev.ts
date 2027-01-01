@@ -3,9 +3,8 @@
  *
  * The build step supplies the `rooms-web` executable, public port, and
  * server arguments. This program starts that backend on an ephemeral loopback
- * port and points Vite at it, or with `--compiled` runs the backend with
- * the given arguments as they are, so it serves its compiled generations at
- * the address they name. Once the backend is ready it
+ * port and points Vite at it, or with `--compiled` runs the backend where the
+ * given arguments put it, serving its compiled generations itself. Once the backend is ready it
  * starts the dev bots (`bot.ts`), and it retires every process on exit. */
 import { fileURLToPath } from "node:url";
 import { errorMessage } from "../../lib/error_message.ts";
@@ -63,17 +62,18 @@ function webAndPort(args: string[]): { web: string; port: number } {
  * default. The backend owns validation, including duplicate flags and endpoint
  * grammar.
  *
- * Browsers reach the backend through this front, so the address the backend
- * names in its links and hands its shared session as its own relay is this
- * front's `port`, or the address `GLOWCAP_ROOMS_DEV_HTTP_PUBLIC` says a
- * container publishes that port at. */
+ * The backend names one address in its links, in its directory's relay door
+ * and to its shared session, and it has to be the one browsers use. That is
+ * the address `GLOWCAP_ROOMS_DEV_HTTP_PUBLIC` says a container publishes, or
+ * Vite's `port` when Vite serves the page. A backend that serves the page
+ * itself has no `port` here, because it already names its own. */
 export function developmentBackendArguments(
 	args: readonly string[],
 	env: (name: string) => string | undefined,
-	port: number,
+	port: number | null,
 ): string[] {
 	const fallbacks: Record<string, string | undefined> = {
-		"http-public": `http://localhost:${port}/`,
+		"http-public": port == null ? undefined : `http://localhost:${port}/`,
 		"trace-connect": undefined,
 		"trace-publish": undefined,
 	};
@@ -89,7 +89,8 @@ export function developmentBackendArguments(
 		const value = given(`GLOWCAP_ROOMS_DEV_${variable}`) ?? fallback;
 		if (value != null) defaults.push(`${flag}=${value}`);
 	}
-	return ["--http-bind=127.0.0.1", "--http-port=0", "--no-browser-assets", ...defaults, ...args];
+	const owned = port == null ? [] : ["--http-bind=127.0.0.1", "--http-port=0", "--no-browser-assets"];
+	return [...owned, ...defaults, ...args];
 }
 
 /** The backend's own listener, from the port it announces. Its `web ui` line
@@ -199,9 +200,11 @@ async function readBackendStatus(
 async function run(launch: DevelopmentLaunch, quit: AbortController, stopped: Promise<void>): Promise<void> {
 	const bot = devBotLaunch((name) => Deno.env.get(name));
 	const backendChild = new Deno.Command(launch.web, {
-		args: launch.compiled
-			? launch.args
-			: developmentBackendArguments(launch.args, (name) => Deno.env.get(name), launch.port),
+		args: developmentBackendArguments(
+			launch.args,
+			(name) => Deno.env.get(name),
+			launch.compiled ? null : launch.port,
+		),
 		stdin: "null",
 		stdout: "piped",
 		stderr: "inherit",

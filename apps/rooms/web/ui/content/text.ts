@@ -109,7 +109,7 @@ export function directoryDmBlocked(session: SessionPhase): string {
  * who compares two of them is comparing two readings of one connection, and two
  * derivations would eventually hand them two answers. The card that answers for
  * a directory has room for both parts and says both. */
-interface DirConnection {
+export interface DirConnection {
 	/** The phase in words. */
 	said: string;
 	/** What this directory is doing, when that says more than the phase word

@@ -402,5 +402,5 @@ export function IssueReply({ failure, issue }: {
 	const explanation = failure || issue?.reason;
 	if (!explanation) return null;
 	const warning = failure === "" && (issue?.phase === "uncertain" || issue?.phase === "conflict");
-	return <Said kind={warning ? "warning" : "failure"}>{explanation}</Said>;
+	return <Said kind={warning ? "warning" : "failure"} copies>{explanation}</Said>;
 }

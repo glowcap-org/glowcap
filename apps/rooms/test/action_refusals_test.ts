@@ -62,7 +62,11 @@ const reported = (
 function draw(store: InstanceType<typeof RoomsStore>, drawn: ReactNode): string {
 	// Server rendering reads the fixture state as its initial snapshot.
 	store.api.getInitialState = store.api.getState;
-	return renderToStaticMarkup(createElement(RoomsStoreProvider, { value: store }, drawn));
+	return renderToStaticMarkup(createElement(
+		RoomsStoreProvider,
+		{ value: store },
+		createElement(AppActsProvider, { value: {} as never }, drawn),
+	));
 }
 const drawSidebar = (store: InstanceType<typeof RoomsStore>, onCard: JoinTarget | null = null) =>
 	draw(
@@ -70,7 +74,7 @@ const drawSidebar = (store: InstanceType<typeof RoomsStore>, onCard: JoinTarget 
 		createElement(
 			SessionActsProvider,
 			{ value: {} as never },
-			createElement(AppActsProvider, { value: {} as never }, createElement(RefusedJoinRow, { onCard })),
+			createElement(RefusedJoinRow, { onCard }),
 		),
 	);
 

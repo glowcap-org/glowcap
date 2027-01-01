@@ -11,6 +11,7 @@ import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
+import { CopyError } from "../controls/Copy.tsx";
 import { Said } from "../controls/Said.tsx";
 import { dayLabel, fmtTime } from "../content/text.ts";
 import { dayToday } from "../../../lib/text/directory.ts";
@@ -242,7 +243,11 @@ export function Deployment({ link, selection }: {
 			>
 				{report && !lost && <p className="lead" role="status">{stale ? copy.stale : report.summary}</p>}
 				{lost && <Said kind="failure">{report === undefined ? copy.lostFirst : copy.lost}</Said>}
-				{lost && <p className="hint" id="deploymentLostWhy" role="alert">{lost}</p>}
+				{lost && (
+					<p className="hint" id="deploymentLostWhy" role="alert">
+						{lost} <CopyError text={lost} />
+					</p>
+				)}
 				{report && stops(report).filter(({ said }) => said !== ended?.said).map(({ said, asked }) =>
 					asked
 						? <p key={said} className="entry-meta" role="status">{said}</p>

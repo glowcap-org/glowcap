@@ -97,16 +97,14 @@
 
 .link-preview-copy strong,
 .link-preview-copy span,
-.link-preview-failure strong,
-.link-preview-failure span {
+.link-preview-failure > span {
 	display: -webkit-box;
 	overflow: hidden;
 	-webkit-box-orient: vertical;
 	text-wrap: pretty;
 }
 
-.link-preview-copy strong,
-.link-preview-failure strong {
+.link-preview-copy strong {
 	-webkit-line-clamp: 2;
 	font-size: var(--type-body);
 	font-weight: 600;
@@ -114,7 +112,7 @@
 }
 
 .link-preview-copy span,
-.link-preview-failure span {
+.link-preview-failure > span {
 	color: var(--ink-soft);
 	-webkit-line-clamp: 2;
 	font-size: var(--type-ui);

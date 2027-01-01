@@ -251,8 +251,8 @@
 	color: var(--danger);
 	font-weight: 600;
 }
-.attach-audio .sub:has(> .clamp-more),
-.attach-file .sub:has(> .clamp-more) {
+.attach-audio .sub:has(> .clamp-held),
+.attach-file .sub:has(> .clamp-held) {
 	white-space: normal;
 	overflow: visible;
 	text-overflow: unset;

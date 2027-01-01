@@ -96,33 +96,36 @@
 	font-weight: 400;
 	line-height: 1.4;
 }
-/* Held text that is cut is a button in the type of the place it stands in. */
+/* The word that shows the rest, and takes it back. */
 .clamp-more {
 	all: unset;
-	display: flex;
-	box-sizing: border-box;
-	min-width: 0;
-	max-width: 100%;
+	flex: none;
+	padding-inline: var(--gap-hair);
 	cursor: pointer;
-	text-align: start;
 	/* The box the target margin (controls.css) stands on. */
 	position: relative;
 }
 /* The word that shows the rest stands in the text, at the end of its last
    line where the cut is. The text is a block of whole lines, and a float as
    tall as all but the last one pushes the word down to that line's end, so
-   the words before it wrap around it. */
-.clamp-more > .clamp {
+   the words before it wrap around it. That float measures the text, which
+   has a height to measure because this box stretches it. */
+.clamp-held {
+	display: flex;
+	min-width: 0;
+	max-width: 100%;
+}
+.clamp-held > .clamp {
 	display: block;
 	flex: 1 1 auto;
 	-webkit-line-clamp: none;
 	line-clamp: none;
 	max-height: calc(var(--clamp-lines, 1) * 1lh);
 }
-.clamp-more > .clamp[data-whole] {
+.clamp-held > .clamp[data-whole] {
 	max-height: calc(10 * 1lh);
 }
-.clamp-more > .clamp::before {
+.clamp-held > .clamp::before {
 	content: "";
 	float: right;
 	height: calc(100% - 1lh);
@@ -138,8 +141,15 @@
 	   same height so it fits without triggering the scroll-edge fade. */
 	line-height: 1lh;
 }
+/* The last line is the end of the text, so the room to press grows upward
+   from it. Below, it would count as more to scroll. */
+.clamp-more::after {
+	inset-block: min(0px, calc(100% - var(--hit))) 0;
+}
+/* The text clips what leaves it, so the ring is drawn inside. */
 .clamp-more:focus-visible {
 	border-radius: var(--radius-chip);
+	outline-offset: var(--focus-inset);
 }
 .clamp-show {
 	flex: none;

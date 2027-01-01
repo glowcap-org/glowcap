@@ -253,4 +253,9 @@ Deno.test("the backend names the address browsers reach this front at", () => {
 	assertEquals(developmentBackendArguments([], published, 8080), [...owned, "--http-public=http://localhost:19080/"]);
 	const named = ["--http-public=https://rooms.example/"];
 	assertEquals(developmentBackendArguments(named, published, 8080), [...owned, ...named]);
+	// A backend that serves the page itself keeps its own bind and port, and
+	// still names the address the container publishes.
+	assertEquals(developmentBackendArguments([], published, null), ["--http-public=http://localhost:19080/"]);
+	assertEquals(developmentBackendArguments([], () => undefined, null), []);
+	assertEquals(developmentBackendArguments(named, published, null), named);
 });
