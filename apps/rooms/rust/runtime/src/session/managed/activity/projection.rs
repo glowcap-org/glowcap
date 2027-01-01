@@ -109,8 +109,8 @@ pub(super) fn receiver<P: Tasks + Deadline + Clone + 'static>(
 									.map_err(|e| e.to_string())?;
 							}
 							json!({"kind":match event.kind {
-						registration::Kind::MintInboxFor => "mintInboxFor",
-						registration::Kind::DirectRequested => "directRequested",
+						registration::Kind::MintInboxFor => rooms_application::protocol_data::MINT_INBOX_FOR,
+						registration::Kind::DirectRequested => rooms_application::protocol_data::DIRECT_REQUESTED,
 					}, "peer":event.peer, "registration":event.registration.as_str(), "opening":event.opening})
 						}
 						None => return Ok(Argument::Void),

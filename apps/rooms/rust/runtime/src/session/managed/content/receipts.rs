@@ -80,10 +80,7 @@ fn disclose(
 		.map(|field| {
 			let held = field.borrowed();
 			let location = records::location(&held);
-			let page = input
-				.graph
-				.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-				.ok_or_else(|| loam::refusal("invalid result page"))?;
+			let page = location.retained(input, "invalid result page")?;
 			Ok(Argument::List(vec![
 				serde_json::to_string(&held.coordinate())
 					.map_err(|_| loam::refusal("invalid result coordinate"))?
@@ -149,7 +146,7 @@ fn sent_by(
 	source: &Ref,
 ) -> Result<bool> {
 	let held = location(record, id)?;
-	let page = page_of(input, held, "invalid source page")?;
+	let page = held.retained(input, "invalid source page")?;
 	Ok(call.page_reference(page, held.field)? == *source)
 }
 pub(super) fn effect_requirement(intent: &Argument, additional: &[Permission]) -> Result<Requirement> {

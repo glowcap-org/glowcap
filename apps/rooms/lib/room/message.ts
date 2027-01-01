@@ -13,6 +13,7 @@ import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
 import type { Attachment } from "../attachment.ts";
 import {
+	MAX_AWAY,
 	MAX_FORM_SCOPE,
 	MAX_NICK,
 	MAX_PROFILE_BATCH,
@@ -68,7 +69,7 @@ export interface Message {
 	 * whatever `attachments` this message carried. */
 	change?: "said" | "edited" | "refiled" | "withdrawn";
 	/** The files this message carried, in the order they were staged. Empty
-	 * for an ordinary line. Fetch the bytes with `Room.fetch`. */
+	 * for an ordinary line. Each one's `blob` reads its bytes. */
 	attachments: Attachment[];
 }
 
@@ -299,10 +300,11 @@ export function readPresence(args: Argument[]): Presence | undefined {
 		}
 		return { kind, entries };
 	}
-	if (kind === AWAY && typeof args[3] === "string") {
-		return { kind: "away", name: args[3], reason: typeof args[4] === "string" ? args[4] : "" };
+	if (kind === AWAY && args[0] === "room" && member(args[3])) {
+		const reason = args[4];
+		return typeof reason === "string" && reason.length <= MAX_AWAY ? { kind, name: args[3], reason } : undefined;
 	}
-	if (kind === "typing" && typeof args[3] === "string" && typeof args[4] === "boolean") {
+	if (kind === "typing" && args[0] === "room" && member(args[3]) && typeof args[4] === "boolean") {
 		return { kind, name: args[3], on: args[4] };
 	}
 	if (

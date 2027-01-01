@@ -5,7 +5,6 @@ use std::cell::RefCell;
 mod inbox;
 mod state;
 pub use inbox::Inbox;
-pub use state::CleanupFailure;
 pub(crate) use state::Registry;
 use state::{State, wait, wake};
 
@@ -141,9 +140,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Route<D> {
 			closed: RefCell::new(closed),
 		})
 	}
-	pub fn take_signaling_failure(&self) -> Option<CleanupFailure> {
-		self.signaling.take_failure()
-	}
 	pub async fn offer_signaling(&self, inbox: &Ref) -> Result<(), Error> {
 		let pending = self.caller.call(
 			&self.reference,
@@ -266,9 +262,9 @@ impl<D: Tasks + Deadline> Exchange<D> {
 }
 impl<D: Tasks + Deadline> Drop for Exchange<D> {
 	fn drop(&mut self) {
-		if let Err(error) = self.close() {
-			self.registry.failed(error);
-		}
+		// best-effort: a directory that never hears this keeps the exchange only
+		// until its own deadline for one.
+		let _ = self.close();
 	}
 }
 fn tell<D: Deadline>(session: &Caller<D>, directory: &Ref, verb: &str, id: &str, payload: &str) -> Result<(), Error> {

@@ -51,3 +51,48 @@ fn a_name_that_is_not_allowed_is_not_called_too_long() {
 		"nick-not-allowed: the name \"everyone\" addresses everyone in a room"
 	);
 }
+
+#[test]
+fn a_refused_join_leaves_the_name_voucher_unspent() {
+	let mut world = World::new(false);
+	let entrance = world.open(1, "Garden", RoomPolicy::Open);
+	let request = crate::server::directory::Register {
+		nick: "Alice".into(),
+		inbox: "alice-direct",
+		locator: "ocapn://alice.tcp".into(),
+		own_locator: true,
+		host_key: None,
+		claimant: None,
+		voucher: None,
+		allocation: crate::directory::registration::NicknameAllocation::Exact,
+	};
+	world.directory.register(1, request, id(1)).unwrap();
+	let voucher = [7; crate::server::directory::NAME_VOUCHER_BYTES];
+	world.directory.voucher(&id(1), voucher).unwrap();
+	for who in 2..super::super::MAX_ROOM_MEMBERS as u32 + 2 {
+		world.join(who, &entrance, &format!("Nick{who}"));
+	}
+	let join = |world: &mut World| {
+		world
+			.rooms
+			.subscribe(
+				900,
+				&entrance,
+				"Alice",
+				"alice-inbox",
+				Some(voucher),
+				"alice-seat",
+				None,
+				&mut world.directory,
+				unproved,
+				&world.authority,
+				None,
+			)
+			.map(|_| ())
+			.map_err(|refused| refused.refusal.code)
+	};
+	assert_eq!(join(&mut world), Err(Some(FailureCode::RoomFull)));
+	world.rooms.connection_closed(2, 0);
+	assert_eq!(join(&mut world), Ok(()), "the voucher still carries the name");
+	assert!(!world.directory.redeem_voucher("Alice", &voucher), "and is spent once");
+}

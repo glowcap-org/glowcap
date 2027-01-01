@@ -12,6 +12,13 @@ pub const PROJECTED_NAMES: usize = 2048;
 pub fn member_prefix(nick: &str, server: &str) -> String {
 	format!("{nick}!rooms@{server}")
 }
+/// The lines a Rooms message is said in, one IRC message for each. IRC ends a
+/// message at a line break, and a blank line says nothing there.
+pub fn chat_lines(text: &str) -> Vec<&str> {
+	text.split(['\r', '\n'])
+		.filter(|line| !line.trim().is_empty())
+		.collect()
+}
 /// Shorten explanatory text on a UTF-8 boundary. Never shorten chat content.
 /// The fixed frame overhead is measured once by the authoritative encoder.
 pub fn explanation(command: &str, leading: &[&str], prefix: &str, text: &str) -> Result<Vec<u8>, Error> {
@@ -49,6 +56,12 @@ mod tests {
 		assert_eq!(names.original(&other), "{alice}");
 		assert_eq!(names.original("[ALICE]"), "[alice]");
 		assert_eq!(names.project("{ALICE}").unwrap(), other);
+	}
+	#[test]
+	fn a_message_is_said_a_line_at_a_time() {
+		assert_eq!(chat_lines("one"), ["one"]);
+		assert_eq!(chat_lines("one\n\n  two\r\nthree\n"), ["one", "  two", "three"]);
+		assert!(chat_lines("\n \n").is_empty());
 	}
 	#[test]
 	fn explanation_truncation_keeps_utf8_and_frame_limits() {

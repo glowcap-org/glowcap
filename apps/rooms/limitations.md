@@ -37,6 +37,16 @@ state volumes. Back each up as one unit while the stack is stopped. Rooms
 cannot snapshot a running store, and one directory's rooms cannot be spread
 across hosts.
 
+## Connections to one server
+
+A listener serves <!-- value rust/platform/src/serving.rs CONNECTION_LIMIT -->128<!-- /value --> connections at once. Every browser, bot and shared session
+counts as one, and the next to arrive waits until one ends. A server
+announced over iroh, the default for a deployment, also limits how many
+browsers reach it through its web page.
+[The web launcher](operating.md#the-web-launcher) says how to raise that.
+Nothing keeps one person from taking many connections, so somebody who can
+reach a server can fill it.
+
 ## Unread messages
 
 If a client stops reading, it can hold up to
@@ -175,9 +185,20 @@ keep the room. Creating a managed room returns a manager link you can pass on.
 It controls the room's registered public name, its entry links, and its
 moderators.
 
-- The live room still disappears when empty. Its registration holds the name,
-  and entering by that name brings the room back. An entry link grants no
-  management.
+- A room is deleted once nobody holds a seat in it. Its messages, links,
+  subject, settings and registered name go with it, so anyone can then make a
+  new room under a public name. A room run by an IRC bridge stays with its
+  bridge.
+- Leaving gives your seat up at once. Losing your connection, or closing the
+  page, holds it for
+  <!-- value rust/application/src/server/rooms/vacancy.rs PUBLIC_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a public room
+  and <!-- value rust/application/src/server/rooms/vacancy.rs PRIVATE_SEAT_HELD_MS milliseconds -->300 seconds<!-- /value --> in a private one.
+  Until then no other room can take a public room's name.
+- A shared session that stays connected keeps your seat while your browser is
+  closed.
+- A restarted server doesn’t know who was in a room. Every room it kept stays
+  that long after the restart, even if everyone comes back and then leaves.
+- An entry link grants no management.
 - If every copy of the manager is lost, the directory operator has to recover
   one. Passing the manager on gives the other holder management too, and you
   keep yours.

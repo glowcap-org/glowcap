@@ -7,7 +7,6 @@ import * as state from "../../state/all.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/record.ts";
 import {
 	adoptableArchiveDigests,
-	archivedAttachmentsMatch,
 	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
@@ -58,15 +57,14 @@ export function reconcileAttachedHistory(
 			lines.push(materialize(record));
 			continue;
 		}
-		const exactAttachments = archivedAttachmentsMatch(current, record);
-		const adoptedDigests = exactAttachments ? null : adoptableArchiveDigests(current, record);
-		const attachmentsChanged = !exactAttachments && adoptedDigests == null;
-		if (!attachmentsChanged) {
+		const learned = adoptableArchiveDigests(current, record);
+		const attachmentsChanged = learned == null;
+		if (learned != null) {
 			for (const [index, attachment] of (current.attachments ?? []).entries()) {
 				held?.files.adoptArchived(key, attachment.id, record, index, held.source);
 			}
+			state.updateAttachments(tab.store, key, learned);
 		}
-		if (adoptedDigests != null) state.updateAttachments(tab.store, key, adoptedDigests);
 		if (
 			!attachmentsChanged && current.mine === record.mine && archivedWordsMatch(current, record)
 		) continue;

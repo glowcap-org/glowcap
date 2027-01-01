@@ -121,13 +121,20 @@ impl Store {
 	}
 
 	pub(super) fn commit_with_blobs(&mut self, record: Record) -> Result<u64, DiskFailure> {
-		let changes = blobs::Blobs::changes(self.index.retired_by(&record), Some(&record));
+		let mut changes = blobs::Blobs::added(&record);
+		let placement = self.place(record)?;
+		match &placement {
+			Placement::Append { record, .. } => blobs::Blobs::retire(&mut changes, self.index.retired_by(record)),
+			Placement::Rewrite { retired, .. } => {
+				blobs::Blobs::retire(&mut changes, retired.iter().map(Arc::as_ref));
+			}
+		}
 		if !self.blobs()?.permits(&changes) {
 			return Err(DiskFailure::Full(
 				"archive retained blobs exceed their byte ceiling".into(),
 			));
 		}
-		let revision = self.commit_record(record)?;
+		let revision = self.commit(placement)?;
 		self.blobs_mut()?.committed(changes)?;
 		Ok(revision)
 	}

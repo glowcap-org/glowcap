@@ -19,7 +19,7 @@
 //   session's foot repeats its newest turn's card, keeps them quiet.
 import { createContext, type ReactNode, useContext } from "react";
 import type { ControlPress } from "./control.tsx";
-import { useFilledIn } from "./filled_in.ts";
+import { useFilledIn } from "../behavior/text_arrival.ts";
 import { ProgressMark, type ProgressWord } from "./Marks.tsx";
 
 /** The id a line's card gives the words of the work it draws, so the card's

@@ -3,7 +3,6 @@ use super::*;
 use rooms_application::archive::blobs::Reader as BlobReader;
 use rooms_glowcap::client::files::File;
 pub(super) enum Operation<P: Platform> {
-	Clear,
 	Shares(rooms_application::archive::shares::protocol::Request),
 	Record(Request),
 	Files {
@@ -27,7 +26,6 @@ pub(super) enum Operation<P: Platform> {
 impl<P: Platform> Operation<P> {
 	pub(super) fn heap_bytes(&self) -> usize {
 		match self {
-			Self::Clear => 0,
 			Self::Shares(request) => request.heap_bytes(),
 			Self::Record(request) => request.heap_bytes(),
 			Self::Files { record, sources, .. } => {

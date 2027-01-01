@@ -28,8 +28,9 @@ mod names;
 mod presence;
 mod receipts;
 mod recorded;
-mod support;
+pub(in crate::server) mod support;
 mod threads;
+mod vacancy;
 mod watching;
 
 #[test]
@@ -62,7 +63,7 @@ fn exact_retirement_is_idempotent_and_cannot_remove_a_successor_seat() {
 	let stale = world.rooms.retire_membership(&entrance.room, first);
 	assert!(stale.presence.is_empty() && stale.releases.is_empty() && stale.events.is_empty());
 	assert!(world.rooms.membership_kind(&next.room, successor).is_ok());
-	assert!(world.rooms.leave(&next.room, first).is_err());
+	assert!(world.rooms.retire_membership(&next.room, first).presence.is_empty());
 }
 
 #[test]
@@ -105,7 +106,7 @@ fn opening_and_entering_seat_members_and_announce_the_room() {
 	// The name is taken, case-insensitively, and by publication too.
 	let refused = world
 		.rooms
-		.open(3, open("GARDEN", RoomPolicy::Open), fresh(30), &world.authority)
+		.open(3, open("GARDEN", RoomPolicy::Open), fresh(30), &world.authority, 0)
 		.unwrap_err();
 	assert_eq!(refused.code, Some(FailureCode::RoomExists));
 	let entry_id = alloc::string::String::from(world.rooms.listed().next().unwrap().id.text().as_str().unwrap());
@@ -239,7 +240,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 	// so the adapter states it on the live trace.
 	assert_eq!(seated.effects.presence, vec![2]);
 	let bob = seated.membership;
-	let effects = world.rooms.leave(&entrance.room, bob).unwrap();
+	let effects = world.rooms.retire_membership(&entrance.room, bob);
 	assert_eq!(effects.presence, vec![2]);
 	assert!(effects.releases.contains(&Release {
 		connection: 2,
@@ -254,10 +255,10 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 		}
 	));
 	assert_eq!(
-		world.rooms.leave(&entrance.room, bob).unwrap_err().code,
+		world.rooms.membership_kind(&entrance.room, bob).unwrap_err().code,
 		Some(FailureCode::NotRoomMember)
 	);
-	let effects = world.rooms.connection_closed(1);
+	let effects = world.rooms.connection_closed(1, 0);
 	assert_eq!(effects.presence, vec![1]);
 	assert!(
 		matches!(&effects.events[0], Event::Room { kind: RoomChange::Closed, entry } if entry.name.text().as_str() == Some("Garden"))
@@ -271,7 +272,7 @@ fn leaving_and_disconnecting_close_an_emptied_room() {
 	// An opened room nobody entered goes with its opener.
 	world.open(5, "Empty", RoomPolicy::Open);
 	assert!(world.rooms.public_name_taken("empty"));
-	world.rooms.connection_closed(5);
+	world.rooms.connection_closed(5, 0);
 	assert!(!world.rooms.public_name_taken("empty"));
 }
 
@@ -284,7 +285,7 @@ fn a_poster_who_left_still_edits_and_withdraws() {
 	let alice = world.join(1, &entrance, "Alice").membership;
 	world.join(2, &entrance, "Bob");
 	let (line, _) = world.rooms.post(&entrance.room, alice, "hello", 5).unwrap();
-	world.rooms.leave(&entrance.room, alice).unwrap();
+	world.rooms.retire_membership(&entrance.room, alice);
 	let args = [Value::Text("hi there".into())];
 	for (verb, args, kind) in [
 		("edit", args.as_slice(), ChangeKind::Edited),
@@ -496,7 +497,7 @@ fn presence_subject_away_typing_and_kick_say_the_rooms_word() {
 	let effects = world.rooms.typing(&entrance.room, bob.membership, true, 0).unwrap();
 	assert_eq!(effects.tells.len(), 1, "the typer is not told");
 	assert_eq!(effects.tells[0].connection, 1);
-	let effects = world.rooms.kick(&entrance.room, "bob").unwrap();
+	let effects = world.rooms.kick(&entrance.room, "bob", 0).unwrap();
 	assert!(matches!(&effects.tells[0].notice, Notice::Said(text) if text == "Bob was asked to leave"));
 	assert!(
 		effects.tells.iter().any(|t| t.connection == 2
@@ -518,7 +519,7 @@ fn presence_subject_away_typing_and_kick_say_the_rooms_word() {
 			.is_some()
 	);
 	assert_eq!(
-		world.rooms.kick(&entrance.room, "nobody").unwrap_err().reason(),
+		world.rooms.kick(&entrance.room, "nobody", 0).unwrap_err().reason(),
 		"nobody here answers to \"nobody\""
 	);
 }

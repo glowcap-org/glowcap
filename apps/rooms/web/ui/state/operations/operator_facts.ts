@@ -19,6 +19,8 @@ function viewOf(row: StewardshipRow) {
 		managerLink: row.manager,
 		bridged: row.bridged,
 		members: row.members,
+		// Counted from when the answer arrived, so the two clocks need not agree.
+		expiresAt: row.expiresIn === null ? null : Date.now() + row.expiresIn,
 	};
 }
 

@@ -108,10 +108,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		}
 		for (field, incoming) in original.iter().zip(&request.sources) {
 			let held = records::location(&field.borrowed());
-			let page = input
-				.graph
-				.and_then(|pages| pages.get(held.page.checked_sub(1)?))
-				.ok_or_else(|| refuse("invalid source blob page"))?;
+			let page = held.retained(input, "invalid source blob page")?;
 			if call.page_reference(page, held.field)? != *incoming {
 				return Err(refuse("original source blob required"));
 			}
@@ -136,10 +133,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 				.get(*coordinate)
 				.ok_or_else(|| refuse("upload target custody is absent"))?;
 			let held = records::location(&held);
-			let page = input
-				.graph
-				.and_then(|pages| pages.get(held.page.checked_sub(1)?))
-				.ok_or_else(|| refuse("invalid upload target page"))?;
+			let page = held.retained(input, "invalid upload target page")?;
 			call.page_reference(page, held.field)
 		})
 		.collect::<Result<Vec<_>>>()?;
@@ -166,10 +160,7 @@ pub(in crate::session::managed) fn admit<P: Tasks + Deadline + Clone + 'static>(
 			continue;
 		}
 		let held = records::location(&files);
-		let page = input
-			.graph
-			.and_then(|pages| pages.get(held.page.checked_sub(1)?))
-			.ok_or_else(|| refuse("invalid batch custody page"))?;
+		let page = held.retained(input, "invalid batch custody page")?;
 		if call.page_reference(page, held.field)? == targets[0] {
 			return Err(refuse("original files facet has an unresolved upload batch"));
 		}

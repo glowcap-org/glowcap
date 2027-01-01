@@ -25,10 +25,10 @@ for (const line of ["introducing", "live", "closed"] as const) {
 		try {
 			// The rail targets its own row even while another conversation is open.
 			state.switchTo(f.tab.store, state.ensureDirectory(f.tab.store, f.id).key);
-			await f.acts.closeDm(dm);
+			await f.acts.leaveConversation(dm.key);
 			assertEquals(f.calls, [["leaveConversation", ["saved"]]]);
 			state.switchTo(f.tab.store, dm.key);
-			await f.acts.endConv();
+			await f.acts.leaveConversation(dm.key);
 			assertEquals(f.calls[1], f.calls[0]);
 		} finally {
 			f.close();
@@ -59,7 +59,7 @@ for (const meanwhile of ["stayed", "went elsewhere", "opened another", "stopped"
 			await entered.promise;
 			const ended = ["stopped", "closed it", "page closed"].includes(meanwhile);
 			if (meanwhile === "stopped") f.acts.stopReconnect(dm.key);
-			else if (meanwhile === "closed it") await f.acts.closeDm(dm);
+			else if (meanwhile === "closed it") await f.acts.leaveConversation(dm.key);
 			else if (meanwhile === "page closed") session.openings.stop();
 			else if (meanwhile !== "stayed") {
 				if (meanwhile === "went elsewhere") session.openings.dismiss();
@@ -548,7 +548,8 @@ Deno.test("an invitation and a close answer with their refusal, and with nothing
 	const land = () => fail === null ? Promise.resolve() : Promise.reject(fail);
 	session.requests.run = land as typeof session.requests.run;
 	session.requests.acceptInvitation = land as unknown as typeof session.requests.acceptInvitation;
-	const press = () => Promise.all([f.acts.acceptInvite("one"), f.acts.declineInvite("one"), f.acts.endConv()]);
+	const press = () =>
+		Promise.all([f.acts.acceptInvite("one"), f.acts.declineInvite("one"), f.acts.leaveConversation(dm.key)]);
 	try {
 		const refused = await press();
 		assert(refused.every((why) => why !== ""), JSON.stringify(refused));

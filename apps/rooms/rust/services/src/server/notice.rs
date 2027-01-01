@@ -19,7 +19,7 @@ pub enum Notice {
 	AnswerUndeliverable { verb: &'static str, cause: glowcap::Error },
 	/// A durable name could not be taken down after its authority ended.
 	/// The behavior behind it refuses on its own, so nothing answers through it.
-	UnpublishFailed { swiss: String, cause: glowcap::Error },
+	UnpublishFailed(glowcap::Error),
 	/// The announced listener could not be re-selected as the Host's
 	/// location after a runtime listener took the selection.
 	ListenerSelectFailed(glowcap::Error),
@@ -34,11 +34,12 @@ impl Notice {
 			Self::Partner(PartnerNotice::Ended(_)) => "a member session failed",
 			Self::Partner(PartnerNotice::TaskFailed(_)) => "a member session task failed",
 			Self::Partner(PartnerNotice::AcceptRefused(_)) => "accepting a connection failed",
+			Self::Partner(PartnerNotice::Crowded) => "a listener is full",
 			Self::Undelivered { .. } => "a notification could not be delivered",
 			Self::ReleaseFailed(_) => "could not release a capability",
 			Self::DeliveryFailed { what, .. } => what,
 			Self::AnswerUndeliverable { verb, .. } => verb,
-			Self::UnpublishFailed { .. } => "could not take down a durable name",
+			Self::UnpublishFailed(_) => "could not take down a durable name",
 			Self::ListenerSelectFailed(_) => "could not re-select the announced listener",
 			Self::Trouble { source, .. } => source,
 		}
@@ -49,11 +50,12 @@ impl Notice {
 			Self::Partner(PartnerNotice::Ended(ended)) => ended.to_string(),
 			Self::Partner(PartnerNotice::TaskFailed(cause)) => cause.to_string(),
 			Self::Partner(PartnerNotice::AcceptRefused(cause)) => cause.to_string(),
+			Self::Partner(notice @ PartnerNotice::Crowded) => notice.to_string(),
 			Self::Undelivered { cause, .. }
 			| Self::ReleaseFailed(cause)
 			| Self::DeliveryFailed { cause, .. }
 			| Self::AnswerUndeliverable { cause, .. }
-			| Self::UnpublishFailed { cause, .. }
+			| Self::UnpublishFailed(cause)
 			| Self::ListenerSelectFailed(cause) => cause.to_string(),
 			Self::Trouble { reason, .. } => reason.clone(),
 		}
@@ -68,9 +70,7 @@ impl fmt::Display for Notice {
 			Self::ReleaseFailed(cause) => write!(f, "giving a capability back failed: {cause}"),
 			Self::DeliveryFailed { what, cause } => write!(f, "{what} delivery failed: {cause}"),
 			Self::AnswerUndeliverable { verb, cause } => write!(f, "deferred {verb} reply failed: {cause}"),
-			Self::UnpublishFailed { swiss, cause } => {
-				write!(f, "a retired durable name {swiss} could not be taken down: {cause}")
-			}
+			Self::UnpublishFailed(cause) => write!(f, "a retired durable name could not be taken down: {cause}"),
 			Self::ListenerSelectFailed(cause) => {
 				write!(f, "the announced listener could not be re-selected: {cause}")
 			}

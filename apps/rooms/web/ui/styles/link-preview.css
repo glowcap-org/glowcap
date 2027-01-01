@@ -126,15 +126,12 @@
 	right: var(--gap-tight);
 }
 
-/* Waiting, in the same words and the same ring every busy control wears. */
+/* Waiting, at the height of a card with no picture. */
 .link-preview-card.loading {
 	display: flex;
 	align-items: center;
-	gap: var(--gap-tight);
 	min-height: 3.25rem;
 	padding: 0 2.75rem 0 0.8rem;
-	color: var(--ink-soft);
-	font-size: var(--type-ui);
 }
 
 /* A preview that could not be fetched is not an emergency: the link the reader

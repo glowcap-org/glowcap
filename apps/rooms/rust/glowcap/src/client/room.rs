@@ -388,11 +388,6 @@ impl<D: Deadline + Tasks + Clone + 'static> Room<D> {
 		*self.leave_result.borrow_mut() = Some(result.clone());
 		result
 	}
-
-	pub fn replaced(&mut self) {
-		self.inner.retire();
-		self.closed.take();
-	}
 }
 impl<D: Tasks> Drop for Room<D> {
 	fn drop(&mut self) {

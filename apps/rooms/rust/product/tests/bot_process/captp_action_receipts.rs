@@ -11,6 +11,7 @@
 use super::captp::{World, action};
 use super::captp_direct::{output, turn};
 use super::captp_paused::paused;
+use super::operations::operation;
 use super::rig::{Bot, eventually};
 use super::session_rig::{free_places, run_within};
 use super::words;
@@ -62,8 +63,8 @@ fn say(text: &str) -> Value {
 /// finished and published before the second began.
 fn restarted_clean(world: &World) {
 	let bot = world.rig.serve_linked_at("", json!({}), None);
-	super::captp_owners::listed_once_more(world, &format!("{:032x}", 0xc1ea1));
-	super::captp_owners::listed_once_more(world, &format!("{:032x}", 0xc1ea2));
+	super::captp_owners::listed_once_more(world, &operation(1));
+	super::captp_owners::listed_once_more(world, &operation(2));
 	let status = world.rig.status();
 	assert_eq!(status["status"]["unsettled_actions"], 0, "{status}");
 	assert_eq!(notes(world), Vec::<String>::new());

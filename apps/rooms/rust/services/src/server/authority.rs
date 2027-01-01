@@ -5,6 +5,7 @@
 //! or takes down durable names and answers the caller. A name recorded but
 //! not published is answered by the next restart. A name published but not
 //! recorded is gone with the process. Only one of those heals itself.
+pub(super) mod forget;
 pub(super) mod link_ask;
 pub(super) mod links;
 pub(super) mod queue;
@@ -27,7 +28,10 @@ use rooms_application::{
 		authority::{self as verbs, room_identity},
 		policy::{MembershipKind, RoomPolicy},
 	},
-	server::{links::Registration, rooms::room_name_refusal},
+	server::{
+		links::Registration,
+		rooms::{RoomKey, room_name_refusal},
+	},
 };
 use rooms_glowcap::Value;
 
@@ -108,10 +112,7 @@ impl State {
 	pub(super) fn unpublish(&mut self, kind: Kind, name: &str) -> Option<String> {
 		let swiss = String::from(self.links.drop(kind, name)?);
 		if let Err(cause) = self.host.remove_durable(&swiss) {
-			self.report(Notice::UnpublishFailed {
-				swiss: swiss.clone(),
-				cause,
-			});
+			self.report(Notice::UnpublishFailed(cause));
 		}
 		Some(swiss)
 	}
@@ -255,8 +256,9 @@ fn steward(
 					return Err("kick needs one member name".into());
 				};
 				let nick = nick.as_str().ok_or("kick needs one member name")?;
-				let key = rooms::durable_key(&name);
-				let effects = state.rooms.kick(&key, nick).map_err(|refusal| refusal.reason())?;
+				let key = RoomKey::durable(&name);
+				let now = state.now();
+				let effects = state.rooms.kick(&key, nick, now).map_err(|refusal| refusal.reason())?;
 				state.apply_rooms(effects);
 				Ok(Argument::Void)
 			}
@@ -465,13 +467,7 @@ fn set_policy(seat: Seat, id: String, name: String, policy: RoomPolicy, generati
 			if state.authority.managed_room(&held_id).is_none() {
 				return Err("this manager has no room access policy".into());
 			}
-			if policy.is_listed()
-				&& (state
-					.rooms
-					.listed_name_taken(&held_name, Some(&held_id), &state.authority)
-					|| state.irc.holds_name(&held_name)
-					|| state.foreign.holds_name(&held_name))
-			{
+			if policy.is_listed() && state.public_name_taken(&held_name, Some(&RoomKey::managed(&held_id))) {
 				return Err(FailureCode::RoomExists.line(format_args!("room \"{held_name}\" already exists")));
 			}
 			Ok(state.authority.with_managed_room_policy(&held_id, &held_name, policy)?)

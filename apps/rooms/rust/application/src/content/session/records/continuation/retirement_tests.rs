@@ -24,7 +24,7 @@ fn issue(custody: &mut Custody, key: Key, peer: Peer, route: Route, name: &str) 
 		secret: Secret::new([1; 32]).unwrap(),
 	};
 	custody
-		.insert(key, peer, route, Id::new(name.into()).unwrap(), current, 1)
+		.insert_if_new(key, peer, route, Id::new(name.into()).unwrap(), current, 1)
 		.unwrap();
 }
 

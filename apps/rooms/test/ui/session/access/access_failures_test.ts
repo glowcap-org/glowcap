@@ -4,6 +4,7 @@ import { closed, everyReached, noCeilings } from "../../../support/attached_link
 import "../../../support/match_media.ts";
 import { assert, assertEquals } from "@std/assert";
 import { described, reached } from "../../../../web/ui/session/access/held_control.ts";
+import { madeControl } from "../../../../web/ui/session/access/share_state.ts";
 import { deferred, viewer } from "../../../support/viewer.ts";
 import { drawnWith } from "../../../support/session_markup.ts";
 import { settle } from "../../../support/wait.ts";
@@ -79,7 +80,7 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		await f.management.prepareIssue(f.control, [], "test", false, 0, noCeilings);
 		const first = await f.management.goOnIssue();
 		assertEquals([first.phase, first.reason], ["committed", ""]);
-		const made = f.management.issued;
+		const made = madeControl(f.management.issue);
 		assert(made != null && made.state.kind !== "reached", "the new access is held unreached");
 		assert(made.state.failure === diagnostic, "its row says the actual read failure");
 		fails = false;
@@ -88,7 +89,7 @@ Deno.test("a committed issuance whose new access fails its first read holds it w
 		});
 		const recovered = await f.management.goOnIssue();
 		assertEquals([recovered.phase, recovered.reason], ["committed", ""]);
-		assertEquals(f.management.issued?.state.kind, "reached", "asking again holds it");
+		assertEquals(madeControl(f.management.issue)?.state.kind, "reached", "asking again holds it");
 	} finally {
 		await f.session.close();
 	}
@@ -133,8 +134,9 @@ Deno.test("issuance without a control revision says unavailable instead of chang
 /** The markup of the `kind` card over `f`'s control. */
 async function card(f: Awaited<ReturnType<typeof fixture>>, kind: "issue" | "edit"): Promise<string> {
 	const { createElement: h } = await import("react");
-	const { SessionIssueModal } = await import("../../../../web/ui/settings/SessionIssue.tsx");
-	const { SessionGrantEditModal } = await import("../../../../web/ui/settings/SessionGrantEdit.tsx");
+	const { loadIssueForm, SessionIssueModal } = await import("../../../../web/ui/settings/SessionIssue.tsx");
+	const { loadGrantForm, SessionGrantEditModal } = await import("../../../../web/ui/settings/SessionGrantEdit.tsx");
+	await Promise.all([loadIssueForm(), loadGrantForm()]);
 	return drawnWith(
 		f.session,
 		h(kind === "issue" ? SessionIssueModal : SessionGrantEditModal, {
@@ -251,7 +253,7 @@ for (
 		const { createElement: h } = await import("react");
 		const { renderToStaticMarkup } = await import("react-dom/server");
 		const { ModalProvider } = await import("../../../../web/ui/behavior/modal.ts");
-		const { IssueReply } = await import("../../../../web/ui/settings/SessionIssue.tsx");
+		const { IssueReply } = await import("../../../../web/ui/settings/SessionIssueForm.tsx");
 		const { AppActsProvider } = await import("../../../../web/ui/state/app_acts.ts");
 		const { createAppActs } = await import("../../../../web/ui/app/create_app_acts.ts");
 		const { RoomsTab } = await import("../../../../web/ui/session/tab.ts");
@@ -282,7 +284,7 @@ for (
 }
 
 Deno.test("closing the share card drops only a form it has not sent, so a press waiting behind a turn never holds it open", async () => {
-	const { holdsUnsent } = await import("../../../../web/ui/settings/SessionIssue.tsx");
+	const { holdsUnsent } = await import("../../../../web/ui/settings/SessionIssueForm.tsx");
 	assertEquals(holdsUnsent(false, null, true), true, "an unsent form asks before it is dropped");
 	assertEquals(holdsUnsent(false, null, false), false, "an untouched form closes at once");
 	assertEquals(holdsUnsent(true, null, true), false, "a form being sent closes at once");

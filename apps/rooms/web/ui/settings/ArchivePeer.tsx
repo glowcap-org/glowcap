@@ -14,21 +14,19 @@ import {
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 import { linkNeedsServer } from "../rust/application.ts";
-import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
 import { useSessionActs } from "../session/acts.ts";
 import { useFormSave } from "../behavior/form_save.ts";
 import { useServerGate } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
-import { Submodal } from "../controls/Submodal.tsx";
 import { TextLine } from "../controls/TextLine.tsx";
-import { LinkForm } from "./LinkForm.tsx";
+import { LinkCard } from "./LinkCard.tsx";
 
 export function ArchivePeerModal(
 	{ open, onClose }: { open: boolean; onClose(): void },
 ) {
 	const acts = useSessionActs();
 	const serverGate = useServerGate();
-	const commitments = useCommitments();
 	const [link, setLink] = useState("");
 	const [taken, setTaken] = useState("");
 	const { save, settling } = useFormSave(
@@ -44,7 +42,8 @@ export function ArchivePeerModal(
 		(why) => pressRefused(historyPeerCommit, why),
 		open,
 	);
-	useChangeGroup("settings-archive-peer", {
+	const group = "settings-archive-peer";
+	useChangeGroup(group, {
 		dirty: link !== "",
 		discard: () => {
 			setLink("");
@@ -60,32 +59,30 @@ export function ArchivePeerModal(
 		void save.run();
 	};
 	return (
-		<Submodal
+		<LinkCard
 			title={historyArchivePeerTitle}
 			titleId="archivePeerTitle"
 			className="archive-peer-modal"
+			lead={historyPeerModalLead}
+			group={group}
 			open={open}
-			onClose={() => commitments.request(onClose, { only: ["settings-archive-peer"] })}
+			onClose={onClose}
+			formId="archivePeerForm"
+			id="archivePeerLink"
+			label={historyArchivePeerLabel}
+			hint={historyPeerLead}
+			commit={historyPeerCommit}
+			link={link}
+			onLink={(next) => {
+				setLink(next);
+				save.clear();
+				setTaken("");
+			}}
+			save={save}
+			onTake={take}
+			note={<TextLine guidance>{historyPeerSessionRetains}</TextLine>}
 		>
-			<p className="lead guidance">{historyPeerModalLead}</p>
-			<LinkForm
-				formId="archivePeerForm"
-				id="archivePeerLink"
-				label={historyArchivePeerLabel}
-				hint={historyPeerLead}
-				commit={historyPeerCommit}
-				link={link}
-				onLink={(next) => {
-					setLink(next);
-					save.clear();
-					setTaken("");
-				}}
-				save={save}
-				onTake={take}
-				note={<TextLine guidance>{historyPeerSessionRetains}</TextLine>}
-			>
-				{taken !== "" && <Said id="archivePeerTaken" kind="success">{taken}</Said>}
-			</LinkForm>
-		</Submodal>
+			{taken !== "" && <Said id="archivePeerTaken" kind="success">{taken}</Said>}
+		</LinkCard>
 	);
 }

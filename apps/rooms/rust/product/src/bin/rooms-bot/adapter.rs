@@ -104,7 +104,7 @@ impl PlugName {
 		} = asked;
 		match self {
 			PlugName::Claude => claude::supports(permission, extensions, home, glowcap, claude::skips_withheld_here()),
-			PlugName::Codex => codex::supports(permission, extensions).map(drop),
+			PlugName::Codex => codex::supports(permission, extensions),
 			PlugName::Pi => pi::Pi::supports(permission).map_err(str::to_owned),
 			PlugName::External => external::holds(asked).map_err(str::to_owned),
 			#[cfg(any(test, feature = "test-support"))]

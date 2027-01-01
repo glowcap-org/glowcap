@@ -1,6 +1,6 @@
 // Multiple rooms retain independent delivery, history, drafts and membership.
 import type { Page } from "playwright";
-import { openLineMenu } from "./harness.ts";
+import { confirmRoomDeletion, openLineMenu } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
 import { run as narrow, stickyBarUnderList } from "./layout/narrow.ts";
@@ -514,6 +514,7 @@ export async function run(
 
 	// Leaving one room is leaving one room.
 	await tab.click('[aria-label="Leave #annex"]');
+	await confirmRoomDeletion(tab, "annex");
 	await tab.waitForFunction(
 		() => {
 			const joined = [...document.querySelectorAll("#roomList .rname")]

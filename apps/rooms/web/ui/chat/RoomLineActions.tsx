@@ -39,7 +39,7 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 	const room = useRoomsState((state) => state.convs.get(convKey));
 	const place = useRoomPlace(room ?? null);
 	const members = useConversationMembers(convKey);
-	const maySet = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomAudience.workspace[0]);
+	const maySet = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomAudience[0]);
 	const acts = useSessionActs();
 	const app = useAppActs();
 	const openModalFrom = useOpenModal();

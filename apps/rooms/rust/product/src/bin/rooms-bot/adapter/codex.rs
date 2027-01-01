@@ -166,19 +166,16 @@ pub fn sign_in() -> Option<PathBuf> {
 	home.map(|home| home.join("auth.json"))
 }
 
-/// Why Codex cannot hold a run with `permission` and `extensions`, and the
-/// sign-in a run that loads nothing links when it can.
-pub fn supports(permission: Permission, extensions: Extensions) -> Result<Option<PathBuf>, String> {
+/// Why Codex cannot hold a run with `permission` and `extensions`. A run that
+/// loads nothing needs the operator's sign-in to link.
+pub fn supports(permission: Permission, extensions: Extensions) -> Result<(), String> {
 	if permission == Permission::Safe {
 		return Err(UNCONFINED.into());
 	}
-	match extensions {
-		Extensions::Installed => Ok(None),
-		Extensions::None => sign_in()
-			.filter(|auth| auth.exists())
-			.map(Some)
-			.ok_or_else(|| NO_SIGN_IN.into()),
+	if extensions == Extensions::None && !sign_in().is_some_and(|auth| auth.exists()) {
+		return Err(NO_SIGN_IN.into());
 	}
+	Ok(())
 }
 
 /// How Codex's adapter runs and opens a session with `options`, linking

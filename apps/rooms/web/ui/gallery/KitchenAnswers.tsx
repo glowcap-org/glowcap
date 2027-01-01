@@ -20,6 +20,7 @@ import { Field } from "../controls/Field.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { CopyError } from "../controls/Copy.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
+import { LoadingLine } from "../controls/Loading.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
@@ -40,6 +41,8 @@ const phases: readonly SessionPhase[] = [
 /** A refusal that names a whole locator, too long for a notice or a field's line. */
 const LONG_REFUSAL = "Could not reach ocapn://abcdefghijklmnopqrstuvwxyz0123456789.onion/s/" +
 	"unreachableswissnum: the peer closed the session before the handshake finished.";
+
+const PEER_CLOSED = "The peer closed before those bytes arrived.";
 
 const NOTICES = [
 	["success", "Success"],
@@ -193,14 +196,14 @@ export function KitchenAnswers() {
 						<Icon name="retry" />
 						<span>Retry</span>
 					</button>
-					<span className="why" role="alert">The peer closed before those bytes arrived.</span>
+					<span className="why" role="alert">{PEER_CLOSED}</span>
 				</div>
 				<div className="kitchen-viewer">
 					<span className="viewer-failure" role="alert">
-						The peer closed before those bytes arrived.
+						{PEER_CLOSED}
 						<span className="actions">
 							<CopyError
-								text="The peer closed before those bytes arrived."
+								text={PEER_CLOSED}
 								tone="inverse"
 								size="normal"
 							/>
@@ -238,11 +241,11 @@ export function KitchenAnswers() {
 			</Sample>
 			<Sample
 				label="Waiting"
-				note="A ring turns beside the words that say what is coming, or alone where a picture will stand."
+				note="Light crosses the lines where words will stand. A ring turns where a picture will."
 			>
 				<div className="link-preview-list message-link-previews">
 					<article className="link-preview-card loading">
-						<span>{linkPreviewLoading}</span>
+						<LoadingLine said={linkPreviewLoading} />
 					</article>
 				</div>
 				<div className="kitchen-viewer">

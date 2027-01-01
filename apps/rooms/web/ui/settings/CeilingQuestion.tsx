@@ -5,7 +5,7 @@ import { useId } from "react";
 import { accessText as text, allowedPermissions } from "../../../lib/text/access.ts";
 import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import { PermissionFields, permissionSummary } from "./PermissionFields.tsx";
-import { Choice, Choices } from "../controls/Choices.tsx";
+import { Question } from "../controls/Question.tsx";
 
 type CeilingMode = "none" | "within" | "all" | "custom";
 export interface CeilingAnswer {
@@ -27,10 +27,10 @@ export function ceilingOf(
 	return chosen.filter((permission) => available.includes(permission));
 }
 
-export function CeilingQuestion({ label, noneSaid, answer, permissions, available, busy = false, disabled, onChange }: {
+export function CeilingQuestion({ label, words, answer, permissions, available, busy = false, disabled, onChange }: {
 	label: string;
-	/** What "not allowed" withholds, in this question's terms. */
-	noneSaid: string;
+	/** What each answer allows, in this question's terms. */
+	words: Readonly<Record<CeilingMode, string>>;
 	answer: CeilingAnswer;
 	/** The access's own permissions, which `within` follows. */
 	permissions: readonly RoomsPermission[];
@@ -42,53 +42,50 @@ export function CeilingQuestion({ label, noneSaid, answer, permissions, availabl
 	onChange(answer: CeilingAnswer): void;
 }) {
 	const id = useId();
-	const labelId = `${id}-label`;
-	const closed = disabled || available == null;
-	const allows = (mode: CeilingMode) =>
-		allowedPermissions(permissionSummary(ceilingOf({ ...answer, mode }, permissions, available) ?? []));
-	const answers: { mode: CeilingMode; name: string; said: string }[] = [
-		{ mode: "none", name: text.ceilingNone, said: noneSaid },
-		{ mode: "within", name: text.ceilingWithin, said: text.ceilingWithinSaid },
-		{ mode: "all", name: text.ceilingAll, said: text.ceilingAllSaid },
-		{ mode: "custom", name: text.custom, said: text.ceilingCustomSaid },
-	];
+	// Only "not allowed" stands when no limit can be passed on.
+	const barred = available == null;
+	const allows = (mode: CeilingMode) => (
+		<>
+			{words[mode]}
+			{!barred && (
+				<span className="choice-aside">
+					{allowedPermissions(
+						permissionSummary(ceilingOf({ ...answer, mode }, permissions, available) ?? []),
+					)}
+				</span>
+			)}
+		</>
+	);
 	return (
-		<div className="question">
-			<p className="group-label" id={labelId}>{label}</p>
-			<Choices labelledBy={labelId}>
-				{answers.map((row) => {
-					// Only "not allowed" stands when no limit can be passed on.
-					const barred = row.mode !== "none" && available == null;
-					return (
-						<div className="choice-row" key={row.mode}>
-							<Choice
-								name={labelId}
-								checked={answer.mode === row.mode}
+		<Question
+			id={`${id}-label`}
+			label={label}
+			answers={[
+				{ key: "none", name: text.ceilingNone, said: words.none },
+				{ key: "within", name: text.ceilingWithin, said: allows("within"), barred },
+				{ key: "all", name: text.ceilingAll, said: allows("all"), barred },
+				{
+					key: "custom",
+					name: text.custom,
+					said: words.custom,
+					barred,
+					opens: (
+						<div className="ceiling-picker">
+							<PermissionFields
+								value={answer.custom}
+								ceiling={available ?? []}
 								busy={busy && !barred}
-								disabled={row.mode === "none" ? disabled : closed}
-								onChange={() => onChange({ ...answer, mode: row.mode })}
-							>
-								<strong>{row.name}</strong>
-								{row.said}
-								{(row.mode === "within" || row.mode === "all") && available != null && (
-									<span className="choice-aside">{allows(row.mode)}</span>
-								)}
-							</Choice>
-							{row.mode === "custom" && answer.mode === "custom" && (
-								<div className="ceiling-picker">
-									<PermissionFields
-										value={answer.custom}
-										ceiling={available ?? []}
-										busy={busy && !barred}
-										disabled={closed}
-										onChange={(custom) => onChange({ ...answer, custom })}
-									/>
-								</div>
-							)}
+								disabled={disabled || barred}
+								onChange={(custom) => onChange({ ...answer, custom })}
+							/>
 						</div>
-					);
-				})}
-			</Choices>
-		</div>
+					),
+				},
+			]}
+			chosen={answer.mode}
+			busy={busy}
+			disabled={disabled}
+			onChoose={(mode) => onChange({ ...answer, mode })}
+		/>
 	);
 }

@@ -576,6 +576,7 @@ mod tests {
 			"ocapn://peer.tcp/s/manager".into(),
 			Argument::Boolean(false),
 			Argument::Integer(0),
+			Argument::Integer(300_000),
 		]);
 		let Prepared::Complete(settlement) = Prepared::read(Reply::Stewardship, &row, "", None).unwrap() else {
 			panic!("a stewardship row settles as data")

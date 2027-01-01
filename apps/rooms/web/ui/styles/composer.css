@@ -290,9 +290,19 @@
 	color: var(--ink-soft);
 	cursor: auto;
 }
+/* The card grows to show a long reason whole. What can be pressed beside it
+   stays at the card's foot, where the send stands. */
+.composer-availability[data-copies] {
+	align-items: end;
+}
+.composer-availability:not(:empty) ~ * {
+	align-self: end;
+}
 /* The reason takes the row's room, and the agents beside it their own width. */
 .composer-availability:not(:empty) + .composer-sessions {
 	flex: 0 1 auto;
+	align-items: center;
+	min-height: var(--control-h);
 }
 .composer-actions-left {
 	gap: var(--gap-hair);

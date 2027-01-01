@@ -16,7 +16,7 @@ import { logActLine } from "../../lib/text/log.ts";
 import { liveLoading } from "../../lib/text/live_parts.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
-import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../scenes/harness.ts";
+import { confirmLeave, keptItself, markKept, openDmTo, say } from "../scenes/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { control, startBot } from "../support/agent_bot.ts";
 import { reapOwned } from "../support/children.ts";
@@ -590,7 +590,7 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await directDialog.getByText("Asked in this session", { exact: true }).nth(1).waitFor();
 			await reader.keyboard.press("Escape");
 			await directDialog.waitFor({ state: "hidden" });
-			await confirmTitleLeave(reader);
+			await confirmLeave(reader);
 			await reader.locator('#dmList .dm-open:has-text("scout")').waitFor({ state: "detached" });
 
 			console.log("Agent sessions open in a room and a direct conversation. The room session answers and stops.");

@@ -15,7 +15,12 @@
 import type { Locator, Page } from "playwright";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { fail } from "../support/fail.ts";
-import { openDirectoryCardFromCaption, reachDirectoryOnCard, showDirectoryFromCaption } from "./harness.ts";
+import {
+	confirmRoomDeletion,
+	openDirectoryCardFromCaption,
+	reachDirectoryOnCard,
+	showDirectoryFromCaption,
+} from "./harness.ts";
 import { run as goneRun } from "./gone.ts";
 import { rowJoinRoomOn } from "../../lib/text/conversation.ts";
 import { homeDirectoryName } from "../../lib/text/directory.ts";
@@ -39,6 +44,7 @@ export async function run(
 	const before = namedRoomRow(tab, "elsewhere");
 	await before.hover();
 	await before.locator(".room-leave").click();
+	await confirmRoomDeletion(tab, "elsewhere");
 	await tab.waitForFunction(
 		() => {
 			const named = [...document.querySelectorAll("#roomList .rname")].map((el) => el.textContent?.trim());
@@ -119,7 +125,8 @@ export async function run(
 	// removed from a list while the session went on running is the failure worth
 	// checking for, and it does not look like a failure at the moment it happens:
 	// it looks like it worked, and then the directory comes back on its own.
-	// The title's mark asks first, in the same card the Leave control uses.
+	// This tab is alone in a room it manages there, so the title's mark asks
+	// first, in the same card the Leave control uses.
 	await showDirectoryFromCaption(tab, aboutOf("elsewhere"));
 	await tab.click("#leaveBtn");
 	await tab.waitForSelector("#dircardLeaveSaid", { timeout: 10_000 })

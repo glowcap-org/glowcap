@@ -175,17 +175,16 @@ async fn peering() {
 	.unwrap();
 	// The room states what it carries ahead of the roster, so the roster is
 	// the first line with presence rather than the first line.
-	let roster = tokio::time::timeout(Duration::from_secs(5), async {
+	tokio::time::timeout(Duration::from_secs(5), async {
 		loop {
 			let line = messages.next().await.unwrap().unwrap();
 			if line.presence().is_some() {
-				break line;
+				break;
 			}
 		}
 	})
 	.await
 	.expect("the roster in time");
-	assert!(roster.presence().is_some());
 	room.say("hello from the destination").await.unwrap();
 	let said = tokio::time::timeout(Duration::from_secs(5), async {
 		loop {

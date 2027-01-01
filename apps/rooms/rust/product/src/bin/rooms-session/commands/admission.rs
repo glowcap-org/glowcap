@@ -1,11 +1,9 @@
 //! New automatic gestures re-prepare only after proven absence and unchanged selection.
 use super::{Failure, Options, operation, request};
-use rooms_application::failure::Retry;
+use rooms_application::{failure::Retry, session::command::selection};
 use serde_json::{Value, json};
 use std::time::Duration;
 mod posted;
-mod selection;
-pub(super) use selection::same_directory_contact;
 
 pub(super) async fn command(options: &Options, name: &str, args: Vec<String>) -> Result<Value, Failure> {
 	let original = request(&options.state, json!({"verb":"status"})).await?;

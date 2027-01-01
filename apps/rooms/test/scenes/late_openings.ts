@@ -11,7 +11,7 @@ import { openedWhileTyping, unsavedAwayLead } from "../../lib/text/page.ts";
 import { fail } from "../support/fail.ts";
 import { SERVER } from "../support/paths.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { waitForPostedLine } from "./harness.ts";
+import { confirmRoomDeletion, waitForPostedLine } from "./harness.ts";
 
 const REASON = ".standing-why input";
 
@@ -122,13 +122,18 @@ export async function lateOpenings(tab: Page, web: number, inRoom: (room: string
 	const message = "typed to the room on screen";
 	await tab.locator("#roomList").getByText("slow", { exact: true }).click();
 	await inRoom("slow");
+	const opened = await tab.evaluate(() => history.state.idx as number);
 	await tab.locator("#roomList").getByText("departures", { exact: true }).click();
 	await inRoom("departures");
 	await row("slow").locator(".room-leave").click();
+	// Nobody else is in it, so the page turns to it and its card asks first.
+	await confirmRoomDeletion(tab, "slow");
 	await row("slow").waitFor({ state: "detached" });
+	await tab.locator("#roomList").getByText("departures", { exact: true }).click();
+	await inRoom("departures");
 	Deno.kill(server, "SIGSTOP");
 	try {
-		await tab.evaluate(() => history.back());
+		await tab.evaluate((at) => history.go(at - history.state.idx), opened);
 		await tab.waitForFunction(() => location.pathname.endsWith("/room/slow"));
 		await tab.fill("#line", message);
 	} finally {

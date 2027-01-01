@@ -2,7 +2,7 @@
 use super::effect::{Argument, Mutation, Reply};
 use crate::{
 	room::authority::{self, Kind},
-	server::operations::operator::{read_chosen, read_revoke_link, verbs},
+	server::operations::operator::{ResetScope, read_chosen, read_revoke_link, verbs},
 };
 use alloc::{string::String, vec, vec::Vec};
 
@@ -51,14 +51,7 @@ pub fn mutation(action: &str, args: &[String]) -> Result<Mutation, InvalidAction
 		(verbs::DISCONNECT_SESSION, [session]) => (action.into(), vec![text(session)]),
 		("releaseReference", [reference]) => (verbs::RELEASE_REFERENCE.into(), vec![text(reference)]),
 		("clearTrouble", []) => (verbs::CLEAR_TROUBLE.into(), Vec::new()),
-		("reset", [scope])
-			if matches!(
-				scope.as_str(),
-				"links" | "registrations" | "sessions" | "rooms" | "runtime" | "all"
-			) =>
-		{
-			(verbs::RESET_SCOPE.into(), vec![text(scope)])
-		}
+		("reset", [scope]) if ResetScope::parse(scope).is_some() => (verbs::RESET_SCOPE.into(), vec![text(scope)]),
 		("giveModerator", [name]) => (authority::GIVE_STEWARD.into(), vec![text(name)]),
 		(authority::ISSUE_MANAGER, [name]) => (action.into(), vec![text(name)]),
 		_ => return Err(invalid()),

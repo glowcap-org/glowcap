@@ -53,6 +53,7 @@ export const TYPING_IDLE_MS = 4000;
 export const TYPING_RENEW_MS = 10000;
 export const TYPING_CLEAR_MS = 12000;
 export const MAX_ACCESS_LABEL_BYTES = 120;
+export const MAX_SHARING_DEPTH = 64;
 export const MAX_ARCHIVE_READ = 128;
 export const MAX_ARCHIVE_RECORDS = 5000;
 export const MAX_ARCHIVE_ID_BYTES = 128;

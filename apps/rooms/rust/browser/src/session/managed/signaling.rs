@@ -4,7 +4,10 @@ use super::*;
 use crate::abort::stopped;
 use crate::signaling::Listener;
 use glowcap::{DialOrigin, HintValue, Locator};
-use rooms_glowcap::{client::directory::signaling::Route, routes::Address};
+use rooms_glowcap::{
+	client::{Deadline, directory::signaling::Route},
+	routes::Address,
+};
 use rooms_runtime::Error as RuntimeError;
 use rooms_runtime::session::managed::{SessionChanges, SignalingRegistration};
 use std::{
@@ -75,7 +78,7 @@ impl Owner {
 	}
 	pub async fn close(&self) -> Result<()> {
 		self.stop.send_replace(true);
-		super::super::connections::settled(&mut self.ended.clone()).await
+		super::super::retirement::settled(&mut self.ended.clone()).await
 	}
 }
 impl Drop for Owner {
@@ -85,8 +88,16 @@ impl Drop for Owner {
 }
 enum Preparation {
 	Running,
-	Refused(workspace::SignalingSelection),
+	Refused(Refused),
 }
+/// A directory whose inbox could not be prepared, and when to try it again.
+struct Refused {
+	selected: workspace::SignalingSelection,
+	delay: u32,
+	due: u64,
+}
+const FIRST_RETRY_MS: u32 = 1_000;
+const LONGEST_RETRY_MS: u32 = 30_000;
 async fn run(
 	embedding: Weak<Environment>,
 	mut changes: SessionChanges,
@@ -105,19 +116,24 @@ async fn run(
 		};
 		let reconciled = async {
 			let owner = owner(&environment)?;
-			let opened = owner.opened.lock().await;
-			let snapshot = opened
-				.workspace()
-				.map_err(RuntimeError::from)?
-				.snapshot()
-				.await
-				.map_err(RuntimeError::from)?;
-			// Refused preparation belongs to its original scalar selection. Only
-			// replacement or removal permits another attempt.
+			// The directory is asked below without this lock, so one that is
+			// slow to answer holds up nothing else the session does.
+			let (session, snapshot) = {
+				let opened = owner.opened.lock().await;
+				let snapshot = opened
+					.workspace()
+					.map_err(RuntimeError::from)?
+					.snapshot()
+					.await
+					.map_err(RuntimeError::from)?;
+				(opened.session().clone(), snapshot)
+			};
+			// A refused preparation waits its turn. Replacing or removing its
+			// row ends the wait.
 			// Running registrations retain their own shared retirement barrier.
 			held.retain(|_, state| match state {
 				Preparation::Running => true,
-				Preparation::Refused(selected) => selected.matches(&snapshot.intent),
+				Preparation::Refused(refused) => refused.selected.matches(&snapshot.intent),
 			});
 			for row in snapshot.intent.directories.as_slice() {
 				let Some(selected) = workspace::SignalingSelection::directory(row) else {
@@ -130,11 +146,16 @@ async fn run(
 					.ok_or_else(|| RuntimeError::invalid("Invalid directory ID"))?
 					.to_owned();
 				// A successor cannot file an inbox until the old listener has joined.
-				if held.contains_key(&id) {
-					continue;
-				}
+				let delay = match held.get(&id) {
+					Some(Preparation::Running) => continue,
+					Some(Preparation::Refused(refused)) if refused.due > environment.platform.monotonic_millis() => {
+						continue;
+					}
+					Some(Preparation::Refused(refused)) => (refused.delay * 2).min(LONGEST_RETRY_MS),
+					None => FIRST_RETRY_MS,
+				};
 				let prepared = async {
-					let source = opened.session().directory_source(row).await?;
+					let source = session.directory_source(row).await?;
 					let location = source
 						.directory_reader()
 						.await?
@@ -145,7 +166,7 @@ async fn run(
 						.map_err(RuntimeError::from)?
 						.ok_or_else(|| RuntimeError::invalid("Invalid advertised directory"))?
 						.authority;
-					let registration = opened.session().signaling_registration(row).await?;
+					let registration = session.signaling_registration(row).await?;
 					Ok::<_, RuntimeError>((authority, registration))
 				}
 				.await;
@@ -153,6 +174,7 @@ async fn run(
 					Ok((authority, registration)) => {
 						held.insert(id.clone(), Preparation::Running);
 						let services = Services {
+							platform: environment.platform.clone(),
 							routes: environment.managed_signaling.clone(),
 							ice: environment.ice.clone(),
 							admission: environment.incoming.admission(),
@@ -165,21 +187,36 @@ async fn run(
 						});
 					}
 					Err(error) => {
-						held.insert(id, Preparation::Refused(selected));
-						environment.trouble.report("Managed signaling", &error);
+						let due = environment.platform.monotonic_millis() + u64::from(delay);
+						let first = held
+							.insert(id, Preparation::Refused(Refused { selected, delay, due }))
+							.is_none();
+						// One report per outage. The tries after it are the same news.
+						if first {
+							environment.trouble.report("Managed signaling", &error);
+						}
 					}
 				}
 			}
-			drop(opened);
 			Ok::<_, RuntimeError>(())
 		}
 		.await;
 		if let Err(error) = reconciled {
 			environment.trouble.report("Managed signaling", &error);
 		}
+		let now = environment.platform.monotonic_millis();
+		let retry = held
+			.values()
+			.filter_map(|state| match state {
+				Preparation::Running => None,
+				Preparation::Refused(refused) => Some(refused.due.saturating_sub(now)),
+			})
+			.min()
+			.map(|wait| gloo_timers::future::TimeoutFuture::new(wait.min(LONGEST_RETRY_MS.into()) as u32));
 		drop(environment);
 		tokio::select! { biased;
 			() = stopped(&mut stop) => break,
+			() = async { match retry { Some(retry) => retry.await, None => std::future::pending().await } } => {},
 			changed = changes.changed() => {
 				if let Err(error) = changed
 					&& let Some(environment) = embedding.upgrade()
@@ -212,6 +249,7 @@ async fn run(
 }
 /// The application services one listening worker shares with its siblings.
 struct Services {
+	platform: Platform,
 	routes: Rc<Routes>,
 	ice: crate::ice::Source,
 	admission: super::super::peers::Admission,
@@ -225,13 +263,14 @@ async fn listen(
 	mut stop: watch::Receiver<bool>,
 ) -> Result<()> {
 	let Services {
+		platform,
 		routes,
 		ice,
 		admission,
 		trouble,
 	} = services;
 	let mut rejections = JoinSet::new();
-	let mut delay = 1_000;
+	let mut delay = FIRST_RETRY_MS;
 	let mut result = loop {
 		if *stop.borrow() {
 			break Ok(());
@@ -243,6 +282,7 @@ async fn listen(
 		}
 		let result = match Listener::open(route.clone(), glowcap::HANDSHAKE_TIMEOUT).await {
 			Ok(listener) => {
+				let opened = platform.monotonic_millis();
 				routes.0.borrow_mut().insert(
 					id.to_owned(),
 					Entry {
@@ -269,6 +309,11 @@ async fn listen(
                     },
                 ).await;
 				routes.0.borrow_mut().remove(id);
+				// One that stood past the longest wait was well. One that ends
+				// as soon as it opens keeps waiting longer.
+				if platform.monotonic_millis().saturating_sub(opened) >= u64::from(LONGEST_RETRY_MS) {
+					delay = FIRST_RETRY_MS;
+				}
 				if let Err(error) = report.activity {
 					trouble.report("Managed signaling", &RuntimeError::from(error));
 				}
@@ -297,7 +342,7 @@ async fn listen(
 			() = registration.retired() => break Ok(()),
 			() = gloo_timers::future::TimeoutFuture::new(delay) => {},
 		}
-		delay = (delay * 2).min(30_000);
+		delay = (delay * 2).min(LONGEST_RETRY_MS);
 	};
 	routes.0.borrow_mut().remove(id);
 	cleanup::retain(&mut result, registration.close().await);

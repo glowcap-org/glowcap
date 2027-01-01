@@ -114,7 +114,7 @@ pub async fn run(
 				match ended {
 					Ok((id, result)) => {
 						closing_ids.remove(&id);
-						if let Err(error) = result { break Err(error.to_string()); }
+						if let Err(error) = result { report(Notice::ConnectionEnded(error.to_string())); }
 					}
 					Err(error) => break Err(error.to_string()),
 				}

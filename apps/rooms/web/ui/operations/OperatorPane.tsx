@@ -15,14 +15,13 @@
 // The page's own trouble journal belongs to the address rather than to either
 // capability, so it stands under whichever half drew.
 
-import { type ReactNode, Suspense, useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
 import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "../state/operations/capabilities.ts";
 import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { Section } from "./Section.tsx";
 import { TroubleList } from "./TroubleList.tsx";
 import { DeploymentDoor } from "./DeploymentDoor.tsx";
@@ -79,11 +78,9 @@ export function OperatorPane(
 		return (operatorHeld || inspectHeld) && (
 			// The card names the page that broke, so one over Deployment does not
 			// stay when the reader goes back to the lists.
-			<ErrorBoundary part={opsPanePart(DEPLOYMENT_PAGE.label)}>
-				<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
-					<Deployment key={reads} link={reads} selection={operatorHeld ? selection : null} />
-				</Suspense>
-			</ErrorBoundary>
+			<LatePart what={wait} part={opsPanePart(DEPLOYMENT_PAGE.label)}>
+				<Deployment key={reads} link={reads} selection={operatorHeld ? selection : null} />
+			</LatePart>
 		);
 	}
 	const answered = operatorHeld ? operator !== null : rows !== null;
@@ -96,28 +93,29 @@ export function OperatorPane(
 					{refused ? opsUnread(wait) : operatorHeld ? operatorLead : inspectLead}
 				</DirectoryHead>
 				<DeploymentDoor key={reads} cap={cap} link={reads} />
-				<ErrorBoundary part={operatorHeld ? opsOperatorPane : opsInspectPane}>
-					<Suspense fallback={<LoadingSurface what={wait} layout="pane" />}>
-						{!answered && !refused && <LoadingSurface what={wait} layout="pane" />}
-						{operatorHeld && operator !== null && (
-							<OperatorBody
-								key={operator.selection}
-								state={operator}
-							/>
-						)}
-						{operatorHeld && operator !== null && inspectHeld && unread && (rows == null
-							? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
-							: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
-						{operatorHeld && operator !== null && inspectHeld && rows != null && (
-							<InspectSection
-								id="operatorWorkBudgets"
-								{...inspectAdmission}
-								rows={rows.filter((row) => row.kind === "admission")}
-							/>
-						)}
-						{!operatorHeld && rows !== null && <DiagnosticsPane rows={rows} />}
-					</Suspense>
-				</ErrorBoundary>
+				<LatePart
+					what={wait}
+					part={operatorHeld ? opsOperatorPane : opsInspectPane}
+					waiting={!answered && !refused}
+				>
+					{operatorHeld && operator !== null && (
+						<OperatorBody
+							key={operator.selection}
+							state={operator}
+						/>
+					)}
+					{operatorHeld && operator !== null && inspectHeld && unread && (rows == null
+						? <OpsUnread cap="diagnostics" what={opsDirectoryHoldingsLoading} />
+						: <OpsHead cap="diagnostics" status>{opsWorkBudgetsKept}</OpsHead>)}
+					{operatorHeld && operator !== null && inspectHeld && rows != null && (
+						<InspectSection
+							id="operatorWorkBudgets"
+							{...inspectAdmission}
+							rows={rows.filter((row) => row.kind === "admission")}
+						/>
+					)}
+					{!operatorHeld && rows !== null && <DiagnosticsPane rows={rows} />}
+				</LatePart>
 				{
 					/* Failures with no reader-facing surface of their own land here
 				   instead of dying in the console. No empty well is drawn: the absence

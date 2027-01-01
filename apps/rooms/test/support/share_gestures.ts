@@ -2,6 +2,7 @@
 // it, the gestures its card and rows offer, and the source losing its
 // connection.
 import { described, type HeldControl } from "../../web/ui/session/access/held_control.ts";
+import { madeControl } from "../../web/ui/session/access/share_state.ts";
 import { assert } from "./assert.ts";
 import { noCeilings } from "./attached_link.ts";
 import { offered as pageOffers, type ShareGesture } from "./share_offers.ts";
@@ -16,7 +17,7 @@ export async function prepareShare(f: Page): Promise<void> {
 }
 /** The new access the share holds. */
 export function made(f: Page): HeldControl {
-	const control = f.management.issued;
+	const control = madeControl(f.management.issue);
 	assert(control != null, "the share holds its new access");
 	return control;
 }

@@ -19,9 +19,8 @@ impl Request<'_> {
 	pub(in crate::session::managed::content) fn participation(&self, input: Invocation<'_>) -> Result<bool> {
 		let canonical = text(self.intent)?;
 		// The original gesture names one conversation. A canonical upload intent
-		// carries it in its envelope and participates as the verb `upload`; a
-		// canonical command names it positionally, and only posting gestures
-		// participate here.
+		// carries it in its envelope. A canonical command names it
+		// positionally, and only posting gestures participate here.
 		let (conversation, reopening, membership) = if canonical.starts_with('{') {
 			let Ok(upload) = uploads::Intent::read(canonical) else {
 				return Ok(false);
@@ -33,10 +32,7 @@ impl Request<'_> {
 				return Ok(false);
 			};
 			let verb = text(verb)?;
-			if !matches!(
-				verb,
-				"say" | "upload" | "sendFiles" | "refileLine" | "startDirect" | "joinRoom"
-			) {
+			if !matches!(verb, "say" | "sendFiles" | "refileLine" | "startDirect" | "joinRoom") {
 				return Ok(false);
 			}
 			// A startDirect original is its introduction: directory, peer, and

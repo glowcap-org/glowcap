@@ -2,7 +2,6 @@
 super::catalog! { Command {
 	TakeRoomLink,
 	EnsureRoomLink,
-	LinkRoom,
 	TakeRoomModerator,
 	TakeRoomManager,
 	OpenManagedRoom,

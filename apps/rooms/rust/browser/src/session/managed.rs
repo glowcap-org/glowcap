@@ -52,7 +52,7 @@ impl Prepared {
 	pub async fn open(options: &Startup, platform: Platform) -> Result<Self> {
 		let startup = session::Prepared::open(&options.tab, options.existing, platform, || {
 			if let Some(before_storage) = &options.before_storage {
-				super::observation::call(before_storage, JsValue::UNDEFINED)
+				super::callback::call(before_storage, JsValue::UNDEFINED)
 					.map_err(|error| glowcap::loam::refusal(error.to_string()))?;
 			}
 			Ok(())
@@ -81,18 +81,18 @@ impl Owner {
 		admission: rooms_application::admission::Settings,
 	) -> Result<Self> {
 		let limits = production_limits().map_err(RuntimeError::from)?;
-		let backend = crate::storage::PageArchive::open(environment.platform.clone())
+		let database = prepared.startup.database();
+		let source = database
+			.source(&mut environment.platform.clone())
 			.await
 			.map_err(RuntimeError::from)?;
-		let source = backend.source().clone();
 		let (archive, worker) = rooms_runtime::archive::session::SessionArchive::new(
 			environment.platform.clone(),
 			environment.runtime.clone(),
-			backend,
+			crate::storage::Archive::new(database.clone()),
 		);
 		let archive = std::rc::Rc::new(archive);
 		let trouble = environment.trouble.clone();
-		let database = prepared.startup.database();
 		let mut opened = prepared
 			.startup
 			.start(
@@ -178,29 +178,6 @@ impl Owner {
 		}
 		held.take();
 		Ok(())
-	}
-	async fn publish(&self, environment: &Environment, reference: &Ref) -> Result<String> {
-		use rooms_glowcap::client::Deadline;
-		use std::future::IntoFuture;
-		let name = environment
-			.platform
-			.within(
-				rooms_application::room::authority::REQUEST_TIMEOUT_MS,
-				environment
-					.runtime
-					.host()
-					.send(reference, "durable-name", &[])
-					.into_future(),
-			)
-			.await
-			.ok_or_else(|| RuntimeError::from(rooms_glowcap::client::Error::Timeout("Access publication")))?
-			.map_err(RuntimeError::from)?;
-		let name = name
-			.as_str()
-			.filter(|name| !name.is_empty() && name.len() <= 64)
-			.ok_or_else(|| RuntimeError::invalid("Access returned no durable publication name"))?;
-		let locator = self.relay_locator(environment).await?;
-		glowcap::format_sturdyref(&locator, name.as_bytes(), glowcap::CaptpVersion::V1_0).map_err(RuntimeError::from)
 	}
 	/// The locator this browser is reached at through its chosen relay. The
 	/// relay starts once and keeps registering in the background, so a relay
@@ -468,7 +445,7 @@ impl RoomsManagedCommand {
 			command
 				.status()
 				.await
-				.map(|value| format!("{value:?}").to_lowercase().into())
+				.map(|value| value.wire().into())
 				.map_err(RuntimeError::from)
 		})
 	}
@@ -476,24 +453,6 @@ impl RoomsManagedCommand {
 		let command = self.command.clone();
 		self.driver
 			.submit(0, move |_| async move { outcome::result(command.result().await) })
-	}
-}
-fn committed_data(result: &Argument) -> Result<JsValue> {
-	match result {
-		Argument::String(status) if matches!(status.as_str(), "unknown" | "pending" | "unsent") => {
-			let reason = format!("The original operation is {status}. Its receipt remains held.");
-			Err(match status.as_str() {
-				"unknown" => RuntimeError::uncertain(reason),
-				"pending" => RuntimeError::busy(reason),
-				_ => RuntimeError::stale(reason),
-			})
-		}
-		Argument::String(data) => json(data),
-		Argument::List(values) => match values.as_slice() {
-			[Argument::String(data), Argument::List(_)] => json(data),
-			_ => Err(RuntimeError::busy("The operation has no committed data yet")),
-		},
-		_ => Err(RuntimeError::busy("The operation has no committed data yet")),
 	}
 }
 #[wasm_bindgen]

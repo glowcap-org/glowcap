@@ -126,7 +126,7 @@ pub fn presence<A: ArgumentView>(args: &[A]) -> Option<Presence<&str>> {
 		crate::protocol_data::ROSTER => Presence::Roster {
 			names: args[3..]
 				.iter()
-				.filter_map(|a| a.text().filter(|s| bounded(s, 32)))
+				.filter_map(|a| a.text().filter(|name| super::valid_nick(name)))
 				.collect(),
 		},
 		crate::protocol_data::JOIN if args.len() == 4 && args[0].text() == Some(super::ROOM) => Presence::Join {
@@ -146,8 +146,11 @@ pub fn presence<A: ArgumentView>(args: &[A]) -> Option<Presence<&str>> {
 			}
 		}
 		crate::protocol_data::AWAY => Presence::Away {
-			name: args.get(3)?.text()?,
-			reason: args.get(4).and_then(ArgumentView::text).unwrap_or(""),
+			name: args.get(3)?.text().filter(|name| super::valid_nick(name))?,
+			reason: match args.get(4) {
+				Some(_) => text(args, 4, crate::room::membership::MAX_AWAY, false)?,
+				None => "",
+			},
 		},
 		crate::protocol_data::PROFILES if args[0].text() == Some(super::ROOM) && args[1].text() == Some("") => {
 			let (rows, extra) = args[3..].as_chunks::<3>();
@@ -184,9 +187,9 @@ pub fn presence<A: ArgumentView>(args: &[A]) -> Option<Presence<&str>> {
 				return None;
 			}
 			Presence::Seat(Box::new(Seat {
-				name: text(args, 3, 32, false)?,
+				name: text(args, 3, super::MAX_NICK, false)?,
 				state,
-				nick: text(args, 5, 32, false)?,
+				nick: text(args, 5, super::MAX_NICK, false)?,
 				network: text(args, 6, 32, false)?,
 				badge: text(args, 7, MAX_SEAT_BADGE, true)?,
 				said: text(args, 8, MAX_SEAT_SAID, true)?,

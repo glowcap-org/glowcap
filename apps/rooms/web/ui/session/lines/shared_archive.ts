@@ -4,7 +4,7 @@ import type { RoomsTab } from "../tab.ts";
 import type { Item } from "../../state/chat/conversation.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/record.ts";
 import {
-	archivedAttachmentsMatch,
+	adoptableArchiveDigests,
 	archivedLine,
 	archivedWithdrawal,
 	archivedWords,
@@ -68,7 +68,8 @@ export function reconcileSharedArchive(
 				fresh.push(record);
 				continue;
 			}
-			const attachmentsChanged = !archivedAttachmentsMatch(current, record);
+			const learned = adoptableArchiveDigests(current, record);
+			const attachmentsChanged = learned == null;
 			if (attachmentsChanged || !archivedWordsMatch(current, record)) {
 				if (attachmentsChanged) held?.files.release(current.attachments ?? []);
 				const attachments = attachmentsChanged ? archivedFiles(tab, record, held) : null;
@@ -78,10 +79,11 @@ export function reconcileSharedArchive(
 					...(attachments == null ? {} : { attachments: attachments.length === 0 ? undefined : attachments }),
 				});
 			}
-			if (!attachmentsChanged && held != null) {
+			if (learned != null) {
 				for (const [index, attachment] of (current.attachments ?? []).entries()) {
-					held.files.adoptArchived(key, attachment.id, record, index, held.source);
+					held?.files.adoptArchived(key, attachment.id, record, index, held.source);
 				}
+				state.updateAttachments(tab.store, key, learned);
 			}
 		}
 		state.reviseItems(tab.store, key, revisions);

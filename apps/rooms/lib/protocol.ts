@@ -117,23 +117,38 @@ export { PUBLISH_DURABLE_ROOM } from "./generated/protocol_data.ts";
 /** Wait until the publication's handed room has resolved to a live object. */
 export { PUBLICATION_READY, REVOKE } from "./generated/protocol_data.ts";
 
-/** Return the stable sturdyref for one existing room: `link(name)`. The Host
- * answers the complete link, composing its durable entrance publication with
- * the location it authors for this exact session. Redeeming the link answers
- * an entrance. The first successful subscription reconstitutes the live room
- * after it has emptied or the server has restarted.
+/** Ask for a room's durable entry link. What comes back is a complete
+ * sturdyref, and whoever holds that string can redeem it into the room's
+ * entrance over any channel, including after everybody has left or the server
+ * has restarted. It retains admission authority and stable room identity, not
+ * a live room allocation or membership. The Host composes it from the room's
+ * durable entrance publication and the location it authors for this session.
  *
- * The link lets its holder post, so the name is told it only where the name
- * lets the public in to post. A room that lets the public in to watch
- * refuses with `read-only-membership`, and a private room answers as a name
- * with no room. */
+ * A directory answers `link(name)` by public name, and makes the link when the
+ * room has none. After a link is revoked, the name makes the next one only for
+ * a room with no manager and no key. For any other room the manager or the
+ * holder of the room's key makes it. The link lets its holder post, so a room
+ * that lets the public in only to watch refuses with `read-only-membership`,
+ * and a private room answers as a name with no room.
+ *
+ * A room or its manager answers `link()`. An ordinary room reference returns
+ * only a link that already exists, and only where that reference would seat a
+ * caller to post now. One that seats its holder to watch is refused with
+ * `read-only-membership`. One the room has withdrawn, such as a revoked link,
+ * is refused whether or not the caller already sits in the room. An invitation
+ * lets one person in, so its entrance is refused too. The separate room
+ * manager capability may create or reissue a link.
+ *
+ * A private room derives its link from its unguessable name, not its label, so
+ * neither says anything about the other. No answer here conveys management
+ * authority. */
 export { LINK, LINK_PUBLICATION } from "./generated/protocol_data.ts";
 
 /** Room and membership methods a client sends. `subscribe(nick, inboxCap,
  * voucher?)` returns `[seat, kind, subject, files, identity]`. The client sends
- * `post(text)`, `typing(on)`, and `leave()` to that seat. A post broadcasts
- * to every subscriber. Typing is ephemeral and never stored or echoed.
- * Leaving drops this membership without closing the connection.
+ * `post(text)`, `typing(on)`, `leave()` and `stepOut()` to that seat. A post
+ * broadcasts to every subscriber. Typing is never stored or echoed. Leaving
+ * gives the seat up, and stepping out holds it for the member's return.
  *
  * `identity` is what the room's entrances answer from `managedRoomIdentity`, so
  * a client keeps one row for a room however it came in.
@@ -203,6 +218,7 @@ export {
 	ROOM_MEMBERS,
 	type RoomFeature,
 	SET_PROFILE,
+	STEP_OUT,
 	TYPING,
 } from "./protocol_presence.ts";
 
@@ -289,29 +305,6 @@ export { CLAIM_INVITATION } from "./generated/protocol_data.ts";
  * a sturdyref, and a link always needs a description. */
 export { SET_SUBJECT } from "./generated/protocol_data.ts";
 
-/** Ask a room or its manager for the current durable entry link: `link()`.
- *
- * An ordinary room reference returns only a link that already exists, and
- * only where that reference would seat a caller to post now. A reference
- * that seats its holder to watch is refused with `read-only-membership`. One
- * the room has withdrawn, such as a revoked link, is refused whether or not
- * the caller already sits in the room. An invitation lets one person in, so
- * its entrance is refused too. The separate room manager capability may
- * create or reissue one. What comes back is a complete sturdyref, and whoever
- * holds that string can redeem it into the room's entrance over any channel,
- * including after everybody has left.
- * The link retains admission authority and stable room identity, not a live
- * room allocation or membership.
- *
- * A private room derives one from its unguessable name, not its label, so the
- * link says nothing about what the room is called and the label says nothing
- * about the link. The directory's `link` verb answers the same link by
- * public name and makes it when the room has none. After a link is revoked,
- * the name makes the next one only for a room with no manager and no key.
- * For any other room the manager or the holder of the room's key makes it.
- * The verb answers nothing for a private room and never conveys management
- * authority. */
-
 export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_handover.ts";
 
 // What rides after a room line's display text, at the third argument. This is
@@ -337,7 +330,7 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"line-bytes"`, n       the longest line this room will carry
 //   `"watching"`, n         how many members watch, on arrival and when it changes
 //
-// After its files, a line carries up to five tagged values, in this order. A reader takes the ones it knows and draws the line
+// After its files, a line carries tagged values, in this order. A reader takes the ones it knows and draws the line
 // either way.
 //
 //   `"link-previews-v1"`, selection  the previews its poster chose, as a JSON list of URLs
@@ -345,6 +338,8 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 //   `"operation"`, id                the operation this line answers, on its poster's connection
 //   `"line-place-v1"`, place         `opens:<word>` or `in:<word>`, a thread's word being 32 lowercase hex characters
 //   `"line-act-v1"`, act             an act in a thread, as the JSON list [link, verb, body in hex], the verb one of stop, answer, set
+//   `"line-number-v1"`, number       on a direct line, the number its author keeps it under
+//   `"line-author-v1"`, author       in a room, the seat that posted it, as 32 lowercase hex characters
 //
 // A poster sends a line's links, place, and act as those same tags and values after the arguments of any post verb that
 // takes a preview selection. The room keeps them exactly or refuses the post, repeats links on an edit, and ends each history
@@ -355,11 +350,11 @@ export { HAND_ARCHIVE, HAND_ROOM, OFFER_ARCHIVE, OFFER_ROOM } from "./protocol_h
 // requests.
 //
 // A leave removes the name. Native room connection loss emits Offline and keeps
-// a bounded display entry while this room generation remains occupied. A
+// a bounded display entry while the room is occupied or waits for its members. A
 // returning join replaces that entry. Arrivals hear the current roster followed
 // by one bounded batch of retained offline names. Offline entries confer no
-// authority and do not reserve nicknames or seats. The oldest are removed when
-// the bound is reached, and all disappear when the room generation closes.
+// authority and do not reserve nicknames. The oldest are removed when
+// the bound is reached, and all disappear when the room is deleted.
 // Display-only retirement uses a leave tail with empty display text.
 // IRC channel membership follows its own PART/QUIT and authoritative NAMES.
 
@@ -558,7 +553,7 @@ export { DISCARD, WRITE } from "./generated/protocol_data.ts";
 export { READ } from "./generated/protocol_data.ts";
 
 /** The verb a member's exported inbox answers:
- * `dm(text, reply?, ...fileRecords)`.
+ * `dm(text, reply?, ...fileRecords, ...taggedValues)`.
  *
  * There is no sender argument, since the inbox is the sender (see
  * `offerInbox`). The call travels on the caller's direct connection to the
@@ -568,8 +563,8 @@ export { READ } from "./generated/protocol_data.ts";
  * connection: a `dm(text)` inbox the member answers over the arriving connection
  * (`currentSession()`), so the two talk both ways without the member ever dialing
  * the sender. That matters when the sender is a browser that cannot be dialed. A
- * sender that wants no replies omits it. When `reply` is absent, file records
- * start directly after `text`. Each record is the same
+ * sender that wants no replies omits it. A line with tagged
+ * values and no reply writes `false` in its place. Otherwise file records start directly after `text`. Each record is the same
  * `"file", name, mime, size, blob, width, height` suffix a room notification
  * carries. The blob is hosted by the sender on this direct session, so files
  * follow the DM over any transport without involving the room. The sender

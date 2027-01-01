@@ -85,6 +85,7 @@ pub struct Needs {
 	tcp: BTreeSet<Dial>,
 	relay_url: Option<String>,
 	relay_alias_url: Option<String>,
+	onion_socks: Option<String>,
 	ice_servers: Vec<IceServer>,
 }
 
@@ -93,6 +94,7 @@ impl Needs {
 		transports: &[Dial],
 		relay_url: Option<String>,
 		relay_alias_url: Option<String>,
+		onion_socks: Option<String>,
 		ice_servers: Vec<IceServer>,
 	) -> Result<Self, Error> {
 		if relay_alias_url.is_some() && relay_url.is_none() {
@@ -114,6 +116,7 @@ impl Needs {
 			tcp,
 			relay_url,
 			relay_alias_url,
+			onion_socks,
 			ice_servers,
 		})
 	}
@@ -254,13 +257,10 @@ impl Transports {
 					glowcap::relay::provider(config)
 				}
 				Family::Onion => {
-					let socks = std::env::var("GLOWCAP_ONION_SOCKS")
-						.ok()
-						.filter(|s| !s.trim().is_empty())
-						.ok_or_else(|| {
-							Error::refused("onion directories need GLOWCAP_ONION_SOCKS naming a running Tor endpoint")
-						})?;
-					glowcap::onion::provider(glowcap::onion::Config::dial_only(&socks))
+					let socks = needs.onion_socks.as_deref().ok_or_else(|| {
+						Error::refused("onion directories need GLOWCAP_ONION_SOCKS naming a running Tor endpoint")
+					})?;
+					glowcap::onion::provider(glowcap::onion::Config::dial_only(socks))
 				}
 				// The WebRTC listener installed its provider on the Host's loop.
 				Family::Webrtc => continue,

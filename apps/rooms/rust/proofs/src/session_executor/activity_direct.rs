@@ -22,7 +22,7 @@ pub(super) async fn run(
 		unreachable!()
 	};
 	let target = managed::MembershipTarget::Direct(row.id.text().as_str().unwrap().into());
-	let mut receive = owner.activity_receiver(&target);
+	let mut receive = owner.activity_receivers()(&target);
 	let mut membership = owner
 		.supervise_direct(
 			row,

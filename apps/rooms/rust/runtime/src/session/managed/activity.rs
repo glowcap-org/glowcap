@@ -379,14 +379,6 @@ impl<P: Tasks + Deadline + Clone + 'static> super::Session<P> {
 	}
 	/// The single production supervisor feeds this parser, independently of
 	/// attached viewers. All adapters receive the same domain event projection.
-	pub fn activity_receiver(&self, target: &super::MembershipTarget) -> super::MembershipReceiver {
-		projection::receiver(
-			target.clone(),
-			Rc::downgrade(&self.state),
-			Rc::downgrade(&self.state.activity),
-			Rc::new(self.line_receiver()),
-		)
-	}
 	pub fn activity_receivers(&self) -> impl FnMut(&super::MembershipTarget) -> super::MembershipReceiver + 'static {
 		let events = Rc::downgrade(&self.state.activity);
 		let owner = Rc::downgrade(&self.state);

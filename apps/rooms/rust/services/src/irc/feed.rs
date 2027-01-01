@@ -22,8 +22,10 @@ use tokio::{
 	time::Instant,
 };
 
-const INTERVAL: Duration = Duration::from_millis(1200);
-const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// The pause between lines a feed writes, so a network does not see a flood.
+pub(crate) const INTERVAL: Duration = Duration::from_millis(1200);
+/// How long a feed waits for a channel to answer its JOIN.
+pub(crate) const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
 type Receipt = Pin<Box<dyn Future<Output = Result<(), WriteError>>>>;
 type Emit<C, R> = Rc<dyn Fn(&str, Effects<C, R>) -> Result<(), String>>;
 
@@ -244,18 +246,18 @@ impl<C: Copy + Ord, R: Clone> Worker<C, R> {
 		self.gateway
 			.borrow()
 			.bridges_of(&self.network)
-			.any(|(_, bridge)| !bridge.stopped)
+			.any(|(_, bridge)| !bridge.pending)
 	}
 	fn current(&self, key: &str, held: &Channel) -> bool {
 		self.gateway.borrow().bridge(key).is_some_and(|bridge| {
-			!bridge.stopped && bridge.network == self.network && bridge.room.publication_id() == held.publication
+			!bridge.pending && bridge.network == self.network && bridge.room.publication_id() == held.publication
 		})
 	}
 	fn channels(&self) -> BTreeMap<String, Channel> {
 		self.gateway
 			.borrow()
 			.bridges_of(&self.network)
-			.filter(|(_, bridge)| !bridge.stopped)
+			.filter(|(_, bridge)| !bridge.pending)
 			.map(|(key, bridge)| {
 				(
 					key.into(),

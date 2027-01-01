@@ -109,6 +109,11 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// `repeated` first.
 	pub fn prepare_post(&mut self, connection: C, asked: Asked<'_>) -> Result<Post<C>, Refusal> {
 		let from = String::from(self.speaker(connection)?);
+		if asked.text.contains(['\r', '\n']) {
+			return Err(Refusal::plain(
+				"IRC sends one line at a time. Remove the line breaks and send it again",
+			));
+		}
 		let most = self.line_bytes();
 		if asked.text.len() as u64 > most {
 			return Err(Refusal::plain(format!(

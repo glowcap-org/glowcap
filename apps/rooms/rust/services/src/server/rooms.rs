@@ -31,15 +31,6 @@ pub(super) use public_membership::subscribe_publication;
 pub(super) use publication_link::link_publication;
 use selection::{By, Selected};
 
-/// The key a durable name's room lives under.
-pub(super) fn durable_key(name: &str) -> RoomKey {
-	if RecoveryKey::accepts(name) {
-		RoomKey::managed(name)
-	} else {
-		RoomKey::public(name)
-	}
-}
-
 /// Fresh identities for a room the verb may create.
 pub(super) fn fresh(state: &State) -> Result<Fresh, String> {
 	let mut bytes = [0u8; 16];
@@ -376,13 +367,14 @@ pub(super) fn directory_verb(
 				(text(0).unwrap_or(""), policy, recovery)
 			};
 			if policy.is_listed()
-				&& (state.foreign.holds_name(name)
-					|| state.irc.holds_name(name)
-					|| state.authority_writer.holds_name(name))
-			{
+				&& state.public_name_taken(
+					name,
+					Some(&recovery.map_or_else(|| RoomKey::public(name), RoomKey::managed)),
+				) {
 				return Err(FailureCode::RoomExists.line(format_args!("room \"{name}\" already exists")));
 			}
 			let fresh = fresh(&state)?;
+			let now = state.now();
 			let state = &mut *state;
 			let opening = state
 				.rooms
@@ -396,8 +388,10 @@ pub(super) fn directory_verb(
 					},
 					fresh,
 					&state.authority,
+					now,
 				)
 				.map_err(refusal)?;
+			state.changed();
 			let session = state
 				.session(connection)
 				.ok_or("a room is reachable only over a session")?;

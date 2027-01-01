@@ -10,63 +10,40 @@ import { useEffect, useRef, useState } from "react";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { saveAs } from "../content/download.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
-	sessionDataClearLocalAsk,
 	sessionDataClearLocalCommit,
 	sessionDataClearLocalDone,
-	sessionDataClearLocalHint,
-	sessionDataClearLocalLabel,
-	sessionDataClearLocalSay,
-	sessionDataClearLocalTitle,
-	sessionDataClearSharedAsk,
 	sessionDataClearSharedCommit,
 	sessionDataClearSharedDone,
-	sessionDataClearSharedHint,
-	sessionDataClearSharedLabel,
-	sessionDataClearSharedSay,
-	sessionDataClearSharedTitle,
 	sessionDataExport,
-	sessionDataExportTitle,
 	sessionDataImport,
 	sessionDataImported,
-	sessionDataImportLocalHint,
-	sessionDataImportSharedHint,
-	sessionDataImportTitle,
-	sessionDataIncludeCapabilitiesSaid,
 	sessionDataLocalLead,
 	sessionDataLocalTitle,
 	sessionDataMessagesApart,
 	sessionDataSharedAdminLead,
 	sessionDataSharedLead,
 	sessionDataSharedTitle,
-	sessionStateFile,
 	sessionStateSaved,
 } from "../../../lib/text/session_settings.ts";
-import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
-import { Button } from "../controls/Button.tsx";
-import { Checkbox } from "../controls/Checkbox.tsx";
-import { Confirm } from "../controls/Confirm.tsx";
-import { Field } from "../controls/Field.tsx";
-import { FilePick } from "../controls/FilePick.tsx";
 import { useSessionActs } from "../session/acts.ts";
-import { Said } from "../controls/Said.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useChangeGroup, useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { LatePart } from "../controls/Loading.tsx";
 
 const STATE_FILE = "glowcap-rooms-state.json";
 
-export function SessionDataModal(
-	{ open, onClose, sharedSession, canAdminister }: {
-		open: boolean;
-		onClose(): void;
-		sharedSession: boolean;
-		canAdminister: boolean;
-	},
-) {
+const loadDataForm = kept(() => import("./SessionDataForm.tsx"));
+
+const SessionDataForm = arriving(loadDataForm, (module) => module.SessionDataForm);
+
+/** What the card has chosen and has under way. It outlasts the form, so an
+ * import, an export or a clear goes on once the card has closed. */
+function useSessionData({ open, onClose, sharedSession }: { open: boolean; onClose(): void; sharedSession: boolean }) {
 	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
@@ -146,7 +123,6 @@ export function SessionDataModal(
 		exporting.clear();
 		clearing.clear();
 	}, [open, exporting, clearing]);
-	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,
 		discard: () => {
@@ -183,152 +159,59 @@ export function SessionDataModal(
 			},
 		);
 	};
+	return {
+		includeCapabilities,
+		setIncludeCapabilities,
+		file,
+		exported,
+		setExported,
+		importError,
+		imported,
+		cleared,
+		setCleared,
+		confirming,
+		setConfirming,
+		commitments,
+		confirmed,
+		clearCommit,
+		exporting,
+		importing,
+		clearing,
+		busy,
+		choose,
+		close,
+	};
+}
+
+/** What the form draws and presses. */
+export type SessionDataWork = Omit<ReturnType<typeof useSessionData>, "close">;
+
+export function SessionDataModal(
+	{ open, onClose, sharedSession, canAdminister }: {
+		open: boolean;
+		onClose(): void;
+		sharedSession: boolean;
+		canAdminister: boolean;
+	},
+) {
+	const { close, ...work } = useSessionData({ open, onClose, sharedSession });
+	const dataLabel = sharedSession ? sessionDataSharedTitle : sessionDataLocalTitle;
 	return (
 		<Submodal
 			title={dataLabel}
 			titleId="sessionDataTitle"
 			className="session-data-modal"
 			open={open}
-			onClose={() => commitments.request(close, { only: ["settings-session-data"] })}
+			onClose={() => work.commitments.request(close, { only: ["settings-session-data"] })}
 		>
 			<p className="lead guidance">
 				{sharedSession
 					? canAdminister ? sessionDataSharedAdminLead : sessionDataSharedLead
 					: sessionDataLocalLead} {sessionDataMessagesApart}
 			</p>
-			<h3 className="well-title overline" id="stateExportLegend">{sessionDataExportTitle}</h3>
-			<div
-				className="group well"
-				role="group"
-				aria-labelledby="stateExportLegend"
-			>
-				{canAdminister && (
-					<label className="check-row">
-						<Checkbox
-							id="stateIncludeCapabilities"
-							checked={includeCapabilities}
-							onChange={(event) => {
-								setIncludeCapabilities(event.currentTarget.checked);
-								setExported("");
-							}}
-						/>
-						<span>
-							<strong>{sessionDataIncludeCapabilities}</strong>
-							{sessionDataIncludeCapabilitiesSaid(sharedSession)}
-						</span>
-					</label>
-				)}
-				<div className="actions">
-					<Button
-						id="stateDownload"
-						type="button"
-						busy={exporting.busy}
-						disabled={busy}
-						onClick={() => void exporting.run()}
-					>
-						{sessionDataExport}
-					</Button>
-				</div>
-				{exported !== "" && <Said id="stateExported" kind="success">{exported}</Said>}
-				{exporting.why !== "" && <Said kind="failure">{exporting.why}</Said>}
-			</div>
-			{canAdminister && (
-				<>
-					<h3 className="well-title overline" id="stateImportLegend">{sessionDataImportTitle}</h3>
-					<form
-						className="group well"
-						role="group"
-						aria-labelledby="stateImportLegend"
-						onSubmit={(event) => {
-							event.preventDefault();
-							if (file !== null) {
-								commitments.request(() => importing.run(file), { except: ["settings-session-data"] });
-							}
-						}}
-					>
-						<Field
-							id="stateImport"
-							label={sessionStateFile}
-							hint={sharedSession ? sessionDataImportSharedHint : sessionDataImportLocalHint}
-							said={importError || importing.why}
-						>
-							{(wiring) => (
-								<FilePick
-									id={wiring.id}
-									accept="application/json,.json"
-									describedBy={wiring.describedBy}
-									invalid={wiring.invalid}
-									disabled={busy}
-									name={file?.name ?? null}
-									onChoose={choose}
-								/>
-							)}
-						</Field>
-						<div className="actions">
-							<Button
-								id="stateImportGo"
-								type="submit"
-								busy={importing.busy}
-								disabled={file === null || busy}
-							>
-								{sessionDataImport}
-							</Button>
-						</div>
-						{imported !== "" && <Said id="stateImported" kind="success">{imported}</Said>}
-					</form>
-					<h3 className="well-title overline" id="stateClearLegend">
-						{sharedSession ? sessionDataClearSharedTitle : sessionDataClearLocalTitle}
-					</h3>
-					<div
-						className="group well"
-						role="group"
-						aria-labelledby="stateClearLegend"
-					>
-						<p className="hint guidance">
-							{sharedSession ? sessionDataClearSharedHint : sessionDataClearLocalHint}
-						</p>
-						{confirming
-							? (
-								<Confirm
-									label={sharedSession ? sessionDataClearSharedLabel : sessionDataClearLocalLabel}
-									say={sharedSession ? sessionDataClearSharedSay : sessionDataClearLocalSay}
-									keep={sessionConfirmKeep}
-									commit={clearCommit}
-									busy={clearing.busy}
-									commitDisabled={busy && !clearing.busy}
-									keepId="stateClearKeep"
-									commitId="stateClear"
-									waiting={confirmed.waiting}
-									onKeep={() => {
-										confirmed.withdraw();
-										clearing.clear();
-										setConfirming(false);
-									}}
-									onCommit={() => commitments.request(() => clearing.run(), { act: confirmed.act })}
-								/>
-							)
-							: (
-								<div className="actions">
-									<Button
-										id="stateClearAsk"
-										type="button"
-										variant="quiet"
-										disabled={busy}
-										onClick={() => {
-											setCleared("");
-											clearing.clear();
-											setConfirming(true);
-										}}
-									>
-										{sharedSession ? sessionDataClearSharedAsk : sessionDataClearLocalAsk}
-									</Button>
-								</div>
-							)}
-						{cleared !== "" && <Said kind="success">{cleared}</Said>}
-						{clearing.why !== "" && <Said kind="failure">{clearing.why}</Said>}
-					</div>
-				</>
-			)}
+			<LatePart what={dataLabel}>
+				<SessionDataForm work={work} sharedSession={sharedSession} canAdminister={canAdminister} />
+			</LatePart>
 		</Submodal>
 	);
 }

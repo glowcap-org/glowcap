@@ -294,7 +294,7 @@ fn a_standing_link_outlives_its_opener_line_and_only_its_seat_can_change_it() {
 		.publish_thread(room, alice, &publisher, first, |_| Arc::clone(&seat_guard))
 		.unwrap();
 	assert_eq!(Arc::strong_count(&seat_guard), 2);
-	world.rooms.leave(room, alice).unwrap();
+	world.rooms.retire_membership(room, alice);
 	assert_eq!(Arc::strong_count(&seat_guard), 1, "leaving cancels the room's monitor");
 	assert!(world.rooms.thread_publications(room, cold).unwrap().next().is_none());
 	let reseated = world.join(4, &entrance, "Alice").membership;

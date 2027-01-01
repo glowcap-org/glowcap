@@ -207,6 +207,7 @@ export const cannotSendNotInRoom = "You aren’t in this room.";
 export const cannotSendJoining = "Joining this room…";
 
 /** Added when leaving drops work this page alone holds. */
+export const leaveDropsAuthority = "Any manager or moderator link you hold there goes too.";
 export const leaveDropsUnsent = "What you haven’t sent there goes too.";
 /** Work that went with a conversation closed somewhere else. */
 export function unsentGone(where: string): string {

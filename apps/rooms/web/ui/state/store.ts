@@ -492,12 +492,6 @@ export class RoomsStore {
 		this.set({ visible, returns: visible ? state.returns + 1 : state.returns });
 	}
 
-	/** The page was restored from the browser's back-forward cache, which
-	 * counts as a return though the tab never reported being hidden. */
-	noteReturn(): void {
-		this.set({ returns: this.get().returns + 1 });
-	}
-
 	/** Report whether the device has a network. */
 	noteOnline(online: boolean): void {
 		if (this.get().online !== online) this.set({ online });

@@ -3,14 +3,14 @@ use super::{limits::SITE_PAGE, *};
 #[test]
 fn an_operator_sets_each_socket_limit_and_an_unset_one_keeps_its_default() {
 	let limits = Limits::read(|_| None).unwrap();
-	assert_eq!((limits.sessions, limits.registrations, limits.iroh), (256, 256, 16));
+	assert_eq!((limits.sessions, limits.registrations, limits.iroh), (256, 256, 48));
 	let limits = Limits::read(|name| match name {
 		"GLOWCAP_RELAY_MAX_SESSIONS" => Some("3".into()),
 		"GLOWCAP_RELAY_MAX_REGISTRATIONS" => Some("5".into()),
 		_ => None,
 	})
 	.unwrap();
-	assert_eq!((limits.sessions, limits.registrations, limits.iroh), (3, 5, 16));
+	assert_eq!((limits.sessions, limits.registrations, limits.iroh), (3, 5, 48));
 	assert!(Limits::read(|name| (name == "GLOWCAP_RELAY_MAX_SESSIONS").then(|| "0".into())).is_err());
 }
 
@@ -265,4 +265,22 @@ fn a_refused_page_origin_is_told_to_the_operator_with_the_option_that_admits_it(
 			"{entry}"
 		);
 	}
+}
+
+#[test]
+fn an_operator_hears_which_limit_turned_a_browser_away() {
+	let told = Rc::new(RefCell::new(Vec::new()));
+	let (_, location) = watch::channel(None);
+	let (jobs, _) = mpsc::channel(1);
+	let (_, stop) = watch::channel(false);
+	let (_, session) = watch::channel(None);
+	let heard = told.clone();
+	let report: crate::web::Report = Rc::new(move |notice| heard.borrow_mut().push(notice.to_string()));
+	let relay = Relay::new(Limits::read(|_| None).unwrap(), location, session, jobs, stop, report);
+	for _ in 0..3 {
+		assert_eq!(relay.full(IROH_FULL).status(), StatusCode::SERVICE_UNAVAILABLE);
+	}
+	let told = told.borrow();
+	assert_eq!(told.len(), 2, "a repeat is told when its count doubles");
+	assert!(told[0].contains("GLOWCAP_RELAY_MAX_IROH_SESSIONS"), "{told:?}");
 }

@@ -566,30 +566,38 @@ test "a multiplexed wait refuses a missing descriptor and rotates only the conne
             return self.fd;
         }
     };
-    var fixture: Fixture = .{};
+    var fixtures: [3]Fixture = @splat(.{});
     var peer = handshake.stubPeer(std.testing.allocator);
     defer peer.deinit();
     var reader = std.Io.Reader.fixed("");
     var storage: [1]u8 = undefined;
     var writer = std.Io.Writer.fixed(&storage);
-    var conn = net.Connection.init(undefined, &peer, &reader, &writer, .{
-        .ctx = &fixture,
+    var conns: [fixtures.len]net.Connection = undefined;
+    for (&conns, &fixtures) |*conn, *fixture| conn.* = net.Connection.init(undefined, &peer, &reader, &writer, .{
+        .ctx = fixture,
         .close_fn = Fixture.close,
         .socket_handle_fn = Fixture.socket,
     });
-    defer conn.deinit();
+    defer for (&conns) |*conn| conn.deinit();
     var pollfds: [4]std.posix.pollfd = undefined;
     // A negative timeout would park forever if the row reached poll.
-    try std.testing.expectError(error.NotPollable, net.waitAnyReadable(&.{&conn}, &pollfds, -1, &.{}));
+    try std.testing.expectError(error.NotPollable, net.waitAnyReadable(&.{&conns[0]}, &pollfds, -1, &.{}));
 
-    const channel = try net.wake_channel.WakeChannel.open();
-    defer channel.deinit();
-    fixture.fd = channel.read;
-    _ = try channel.nudge();
+    // Each row has its own descriptor, as each connection does. Darwin's poll
+    // reports a descriptor listed twice in only one of its rows.
+    var channels: [pollfds.len]net.wake_channel.WakeChannel = undefined;
+    var opened: usize = 0;
+    defer for (channels[0..opened]) |channel| channel.deinit();
+    for (&channels) |*channel| {
+        channel.* = try net.wake_channel.WakeChannel.open();
+        opened += 1;
+        _ = try channel.nudge();
+    }
+    for (&fixtures, channels[0..fixtures.len]) |*fixture, channel| fixture.fd = channel.read;
     // All four rows are ready. A trailing descriptor never jumps the queue.
-    const rows = [_]*net.Connection{ &conn, &conn, &conn };
+    const rows = [_]*net.Connection{ &conns[0], &conns[1], &conns[2] };
     for (0..rows.len) |start| {
-        const ready = try net.waitAny(&rows, &.{}, &pollfds, 0, &.{channel.read}, &.{}, start);
+        const ready = try net.waitAny(&rows, &.{}, &pollfds, 0, &.{channels[fixtures.len].read}, &.{}, start);
         try std.testing.expectEqual(start, ready.?);
     }
 }

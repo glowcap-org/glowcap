@@ -39,7 +39,7 @@ fn every_member_knows_the_names_and_how_many_watch_whatever_the_order() {
 				Act::Leave => {
 					let Some(seat) = seats[who].take() else { continue };
 					named[who] = false;
-					world.rooms.leave(&entrance.room, seat).unwrap()
+					world.rooms.retire_membership(&entrance.room, seat)
 				}
 				Act::Watch | Act::Join => {
 					named[who] = matches!(act, Act::Join);
@@ -95,7 +95,7 @@ fn the_only_member_changes_between_watching_and_joining_without_closing_the_room
 	for nick in ["", "Alice", "", "Bob"] {
 		let seat = world.join(1, &entrance, nick).membership;
 		// The session lets the replaced seat go once the new one is ready.
-		let _ = world.rooms.leave(&entrance.room, before);
+		let _ = world.rooms.retire_membership(&entrance.room, before);
 		assert_eq!(world.rooms.member_count(&entrance.room), 1);
 		assert_eq!(
 			world.rooms.require_speaker(&entrance.room, seat).is_ok(),

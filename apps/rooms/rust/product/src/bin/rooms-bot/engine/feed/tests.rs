@@ -304,7 +304,7 @@ pub(super) async fn hosted_feed(root: &Scratch) -> (Feed, crate::rooms::files::F
 	};
 	let transcript = feed.inner.borrow().record.transcript().clone();
 	let hosted = files.host(&transcript, &share).await.unwrap();
-	assert!(feed.feeds(hosted.handle));
+	assert!(feed.handle == hosted.handle);
 	(feed, files, session)
 }
 

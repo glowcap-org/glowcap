@@ -15,11 +15,7 @@ pub fn record<O: BuildArguments>(record: &Record) -> Vec<O::Value> {
 fn append<O: BuildArguments>(record: &Record, row: &mut Vec<O::Value>) {
 	let c = record.coordinates();
 	row.extend([
-		O::text(if record.kind() == Kind::Standing {
-			"standing"
-		} else {
-			"line"
-		}),
+		O::text(record.kind().wire()),
 		O::document(&c.source),
 		O::document(&c.generation),
 		O::document(&c.id),
@@ -92,11 +88,7 @@ pub fn filter<O: BuildArguments>(filter: &Filter) -> Result<O::Value, Error> {
 	Ok(O::list(vec![
 		filter.source.as_ref().map_or_else(O::null, O::document),
 		filter.generation.as_ref().map_or_else(O::null, O::document),
-		optional(
-			filter
-				.kind
-				.map(|kind| if kind == Kind::Standing { "standing" } else { "line" }),
-		),
+		optional(filter.kind.map(Kind::wire)),
 		optional(filter.conversation_kind.map(ConversationKind::wire)),
 		filter.directory.as_ref().map_or_else(O::null, O::document),
 		filter.conversation.as_ref().map_or_else(O::null, O::document),

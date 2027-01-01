@@ -2,6 +2,7 @@
 //! follows the objects its lines link.
 use super::{Deadline, Error, Tasks, View};
 use glowcap::Ref;
+use rooms_application::content::session::{custody, workspace};
 use rooms_application::live::following::{ChildStamp, Wanted};
 use rooms_glowcap::client::{
 	direct::continuation::Offer,
@@ -17,9 +18,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// Give the peer one pending turn's continuation along its exact route.
 	pub async fn offer_direct_continuation(
 		&self,
-		route: rooms_application::content::session::custody::FieldKey<
-			rooms_application::content::session::custody::DirectAccess,
-		>,
+		route: custody::FieldKey<custody::DirectAccess>,
 		offer: &Offer,
 	) -> Result<(), Error> {
 		self.settled(self.workspace.offer_direct_continuation(route, offer).await)
@@ -39,7 +38,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	/// Publish the watch returned by this workspace's exact direct inbox.
 	pub async fn publish_direct_thread(
 		&self,
-		route: rooms_application::content::session::custody::Coordinate,
+		route: custody::Coordinate,
 		link: &str,
 		present: bool,
 	) -> Result<(), Error> {
@@ -69,5 +68,36 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 	pub async fn live_child(&self, wanted: &Wanted, parent: ChildStamp, calls: bool) -> Result<Follow<D>, Error> {
 		self.settled(self.workspace.live_child(wanted, parent, calls).await)
 			.await
+	}
+
+	/// Select the exact room seat the workspace holds for this watch.
+	pub async fn thread_publication_seat(&self, conversation: &str) -> Result<custody::Coordinate, Error> {
+		let now = self.snapshot().await?;
+		now.intent
+			.conversations
+			.as_slice()
+			.iter()
+			.find_map(|row| match row {
+				workspace::Conversation::Room(row) if row.id.text().as_str() == Some(conversation) => row.seat,
+				_ => None,
+			})
+			.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat))
+			.ok_or_else(|| Error::Input(format!("{conversation} holds no room seat for a thread publication")))
+	}
+
+	/// Publish through the selected seat, rechecking its identity and access.
+	pub async fn publish_thread(
+		&self,
+		conversation: &str,
+		target: custody::Coordinate,
+		key: &rooms_application::room::threads::PublicationKey,
+		link: &rooms_application::room::links::LineLink,
+		lifetime: &Ref,
+	) -> Result<(), Error> {
+		let publisher = match self.workspace.thread_publisher(conversation, target).await {
+			Ok(publisher) => publisher,
+			Err(error) => return Err(self.failure(error).await),
+		};
+		self.settled(publisher.set(key, link, lifetime).await).await
 	}
 }

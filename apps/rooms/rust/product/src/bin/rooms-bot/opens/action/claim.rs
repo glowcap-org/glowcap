@@ -16,7 +16,7 @@
 //! write its end. Every other outcome is the end of the action's story, and
 //! its one wording is [`says`] with its one word, [`word`], which the prompt
 //! prints and the `actions` verb lists.
-use crate::{group::Verb, ledger::TurnId, rooms::Standing};
+use crate::{ledger::TurnId, process_identity::VerbProcess, rooms::Standing};
 use serde::{Deserialize, Serialize};
 
 /// The longest name of a conversation, member, or command a claim keeps.
@@ -86,7 +86,7 @@ pub struct Action {
 	/// process still runs. None where the platform gave the verb no way to
 	/// identify itself, and the claim then stays with its verb until its turn
 	/// stops running.
-	pub verb: Option<Verb>,
+	pub verb: Option<VerbProcess>,
 }
 
 impl Action {
@@ -96,7 +96,7 @@ impl Action {
 			turn,
 			what,
 			outcome: None,
-			verb: Verb::this_process(),
+			verb: VerbProcess::this_process(),
 		}
 	}
 
@@ -107,7 +107,7 @@ impl Action {
 	}
 
 	/// Whether no outcome is written, so the verb that sent it may still settle
-	/// it. Whether that verb runs is `keeper`'s answer
+	/// it. Whether that verb runs is `holder`'s answer
 	/// (`opens/action.rs`), the one place the claim's verb is judged.
 	pub fn unsettled_by_verb(&self) -> bool {
 		self.outcome.is_none()

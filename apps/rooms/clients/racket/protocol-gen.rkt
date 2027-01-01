@@ -31,6 +31,7 @@
   SUBSCRIBE
   POST
   LEAVE
+  STEP-OUT
   TYPING
   AWAY
   SET-PROFILE
@@ -87,6 +88,7 @@
 (define SUBSCRIBE 'subscribe)
 (define POST 'post)
 (define LEAVE 'leave)
+(define STEP-OUT 'stepOut)
 (define TYPING 'typing)
 (define AWAY 'away)
 (define SET-PROFILE 'setProfile)
@@ -100,6 +102,7 @@
   (list
    (cons 'post #t)
    (cons 'leave #t)
+   (cons 'stepOut #t)
    (cons 'typing #f)
    (cons 'away #t)
    (cons 'setProfile #t)

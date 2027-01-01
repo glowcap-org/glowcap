@@ -9,7 +9,7 @@ import { AttachedLink } from "../../../../web/ui/session/link/link.ts";
 
 const { RoomsTab } = await import("../../../../web/ui/session/tab.ts");
 const { bindLinkToPage } = await import("../../../../web/ui/session/link/link_binding.ts");
-const { bindNetwork, bindTabVisibility } = await import("../../../../web/ui/app/start/watch_tab.ts");
+const { bindNetwork, bindTabVisibility, endWithPage } = await import("../../../../web/ui/app/start/watch_tab.ts");
 
 function bound() {
 	const tab = new RoomsTab();
@@ -45,12 +45,9 @@ Deno.test("a return to a live link probes it once, and a return to a lost one di
 	tab.store.noteVisibility(true);
 	await settle();
 	assertEquals(counts(), [0, 1]);
-	tab.store.noteReturn();
-	await settle();
-	assertEquals(counts(), [0, 2], "a page restored from the back-forward cache is a return");
 	link.lost(closed(), link);
 	await settle();
-	assertEquals([link.state.kind, counts()], ["waiting", [1, 2]]);
+	assertEquals([link.state.kind, counts()], ["waiting", [1, 1]]);
 	tab.store.noteVisibility(false);
 	tab.store.noteVisibility(true);
 	assertEquals(counts()[0], 2, "one return is one dial");
@@ -86,24 +83,34 @@ function inBrowser(online: boolean, body: (document: EventTarget & { hidden: boo
 	}
 }
 
-Deno.test("a page shown from the back-forward cache counts as a return, and a first show does not", () => {
+Deno.test("the page's visibility counts a return, and a stopped binding hears nothing", () => {
 	inBrowser(true, (document) => {
 		const tab = new RoomsTab();
 		const stop = bindTabVisibility(tab.store);
-		const returns = () => tab.store.get().returns;
-		const before = returns();
-		dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
-		assertEquals(returns(), before, "a first show is no return");
-		dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-		assertEquals(returns(), before + 1, "a page restored from the cache returns");
-		document.hidden = true;
-		document.dispatchEvent(new Event("visibilitychange"));
-		assertEquals(tab.store.get().visible, false);
+		const show = (visible: boolean) => {
+			document.hidden = !visible;
+			document.dispatchEvent(new Event("visibilitychange"));
+			return [tab.store.get().visible, tab.store.get().returns];
+		};
+		const before = tab.store.get().returns;
+		assertEquals(show(false), [false, before]);
+		assertEquals(show(true), [true, before + 1]);
 		stop();
-		dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
-		assertEquals(returns(), before + 1, "a stopped binding hears nothing");
+		assertEquals(show(false), [true, before + 1]);
 		tab.store.dispose();
 	});
+});
+
+Deno.test("a page left ends its session once, and loads afresh when Back shows it again", () => {
+	const seen: string[] = [];
+	endWithPage(() => seen.push("end"), () => seen.push("reload"));
+	dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+	assertEquals(seen, [], "a first show changes nothing");
+	dispatchEvent(new Event("pagehide"));
+	dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+	assertEquals(seen, ["end", "reload"]);
+	dispatchEvent(new Event("pagehide"));
+	assertEquals(seen, ["end", "reload"], "the session ends once");
 });
 
 Deno.test("the device's network reports reach the page, starting from what it says now", () => {

@@ -20,6 +20,26 @@ pub(super) fn result(value: core::result::Result<Argument, rooms_glowcap::client
 	}
 }
 
+/// What a committed operation returned, or why it has nothing to return yet.
+fn committed_data(result: &Argument) -> Result<JsValue> {
+	match result {
+		Argument::String(status) if matches!(status.as_str(), "unknown" | "pending" | "unsent") => {
+			let reason = format!("The original operation is {status}. Its receipt remains held.");
+			Err(match status.as_str() {
+				"unknown" => RuntimeError::uncertain(reason),
+				"pending" => RuntimeError::busy(reason),
+				_ => RuntimeError::stale(reason),
+			})
+		}
+		Argument::String(data) => json(data),
+		Argument::List(values) => match values.as_slice() {
+			[Argument::String(data), Argument::List(_)] => json(data),
+			_ => Err(RuntimeError::busy("The operation has no committed data yet")),
+		},
+		_ => Err(RuntimeError::busy("The operation has no committed data yet")),
+	}
+}
+
 /// A submitted request's outcome as the page reads it: `committed`, a proved
 /// `conflict`, a `refused` request the peer admitted nothing of, or
 /// `uncertain` when nothing settled the question. Every outcome but the

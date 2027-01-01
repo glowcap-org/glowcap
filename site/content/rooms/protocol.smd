@@ -181,7 +181,7 @@ it sent arrives while they type. It needs no off beside a line it sends.
 | A room entrance reference | Your connection to the server | `enter` by name, or redeem the room's link |
 | A seat | Until you `leave`, are kicked, or disconnect | `subscribe` again |
 | A line reference | Your connection | It is not reissued. Hand it on if someone else should hold it |
-| A room link | Until the manager releases it | It is a string. Keep it |
+| A room link | Until the manager releases it or the room is deleted | It is a string. Keep it |
 | An invitation | One use | `mintInvitation` again |
 | A direct connection | Until either side closes it | Ask the directory to introduce you again |
 | A steward | Until the room's moderator capability is rotated | Ask the manager again. It hands back the same one |
@@ -191,8 +191,9 @@ A live reference dies with its connection. To enter again later, Rooms asks
 the server for a durable link, an OCapN sturdyref. The link keeps the right
 to enter and the room's identity, not a live room or seat. Redeeming it gives
 a fresh entrance reference, and the first member to join brings the room back
-after a restart or after everyone left. A private room's link says nothing
-about the room's label, and the label says nothing about the link.
+after a restart. A room is
+[deleted once nobody is in it](https://github.com/glowcap-org/glowcap/blob/main/apps/rooms/limitations.md#keeping-a-room),
+and its link goes with it. A private room's link says nothing about the room's label, and the label says nothing about the link.
 
 # An introduction, call by call
 

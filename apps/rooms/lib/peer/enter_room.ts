@@ -3,8 +3,8 @@
 //
 // The wire and the `Directory` wrapper stay strict: `open` errors if the room
 // exists, and `enter` errors if it does not. That distinction is the capability
-// lesson, and a programmatic caller wants it. A person at a terminal (or a
-// browser tab) wants to "be in `general`" without first knowing whether anyone
+// lesson, and a programmatic caller wants it. A person at a terminal
+// wants to "be in `general`" without first knowing whether anyone
 // has opened it. So the apps reach a room through `enterOrOpen`: try `enter`,
 // fall back to `open`, and on a creation race fall back to `enter` once more.
 // This leniency lives here, in the app layer, on top of the strict

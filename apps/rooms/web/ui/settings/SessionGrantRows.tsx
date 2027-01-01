@@ -120,6 +120,38 @@ export function LabelRow({ control, running, locked, ended, label, setLabel, sav
 	);
 }
 
+/** The switch between an access that works and a paused one, and what that
+ * means for it. */
+export function ActiveSwitch({ id, active, said, busy = false, disabled, onPress, children }: {
+	id: string;
+	active: boolean;
+	said: string;
+	busy?: boolean;
+	disabled: boolean;
+	onPress(): void;
+	children?: ReactNode;
+}) {
+	const labelId = `${id}Label`;
+	return (
+		<li className="entry">
+			<div className="switch-row">
+				<span className="entry-name" id={labelId}>{text.activeLabel}</span>
+				<Switch
+					id={id}
+					checked={active}
+					label={text.activeLabel}
+					aria-labelledby={labelId}
+					busy={busy}
+					disabled={disabled}
+					onClick={onPress}
+				/>
+			</div>
+			<TextLine guidance>{said}</TextLine>
+			{children}
+		</li>
+	);
+}
+
 /** Whether the access is on, and the switch that pauses or resumes it. */
 export function ActiveRow({ control, running, locked, status, press, answers }: RowProps & {
 	status: GrantView["status"] | undefined;
@@ -140,22 +172,16 @@ export function ActiveRow({ control, running, locked, status, press, answers }: 
 	}
 	const active = status === "active";
 	return (
-		<li className="entry">
-			<div className="switch-row">
-				<span className="entry-name" id="sessionGrantActiveLabel">{text.activeLabel}</span>
-				<Switch
-					id="sessionGrantActive"
-					checked={active}
-					label={text.activeLabel}
-					aria-labelledby="sessionGrantActiveLabel"
-					busy={running === "pause" || running === "resume"}
-					disabled={locked || !(active ? powers.pause : powers.resume)}
-					onClick={() => press({ kind: active ? "pause" : "resume" })}
-				/>
-			</div>
-			<TextLine guidance>{active ? text.activeSaid : text.pausedNowSaid}</TextLine>
+		<ActiveSwitch
+			id="sessionGrantActive"
+			active={active}
+			said={active ? text.activeSaid : text.pausedNowSaid}
+			busy={running === "pause" || running === "resume"}
+			disabled={locked || !(active ? powers.pause : powers.resume)}
+			onPress={() => press({ kind: active ? "pause" : "resume" })}
+		>
 			{answers}
-		</li>
+		</ActiveSwitch>
 	);
 }
 

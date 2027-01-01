@@ -37,8 +37,8 @@ impl Table for Checkpoints {
 	fn valid(&self) -> bool {
 		self.0.iter().all(|(handle, saved)| {
 			valid_handle(handle)
-				&& is_hex(&saved.grant, 64)
-				&& is_hex(&saved.creation, 64)
+				&& rooms_application::fields::is_lower_hex(&saved.grant, 64)
+				&& rooms_application::fields::is_lower_hex(&saved.creation, 64)
 				&& valid_label(&saved.checkpoint.label)
 				&& saved.checkpoint.revision != 0
 				&& valid_text(&saved.checkpoint.text)
@@ -46,17 +46,10 @@ impl Table for Checkpoints {
 	}
 }
 
-fn is_hex(text: &str, len: usize) -> bool {
-	text.len() == len
-		&& text
-			.bytes()
-			.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-}
-
 fn valid_handle(handle: &str) -> bool {
 	handle
 		.strip_prefix(HANDLE_PREFIX)
-		.is_some_and(|token| is_hex(token, 32))
+		.is_some_and(|token| rooms_application::fields::is_lower_hex(token, 32))
 }
 
 fn valid_label(label: &str) -> bool {

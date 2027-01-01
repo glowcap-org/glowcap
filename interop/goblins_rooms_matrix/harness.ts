@@ -9,7 +9,7 @@ import { acquireTraceCapability, connectTraceViewer, vatTraceEnv } from "../../a
 import { ChatPeer, WAIT_MS } from "./chat_peer.ts";
 import { until } from "../../apps/rooms/test/support/wait.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
-import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
+import { confirmLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";
 import { retryCountdown } from "../../apps/rooms/lib/text/admission.ts";
 import { sessionEffectOne } from "../../apps/rooms/lib/text/page.ts";
@@ -135,7 +135,7 @@ async function joinRoom(peer: WebPeer, room: string): Promise<void> {
 }
 
 async function moveWeb(peer: WebPeer, room: string): Promise<void> {
-	await confirmTitleLeave(peer.page);
+	await confirmLeave(peer.page);
 	await peer.page.waitForSelector("#joinBtn", { state: "visible", timeout: WAIT_MS });
 	await joinRoom(peer, room);
 }
@@ -295,7 +295,7 @@ async function reopenBrowserDm(
 ): Promise<void> {
 	await showWebDm(browserPeer, other.nick);
 	const liveBefore = liveWireIds(timeline);
-	await confirmTitleLeave(browserPeer.page);
+	await confirmLeave(browserPeer.page);
 	await until(
 		() => {
 			const live = liveWireIds(timeline);

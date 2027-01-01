@@ -1,14 +1,11 @@
 //! Browser storage effects. Request callbacks extend a transaction synchronously.
 //! Only its complete/abort event publishes the operation's outcome.
-mod backend;
-pub use backend::PageArchive;
 mod blobs;
 mod credentials;
 pub use credentials::Credentials;
 mod database;
 mod device;
 mod erase;
-mod memory;
 mod metadata;
 mod records;
 pub mod session;

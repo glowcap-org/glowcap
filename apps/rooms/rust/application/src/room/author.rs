@@ -52,7 +52,7 @@ impl Author {
 	}
 
 	pub fn parse(text: &str) -> Option<Self> {
-		if text.len() != CHARS || !text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+		if !crate::fields::is_lower_hex(text, CHARS) {
 			return None;
 		}
 		let [first, rest @ ..] = u128::from_str_radix(text, 16).ok()?.to_be_bytes();

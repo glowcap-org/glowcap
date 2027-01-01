@@ -502,4 +502,8 @@ fn a_line_irc_would_cut_short_is_refused_before_anyone_hears_it() {
 	let most = usize::try_from(room.line_bytes()).unwrap();
 	assert!(room.prepare_post(1, said(&"x".repeat(most))).is_ok());
 	assert!(room.prepare_post(1, said(&"x".repeat(most + 1))).is_err());
+	for broken in ["first\nsecond", "first\r\nsecond"] {
+		let refused = room.prepare_post(1, said(broken)).unwrap_err();
+		assert!(refused.detail.contains("line breaks"), "{}", refused.detail);
+	}
 }

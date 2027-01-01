@@ -3,8 +3,8 @@
 //! observer seat may watch but not speak. Neither may a seat with no name,
 //! because every word in a room is somebody's.
 use super::{
-	Effects, HISTORY_ANSWERED, InvitationKey, LineKey, MAX_AWAY, MAX_ROOM_INVITATIONS, MembershipKey, Refusal, RoomKey,
-	Rooms, UploadKey,
+	Effects, HISTORY_ANSWERED, InvitationKey, LineKey, MAX_ROOM_INVITATIONS, MembershipKey, Refusal, RoomKey, Rooms,
+	UploadKey,
 	entrance::{Entrance, Gate},
 	notice::Notice,
 	seating::Departure,
@@ -16,7 +16,7 @@ use crate::{
 	room::{
 		carries::Carried,
 		line::{MAX_LINE_BYTES, Posted},
-		membership::{TYPING_CLEAR_MS, TYPING_REPEAT_MS},
+		membership::{TYPING_CLEAR_MS, TYPING_REPEAT_MS, away_refusal},
 		message::{ChangeKind, LineId},
 		place::{Place, ThreadWord},
 		policy::MembershipKind,
@@ -253,9 +253,11 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				}
 				if let history::Persist::Append { evicted, .. } = &recorded.persist {
 					for evicted in evicted {
+						let evicted = RoomKey::from_text(evicted);
+						self.history_evicted(&evicted);
 						let lines: Vec<LineKey> = self
 							.rooms
-							.get(&RoomKey::from_text(evicted))
+							.get(&evicted)
 							.map(|room| room.lines.iter().copied().collect())
 							.unwrap_or_default();
 						for line in lines {
@@ -437,17 +439,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 
 	pub fn away_needed(&self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<bool, Refusal> {
 		let (member, _) = speaker(&self.rooms, room, membership)?;
-		if why.encode_utf16().count() > MAX_AWAY {
-			return Err(Refusal::plain("away reason exceeds its limit"));
+		if let Some(refusal) = away_refusal(why) {
+			return Err(Refusal::plain(refusal));
 		}
 		Ok(member.away != why)
 	}
 	pub fn away(&mut self, room: &RoomKey, membership: MembershipKey, why: &str) -> Result<Effects<C, R>, Refusal> {
 		let nick = String::from(speaker(&self.rooms, room, membership)?.1);
-		if why.encode_utf16().count() > MAX_AWAY {
-			return Err(Refusal::plain(format!(
-				"an away reason may be at most {MAX_AWAY} characters"
-			)));
+		if let Some(refusal) = away_refusal(why) {
+			return Err(Refusal::plain(refusal));
 		}
 		let held = live(&mut self.rooms, room)?;
 		let member = held.member_mut(membership).ok_or_else(ended)?;
@@ -460,18 +460,21 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		Ok(effects)
 	}
 
-	pub fn leave(&mut self, room: &RoomKey, membership: MembershipKey) -> Result<Effects<C, R>, Refusal> {
-		seated(&self.rooms, room, membership)?;
-		Ok(self.leave_member(room, membership, None, Departure::Left))
-	}
-	/// Internal lifetime retirement selects an exact minted seat. An absent
-	/// seat is already retired. Neither a reused nickname nor another room's
-	/// generation can inherit this key. Ordinary `leave` still checks admission.
+	/// A member leaves for good. An absent seat is already retired, and neither
+	/// a reused nickname nor another room's generation can inherit this key.
 	pub fn retire_membership(&mut self, room: &RoomKey, membership: MembershipKey) -> Effects<C, R> {
 		if seated(&self.rooms, room, membership).is_err() {
 			return Effects::default();
 		}
 		self.leave_member(room, membership, None, Departure::Left)
+	}
+	/// `retire_membership` for a member who means to return. The seat ends as
+	/// a lost connection would end it, while its connection goes on.
+	pub fn step_out(&mut self, room: &RoomKey, membership: MembershipKey, now: u64) -> Effects<C, R> {
+		if seated(&self.rooms, room, membership).is_err() {
+			return Effects::default();
+		}
+		self.drop_seat(room, membership, now)
 	}
 
 	/// Mint one invitation into this room generation, carrying the minter's

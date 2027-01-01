@@ -187,8 +187,14 @@ fn start<P: Tasks + Deadline + Clone + 'static>(
 		{
 			result = Ok(Argument::Void);
 		}
-		if let Err(error) = &result {
-			writer.report(executing.verb, error);
+		match &result {
+			// The workspace has no room for another conversation. The opening ends
+			// here, because asking again on its own cannot make room.
+			Ok(Argument::Boolean(false)) => {
+				writer.report(executing.verb, &loam::refusal("direct conversation capacity is full"));
+			}
+			Ok(_) => {}
+			Err(error) => writer.report(executing.verb, error),
 		}
 		if let Some(state) = owner.upgrade() {
 			let mut pending = state.introductions.borrow_mut();

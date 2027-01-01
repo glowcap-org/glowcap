@@ -7,7 +7,7 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 		if super::super::admission::admitted_effect(input.selector) {
 			return Ok(());
 		}
-		use rooms_application::{admission::Class, protocol_data as wire};
+		use rooms_application::{admission::Class, direct, protocol_data as wire, server::irc::gateway};
 		use rooms_glowcap::client::direct::continuation;
 		if input.selector == continuation::SENDER {
 			let valid = match input.method {
@@ -23,36 +23,37 @@ impl<P: Tasks + Deadline + Clone + 'static> loam::ForwardAdmission for SessionCo
 			return Err(refuse("direct continuation operation exceeds its wire budget"));
 		}
 		let class = match input.method {
-			"leave"
-			| "withdraw"
-			| "discard"
-			| "revoke"
+			wire::LEAVE
+			| wire::STEP_OUT
+			| wire::WITHDRAW
+			| wire::DISCARD
+			| wire::REVOKE
 			| rooms_application::signaling::DONE
 			| rooms_application::signaling::DECLINE
 			| "close"
-			| "removeLease"
-			| "closeConnection"
+			| gateway::REMOVE_LEASE
+			| gateway::CLOSE_CONNECTION
 			| continuation::RETIRE => Class::Cleanup,
 			verb if rooms_application::room::post::posts(verb) => Class::Message,
 			wire::EDIT | wire::DM | wire::REFILE | wire::SET_SUBJECT => Class::Message,
 			wire::TYPING | wire::AWAY | wire::SET_PROFILE | rooms_application::room::threads::PUBLISH => {
 				Class::Transient
 			}
-			"subscribe" => Class::Join,
+			wire::SUBSCRIBE => Class::Join,
 			"ready" => Class::Recipient,
 			wire::WRITE => Class::Transfer,
 			wire::ATTACH | rooms_application::room::receipt::ATTACH => Class::Upload,
-			"offerRoom"
+			direct::OFFER_ROOM
 			| continuation::OFFER
 			| continuation::REDEEM
 			| continuation::VERIFY
-			| "handRoom"
-			| "offerArchive"
-			| "handArchive"
-			| "addLease"
+			| direct::HAND_ROOM
+			| direct::OFFER_ARCHIVE
+			| direct::HAND_ARCHIVE
+			| gateway::ADD_LEASE
 			| rooms_application::room::invitation::MINT
 			| rooms_application::bridge::SUBMIT => Class::Create,
-			"read" if matches!(input.selector, "activity-file" | "file-reader") => Class::Transfer,
+			wire::READ if matches!(input.selector, "activity-file" | "file-reader") => Class::Transfer,
 			_ if input.selector == "signaling-route" => Class::Signal,
 			_ => Class::Read,
 		};

@@ -177,7 +177,7 @@ Deno.test("malformed drafts and selections admit nothing they do not show", () =
 Deno.test("a preview card names the host it opens, whatever its page says", async () => {
 	const { renderToStaticMarkup } = await import("react-dom/server");
 	const { createElement } = await import("react");
-	const { PreviewLink } = await import("../../../web/ui/chat/LinkPreviews.tsx");
+	const { PreviewLink } = await import("../../../web/ui/chat/LinkPreviewCards.tsx");
 	const drawn = (url: string, said: { title?: string; description?: string }) =>
 		renderToStaticMarkup(
 			createElement(PreviewLink, {

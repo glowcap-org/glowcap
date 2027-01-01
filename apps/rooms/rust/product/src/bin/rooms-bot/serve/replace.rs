@@ -65,9 +65,13 @@ pub async fn replace_link(
 	let settled = settle_old_access(&rooms, store, ledger, shutdown, ends).await;
 	if settled.is_ok() && !*shutdown.borrow() {
 		let cleanup = crate::reminders::settle_receipts(store.root(), &rooms, &grant);
-		if let Ok(Err(error)) = timeout_at(ends, cleanup).await {
-			rooms.close().await;
-			return Err(error);
+		match timeout_at(ends, cleanup).await {
+			Ok(Ok(())) => {}
+			Ok(Err(error)) => {
+				rooms.close().await;
+				return Err(error);
+			}
+			Err(_) => store.log("the old access ran out of time to settle its reminders, so the rest stay with it"),
 		}
 	}
 	rooms.close().await;

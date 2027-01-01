@@ -1,6 +1,9 @@
 //! Private lifetime custody can only retire the exact returned name or seat.
 use glowcap::{Argument, Host, Ref, Result, loam};
-use rooms_application::content::session::custody;
+use rooms_application::{
+	content::session::custody,
+	protocol_data::{LEAVE, STEP_OUT},
+};
 use std::{
 	cell::{Cell, RefCell},
 	future::Future,
@@ -23,7 +26,7 @@ type Observation = Pin<Box<dyn Future<Output = Result<Argument>>>>;
 
 /// One fixed Rc owner per supervised membership retains one exact raw
 /// endpoint returned by its admitted effect. It is private, exposes no call or
-/// reference accessor, and sends only argument-free `leave`. Public results
+/// reference accessor, and sends only the argument-free verb that ends it. Public results
 /// continue to use source-dependent facets. A boxed vow observation exists only
 /// during retirement and survives interrupted waits. Terminal refusal keeps the
 /// same target for idempotent retry. The membership registry bounds these owners
@@ -48,6 +51,8 @@ pub(in crate::session::managed) struct Owner {
 	pub(super) exact_registration: Option<custody::FieldKey<custody::DirectoryInbox>>,
 	outcome: RefCell<Outcome>,
 	closing: Cell<bool>,
+	/// The person left this room, so its seat is given up and not held.
+	given_up: Cell<bool>,
 	observation: Mutex<Option<Observation>>,
 	changed: Notify,
 	lifetime: RefCell<Option<glowcap::Session>>,
@@ -64,6 +69,7 @@ impl Owner {
 			room_ended: Notify::new(),
 			outcome: RefCell::new(Outcome::Unstarted),
 			closing: Cell::new(false),
+			given_up: Cell::new(false),
 			observation: Mutex::new(None),
 			changed: Notify::new(),
 			lifetime: RefCell::new(None),
@@ -96,7 +102,7 @@ impl Owner {
 		});
 		if let Some(granted) = granted {
 			// best-effort: one that is not delivered lasts until its connection ends
-			let _ = self.host.tell(granted, rooms_application::protocol_data::LEAVE, &[]);
+			let _ = self.host.tell(granted, self.farewell(), &[]);
 		}
 		self.absent();
 	}
@@ -127,6 +133,18 @@ impl Owner {
 	}
 	pub(super) fn connection(&self) -> Option<glowcap::Session> {
 		self.lifetime.borrow().as_ref().map(glowcap::Session::borrowed)
+	}
+	pub(super) fn give_up(&self) {
+		self.given_up.set(true);
+	}
+	/// A room seat is held for whoever still wants the room, and a name or a
+	/// room they left is let go for good.
+	fn farewell(&self) -> &'static str {
+		if self.room.is_some() && !self.given_up.get() {
+			STEP_OUT
+		} else {
+			LEAVE
+		}
 	}
 	pub(super) fn begin_close(&self) {
 		self.closing.set(true);
@@ -203,7 +221,7 @@ impl Owner {
 			}
 			let result = observation
 				.get_or_insert_with(|| {
-					let pending = self.host.send(&target, rooms_application::protocol_data::LEAVE, &[]);
+					let pending = self.host.send(&target, self.farewell(), &[]);
 					Box::pin(async move { pending.await })
 				})
 				.await;

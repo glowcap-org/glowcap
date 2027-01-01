@@ -22,6 +22,11 @@ impl Prefix {
 		if length > width {
 			return Err(bad());
 		}
+		// A mapped prefix names IPv4 addresses, which are compared as IPv4.
+		let (address, length) = match address.to_canonical() {
+			IpAddr::V4(mapped) if width == 128 && length >= 96 => (IpAddr::V4(mapped), length - 96),
+			_ => (address, length),
+		};
 		Ok(Self { address, length })
 	}
 	fn contains(&self, ip: IpAddr) -> bool {
@@ -61,14 +66,18 @@ impl TrustedProxies {
 }
 
 fn entry(text: &str) -> Option<IpAddr> {
-	let text = text.trim();
-	let text = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')).unwrap_or(text);
-	text.parse().ok()
+	rooms_application::host::unbracketed(text.trim())
+		.parse()
+		.ok()
+		.map(|ip: IpAddr| ip.to_canonical())
 }
 
 /// The address to charge: `peer` unless it is trusted and reports a usable
-/// client. An unusable report leaves the budget with the proxy.
+/// client. An unusable report leaves the budget with the proxy. A socket that
+/// takes both families reports an IPv4 peer as an IPv6 address, so every address
+/// is read in its own family first.
 pub(super) fn source_address(peer: IpAddr, headers: &HeaderMap, trusted: &TrustedProxies) -> IpAddr {
+	let peer = peer.to_canonical();
 	if !trusted.contains(peer) {
 		return peer;
 	}
@@ -136,6 +145,21 @@ mod tests {
 		assert_eq!(
 			source_address(ip("10.0.0.2"), &map, &trusted("10.0.0.0/8")),
 			ip("203.0.113.9")
+		);
+	}
+
+	#[test]
+	fn a_proxy_on_a_socket_of_both_families_is_trusted_by_its_ipv4_address() {
+		let map = headers(&["::ffff:203.0.113.9"]);
+		for proxies in ["10.0.0.0/8", "::ffff:10.0.0.0/104"] {
+			assert_eq!(
+				source_address(ip("::ffff:10.0.0.1"), &map, &trusted(proxies)),
+				ip("203.0.113.9")
+			);
+		}
+		assert_eq!(
+			source_address(ip("::ffff:198.51.100.1"), &map, &trusted("10.0.0.0/8")),
+			ip("198.51.100.1")
 		);
 	}
 

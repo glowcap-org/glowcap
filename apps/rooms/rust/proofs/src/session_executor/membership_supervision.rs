@@ -236,7 +236,7 @@ impl Scenario {
 					let received = Rc::new(Cell::new(0));
 					platform.suspended.set(true);
 					let receive = {
-						let mut project = owner.activity_receiver(&managed::MembershipTarget::Room(
+						let mut project = owner.activity_receivers()(&managed::MembershipTarget::Room(
 							row.id.text().as_str().unwrap().into(),
 						));
 						let received = received.clone();

@@ -271,11 +271,6 @@ impl Feed {
 			.then_some(author)
 	}
 
-	/// Whether this is the feed of the transcript hosted as `handle`.
-	pub fn feeds(&self, handle: Handle) -> bool {
-		self.handle == handle
-	}
-
 	/// The transcript a command's terminal opens under, and the number it
 	/// opens at, while the feed feeds.
 	pub fn under(&self) -> Option<(Handle, Held)> {
@@ -571,6 +566,14 @@ impl<R: Rooms> Env<'_, R> {
 			Some(Slot::Feed(feed)) => Some(feed.clone()),
 			_ => None,
 		}
+	}
+
+	/// The feed of the transcript hosted as `handle`, until it closes.
+	pub fn feed_of(&self, handle: Handle) -> Option<Rc<Feed>> {
+		self.feeds.borrow().values().find_map(|slot| match slot {
+			Slot::Feed(feed) if feed.handle == handle => Some(feed.clone()),
+			_ => None,
+		})
 	}
 }
 

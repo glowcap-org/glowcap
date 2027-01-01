@@ -126,7 +126,7 @@ export class HeldAcquisitions {
 		if (record.task != null) return Promise.reject(new LocalRefusal("still-working"));
 		record.request?.free();
 		record.request = undefined;
-		this.#forget(id);
+		this.#forget(id, record);
 		this.#session.acquisitionChanged();
 		return Promise.resolve();
 	}
@@ -179,7 +179,7 @@ export class HeldAcquisitions {
 				() => this.#severable(id, record, (link) => this.#prepared(id, record, link, prepare, signal)),
 			).finally(async () => {
 				record.task = undefined;
-				if (record.request == null && record.lifecycle.outcome !== "committed") this.#forget(id);
+				if (record.request == null && record.lifecycle.outcome !== "committed") this.#forget(id, record);
 				await record.cancellation?.idle();
 			}).catch((error: unknown) => {
 				if (!this.#acquisitions.has(id)) signal?.throwIfAborted();
@@ -271,14 +271,16 @@ export class HeldAcquisitions {
 		record.request = undefined;
 		record.sent = undefined;
 		const current = this.#acquisitions.get(id) === record;
-		if (current) this.#forget(id);
+		if (current) this.#forget(id, record);
 		this.#session.acquisitionChanged();
 		if (submitted && current) this.#session.effects.end(id, "receipt-lost");
 		return new LocalRefusal(submitted ? "receipt-lost" : "not-sent", error == null ? undefined : { cause: error });
 	}
-	#forget(id: string): void {
-		this.#acquisitions.get(id)?.cancellation?.dispose();
-		this.#acquisitions.delete(id);
+	/** `record` is finished. Its id may already hold the next request, which
+	 * stays. */
+	#forget(id: string, record: AcquisitionRecord): void {
+		record.cancellation?.dispose();
+		if (this.#acquisitions.get(id) === record) this.#acquisitions.delete(id);
 	}
 	recover(id: string): Promise<void> {
 		if (this.#stopped) return Promise.reject(new LocalRefusal("session-closed"));
@@ -313,7 +315,7 @@ export class HeldAcquisitions {
 		invariant(record != null, "acquisition submission requires its retained owner");
 		if (record.lifecycle.outcome === "committed") {
 			await this.#shown(record, true);
-			this.#forget(id);
+			this.#forget(id, record);
 			this.#session.acquisitionChanged();
 			return;
 		}
@@ -331,11 +333,11 @@ export class HeldAcquisitions {
 		record.lifecycle.outcome = committed ? "committed" : "notAdmitted";
 		request.free();
 		record.request = undefined;
-		if (!committed) this.#forget(id);
+		if (!committed) this.#forget(id, record);
 		this.#session.acquisitionChanged();
 		this.#settled(id, committed);
 		await this.#shown(record, committed);
-		this.#forget(id);
+		this.#forget(id, record);
 		if (outcome.status === "conflict") record.signal?.throwIfAborted();
 		throwUnlessCommitted(outcome);
 	}

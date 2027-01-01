@@ -64,7 +64,7 @@ async fn run() -> Result<(), String> {
 					Ok(Argument::List(vec![Argument::List(Vec::new()), Argument::Void]))
 				}
 				(Some(rooms_application::directory::creation::LOCATION), []) => {
-					Ok(Argument::String("ocapn://127.0.0.1:9000?transport=tcp".into()))
+					Ok(Argument::String("ocapn://127.0.0.1%3A9000.tcp".into()))
 				}
 				_ => Err("unexpected directory call".into()),
 			})
@@ -87,7 +87,7 @@ async fn run() -> Result<(), String> {
 	assert!(directory.list(None).await.map_err(message)?.rooms.is_empty());
 	assert_eq!(
 		directory.advertised_location().await.map_err(message)?,
-		"ocapn://127.0.0.1:9000?transport=tcp"
+		"ocapn://127.0.0.1%3A9000.tcp"
 	);
 	let echo = client.session().fetch("echo").await.map_err(message)?;
 	let seen = Rc::new(Cell::new(0));

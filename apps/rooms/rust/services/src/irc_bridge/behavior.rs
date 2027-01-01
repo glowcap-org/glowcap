@@ -184,7 +184,7 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 		let (_, session) = state.caller()?;
 		if state.seats.get(&id).is_none_or(|seat| seat.generation != generation) {
 			// The seat that replaced this one stays, as an ordinary room's does.
-			if verb == protocol_data::LEAVE {
+			if rooms_application::room::membership::ends_seat(verb) {
 				empty(verb, args)?;
 				return Ok(Argument::Void);
 			}
@@ -214,7 +214,7 @@ fn membership(shared: Shared, id: u64, generation: u64) -> impl FnMut(Option<&st
 				empty(verb, args)?;
 				Ok(state.seat_kind().as_str().into())
 			}
-			protocol_data::LEAVE => {
+			protocol_data::LEAVE | protocol_data::STEP_OUT => {
 				empty(verb, args)?;
 				state.retire(id);
 				Ok(Argument::Void)

@@ -48,7 +48,7 @@ pub(super) async fn run(request: &Request, verb: Verb, turn: &Turn) -> Result<Va
 					when: When::parse(request.single("in")?, request.single("at")?)?,
 					repeat: Repeat::parse(request.single("every")?, request.single("count")?)?,
 				};
-				let reminder = reminders::create(&turn.bot, scope, order, reminders::now(), || turn.spend())?;
+				let reminder = reminders::create(&turn.bot, scope, order, crate::stamp::seconds(), || turn.spend())?;
 				Ok(json!({"ok": true, "reminder": reminder}))
 			}
 			_ => control(&turn.bot, &scope, verb, request, || turn.spend()),

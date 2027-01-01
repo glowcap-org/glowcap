@@ -3,26 +3,13 @@
 use super::*;
 use rooms_application::{content::session::local as gestures, session::command::Request};
 
+/// Apply one gesture to a copy of `current`.
 fn apply(current: &workspace::Intent, name: &str, args: &[&str]) -> Result<workspace::Intent, gestures::Refusal> {
-	gesture(current, name, args, false)
-}
-/// Apply one gesture to a copy of `current`. `targeted` says whether the
-/// gesture selects existing custody, as `openDirect` selects a route.
-fn gesture(
-	current: &workspace::Intent,
-	name: &str,
-	args: &[&str],
-	targeted: bool,
-) -> Result<workspace::Intent, gestures::Refusal> {
 	use crate::arguments::Arg;
 	let mut wire = vec![Arg::Text("gesture".into()), Arg::Integer(1), Arg::Text(name.into())];
 	wire.extend(args.iter().map(|s| Arg::Text((*s).into())));
 	let request = Request::parse(&wire).unwrap();
 	assert!(gestures::recognizes(request.route()));
-	assert_eq!(
-		requirements::command(request.route()).unwrap().targets.is_empty(),
-		!targeted
-	);
 	let mut candidate = current.clone();
 	gestures::apply(&request, &mut candidate, &mut custody::Custody::<References>::default())?;
 	Ok(candidate)
@@ -291,7 +278,7 @@ fn direct_opening() {
 			"introduction": { "access": key::<custody::DirectoryAccess>(1, 1), "name": key::<custody::DirectoryAccess>(4, 1),
 				"callback": key::<custody::DirectoryAccess>(5, 1), "registration": "member", "opening": id } })
 	};
-	let open = |current: &workspace::Intent, row: &[&str]| gesture(current, "openDirect", row, true);
+	let open = |current: &workspace::Intent, row: &[&str]| apply(current, "openDirect", row);
 	let mut both = fixture();
 	both["conversations"] = json!([row("closed", true), row("open", false)]);
 	let both = workspace::Intent::decode(&both.to_string()).unwrap();

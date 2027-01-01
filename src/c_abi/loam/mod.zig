@@ -386,6 +386,8 @@ pub const GLOWCAP_LOAM_METADATA_SIZE: usize = core.Metadata.encoded_size;
 /// The longest key Loam writes.
 pub const GLOWCAP_LOAM_MAX_KEY_BYTES: usize = core.max_key_bytes;
 pub const GLOWCAP_LOAM_MAX_URI_BYTES: usize = hosting.references.max_uri_bytes;
+/// The most levels of further access one grant may allow.
+pub const GLOWCAP_LOAM_MAX_DELEGATION_DEPTH: u16 = access.core.max_depth;
 pub const GLOWCAP_LOAM_ERR_RECOVERY_REQUIRED: i32 = -40;
 pub const GLOWCAP_LOAM_ERR_STALE_COMPLETION: i32 = -41;
 pub const GLOWCAP_LOAM_ERR_DENIED: i32 = -42;

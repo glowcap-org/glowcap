@@ -511,9 +511,9 @@ member's dialable identity. `introduce(nick)` answers the inbox that member
 minted for this caller.
 
 An entrance grants a nickname when `subscribe(nick, inbox)` succeeds, and
-answers four things: the membership seat, which kind of seat it is
-(`participant` or `observer`), the subject facet, and the files facet. Every
-later membership verb (`post`, `leave`, `away`, `typing`) goes to the seat, so a
+answers five things: the membership seat, which kind of seat it is
+(`participant` or `observer`), the subject facet, the files facet, and the
+room's identity. Every later membership verb (`post`, `leave`, `away`, `typing`) goes to the seat, so a
 post needs no sender field: the seat is the membership. Leaving or
 disconnecting releases the nickname.
 

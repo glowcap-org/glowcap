@@ -218,7 +218,7 @@ pub(super) fn facet(
 					.rooms
 					.attach(&room, membership, description, now)
 					.map_err(seat::refusal)?;
-				state.upload_admitted.notify_one();
+				state.deadlines.notify_one();
 				let minted = (|| {
 					let upload = session.spawn(upload(shared.clone(), key)).map_err(|e| e.to_string())?;
 					if verb == rooms_application::room::receipt::ATTACH {

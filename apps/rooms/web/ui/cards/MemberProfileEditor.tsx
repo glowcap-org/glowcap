@@ -1,13 +1,12 @@
 // The way into the reader's introduction in one room, and its form once asked
 // for. Focus comes back to the button when the form goes.
 
-import { Suspense, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { MemberProfile, ProfileKind } from "../../../lib/room/presence.ts";
 import { memberProfileText } from "../../../lib/text/member_card.ts";
 import { Button } from "../controls/Button.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 
 /** The form that writes an introduction, once its reader asks to edit it. */
 const loadIntroductionForm = kept(() => import("./IntroductionForm.tsx"));
@@ -29,17 +28,15 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	}, [editing]);
 	if (editing) {
 		return (
-			<ErrorBoundary part={memberProfileText.title(room)}>
-				<Suspense fallback={<LoadingSurface what={memberProfileText.title(room)} layout="pane" now />}>
-					<IntroductionForm
-						room={room}
-						profile={profile}
-						onWriting={onWriting}
-						onSave={onSave}
-						onDone={() => setEditing(false)}
-					/>
-				</Suspense>
-			</ErrorBoundary>
+			<LatePart what={memberProfileText.title(room)} now>
+				<IntroductionForm
+					room={room}
+					profile={profile}
+					onWriting={onWriting}
+					onSave={onSave}
+					onDone={() => setEditing(false)}
+				/>
+			</LatePart>
 		);
 	}
 	return (

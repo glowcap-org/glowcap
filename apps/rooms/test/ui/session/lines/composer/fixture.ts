@@ -89,7 +89,7 @@ export function fixture(powers: Partial<CommandPowers> = {}, result?: unknown) {
 			then,
 		),
 		finish() {},
-		openings: fakeHandle<RoomsSession["openings"]>({ keepsPage: () => () => false }),
+		openings: fakeHandle<RoomsSession["openings"]>({ keepsPage: () => () => false, dismiss() {} }),
 		requests: fakeHandle<SessionRequests>({
 			acquireLine: async (_id: string, op: SessionOperation) => {
 				const result = await op.result();

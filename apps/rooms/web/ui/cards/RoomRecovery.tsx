@@ -21,6 +21,7 @@ import {
 import { composerJoinRefused, sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { useJoinWait } from "../controls/ActionFeedback.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
+import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { Button } from "../controls/Button.tsx";
 import { useSessionActs } from "../session/acts.ts";
 import { Field } from "../controls/Field.tsx";
@@ -50,6 +51,11 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		return why;
 	}, (why) => composerJoinRefused(conv.id, why));
 	const said = recover.why;
+	// Rooms goes back into a room by itself, after its link is replaced for one,
+	// so the way back is offered once that has taken too long or cannot work. A
+	// link already typed keeps the form in place.
+	const returning = conv.membership.state === "joining";
+	const overdue = useProgress(returning, PRESENTATION.connection);
 	// A link typed here is another way in, so a wait on the room holds the rest.
 	const wait = useJoinWait(conv.dir, conv.id);
 	const again = !linked || link.trim() === "";
@@ -63,6 +69,7 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		},
 		settling,
 	});
+	if (returning && !overdue && link === "") return null;
 	return (
 		<>
 			<h3 className="well-title overline" id="convcardRecoveryTitle">{roomRecoveryTitle}</h3>

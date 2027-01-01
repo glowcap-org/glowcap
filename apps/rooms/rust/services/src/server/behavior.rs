@@ -238,7 +238,7 @@ fn offer_inbox(state: &Shared, connection: u64, args: &[Argument]) -> Reply {
 	let offered = offered.clone();
 	let owner = state.clone();
 	super::answer::later(&state.borrow(), seat, member::OFFER_INBOX, async move {
-		let value = caller.resolve(&offered).await.map_err(|e| e.to_string())?;
+		let value = super::answer::from_peer(caller.resolve(&offered)).await?;
 		let inbox = Ref::try_from(&value).map_err(|()| "offered inbox did not resolve to a capability")?;
 		let mut state = owner.borrow_mut();
 		// The registration generation is checked again after settlement. A

@@ -2,15 +2,14 @@
 // their own (`LiveLine.tsx`) that the first line linking an object loads.
 // Until it is here, the line holds the place of each card it will draw, so
 // the views arriving move nothing.
-import { memo, Suspense } from "react";
+import { memo } from "react";
 import type { LineLink } from "../../../lib/archive/record.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
 import { arriving } from "../behavior/lazy.ts";
 import { loadLiveLine } from "./loads.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { drawsCard } from "./drawn.ts";
-import { LiveLinesBox } from "./LiveLinesBox.tsx";
-import { LiveWaitingCard } from "./LiveWaiting.tsx";
+import { LiveLinesBox, LiveWaitingCard } from "./line_places.tsx";
 
 export interface LiveLinesProps {
 	readonly links: readonly LineLink[];
@@ -41,10 +40,8 @@ function Places({ links, hasText }: Pick<LiveLinesProps, "links" | "hasText">) {
 /** The views of the links on a line `from` posted in the conversation `convKey`. */
 export const LiveLines = memo(function LiveLines(props: LiveLinesProps) {
 	return (
-		<ErrorBoundary part={liveLinePart}>
-			<Suspense fallback={<Places links={props.links} hasText={props.hasText} />}>
-				<Drawn {...props} />
-			</Suspense>
-		</ErrorBoundary>
+		<LatePart what={liveLinePart} wait={<Places links={props.links} hasText={props.hasText} />}>
+			<Drawn {...props} />
+		</LatePart>
 	);
 });

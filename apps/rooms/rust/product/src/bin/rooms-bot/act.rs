@@ -9,9 +9,9 @@
 //! after proving the current turn's token. Outside a turn the operator can
 //! list or cancel schedules by naming a bot directory and conversation.
 //!
-//! `say`, `send`, and a new `command` each take one place in the turn's
-//! action budget first, whatever conversation they post to and whether a
-//! `--dm` opens one, so one turn acts at most
+//! A verb that posts, joins a room, or starts a command or reminder takes one
+//! place in the turn's action budget first, whatever conversation it names and
+//! whether a `--dm` opens one, so one turn acts at most
 //! [`MAX_ACTIONS_PER_TURN`](action_limit::MAX_ACTIONS_PER_TURN) times
 //! however its agent is prompted.
 pub mod action_limit;
@@ -198,8 +198,8 @@ pub struct Turn {
 	pub bot: PathBuf,
 	pub conversation: String,
 	pub id: TurnId,
-	/// Where the lines the turn sends belong.
-	pub place: super::rooms::Spot,
+	/// Where the turn answers in its own conversation.
+	place: super::rooms::Spot,
 	workdir: Option<PathBuf>,
 	shared_route: Option<turn_file::Route>,
 	private_scope: Option<super::rooms::Scope>,
@@ -212,6 +212,16 @@ impl Turn {
 	/// The words every log line about this turn begins with.
 	fn said(&self, what: &str) -> String {
 		format!("a turn in conversation {} {what}", self.conversation)
+	}
+
+	/// Where a line the turn posts to `conversation` belongs. Another
+	/// conversation does not have the thread this turn answers in.
+	pub fn place_in(&self, conversation: &str) -> rooms_application::room::place::Place {
+		if self.conversation == conversation {
+			self.place.0
+		} else {
+			Default::default()
+		}
 	}
 
 	/// Where a relative path in a verb resolves. A shell command runs in the

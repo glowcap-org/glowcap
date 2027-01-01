@@ -66,17 +66,14 @@
 	align-content: center;
 }
 
-/* Waiting for the first answer holds the place a head will stand in, in the
-   same words and ring a link preview's wait uses. It is as tall as the head,
-   which is all an object draws, so the answer arriving moves nothing. */
+/* Waiting for the first answer holds the place a head will stand in. It is as
+   tall as the head, which is all an object draws, so the answer arriving moves
+   nothing. */
 .live-card[data-form="waiting"] {
 	display: flex;
 	align-items: center;
-	gap: var(--gap-tight);
 	min-height: max(calc(var(--hit) + 2px), calc(var(--live-line) + 2 * var(--gap-tight) + 2px));
 	padding: 0 var(--live-side);
-	color: var(--ink-soft);
-	font-size: var(--type-ui);
 }
 
 /* The whole card opens the record. The button lies under the words so the

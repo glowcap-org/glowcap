@@ -84,7 +84,7 @@ impl Blobs {
 			max_bytes,
 		};
 		for entry in index.snapshot() {
-			for (digest, delta) in Self::changes(None, Some(&entry.record)) {
+			for (digest, delta) in Self::added(&entry.record) {
 				result.item(&digest).references += delta as usize;
 			}
 		}
@@ -118,16 +118,17 @@ impl Blobs {
 			verified: false,
 		})
 	}
-	pub(super) fn changes(retired: Option<&Record>, next: Option<&Record>) -> Changes {
-		let mut changes = BTreeMap::new();
-		for (record, delta) in [(retired, -1), (next, 1)] {
-			if let Some(Body::Line { attachments, .. }) = record.map(Record::body) {
-				for digest in attachments.iter().filter_map(|a| a.blob()) {
-					*changes.entry(digest.into()).or_default() += delta;
-				}
-			}
-		}
+	/// The references `record` adds.
+	pub(super) fn added(record: &Record) -> Changes {
+		let mut changes = Changes::new();
+		count(&mut changes, record, 1);
 		changes
+	}
+	/// Take the references of `retired` out of `changes`.
+	pub(super) fn retire<'a>(changes: &mut Changes, retired: impl IntoIterator<Item = &'a Record>) {
+		for record in retired {
+			count(changes, record, -1);
+		}
 	}
 	pub(super) fn permits(&self, changes: &Changes) -> bool {
 		self.items
@@ -170,12 +171,6 @@ impl Blobs {
 			}
 		}
 		usage
-	}
-	pub(super) fn erase(&mut self) -> Result<(), DiskFailure> {
-		for item in self.items.values_mut() {
-			item.references = 0;
-		}
-		self.cleanup()
 	}
 	pub(super) fn cleanup(&mut self) -> Result<(), DiskFailure> {
 		while let Some(path) = self.temporaries.first_key_value().map(|(path, _)| path.clone()) {
@@ -316,5 +311,12 @@ impl Staged {
 			size,
 			digest,
 		})
+	}
+}
+fn count(changes: &mut Changes, record: &Record, delta: i32) {
+	if let Body::Line { attachments, .. } = record.body() {
+		for digest in attachments.iter().filter_map(|a| a.blob()) {
+			*changes.entry(digest.into()).or_default() += delta;
+		}
 	}
 }

@@ -36,21 +36,15 @@ impl ThreadWords {
 	/// The word of the thread the bot keeps in `conversation`, once it
 	/// opened one.
 	pub fn get(&self, conversation: &ConversationId) -> Option<ThreadWord> {
-		let saved = self.0.get(conversation)?;
-		// Earlier bot records carry only a word and can still route posts.
-		// Their next main-stream opener acquires standing publication authority.
-		PublicationKey::parse(saved)
-			.map(|key| key.word())
-			.or_else(|| ThreadWord::new(saved).ok())
+		self.publication(conversation).map(|key| key.word())
 	}
 
 	pub fn publication(&self, conversation: &ConversationId) -> Option<PublicationKey> {
 		PublicationKey::parse(self.0.get(conversation)?)
 	}
 
-	/// The word for the next main-stream opener. A legacy word had no private
-	/// publication key. Its next opener starts a word that can be published.
-	/// Nothing changes unless the write succeeds.
+	/// The word for the next main-stream opener, minted for a conversation
+	/// that keeps no publication key. Nothing changes unless the write succeeds.
 	pub fn keep(
 		&mut self,
 		store: &Store,
@@ -109,26 +103,5 @@ mod tests {
 		assert_eq!(reloaded.get(&conversation), Some(first));
 		reloaded.remove(&store, std::slice::from_ref(&conversation)).unwrap();
 		assert_eq!(ThreadWords::load(&store).unwrap().get(&conversation), None);
-	}
-
-	#[test]
-	fn a_legacy_word_is_replaced_on_the_next_main_stream_opener() {
-		let dir = Scratch::create("bot-legacy-thread-word");
-		let store = Store::open(&dir).unwrap();
-		let conversation = ConversationId::new("legacy");
-		let prior = ThreadWord::from_bits(1);
-		let legacy = BTreeMap::from([(conversation.clone(), prior.to_string())]);
-		store.write_bounded(FILE, &legacy, MAX_STORE_BYTES).unwrap();
-
-		let mut words = ThreadWords::load(&store).unwrap();
-		assert_eq!(words.get(&conversation), Some(prior));
-		assert!(words.publication(&conversation).is_none());
-
-		let key = PublicationKey::from_bytes([2; PublicationKey::BYTES]);
-		let word = key.word();
-		assert_eq!(words.keep(&store, &conversation, || Ok(key)).unwrap(), word);
-		assert_ne!(word, prior);
-		let reloaded = ThreadWords::load(&store).unwrap();
-		assert_eq!(reloaded.publication(&conversation).unwrap().word(), word);
 	}
 }

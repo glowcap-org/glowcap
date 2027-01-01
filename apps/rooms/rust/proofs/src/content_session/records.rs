@@ -1,5 +1,6 @@
 //! Payload codecs preserve typed fields and refuse mismatched page inputs.
 use super::{Directory, References, Room, Source, custody, fixture, key, nz, workspace};
+use crate::record_graph::Graph;
 use rooms_application::{
 	content::session::records,
 	fields::{List, Text},
@@ -7,38 +8,43 @@ use rooms_application::{
 mod bridge;
 mod outgoing;
 
-fn restored(page: &records::Page<'_, References>) -> records::RestoredPage<References> {
+fn restored(field: &custody::Retained<'_, References>) -> custody::RetainedField<References> {
 	use custody::{Held, Retained, RetainedField};
-	let fields = page
-		.fields
-		.iter()
-		.map(|field| match field {
-			Retained::SessionAccess(field) => RetainedField::SessionAccess(Held {
-				key: field.key,
-				reference: Source(field.reference.0),
-			}),
-			Retained::RoomAccess(field) => RetainedField::RoomAccess(Held {
-				key: field.key,
-				reference: Room(field.reference.0),
-			}),
-			Retained::DirectoryAccess(field) => RetainedField::DirectoryAccess(Held {
-				key: field.key,
-				reference: Directory,
-			}),
-			Retained::Line(field) => RetainedField::Line(Held {
-				key: field.key,
-				reference: (),
-			}),
-			Retained::SourceBlob(field) => RetainedField::SourceBlob(Held {
-				key: field.key,
-				reference: (),
-			}),
-			_ => panic!("fixture only restores its declared roles"),
-		})
-		.collect();
-	records::RestoredPage {
-		payload: page.payload.clone(),
-		fields,
+	match field {
+		Retained::SessionAccess(field) => RetainedField::SessionAccess(Held {
+			key: field.key,
+			reference: Source(field.reference.0),
+		}),
+		Retained::RoomAccess(field) => RetainedField::RoomAccess(Held {
+			key: field.key,
+			reference: Room(field.reference.0),
+		}),
+		Retained::DirectoryAccess(field) => RetainedField::DirectoryAccess(Held {
+			key: field.key,
+			reference: Directory,
+		}),
+		Retained::Line(field) => RetainedField::Line(Held {
+			key: field.key,
+			reference: (),
+		}),
+		Retained::SourceBlob(field) => RetainedField::SourceBlob(Held {
+			key: field.key,
+			reference: (),
+		}),
+		_ => panic!("fixture only restores its declared roles"),
+	}
+}
+/// A saved session that holds nothing but `receipt`.
+fn holding(receipt: custody::EffectReceipt<References>) -> workspace::Record<References, i32> {
+	workspace::Record {
+		binding: custody::ResourceBinding { resource: 41 },
+		intent: workspace::Intent::empty(),
+		fence: Default::default(),
+		custody: Default::default(),
+		outgoing: List::default(),
+		bridges: Default::default(),
+		continuations: Default::default(),
+		effects: List::new(vec![receipt]).unwrap(),
 	}
 }
 /// Receipt and custody commits re-encode an unchanged intent to its stored
@@ -136,18 +142,7 @@ pub fn run() {
 	assert!(encoded.effects[0].len() > 1);
 	assert!(encoded.effects[0].iter().skip(1).all(|page| page.fields.is_empty()));
 	let workspace: Vec<_> = encoded.workspace.iter().map(Vec::as_slice).collect();
-	let decoded = records::decode(
-		custody::ResourceBinding { resource: 41 },
-		&workspace,
-		encoded.custody.iter().map(restored).collect(),
-		&encoded.provenance.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		encoded
-			.effects
-			.iter()
-			.map(|pages| pages.iter().map(restored).collect())
-			.collect(),
-	)
-	.unwrap();
+	let decoded = Graph::of(&encoded).decode(41, restored).unwrap();
 	assert_eq!(decoded.intent, record.intent);
 	assert_eq!(decoded.custody.room_access(key(1, 2)).unwrap().reference.0, 8);
 	assert!(decoded.custody.room_access(key(1, 1)).is_none());
@@ -167,21 +162,16 @@ pub fn run() {
 	};
 	assert_eq!(result.reference.0, 9);
 	fence(decoded, &workspace);
-	let mut missing = restored(&encoded.custody[0]);
-	missing.fields.clear();
-	assert!(matches!(
-		records::decode_custody(vec![missing]),
-		Err(records::Error::Fields)
-	));
-	let mut wrong = restored(&encoded.custody[0]);
-	let custody::RetainedField::RoomAccess(field) = &mut wrong.fields[0] else {
-		panic!("room is first retained role")
-	};
-	field.key = key(1, 3);
-	assert!(matches!(
-		records::decode_custody(vec![wrong]),
-		Err(records::Error::Fields)
-	));
+	let regenerated = Graph::of(&encoded).decode(41, |held| match held {
+		custody::Retained::RoomAccess(held) if held.key == key(1, 2) => {
+			custody::RetainedField::RoomAccess(custody::Held {
+				key: key(1, 3),
+				reference: Room(held.reference.0),
+			})
+		}
+		held => restored(held),
+	});
+	assert!(matches!(regenerated, Err(records::Error::Fields)));
 	let mut reordered = workspace.clone();
 	reordered.swap(0, 1);
 	assert!(matches!(
@@ -215,41 +205,54 @@ pub fn run() {
 		})
 		.unwrap();
 	}
-	let pages = records::encode_custody(&full).unwrap();
+	let full = workspace::Record {
+		custody: full,
+		effects: List::default(),
+		..holding(unsettled())
+	};
+	let encoded = records::encode(&full).unwrap();
 	assert_eq!(
-		pages.len(),
+		encoded.custody.len(),
 		custody::MAX_FIELDS_PER_ROLE.div_ceil(records::FIELDS_PER_PAGE)
 	);
-	let restored = records::decode_custody(pages.iter().map(restored).collect()).unwrap();
-	assert_eq!(restored.room_access(key(256, 1)).unwrap().reference.0, 256);
+	let decoded = Graph::of(&encoded).decode(41, restored).unwrap();
+	assert_eq!(decoded.custody.room_access(key(256, 1)).unwrap().reference.0, 256);
 	#[cfg(all(test, not(target_arch = "wasm32")))]
 	register_family();
 }
 
+/// An unsettled receipt with no targets.
+fn unsettled() -> custody::EffectReceipt<References> {
+	custody::EffectReceipt {
+		introduction: None,
+		operation: Text::new("operation".into()).unwrap(),
+		outgoing: None,
+		disposition: custody::Disposition::Held,
+		canonical_intent: Text::new("original intent".into()).unwrap(),
+		resource_generation: nz(1),
+		source: custody::Held {
+			key: key(1, 1),
+			reference: Source(7),
+		},
+		targets: List::default(),
+		outcome: custody::Outcome::Unresolved,
+	}
+}
 fn terminal_refusals() {
 	for diagnostic in [
 		"rate-limited: retry-after-ms=1000; scope=message",
 		"glowcap error -2: target was not admitted",
 	] {
-		let receipt = custody::EffectReceipt::<References> {
-			introduction: None,
-			operation: Text::new("refused".into()).unwrap(),
-			outgoing: None,
-			disposition: custody::Disposition::Held,
-			canonical_intent: Text::new("original intent".into()).unwrap(),
-			resource_generation: nz(1),
-			source: custody::Held {
-				key: key(1, 1),
-				reference: Source(7),
-			},
-			targets: List::default(),
+		let record = holding(custody::EffectReceipt {
 			outcome: custody::Outcome::Refused {
 				reason: Text::new(diagnostic.into()).unwrap(),
 			},
-		};
-		let pages = records::encode_effect(&receipt).unwrap();
-		let decoded = records::decode_effect(pages.iter().map(restored).collect()).unwrap();
-		let custody::Outcome::Refused { reason } = decoded.outcome else {
+			..unsettled()
+		});
+		let encoded = records::encode(&record).unwrap();
+		let decoded = Graph::of(&encoded).decode(41, restored).unwrap();
+		let decoded = &decoded.effects.as_slice()[0];
+		let custody::Outcome::Refused { reason } = &decoded.outcome else {
 			panic!("known absence must remain distinct from uncertainty")
 		};
 		assert_eq!(reason.text().as_str(), Some(diagnostic));
@@ -263,85 +266,29 @@ fn terminal_refusals() {
 /// that as saved data in another form and reads nothing from it.
 fn earlier_receipt_form() {
 	use serde_json::{Map, Value, json};
-	let receipt = custody::EffectReceipt::<References> {
-		introduction: None,
-		operation: Text::new("earlier".into()).unwrap(),
-		outgoing: None,
-		disposition: custody::Disposition::Held,
-		canonical_intent: Text::new("original intent".into()).unwrap(),
-		resource_generation: nz(1),
-		source: custody::Held {
-			key: key(1, 1),
-			reference: Source(7),
-		},
-		targets: List::default(),
-		outcome: custody::Outcome::Unresolved,
-	};
-	let pages = records::encode_effect(&receipt).unwrap();
-	assert_eq!(pages.len(), 1, "the fixture is one page");
-	let mut page = restored(&pages[0]);
+	let record = holding(unsettled());
+	let encoded = records::encode(&record).unwrap();
+	assert_eq!(encoded.effects[0].len(), 1, "the fixture is one page");
+	let page = &encoded.effects[0][0].payload;
 	// The page header is binary, and the body is the JSON object after it.
-	let body = (0..page.payload.len())
-		.find(|&at| serde_json::from_slice::<Map<String, Value>>(&page.payload[at..]).is_ok())
+	let body = (0..page.len())
+		.find(|&at| serde_json::from_slice::<Map<String, Value>>(&page[at..]).is_ok())
 		.expect("a JSON body");
-	let mut earlier: Map<String, Value> = serde_json::from_slice(&page.payload[body..]).unwrap();
+	let mut earlier: Map<String, Value> = serde_json::from_slice(&page[body..]).unwrap();
 	assert_eq!(earlier.remove("disposition"), Some(json!("held")));
 	earlier.insert("adopted".into(), json!(false));
-	page.payload.truncate(body);
-	page.payload.extend(serde_json::to_vec(&earlier).unwrap());
-	assert!(matches!(
-		records::decode_effect(vec![page]),
-		Err(records::Error::Json(_))
-	));
+	let mut stored = page[..body].to_vec();
+	stored.extend(serde_json::to_vec(&earlier).unwrap());
+	let mut graph = Graph::of(&encoded);
+	graph.pages.last_mut().unwrap().payload = &stored;
+	assert!(matches!(graph.decode(41, restored), Err(records::Error::Json(_))));
 }
 
 fn graph(encoded: &records::Encoded<'_, References, i32>) {
-	let input: Vec<_> = encoded
-		.workspace
-		.iter()
-		.map(|payload| records::GraphPage {
-			schema: records::WORKSPACE.id,
-			version: records::WORKSPACE.version,
-			payload,
-			field_count: 0,
-		})
-		.chain(encoded.custody.iter().map(|page| records::GraphPage {
-			schema: records::CUSTODY.id,
-			version: records::CUSTODY.version,
-			payload: &page.payload,
-			field_count: page.fields.len(),
-		}))
-		.chain(encoded.provenance.iter().map(|payload| records::GraphPage {
-			schema: records::PROVENANCE.id,
-			version: records::PROVENANCE.version,
-			payload,
-			field_count: 0,
-		}))
-		.chain(encoded.effects.iter().flatten().map(|page| records::GraphPage {
-			schema: records::EFFECT.id,
-			version: records::EFFECT.version,
-			payload: &page.payload,
-			field_count: page.fields.len(),
-		}))
-		.collect();
-	let fields: Vec<_> = encoded.custody.iter().chain(encoded.effects.iter().flatten()).collect();
-	let restore = |page: usize, coordinate, index| {
-		let page = page
-			.checked_sub(encoded.workspace.len())
-			.map(|page| {
-				if page >= encoded.custody.len() {
-					page - encoded.provenance.len()
-				} else {
-					page
-				}
-			})
-			.and_then(|page| fields.get(page))
-			.ok_or(records::Error::Fields)?;
-		let field = restored(page)
-			.fields
-			.into_iter()
-			.nth(index)
-			.ok_or(records::Error::Fields)?;
+	let graph = Graph::of(encoded);
+	let input = &graph.pages;
+	let restore = |page, coordinate, index| {
+		let field = restored(graph.field(page, index)?);
 		assert_eq!(field.borrowed().coordinate(), coordinate);
 		Ok(field)
 	};
@@ -369,7 +316,7 @@ fn graph(encoded: &records::Encoded<'_, References, i32>) {
 		assert_eq!(receipts(&reading.effects), receipts(&record.effects));
 		Ok::<_, records::Error>(record)
 	};
-	assert!(decode(&input).is_ok());
+	assert!(decode(input).is_ok());
 	let mut reordered = input.clone();
 	reordered.swap(0, 1);
 	assert!(decode(&reordered).is_err());

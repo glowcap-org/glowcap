@@ -95,6 +95,8 @@ pub struct ForeignFace {
 /// Everything the inventories read.
 pub struct View<'a, C, R> {
 	pub rooms: &'a Rooms<C, R>,
+	/// The clock the rooms' waits are read against.
+	pub now: u64,
 	pub directory: &'a Directory<C, R>,
 	pub authority: &'a Authority,
 	pub sessions: Vec<SessionRow<C>>,
@@ -121,10 +123,9 @@ pub enum Act {
 	RevokeRegistration(String),
 	/// By the session's operator id. The caller's own connection stays.
 	Disconnect(String),
-	/// By the room generation's exact entry id.
+	/// By the exact id of a room generation here, or of a publication, live or
+	/// still resolving.
 	RemoveRoom(String),
-	/// By the publication's exact id, live or still resolving.
-	RemoveForeign(String),
 	EndMembership {
 		room: RoomKey,
 		membership: MembershipKey,
@@ -147,7 +148,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 	/// The sources of one category, each with its place in the list.
 	pub fn sources(&self, category: Category, link: &dyn Fn(Kind, &str) -> Option<String>) -> Vec<Source<Row, Act>> {
 		let mut sources: Vec<_> = match category {
-			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link)
+			Category::Stewardships => stewardship_candidates(self.rooms, self.authority, link, self.now)
 				.map(|row| Source {
 					key: shown_key(&row.name, &row.label, "0"),
 					text: stewardship_search_text(&row),
@@ -254,7 +255,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				.chain(self.foreign.iter().map(|foreign| Source {
 					key: room_key('1', &foreign.name, &foreign.id),
 					text: search_text(&[&foreign.id, &foreign.name, &foreign.origin, foreign.proof]),
-					retire: Some(Act::RemoveForeign(foreign.id.clone())),
+					retire: Some(Act::RemoveRoom(foreign.id.clone())),
 					row: Row::Room {
 						id: foreign.id.clone(),
 						kind: if foreign.live {
@@ -362,7 +363,7 @@ impl<C: Copy + Ord, R: Clone> View<'_, C, R> {
 				foreign.name.clone(),
 				String::new(),
 				format!("{} publication from {}", foreign.proof, foreign.origin),
-				Some(Act::RemoveForeign(foreign.id.clone())),
+				Some(Act::RemoveRoom(foreign.id.clone())),
 			);
 		}
 		for exchange in self.directory.exchanges() {

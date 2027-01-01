@@ -240,8 +240,7 @@ pub(super) async fn join(
 		let state = shared.borrow();
 		core.borrow_mut()
 			.join_bridge(&network.key, &channel, &id, &|name, id| {
-				state.rooms_name_taken(name)
-					|| state.foreign.holds_name(name)
+				state.unbridged_name_taken(name, None)
 					|| state.foreign.by_id(id).is_some()
 					|| state.rooms.enter_publication(id, &state.authority).is_ok()
 			})

@@ -403,7 +403,7 @@ fn check_contact(status: &Value, original: &Value) -> Result<(), Failure> {
 		.iter()
 		.find(|row| row["id"] == original["id"])
 		.ok_or_else(|| Failure::invalid("the initiating directory was removed; retain its receipt"))?;
-	if !super::admission::same_directory_contact(original, current) {
+	if !rooms_application::session::command::selection::same_directory_contact(original, current) {
 		return Err(Failure::invalid(
 			"the initiating registration changed; retain its receipt",
 		));

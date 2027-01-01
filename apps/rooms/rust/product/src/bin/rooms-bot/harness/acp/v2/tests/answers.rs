@@ -4,25 +4,14 @@ use rooms_application::live::transcript::Answer;
 
 #[test]
 fn transport_receipts_require_both_ends_to_offer_them() {
-	let built_in = || Setup {
-		answer_receipts: true,
-		..setup()
-	};
-	let (mut run, opening) = Run::open(built_in());
+	let (mut run, opening) = Run::open(setup());
 	assert!(answer_delivery::offered(&opening["params"]));
-	assert!(run.client.provider_answer_receipts());
 	run.respond(0, initialized(false));
 	assert!(!run.client.answer_receipts);
 
 	let mut offers = initialized(false);
 	answer_delivery::offer(&mut offers);
-	let (mut run, opening) = Run::open(setup());
-	assert!(!answer_delivery::offered(&opening["params"]));
-	run.respond(0, offers.clone());
-	assert!(!run.client.provider_answer_receipts());
-	assert!(!run.client.answer_receipts);
-
-	let (mut run, _) = Run::open(built_in());
+	let (mut run, _) = Run::open(setup());
 	run.respond(0, offers);
 	assert!(run.client.answer_receipts);
 	run.respond(1, json!({"sessionId": SESSION}));

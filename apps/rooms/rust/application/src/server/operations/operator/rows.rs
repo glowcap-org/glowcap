@@ -5,7 +5,7 @@ use alloc::{string::String, vec, vec::Vec};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Row {
-	/// `[name, label, visibility, version, steward|null, manager|null, bridged, members]`.
+	/// `[name, label, visibility, version, steward|null, manager|null, bridged, members, expiresIn|null]`.
 	Stewardship(StewardshipRow),
 	/// `[name, label, visibility, version]`.
 	Link {
@@ -61,6 +61,10 @@ pub enum RoomKind {
 }
 
 impl RoomKind {
+	pub const ALL: [Self; 5] = [Self::Local, Self::Private, Self::Peered, Self::PendingPeered, Self::Irc];
+	pub fn parse(name: &str) -> Option<Self> {
+		Self::ALL.into_iter().find(|kind| kind.name() == name)
+	}
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Local => "local",
@@ -157,6 +161,10 @@ pub fn wire_stewardship<W: BuildArguments>(row: &StewardshipRow) -> W::Value {
 		},
 		W::boolean(row.bridged),
 		W::integer(row.members),
+		match row.expires_in {
+			Some(left) => W::integer(left),
+			None => W::null(),
+		},
 	])
 }
 

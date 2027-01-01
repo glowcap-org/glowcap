@@ -20,6 +20,7 @@ use crate::{
 	fields::{Nullable, Text},
 	room::{
 		inbox::{InvalidNick, MAX_NICK, requested_nick},
+		membership::away_refusal,
 		message::LineId,
 		policy::MembershipKind,
 		subject::Subject,
@@ -288,10 +289,8 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		Ok(line)
 	}
 	pub fn away(&mut self, connection: C, why: &str) -> Result<Effects<C, R>, Refusal> {
-		if why.encode_utf16().count() > MAX_AWAY {
-			return Err(Refusal::plain(format!(
-				"an away reason may be at most {MAX_AWAY} characters"
-			)));
+		if let Some(refusal) = away_refusal(why) {
+			return Err(Refusal::plain(refusal));
 		}
 		let nick = self.speaker(connection)?.into();
 		let mut effects = Effects::said();
@@ -489,11 +488,11 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			};
 			let Some(from) = display_nick(&nick) else {
 				// No Rooms member can hold this name, so the room says who spoke.
-				let nick: String = nick
+				let said: String = format!("{}{nick}: {text}", seat::PREFIX)
 					.chars()
 					.map(|c| if is_control_or_direction(c) { ' ' } else { c })
 					.collect();
-				self.tell_all(&mut effects, Notice::room(format!("{}{nick}: {text}", seat::PREFIX)));
+				self.tell_all(&mut effects, Notice::room(said));
 				return Ok(effects);
 			};
 			let line = self.reserve_line()?;

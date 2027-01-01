@@ -612,9 +612,9 @@ try {
 	const watchedRoster = watcher.locator('#members li:has-text("bob-2")');
 	await watchedRoster.waitFor({ timeout: 60_000 })
 		.catch(() => fail("a room watched without a name did not show who is in it"));
-	if (await watcher.locator("#members li").count() !== 1) {
-		fail(`watching put somebody on the roster: ${await watcher.locator("#members").textContent()}`);
-	}
+	// The nickname's holder closed their page, so their seat stands offline.
+	const roster = (await watcher.locator("#members .name").allTextContents()).map((name) => name.trim()).sort();
+	if (roster.join() !== "bob,bob-2") fail(`watching changed who is in the room: ${roster.join(", ")}`);
 	await watcher.locator("#roomReconnect:enabled").click();
 	await watcher.fill("#nameAskNick", "cy");
 	await watcher.click("#nameAskTake");

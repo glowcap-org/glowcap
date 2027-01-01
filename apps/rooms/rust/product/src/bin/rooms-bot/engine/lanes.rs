@@ -81,11 +81,10 @@ impl Lanes {
 		})
 	}
 
-	/// The first `count` unheld triggers are durable in turn `id`.
-	pub fn held(&mut self, conversation: &ConversationId, count: usize, id: TurnId) {
+	/// The oldest unheld trigger is durable in turn `id`.
+	pub fn held(&mut self, conversation: &ConversationId, id: TurnId) {
 		if let Some(lane) = self.0.get_mut(conversation) {
-			let count = count.min(lane.waiting.len());
-			lane.waiting.drain(..count);
+			lane.waiting.pop_front();
 			if lane.turns.back() != Some(&id) {
 				lane.turns.push_back(id);
 			}
@@ -271,12 +270,16 @@ mod tests {
 			lanes.oldest_waiting().map(|(cursor, seq)| (cursor.as_str(), seq.0)),
 			Some(("e3", 4))
 		);
-		lanes.held(&id("early"), 3, TurnId(5));
+		for _ in 0..3 {
+			lanes.held(&id("early"), TurnId(5));
+		}
 		let unheld = lanes.oldest_unheld().unwrap();
 		assert_eq!((unheld.trigger.seq, unheld.newest), (Seq(7), Some(TurnId(5))));
-		lanes.held(&id("early"), MAX_TRIGGERS - 1, TurnId(5));
+		for _ in 1..MAX_TRIGGERS {
+			lanes.held(&id("early"), TurnId(5));
+		}
 		assert_eq!(lanes.oldest_unheld().unwrap().conversation, id("late"));
-		lanes.held(&id("late"), 1, TurnId(6));
+		lanes.held(&id("late"), TurnId(6));
 		assert!(lanes.oldest_waiting().is_none());
 	}
 
@@ -293,11 +296,11 @@ mod tests {
 				lanes.resume(&a, TurnId(4), Left::Waiting);
 			} else {
 				lanes.queue(&a, queued(1));
-				lanes.held(&a, 1, TurnId(3));
+				lanes.held(&a, TurnId(3));
 				assert_eq!(lanes.next(), Some((a.clone(), TurnId(3))));
 				lanes.started(&a);
 				lanes.queue(&a, queued(2));
-				lanes.held(&a, 1, TurnId(4));
+				lanes.held(&a, TurnId(4));
 			}
 			lanes.resume(&b, TurnId(5), Left::Waiting);
 			assert_eq!(lanes.next(), Some((b.clone(), TurnId(5))));

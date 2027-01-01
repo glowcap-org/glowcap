@@ -14,6 +14,7 @@ import {
 	resumeWorkspaceIntent,
 	workspaceChosen,
 } from "../../session/workspace/workspace_choice.ts";
+import { reloadNow } from "../../browser/opening_screen.ts";
 import { serverInUse } from "../../server/server_choice.ts";
 import { openSession, SessionStartupFailure } from "../../session/open.ts";
 import * as state from "../../state/all.ts";
@@ -21,6 +22,7 @@ import { setupRefusal } from "../../session/link/attached_failure.ts";
 import { standOnActive } from "../navigate.ts";
 import { keepsTyped } from "../places.ts";
 import type { SetupReason } from "./setup.tsx";
+import { endWithPage } from "./watch_tab.ts";
 import type { Report } from "../../state/view/trouble.ts";
 
 type Opened = Awaited<ReturnType<typeof openSession>>;
@@ -63,11 +65,11 @@ export function createSessionStart(tab: RoomsTab, report: Report): SessionStart 
 		tab.session = opened.session;
 		opened.session.openings.keepsPage = () => keepsTyped(tab, standOnActive);
 		openedId = opened.id;
-		addEventListener("pagehide", () => {
+		endWithPage(() => {
 			void opened.session.close().catch((error) =>
 				state.noteTrouble(store, sessionNotices.workspaceShutdown, refusalText(error))
 			);
-		}, { once: true });
+		}, reloadNow);
 		return opened;
 	};
 	const open = (selection: "saved" | "local"): Promise<Opened> =>

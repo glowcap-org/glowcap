@@ -26,8 +26,6 @@ pub struct Setup {
 	pub effort: Option<String>,
 	/// The operator's ceiling over what the agent does without asking.
 	pub permission: Permission,
-	/// The built-in adapter can negotiate a receipt beyond its own input pipe.
-	pub answer_receipts: bool,
 	/// Whether the run is a scheduled check-in, whose system prompt replaces
 	/// the agent's own and which is given no Rooms tools.
 	pub check_in: bool,

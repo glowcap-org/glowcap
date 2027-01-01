@@ -2,7 +2,7 @@
 use super::super::custody::{
 	self, Coordinate, Disposition, EffectReceipt, FieldKey, Outcome, References, Retained, RetainedField,
 };
-use super::{EFFECT, Error, Page, RestoredPage, pages};
+use super::{EFFECT, Error, Page, pages};
 use crate::{
 	fields::{List, Text},
 	session::state::OperationId,
@@ -94,16 +94,6 @@ pub fn encode_effect<R: References>(receipt: &EffectReceipt<R>) -> Result<Vec<Pa
 		.collect();
 	output[0].fields = fields;
 	Ok(output)
-}
-pub fn decode_effect<R: References>(input: Vec<RestoredPage<R>>) -> Result<EffectReceipt<R>, Error> {
-	if input.iter().skip(1).any(|page| !page.fields.is_empty()) {
-		return Err(Error::Fields);
-	}
-	let payloads: Vec<_> = input.iter().map(|page| page.payload.as_slice()).collect();
-	let body = pages::decode(EFFECT.id, &payloads)?;
-	let data: Data<'static> = serde_json::from_slice(&body)?;
-	let mut fields = input.into_iter().next().ok_or(Error::Format)?.fields.into_iter();
-	assemble(data, fields.len(), |_, _| fields.next().ok_or(Error::Fields))
 }
 pub(super) fn restore<R: References>(
 	payloads: &[&[u8]],

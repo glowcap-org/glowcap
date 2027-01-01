@@ -104,25 +104,17 @@ export function roomsListen(
 }
 
 /** Dial one Rooms locator on a transport `runtime` registered: an `ocapn://`
- * URI on the transport it names, otherwise `hostname:port` over plain TCP. In
- * the browser, iroh and onion ride `/relay?target=`, webrtc uses the
- * directory, and noise-relay opens the locator's rendezvous-relay hint.
- *
- * A browser and a terminal dial the same way, and the browser's `connect` rides
- * the relay transparently.
+ * URI on the transport it names, otherwise `hostname:port` over plain TCP.
  *
  * Either way the session speaks the rooms profile. A dial with no host creates
  * one through `roomsHost`, so the codec and the CapTP version travel together
  * and are not passed loose. */
 export function dial(locator: string, runtime: RoomsRuntime, signal?: AbortSignal): Promise<Session> {
-	if (isUriLocator(locator)) {
-		const loc = roomsLocator(locator);
-		if (loc.transport === TRANSPORT_ID) {
-			throw new Error("a Rooms identity locator must be reached through a named capability");
-		}
-		return runtime.connect(loc, { signal });
+	const loc = roomsLocator(locator);
+	if (loc.transport === TRANSPORT_ID) {
+		throw new Error("a Rooms identity locator must be reached through a named capability");
 	}
-	return runtime.connect(roomsLocator(locator), { signal });
+	return runtime.connect(loc, { signal });
 }
 
 /** Reach the public Rooms directory through the owner appropriate to its

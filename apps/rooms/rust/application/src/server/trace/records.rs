@@ -82,10 +82,6 @@ fn valid_common(rec: &Map<String, Value>, kind: &str) -> bool {
 	rec.keys().all(|field| allowed.contains(&field.as_str()))
 }
 
-fn hex_of(text: &str, len: usize) -> bool {
-	text.len() == len && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
-}
-
 fn valid_opened(rec: &Map<String, Value>) -> bool {
 	if !bounded_string(rec.get("a"), true)
 		|| !bounded_string(rec.get("b"), true)
@@ -97,7 +93,7 @@ fn valid_opened(rec: &Map<String, Value>) -> bool {
 		return false;
 	}
 	if let Some(id) = rec.get("session_id")
-		&& !id.as_str().is_some_and(|id| hex_of(id, 64))
+		&& !id.as_str().is_some_and(|id| crate::fields::is_lower_hex(id, 64))
 	{
 		return false;
 	}
@@ -122,7 +118,7 @@ fn valid_message(rec: &Map<String, Value>) -> bool {
 	if !rec
 		.get("digest")
 		.and_then(Value::as_str)
-		.is_some_and(|digest| hex_of(digest, 32))
+		.is_some_and(|digest| crate::fields::is_lower_hex(digest, 32))
 	{
 		return false;
 	}

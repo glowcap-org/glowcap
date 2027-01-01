@@ -6,23 +6,9 @@ import { refuseCapabilityArguments } from "./argument_custody.ts";
 import { ask, askWithCapabilities, type RequestSession } from "./ask.ts";
 import { parseRoomsSturdyref } from "./locator.ts";
 import { OPEN_MANAGED, ROOM_AUTHORITIES } from "../protocol.ts";
-import { OPEN_ROOM_POLICY, type RoomPolicy } from "../room/policy.ts";
+import { OPEN_ROOM_POLICY } from "../room/policy.ts";
 
-/** Whether a durable room identifier is in the opaque managed-room namespace.
- * Length decides it: public names are at least one character shorter, so a
- * baseline room beginning with `~` cannot be mistaken for managed identity. */
-function isManagedRoomId(value: string): boolean {
-	if (value.length !== 1 + ROOM_ID_BYTES * 2 || value[0] !== "~") return false;
-	for (let at = 1; at < value.length; at += 1) {
-		const code = value.charCodeAt(at);
-		if (!((code >= 48 && code <= 57) || (code >= 97 && code <= 102))) return false;
-	}
-	return true;
-}
-
-/** Create opaque identity for one managed-room creation. Repeating a private
- * open with this value recovers the same room. Ordinary managed opens create
- * it inside the directory. */
+/** Create opaque identity for one managed-room creation. */
 function newManagedRoomId(): string {
 	const bytes = crypto.getRandomValues(new Uint8Array(ROOM_ID_BYTES));
 	return "~" + [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -38,18 +24,13 @@ export async function openManagedRoom(
 	session: RequestSession,
 	directory: Ref,
 	name: string,
-	options: { policy?: RoomPolicy; roomId?: string } = {},
 ): Promise<ManagedRoomAnswer> {
-	const policy = options.policy ?? OPEN_ROOM_POLICY;
-	const roomId = options.roomId ?? newManagedRoomId();
-	if (!isManagedRoomId(roomId)) {
-		throw new Error("a managed room id is invalid");
-	}
+	const { visibility, entry, speaking } = OPEN_ROOM_POLICY;
 	const answer = await askWithCapabilities(
 		session,
 		directory,
 		OPEN_MANAGED,
-		[name, policy.visibility, policy.entry, policy.speaking, roomId],
+		[name, visibility, entry, speaking, newManagedRoomId()],
 		`the directory did not answer opening managed room "${name}"`,
 	);
 	if (!Array.isArray(answer) || answer.length !== 2 || !(answer[0] instanceof Ref) || !(answer[1] instanceof Ref)) {

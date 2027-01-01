@@ -168,7 +168,7 @@ pub fn run() {
 	};
 	room.entering = None;
 	assert!(membership.targets(&missing).is_err());
-	let shared = serde_json::to_string(&key::<custody::RoomAccess>(16, 17)).unwrap();
+	let shared = serde_json::to_string(&key::<custody::RoomAccess>(1, 1)).unwrap();
 	let publisher = serde_json::to_string(&custody::Coordinate {
 		role: custody::Role::Operations,
 		key: key::<()>(30, 31),
@@ -179,10 +179,16 @@ pub fn run() {
 	assert_eq!(targets.len(), 2);
 	assert_eq!(targets[0].role, custody::Role::Operations);
 	assert_eq!(targets[1].role, custody::Role::RoomAccess);
-	assert_eq!(
-		(targets[1].key.slot().get(), targets[1].key.generation().get()),
-		(16, 17)
-	);
+	assert_eq!((targets[1].key.slot().get(), targets[1].key.generation().get()), (1, 1));
+	// A room publishes its own entrance from its own directory, and nothing
+	// else that has the role: its moderator key would make peers moderators.
+	let moderator = serde_json::to_string(&key::<custody::RoomAccess>(4, 5)).unwrap();
+	for args in [
+		["directory", "Shared room", &moderator, &publisher],
+		["elsewhere", "Shared room", &shared, &publisher],
+	] {
+		assert!(dispatch("publishPeeredRoom", &args).unwrap().targets(&intent).is_err());
+	}
 	assert!(
 		!publication.dependent_argument(),
 		"direct sharing keeps exact held authority"

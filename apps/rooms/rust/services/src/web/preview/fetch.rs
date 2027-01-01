@@ -120,7 +120,7 @@ struct Response {
 
 async fn one(tls: &TlsConnector, target: &str, limit: usize, kind: Kind) -> Result<Response, Error> {
 	let url = url::Url::parse(target).map_err(|_| Error::InvalidUrl)?;
-	let host = url.host_str().ok_or(Error::InvalidUrl)?;
+	let host = rooms_application::host::unbracketed(url.host_str().ok_or(Error::InvalidUrl)?);
 	let port = url.port_or_known_default().ok_or(Error::InvalidUrl)?;
 	let addresses = tokio::time::timeout(CONNECT_TIMEOUT, tokio::net::lookup_host((host, port)))
 		.await

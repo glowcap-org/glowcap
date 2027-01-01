@@ -3,14 +3,14 @@
 // Every conversation names the directory it is on, and pressing those words
 // opens that directory. This card still answers the three questions a locator
 // raises and a name cannot, from the directory conversation's title: the same
-// pattern a room's title uses. That title's close mark asks to leave, in this
-// same card, rather than putting the view away. Settings
-// keeps this page's locators and opens that same conversation for the directory
-// that served the page.
+// pattern a room's title uses. That title's close mark leaves the directory
+// rather than putting the view away, and asks here when that loses something.
+// Settings keeps this page's locators and opens that same conversation for the
+// directory that served the page.
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import { memo, Suspense, useRef } from "react";
+import { memo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
 import { useRoomsState } from "../state/use_state.ts";
@@ -20,8 +20,7 @@ import { directoryCardPart } from "../../../lib/text/conversation.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { Surface } from "../behavior/async_action.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
@@ -132,19 +131,17 @@ function DirectoryDialog(
 						onClose={requestClose}
 					/>
 
-					<ErrorBoundary part={directoryCardPart}>
-						<Suspense fallback={<LoadingSurface what={directoryCardPart} layout="pane" />}>
-							<DirectoryBody
-								dir={dir}
-								name={name}
-								rooms={rooms}
-								lines={lines}
-								standing={standing}
-								open={open}
-								askingLeave={askingLeave}
-							/>
-						</Suspense>
-					</ErrorBoundary>
+					<LatePart what={directoryCardPart}>
+						<DirectoryBody
+							dir={dir}
+							name={name}
+							rooms={rooms}
+							lines={lines}
+							standing={standing}
+							open={open}
+							askingLeave={askingLeave}
+						/>
+					</LatePart>
 				</div>
 			</ModalCard>
 		</dialog>

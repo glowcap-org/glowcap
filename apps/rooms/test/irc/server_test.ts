@@ -170,6 +170,12 @@ Deno.test({
 			);
 			assertEquals(omitted.params[1]?.includes("could not fit one IRC line"), true);
 
+			// A message with line breaks is said a line at a time, and the client stays.
+			await roomsRoom.say("first of two\n\nsecond of two").then((posted) => posted?.release());
+			for (const words of ["first of two", "second of two"]) {
+				await nextMatching(lines, (line) => line.command === "PRIVMSG" && line.params[1] === words, words);
+			}
+
 			await writeAll(irc, encodeIrc("PRIVMSG", ["#general", "hello from IRC"]));
 			await nextRoomLine(roomsRoom, "alice", "hello from IRC");
 

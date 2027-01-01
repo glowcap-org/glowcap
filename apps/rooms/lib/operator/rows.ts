@@ -32,6 +32,9 @@ export const StewardshipRowSchema = z.strictObject({
 	bridged: z.boolean(),
 	/** How many people are in the room now. */
 	members: nonnegativeSafeInteger,
+	/** How many milliseconds an empty private room had left before it is
+	 * deleted, when the directory answered. */
+	expiresIn: z.nullable(nonnegativeSafeInteger),
 }).check(
 	z.refine((row) => row.steward !== "" && row.manager !== ""),
 );

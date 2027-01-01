@@ -288,29 +288,56 @@ impl ClientState {
 			.map_err(|e| e.reason)
 	}
 	async fn close(&mut self) -> Result<(), String> {
-		let mut result = Ok(());
-		if let Some(directs) = self.directs.take() {
-			crate::cleanup::retain(&mut result, directs.close().await);
-		}
-		if let Some(session) = self.session.take() {
-			crate::cleanup::retain(
-				&mut result,
-				session.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
-			);
-		}
 		self.directory = None;
-		if let Some(attachment) = self.attachment.take() {
-			crate::cleanup::retain(&mut result, attachment.close().await);
-		}
-		if let Some(runtime) = self.runtime.take() {
-			crate::cleanup::retain(
-				&mut result,
-				runtime.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
-			);
-		}
+		let result = close(
+			self.directs.take(),
+			std::mem::take(&mut self.channels),
+			self.session.take(),
+			self.attachment.take(),
+			self.runtime.take(),
+		)
+		.await;
 		self.nickname = None;
 		result
 	}
+}
+
+/// End everything one connection opened, in the order each depends on the
+/// next. Every part is closed even after one fails, and the first failure is
+/// the answer.
+async fn close(
+	directs: Option<Directs>,
+	channels: BTreeMap<String, Channel>,
+	session: Option<Session>,
+	attachment: Option<Rc<super::inboxes::Attachment>>,
+	runtime: Option<Runtime>,
+) -> Result<(), String> {
+	let mut result = Ok(());
+	if let Some(directs) = directs {
+		crate::cleanup::retain(&mut result, directs.close().await);
+	}
+	// Memberships are independently owned and already bounded at admission.
+	// One slow leave must not multiply its deadline by the number of rooms.
+	let mut leaving: FuturesUnordered<_> = channels.into_values().map(Channel::close).collect();
+	while let Some(ended) = leaving.next().await {
+		crate::cleanup::retain(&mut result, ended);
+	}
+	if let Some(session) = session {
+		crate::cleanup::retain(
+			&mut result,
+			session.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
+		);
+	}
+	if let Some(attachment) = attachment {
+		crate::cleanup::retain(&mut result, attachment.close().await);
+	}
+	if let Some(runtime) = runtime {
+		crate::cleanup::retain(
+			&mut result,
+			runtime.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
+		);
+	}
+	result
 }
 
 struct Registered {
@@ -326,6 +353,7 @@ struct Registered {
 }
 impl Registered {
 	async fn command(&mut self, message: Message) -> Result<bool, String> {
+		self.channels.retain(|_, held| !held.removed());
 		let output = self.output.clone();
 		let nick = output.nick.as_str();
 		let directory = &self.directory;
@@ -386,7 +414,10 @@ impl Registered {
 				}
 				for channel in message.param(0).unwrap_or("").split(',').filter(|s| !s.is_empty()) {
 					if let Some(held) = self.channels.remove(&fold(channel)) {
-						held.close().await?;
+						// The seat is given up here whatever the room answers.
+						if let Err(error) = held.close().await {
+							output.notice(&format!("Leaving {channel}: {error}")).await?;
+						}
 						output
 							.send("PART", &[channel], Some(&clients::member_prefix(nick, &output.server)))
 							.await?;
@@ -572,23 +603,6 @@ impl Registered {
 			directs,
 			channels,
 		} = self;
-		let mut result = Ok(());
-		crate::cleanup::retain(&mut result, directs.close().await);
-		// Memberships are independently owned and already bounded at admission.
-		// One slow leave must not multiply its deadline by the number of rooms.
-		let mut leaving: FuturesUnordered<_> = channels.into_values().map(Channel::close).collect();
-		while let Some(ended) = leaving.next().await {
-			crate::cleanup::retain(&mut result, ended);
-		}
-		crate::cleanup::retain(
-			&mut result,
-			session.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
-		);
-		crate::cleanup::retain(&mut result, attachment.close().await);
-		crate::cleanup::retain(
-			&mut result,
-			runtime.close(PendingWork::Cancel).await.map_err(|e| e.to_string()),
-		);
-		result
+		close(Some(directs), channels, Some(session), Some(attachment), Some(runtime)).await
 	}
 }

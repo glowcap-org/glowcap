@@ -52,12 +52,7 @@ impl Front {
 		{
 			return Err(invalid());
 		}
-		let host = base
-			.host_str()
-			.ok_or_else(invalid)?
-			.trim_start_matches('[')
-			.trim_end_matches(']')
-			.to_owned();
+		let host = rooms_application::host::unbracketed(base.host_str().ok_or_else(invalid)?).to_owned();
 		let port = base.port_or_known_default().ok_or_else(invalid)?;
 		Ok(Self { base, host, port })
 	}

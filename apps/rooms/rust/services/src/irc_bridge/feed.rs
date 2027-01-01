@@ -1,6 +1,7 @@
 //! The shared IRC identity. Receipts survive select cancellation. Every socket
 //! worker is joined before a replacement is opened.
 use super::{config::Config, notice::Notice, outbound::Pending, state::Shared};
+use crate::irc::feed::{INTERVAL, JOIN_TIMEOUT};
 use crate::irc::{Connection, Delivery, Event, Tls, WriteError, WriteReceipt};
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::server::irc::{protocol, registration::Role, relay::Action};
@@ -32,7 +33,7 @@ pub(super) async fn run(
 			&config.nick,
 			&config.realname,
 			config.sasl.clone(),
-			Duration::from_millis(1200),
+			INTERVAL,
 		) {
 			Ok(opened) => opened,
 			Err(reason) => {
@@ -61,9 +62,7 @@ pub(super) async fn run(
 						}
 						Err(error) => break 'connected error.reason,
 					},
-					Action::ArmJoinTimer(generation) => {
-						deadline = Some((generation, Instant::now() + Duration::from_secs(30)))
-					}
+					Action::ArmJoinTimer(generation) => deadline = Some((generation, Instant::now() + JOIN_TIMEOUT)),
 					Action::Fail(reason) => break 'connected reason,
 				}
 			}

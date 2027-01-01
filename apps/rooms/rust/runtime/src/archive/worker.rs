@@ -28,7 +28,7 @@ pub struct Report {
 struct Filing {
 	record: Record,
 	authority: Authority,
-	reply: Reply,
+	reply: Resolver,
 	_permit: Permit,
 	_files: FilePermit,
 }
@@ -104,12 +104,6 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 			let answer = match authority.check() {
 				Err(error) => Err(error),
 				Ok(()) => match request {
-					Operation::Clear => {
-						// An erasure covers every record admitted before it, including
-						// those whose bytes are still arriving; they land refused.
-						self.captures.abort_all();
-						self.backend.clear().await.map(|()| Answer::Data(Argument::Void))
-					}
 					Operation::Shares(request) => self.share_request(request).await.map(Answer::Data),
 					Operation::Record(Request::Put(record)) => self.backend.put(record).await.and_then(revision),
 					Operation::Record(Request::Read { filter, after, limit }) => {
@@ -216,24 +210,16 @@ impl<B, P: Platform> Drop for Worker<B, P> {
 	}
 }
 
-fn complete(reply: Reply, answer: Result<Answer, Error>, report: &mut Report) {
+fn complete(mut reply: Resolver, answer: Result<Answer, Error>, report: &mut Report) {
 	if answer.is_ok() {
 		report.completed = report.completed.saturating_add(1);
 	} else {
 		report.refused = report.refused.saturating_add(1);
 	}
-	let settled = match reply {
-		Reply::Remote(mut reply) => match answer {
-			Ok(Answer::Data(value)) => reply.fulfill(&value).map_err(|_| ()),
-			Ok(Answer::Capability(reference)) => reply.fulfill_value(&reference.into()).map_err(|_| ()),
-			Err(error) => reply.break_with(&error.into_refusal()).map_err(|_| ()),
-		},
-		Reply::Clear(reply) => reply
-			.send(answer.map(|answer| match answer {
-				Answer::Data(Argument::Void) => (),
-				_ => unreachable!("local erasure completion"),
-			}))
-			.map_err(|_| ()),
+	let settled = match answer {
+		Ok(Answer::Data(value)) => reply.fulfill(&value),
+		Ok(Answer::Capability(reference)) => reply.fulfill_value(&reference.into()),
+		Err(error) => reply.break_with(&error.into_refusal()),
 	};
 	if settled.is_err() {
 		report.reply_failures = report.reply_failures.saturating_add(1);

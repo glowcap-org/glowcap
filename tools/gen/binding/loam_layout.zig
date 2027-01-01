@@ -96,6 +96,7 @@ fn generate(gpa: std.mem.Allocator) ![]u8 {
     try out.print(gpa, "pub const LOAM_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_LMDB_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_SQLITE_ARCHIVE_FINGERPRINT: u64 = {d};\n#[cfg(not(target_arch = \"wasm32\"))]\npub const LOAM_VOLATILE_ARCHIVE_FINGERPRINT: u64 = {d};\n", .{ c.GLOWCAP_LOAM_ARCHIVE_FINGERPRINT, lmdb.GLOWCAP_LOAM_LMDB_ARCHIVE_FINGERPRINT, sqlite.GLOWCAP_LOAM_SQLITE_ARCHIVE_FINGERPRINT, volatile_abi.GLOWCAP_LOAM_VOLATILE_ARCHIVE_FINGERPRINT });
     inline for (c.error_code_names) |name| try out.print(gpa, "pub const {s}: i32 = {d};\n", .{ name, @field(c, name) });
     try out.print(gpa, "pub const GLOWCAP_LOAM_MAX_URI_BYTES: usize = {d};\n", .{c.GLOWCAP_LOAM_MAX_URI_BYTES});
+    try out.print(gpa, "pub const GLOWCAP_LOAM_MAX_DELEGATION_DEPTH: u16 = {d};\n", .{c.GLOWCAP_LOAM_MAX_DELEGATION_DEPTH});
     try out.print(gpa, "#[cfg(target_arch = \"wasm32\")]\npub const GLOWCAP_LOAM_MAX_KEY_BYTES: usize = {d};\n", .{c.GLOWCAP_LOAM_MAX_KEY_BYTES});
     try out.print(gpa, "#[cfg(target_arch = \"wasm32\")]\npub const GLOWCAP_LOAM_METADATA_SIZE: usize = {d};\n", .{c.GLOWCAP_LOAM_METADATA_SIZE});
     _ = shared;

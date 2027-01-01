@@ -19,7 +19,7 @@ const { isUnsent } = types;
 const { dirId } = await import("../../../../web/ui/rust/directory_id.ts");
 const { MAX_MESSAGE_FILES } = await import("../../../../lib/generated/application_data.ts");
 const { MAX_SCROLLBACK } = await import("../../../../lib/limits.ts");
-const { addFiles } = await import("../../../../web/ui/chat/composer/files.ts");
+const { addFiles, pastedFiles } = await import("../../../../web/ui/chat/composer/files.ts");
 const { registrationId } = await import("../../../support/registration.ts");
 
 Deno.test("parallel attachment progress is one immutable store update", () => {
@@ -95,6 +95,8 @@ Deno.test("the viewer steps through conversation images in message order", () =>
 	assert(state.stepViewer(store, "next") === third, "Right did not skip non-image attachments");
 	assert(state.stepViewer(store, "next") === null, "Right stepped onto a withdrawn line's picture");
 	assert(state.viewedAttachment(store.get()) === third, "the viewer moved at its trailing edge");
+	state.openViewer(store, room.key, gone.attachments?.[0]?.id ?? 0);
+	assert(state.viewedAttachment(store.get()) === null, "a withdrawn picture stayed in the viewer");
 	state.closeViewer(store);
 });
 
@@ -455,4 +457,16 @@ Deno.test("files kept on a line being changed count toward the files it may hold
 	const picked = Array.from({ length: MAX_MESSAGE_FILES }, (_, at) => new File(["x"], `${at}.txt`));
 	addFiles(fakeHandle<RoomsTab>({ store }), picked);
 	assertEquals(state.draftFor(store, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
+});
+
+Deno.test("a paste attaches files, unless it also carries words of its own", () => {
+	const picture = new File(["x"], "image.png");
+	const pasted = (words: string, ...files: File[]) =>
+		pastedFiles(fakeHandle<DataTransfer>({ files: fakeHandle<FileList>(files), getData: () => words }));
+	assertEquals(pasted("", picture), [picture]);
+	assertEquals(pasted("Total\t42\n", picture), []);
+	const plan = new File(["x"], "the plan.txt");
+	for (const words of ["the plan.txt", "/home/a/the plan.txt\n", "file:///home/a/the%20plan.txt\r\n"]) {
+		assertEquals(pasted(words, plan), [plan]);
+	}
 });

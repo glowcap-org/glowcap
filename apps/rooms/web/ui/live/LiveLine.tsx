@@ -17,7 +17,7 @@ import { HeldView } from "./HeldView.tsx";
 import type { LiveLineKind } from "./kind.ts";
 import { liveKind } from "./kinds.ts";
 import type { LiveLinesProps } from "./LiveLines.tsx";
-import { LiveLinesBox } from "./LiveLinesBox.tsx";
+import { LiveLinesBox } from "./line_places.tsx";
 import { LiveLineView } from "./LiveLineView.tsx";
 import { useNearScreen } from "./near_screen.ts";
 import { LivePlaceProvider, useLinePlace } from "./place.ts";

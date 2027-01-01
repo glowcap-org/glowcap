@@ -22,6 +22,11 @@ pub fn lower_hex(bytes: &[u8]) -> String {
 	text
 }
 
+/// Whether `text` is exactly `digits` lowercase hexadecimal digits.
+pub fn is_lower_hex(text: &str, digits: usize) -> bool {
+	text.len() == digits && text.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
 /// A fixed lowercase hexadecimal field. Identity and publication seeds use
 /// this same document grammar as digests, but never appear in Debug output.
 #[derive(Clone, PartialEq, Eq)]

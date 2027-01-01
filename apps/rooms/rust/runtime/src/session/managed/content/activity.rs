@@ -178,16 +178,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Ingress<P> {
 		if incoming.role() != destination.role {
 			return Err(refuse("incoming destination must preserve its role"));
 		}
-		let (selected, inbox) = event
-			.origin
-			.installed()
-			.ok_or_else(|| refuse("incoming requires an installed callback"))?;
-		let admission = [
-			serde_json::to_string(selected)
-				.map_err(|_| refuse("invalid incoming origin"))?
-				.into(),
-			inbox.clone().into(),
-		];
+		let admission = callback_admission(&event)?;
 		let (reference, uri) = match incoming {
 			super::super::activity::Incoming::Hand(_, reference) => (reference.clone(), Argument::Void),
 			super::super::activity::Incoming::Offer(_, uri, resolved) => (
@@ -245,16 +236,7 @@ pub(super) fn references<P: Tasks + Deadline + Clone + 'static>(
 		if !event.origin.is_open() {
 			return Err(refuse("original incoming callback has retired"));
 		}
-		let (selected, inbox) = event
-			.origin
-			.installed()
-			.ok_or_else(|| refuse("incoming requires an installed callback"))?;
-		let args = [
-			serde_json::to_string(selected)
-				.map_err(|_| refuse("invalid incoming origin"))?
-				.into(),
-			inbox.clone().into(),
-		];
+		let args = callback_admission(&event)?;
 		let mut references = inbox::references(
 			Invocation {
 				verb: "check-inbox",
@@ -352,16 +334,7 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 		if !event.origin.is_open() || call.source()? != *event.origin.source() {
 			return Err(refuse("original incoming source capability required"));
 		}
-		let (selected, inbox) = event
-			.origin
-			.installed()
-			.ok_or_else(|| refuse("incoming requires an installed callback"))?;
-		let args = [
-			serde_json::to_string(selected)
-				.map_err(|_| refuse("invalid incoming origin"))?
-				.into(),
-			inbox.clone().into(),
-		];
+		let args = callback_admission(&event)?;
 		inbox::invoke(
 			call,
 			Invocation {
@@ -412,4 +385,21 @@ pub(super) fn invoke<P: Tasks + Deadline + Clone + 'static>(
 	}];
 	call.disclose_reads_copying(&actor, &[ReadInterface { methods: &methods }], 0)
 		.map(Argument::Reference)
+}
+
+/// What `check-inbox` is asked about a callback: the inbox it came through and
+/// the reference it came to.
+fn callback_admission<P: Tasks + Deadline + Clone + 'static>(
+	event: &super::super::activity::Event<P>,
+) -> Result<[Argument; 2]> {
+	let (selected, inbox) = event
+		.origin
+		.installed()
+		.ok_or_else(|| refuse("incoming requires an installed callback"))?;
+	Ok([
+		serde_json::to_string(selected)
+			.map_err(|_| refuse("invalid incoming origin"))?
+			.into(),
+		inbox.clone().into(),
+	])
 }

@@ -2,13 +2,11 @@
 // reader. It opens over the page they are on, so they keep their place, and
 // the act goes on once the name is taken. The form loads as it opens.
 
-import { Suspense } from "react";
 import { nameAskTitle } from "../../../lib/text/join.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useRoomsState } from "../state/use_state.ts";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { useLast } from "../behavior/modal.ts";
 import { NAME_ASK_GROUP } from "../behavior/change_groups.ts";
 import { Submodal } from "../controls/Submodal.tsx";
@@ -27,11 +25,9 @@ export function NameAsk() {
 			{shown != null && (
 				<>
 					<p className="lead guidance">{shown.lead}</p>
-					<ErrorBoundary part={nameAskTitle}>
-						<Suspense fallback={<LoadingSurface what={nameAskTitle} layout="pane" />}>
-							<NameForm key={`${shown.directory} ${shown.lead}`} ask={shown} />
-						</Suspense>
-					</ErrorBoundary>
+					<LatePart what={nameAskTitle}>
+						<NameForm key={`${shown.directory} ${shown.lead}`} ask={shown} />
+					</LatePart>
 				</>
 			)}
 		</Submodal>

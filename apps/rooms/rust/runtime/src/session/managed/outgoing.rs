@@ -41,11 +41,9 @@ pub(super) struct Post<'a> {
 	pub files: &'a [Attachment<Ref>],
 }
 
-/// One admitted worker owns the original source, scalar provenance, caption
-/// fixed archive identity (64 bytes for an introduced direct) and the actual
-/// selected recording writer
-/// and at most eight attachment edges through its observed effect and private
-/// settlement. Borrowing invocation arguments cannot survive either wait.
+/// One admitted worker owns the original source, scalar provenance, caption,
+/// fixed archive identity (64 bytes for an introduced direct), recording
+/// writer and at most eight attachment edges until its effect settles. Borrowing invocation arguments cannot survive either wait.
 /// Re-reading current intent would change sender identity or file selection.
 /// The existing eight-worker limit bounds these copies. File bytes remain at
 /// their source or in the session's pool of direct files. Neither capture nor
@@ -184,13 +182,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Capture<P> {
 		let file_keys = (0..files.len())
 			.map(|_| allocated.allocate(custody::Role::SourceBlob))
 			.collect::<Result<Vec<_>>>()?;
-		let mut grants = [[0; 33]; 65];
-		if call.accounting_path(&mut grants)? == 0 {
-			return Err(loam::refusal("original posting grant is absent"));
-		}
 		let posting = Some(rooms_application::content::session::outgoing::Posting::new(
 			direct.inbox,
-			grants[0],
+			super::recovery_access::posting_grant(call)?,
 		));
 		let origin = Origin {
 			posting,

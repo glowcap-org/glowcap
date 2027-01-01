@@ -10,7 +10,7 @@ use rooms_application::{
 	bridge,
 	room::{
 		authority::{MANAGED_IDENTITY, ROOM_IDENTITY, room_identity},
-		membership::{AWAY, LEAVE},
+		membership::{AWAY, LEAVE, STEP_OUT, ends_seat},
 		policy::MembershipKind,
 		post::Shape,
 	},
@@ -414,7 +414,7 @@ pub(super) fn behavior(
 		}
 		let held = valid(&shared.borrow(), &publication, &seat);
 		// The seat that replaced this one stays, as an ordinary room's does.
-		if held.is_err() && verb == LEAVE && args.is_empty() {
+		if held.is_err() && ends_seat(verb) && args.is_empty() {
 			return Ok(Argument::Void);
 		}
 		held?;
@@ -425,12 +425,12 @@ pub(super) fn behavior(
 			let mut state = shared.borrow_mut();
 			let (caller, _) = super::super::rooms::caller(&mut state)?;
 			let class = match verb {
-				LEAVE => rooms_application::admission::Class::Cleanup,
+				LEAVE | STEP_OUT => rooms_application::admission::Class::Cleanup,
 				AWAY => rooms_application::admission::Class::Transient,
 				rooms_application::room::invitation::MINT => rooms_application::admission::Class::Create,
 				_ => rooms_application::admission::Class::Read,
 			};
-			if verb != LEAVE {
+			if !ends_seat(verb) {
 				state.ingress(caller)?;
 			}
 			if verb == AWAY {
@@ -456,7 +456,7 @@ pub(super) fn behavior(
 					.map(Argument::from)
 					.map_err(|e| e.to_string())
 			}
-			LEAVE if args.is_empty() => {
+			LEAVE | STEP_OUT if args.is_empty() => {
 				// A page that closes leaves too, so leaving forgets nothing the
 				// member chose. Disconnecting from IRC does.
 				retire(&mut shared.borrow_mut(), &publication, seat.connection, None);

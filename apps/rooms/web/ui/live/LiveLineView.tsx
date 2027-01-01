@@ -22,7 +22,7 @@ import { RichText } from "../message/RichText.tsx";
 import type { Frame } from "./frame.ts";
 import type { LiveLineReading } from "./kind.ts";
 import { LiveNote } from "./LiveNote.tsx";
-import { LiveWaitingCard } from "./LiveWaiting.tsx";
+import { LiveWaitingCard } from "./line_places.tsx";
 import { CardWords } from "./LiveWork.tsx";
 
 export function LiveLineView(

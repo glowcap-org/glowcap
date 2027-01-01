@@ -1,6 +1,6 @@
 //! Rooms consumes shared controls and bounded inventory on both physical stores.
 use super::*;
-use glowcap::loam::{AccessStatus, ControlDescription, UseDescription};
+use glowcap::loam::{AccessStatus, ControlDescription, MAX_DELEGATION_DEPTH, UseDescription};
 use rooms_glowcap::client::{
 	Client,
 	access::{Control, Issuance},
@@ -135,7 +135,7 @@ pub(super) async fn run() {
 					wide.with_ceiling(wide),
 					management.derivation_sequence().await.unwrap(),
 					revision(&management).await,
-					2,
+					MAX_DELEGATION_DEPTH,
 					powers,
 					"main",
 					false,
@@ -152,6 +152,7 @@ pub(super) async fn run() {
 				assert_eq!(client.session().fetch(&control_name).await.unwrap(), issued.control);
 				let inspected = child_management.inspect().await.unwrap();
 				assert_eq!(inspected.view().label, "main");
+				assert_eq!(inspected.view().delegation_depth, MAX_DELEGATION_DEPTH);
 				let effective = child_management.inspect_fixed_access().await.unwrap();
 				let UseDescription::Active(active) = effective.view() else {
 					panic!("active inspected use")

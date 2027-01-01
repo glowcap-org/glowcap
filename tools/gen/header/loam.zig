@@ -118,6 +118,7 @@ const limit_consts = [_][]const u8{
     "GLOWCAP_LOAM_METADATA_SIZE",
     "GLOWCAP_LOAM_MAX_KEY_BYTES",
     "GLOWCAP_LOAM_MAX_URI_BYTES",
+    "GLOWCAP_LOAM_MAX_DELEGATION_DEPTH",
 };
 const identity_consts = [_][]const u8{"GLOWCAP_LOAM_ARCHIVE_FINGERPRINT"};
 const emitted_consts = limit_consts ++ identity_consts ++ abi.error_code_names;

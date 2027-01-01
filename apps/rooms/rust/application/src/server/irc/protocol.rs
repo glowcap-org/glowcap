@@ -2,7 +2,6 @@
 //! never a CapTP netlayer: this knows nothing about sockets, rooms,
 //! capabilities, or reconnect policy. The 512-byte ceiling includes CRLF.
 use alloc::{
-	collections::BTreeMap,
 	string::{String, ToString},
 	vec::Vec,
 };
@@ -12,7 +11,6 @@ const MAX_PARAMS: usize = 15;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Message {
-	pub tags: BTreeMap<String, Option<String>>,
 	pub prefix: Option<String>,
 	pub command: String,
 	pub params: Vec<String>,
@@ -36,13 +34,11 @@ pub enum Error {
 	ForbiddenByte,
 	TooLong,
 	TagsWithoutCommand,
-	TagKey,
 	PrefixWithoutCommand,
 	Prefix,
 	Command,
 	TooManyParams,
 	ParamSpaces,
-	EmptyLine,
 	EndedMidLine,
 	NotUtf8,
 }
@@ -53,13 +49,11 @@ impl core::fmt::Display for Error {
 			Self::ForbiddenByte => "IRC line contains a forbidden byte",
 			Self::TooLong => "IRC line exceeds 512 bytes",
 			Self::TagsWithoutCommand => "IRC tags have no command",
-			Self::TagKey => "IRC tag key is malformed",
 			Self::PrefixWithoutCommand => "IRC prefix has no command",
 			Self::Prefix => "IRC prefix is malformed",
 			Self::Command => "IRC command is malformed",
 			Self::TooManyParams => "IRC line has more than 15 parameters",
 			Self::ParamSpaces => "only the final IRC parameter may contain spaces",
-			Self::EmptyLine => "IRC sent an empty line",
 			Self::EndedMidLine => "IRC stream ended mid-line",
 			Self::NotUtf8 => "IRC line is not UTF-8",
 		})
@@ -67,65 +61,52 @@ impl core::fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 
-fn unescape_tag(value: &str) -> String {
-	let mut out = String::with_capacity(value.len());
-	let mut chars = value.chars();
-	while let Some(c) = chars.next() {
-		if c != '\\' {
-			out.push(c);
-			continue;
-		}
-		match chars.next() {
-			Some(':') => out.push(';'),
-			Some('r') => out.push('\r'),
-			Some('n') => out.push('\n'),
-			Some('s') => out.push(' '),
-			Some('\\') => out.push('\\'),
-			Some(other) => {
-				out.push('\\');
-				out.push(other);
-			}
-			None => out.push('\\'),
-		}
-	}
-	out
-}
-
 fn valid_command(command: &str) -> bool {
 	!command.is_empty()
 		&& (command.bytes().all(|b| b.is_ascii_uppercase())
 			|| (command.len() == 3 && command.bytes().all(|b| b.is_ascii_digit())))
 }
 
-/// Parse one IRC payload without its CRLF. Unknown commands and tags remain
-/// data. Consumers decide which subset they understand.
+/// Parse one IRC payload without its CRLF. Rooms uses no message tags, so a
+/// line's tags are passed over. An unknown command remains data, and consumers
+/// decide which subset they understand.
 pub fn parse_line(line: &str) -> Result<Message, Error> {
-	if line.is_empty() || line.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
-		return Err(Error::ForbiddenByte);
-	}
 	if line.len() + 2 > LINE_BYTES {
 		return Err(Error::TooLong);
 	}
+	parse(line)
+}
+
+/// Read a line [`LineReader`] framed from a client of ours, which is UTF-8 or
+/// refused.
+pub fn read_line(payload: &[u8]) -> Result<Message, Error> {
+	parse(core::str::from_utf8(payload).map_err(|_| Error::NotUtf8)?)
+}
+
+/// Read a line [`LineReader`] framed from another network's server. IRC fixes no
+/// encoding, so a byte that is not UTF-8 in the final parameter, which holds
+/// what somebody wrote, reads as the replacement character. Anywhere else it
+/// would change a name or a command, so the line is refused.
+pub fn hear_line(payload: &[u8]) -> Result<Message, Error> {
+	let Err(error) = core::str::from_utf8(payload) else {
+		return read_line(payload);
+	};
+	let words = payload.windows(2).position(|pair| pair == b" :");
+	if words.is_none_or(|start| error.valid_up_to() < start) {
+		return Err(Error::NotUtf8);
+	}
+	parse(&String::from_utf8_lossy(payload))
+}
+
+fn parse(line: &str) -> Result<Message, Error> {
+	if line.is_empty() || line.bytes().any(|b| matches!(b, 0 | b'\r' | b'\n')) {
+		return Err(Error::ForbiddenByte);
+	}
 	let mut rest = line;
-	let mut tags = BTreeMap::new();
 	if let Some(tagged) = rest.strip_prefix('@') {
 		let (fields, after_tags) = tagged.split_once(' ').ok_or(Error::TagsWithoutCommand)?;
 		if fields.is_empty() {
 			return Err(Error::TagsWithoutCommand);
-		}
-		for field in fields.split(';') {
-			let (key, value) = match field.split_once('=') {
-				Some((key, value)) => (key, Some(unescape_tag(value))),
-				None => (field, None),
-			};
-			if key.is_empty()
-				|| !key
-					.bytes()
-					.all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'-' | b'/'))
-			{
-				return Err(Error::TagKey);
-			}
-			tags.insert(key.into(), value);
 		}
 		rest = after_tags;
 	}
@@ -169,7 +150,6 @@ pub fn parse_line(line: &str) -> Result<Message, Error> {
 		return Err(Error::TooManyParams);
 	}
 	Ok(Message {
-		tags,
 		prefix,
 		command,
 		params,
@@ -243,17 +223,19 @@ pub fn encode(command: &str, params: &[&str]) -> Result<Vec<u8>, Error> {
 	encode_message(command, params, None)
 }
 
-/// Fold arbitrary byte chunks into complete messages while retaining only
-/// one protocol-sized line. A truncated or overlong peer fails closed.
+/// Fold arbitrary byte chunks into complete lines while retaining only one
+/// protocol-sized line. A truncated or overlong peer fails closed. What a line
+/// says is for [`read_line`] or [`hear_line`].
 #[derive(Default)]
 pub struct LineReader {
 	line: Vec<u8>,
 }
 
 impl LineReader {
-	/// The messages `chunk` completes, in order. The first error ends the
-	/// stream: nothing after it is trusted.
-	pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Message>, Error> {
+	/// The lines `chunk` completes, in order and without their CRLF. An empty
+	/// line is passed over, as RFC 1459 asks. An error ends the stream: nothing
+	/// after it is trusted.
+	pub fn feed(&mut self, chunk: &[u8]) -> Result<Vec<Vec<u8>>, Error> {
 		let mut out = Vec::new();
 		for &byte in chunk {
 			if byte == b'\n' {
@@ -261,11 +243,9 @@ impl LineReader {
 					Some(b'\r') => &self.line[..self.line.len() - 1],
 					_ => &self.line[..],
 				};
-				if payload.is_empty() {
-					return Err(Error::EmptyLine);
+				if !payload.is_empty() {
+					out.push(payload.to_vec());
 				}
-				let text = core::str::from_utf8(payload).map_err(|_| Error::NotUtf8)?;
-				out.push(parse_line(text)?);
 				self.line.clear();
 				continue;
 			}
@@ -340,8 +320,6 @@ mod tests {
 	#[test]
 	fn a_tagged_prefixed_line_parses_and_encodes_back() {
 		let parsed = parse_line("@time=2024;x :nick!u@h PRIVMSG #room :hello there").unwrap();
-		assert_eq!(parsed.tags.get("time").cloned().flatten().as_deref(), Some("2024"));
-		assert_eq!(parsed.tags.get("x"), Some(&None));
 		assert_eq!(parsed.prefix.as_deref(), Some("nick!u@h"));
 		assert_eq!(parsed.command, "PRIVMSG");
 		assert_eq!(parsed.params, ["#room", "hello there"]);
@@ -372,12 +350,25 @@ mod tests {
 		let mut reader = LineReader::default();
 		assert!(reader.feed(b"PING :a\r\nNOT").unwrap().len() == 1);
 		let rest = reader.feed(b"ICE\n").unwrap();
-		assert_eq!(rest[0].command, "NOTICE");
+		assert_eq!(rest, [b"NOTICE"]);
 		assert!(reader.end().is_ok());
-		assert_eq!(reader.feed(b"\r\n").unwrap_err(), Error::EmptyLine);
+		assert!(reader.feed(b"\r\n\n").unwrap().is_empty());
+		assert_eq!(reader.feed(&[b'x'; LINE_BYTES]).unwrap_err(), Error::TooLong);
 		let mut mid = LineReader::default();
 		mid.feed(b"PART").unwrap();
 		assert_eq!(mid.end().unwrap_err(), Error::EndedMidLine);
+	}
+
+	#[test]
+	fn words_in_another_encoding_are_heard_and_a_name_in_one_is_refused() {
+		let said = b":ada!u@h PRIVMSG #cafe :caf\xe9";
+		assert_eq!(hear_line(said).unwrap().param(1), Some("caf\u{fffd}"));
+		assert_eq!(read_line(said).unwrap_err(), Error::NotUtf8);
+		for name in [&b":ad\xe9 PRIVMSG #cafe :hi"[..], b":ada JOIN #caf\xe9"] {
+			assert_eq!(hear_line(name).unwrap_err(), Error::NotUtf8);
+		}
+		let long = [&b":a PRIVMSG #c :"[..], &[0xe9; 490]].concat();
+		assert_eq!(hear_line(&long).unwrap().param(1).unwrap().chars().count(), 490);
 	}
 
 	#[test]

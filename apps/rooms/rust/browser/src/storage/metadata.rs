@@ -1,14 +1,11 @@
-//! Device recorder identity and the cross-tab retention fence are committed in
-//! the same metadata store the existing application reads.
-use super::{Database, Error, Operation, Steps};
+//! The recorder identity this device keeps beside its archive.
+use super::{Database, Error, Operation, database::schema::META};
 use rooms_application::text::DocumentText;
 use rooms_runtime::entropy::Entropy;
 use wasm_bindgen::JsValue;
 use web_sys::IdbTransactionMode;
-const META: &str = "archive-meta";
 const SOURCE: &str = "source";
-const EPOCH: &str = "retention-epoch";
-pub(super) fn valid(value: &DocumentText) -> bool {
+fn valid(value: &DocumentText) -> bool {
 	let mut count = 0;
 	for unit in value.utf16() {
 		count += 1;
@@ -18,13 +15,13 @@ pub(super) fn valid(value: &DocumentText) -> bool {
 	}
 	count != 0
 }
-pub(super) fn identity(value: JsValue, key: &str) -> Result<DocumentText, Error> {
+fn identity(value: JsValue) -> Result<DocumentText, Error> {
 	if !value.is_object() || value.is_null() {
 		return Err(Error::Invalid("invalid history identity"));
 	}
 	let object = js_sys::Object::from(value);
 	if js_sys::Object::keys(&object).length() != 2
-		|| js_sys::Reflect::get(&object, &"key".into())? != JsValue::from_str(key)
+		|| js_sys::Reflect::get(&object, &"key".into())? != JsValue::from_str(SOURCE)
 	{
 		return Err(Error::Invalid("invalid history identity"));
 	}
@@ -43,14 +40,14 @@ pub(super) fn identity(value: JsValue, key: &str) -> Result<DocumentText, Error>
 	}
 	Ok(text)
 }
-pub(super) fn row(key: &str, value: DocumentText) -> Result<JsValue, Error> {
+fn row(value: DocumentText) -> Result<JsValue, Error> {
 	let object = js_sys::Object::new();
 	let units: Vec<_> = value.utf16().collect();
-	js_sys::Reflect::set(&object, &"key".into(), &key.into())?;
+	js_sys::Reflect::set(&object, &"key".into(), &SOURCE.into())?;
 	js_sys::Reflect::set(&object, &"value".into(), &js_sys::JsString::from_char_code(&units))?;
 	Ok(object.into())
 }
-pub(super) fn fresh(entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
+fn fresh(entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
 	let mut bytes = [0u8; 16];
 	entropy
 		.fill(&mut bytes)
@@ -69,18 +66,19 @@ pub(super) fn fresh(entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
 	Ok(text.into())
 }
 impl Database {
-	async fn identity(&self, key: &'static str, entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
+	/// The source this device records under, made on its first use.
+	pub async fn source(&self, entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
 		let initial = fresh(entropy)?;
 		let mut operation = Operation::start(self, &[META], IdbTransactionMode::Readwrite, initial, |steps| {
-			steps.request(steps.store(META)?.get(&key.into())?, move |steps, value| {
+			steps.request(steps.store(META)?.get(&SOURCE.into())?, move |steps, value| {
 				if value.is_undefined() {
 					steps.data(|value| {
-						steps.store(META)?.put(&row(key, value.clone())?)?;
+						steps.store(META)?.put(&row(value.clone())?)?;
 						Ok(())
 					})
 				} else {
 					steps.data(|held| {
-						*held = identity(value, key)?;
+						*held = identity(value)?;
 						Ok(())
 					})
 				}
@@ -88,43 +86,4 @@ impl Database {
 		})?;
 		operation.wait().await
 	}
-	pub async fn source(&self, entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
-		self.identity(SOURCE, entropy).await
-	}
-	pub async fn retention_epoch(&self, entropy: &mut impl Entropy) -> Result<DocumentText, Error> {
-		self.identity(EPOCH, entropy).await
-	}
-	/// Atomically fence old recorders and optionally erase content. Source and
-	/// revision high-water mark survive. Abandoning observation changes no effect.
-	pub async fn set_retention_epoch(&self, epoch: DocumentText, erase: bool) -> Result<(), Error> {
-		if !valid(&epoch) {
-			return Err(Error::Invalid("invalid history retention identity"));
-		}
-		let mut operation = Operation::start(
-			self,
-			if erase {
-				&[META, "archive-records", "archive-blobs"]
-			} else {
-				&[META]
-			},
-			IdbTransactionMode::Readwrite,
-			(),
-			|steps| {
-				steps.store(META)?.put(&row(EPOCH, epoch)?)?;
-				if erase {
-					clear(steps)?;
-				}
-				Ok(())
-			},
-		)?;
-		operation.wait().await
-	}
-}
-pub(super) fn clear<T>(steps: &Steps<T>) -> Result<(), Error> {
-	steps.store("archive-records")?.clear()?;
-	steps.store("archive-blobs")?.clear()?;
-	steps
-		.store(META)?
-		.put(&super::records::codec::number("blob-bytes", 0)?)?;
-	Ok(())
 }

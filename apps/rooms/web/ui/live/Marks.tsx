@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import type { ENDING_WORDS, ENTRY_STATUSES, PROGRESS_OPEN_WORDS } from "../../../lib/generated/application_data.ts";
 import { liveStatusWords, liveStopName, liveStopping } from "../../../lib/text/live.ts";
 import type { ControlPress } from "./control.tsx";
-import { useFilledIn } from "./filled_in.ts";
+import { useFilledIn } from "../behavior/text_arrival.ts";
 
 /** How a piece of work stands, in the transcript kind's words, which every
  * kind's mark shares: working, waiting, idle, or how it ended. */

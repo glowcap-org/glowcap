@@ -104,11 +104,12 @@ export function useThread(
 	]);
 	const threadFollow = useFollowed(session);
 	const threadState = stateOf(threadFollow);
+	const thread = useMemo(() => threadState == null ? null : parseThread(threadState), [threadState]);
 	const turnCalls = followed?.phase === "following" && followed.calls;
 	return {
 		turn,
 		session,
-		thread: threadState == null ? null : parseThread(threadState),
+		thread,
 		turnPending,
 		turnCalls,
 		turnChildren: at?.parentDisplay,

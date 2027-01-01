@@ -153,7 +153,6 @@ function parseRoom(raw: Argument): RoomInfo | null {
 	if (!Array.isArray(raw) || (raw.length !== 2 && raw.length !== 7)) return null;
 	if (raw.length === 2) {
 		const [name, countRaw] = raw;
-		if (typeof name !== "string" || name.length === 0 || name.length > MAX_ROOM) return null;
 		const count = countRaw === null ? null : naturalNumber(countRaw);
 		if (countRaw !== null && count === null) return null;
 		const parsed = z.safeParse(RoomInfoSchema, {
@@ -168,8 +167,6 @@ function parseRoom(raw: Argument): RoomInfo | null {
 		return parsed.success ? parsed.data : null;
 	}
 	const [name, countRaw, id, kind, origin, proof, offers] = raw;
-	if (typeof name !== "string" || name.length === 0 || name.length > MAX_ROOM) return null;
-	if (typeof id !== "string" || id.length === 0 || id.length > 128) return null;
 	let count: number | null = null;
 	if (countRaw !== null) {
 		count = naturalNumber(countRaw);

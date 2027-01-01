@@ -1,12 +1,13 @@
 // Leaving through each product control must permit a fresh join in the same tab.
 import type { Page } from "playwright";
 import { fail } from "../support/fail.ts";
-import { confirmTitleLeave, fillSettled, say, waitForPostedLine } from "./harness.ts";
+import { confirmLeave, fillSettled, say, waitForPostedLine } from "./harness.ts";
 
 export async function proveRoomDepartures(tab: Page, room: string): Promise<void> {
 	const row = () => tab.locator("#roomList li").filter({ has: tab.locator(".rname", { hasText: room }) });
-	for (const leave of ["title", "sidebar", "command"] as const) {
-		if (leave === "title") await confirmTitleLeave(tab);
+	for (const leave of ["card", "title", "sidebar", "command"] as const) {
+		if (leave === "card") await confirmLeave(tab);
+		else if (leave === "title") await tab.click("#leaveBtn");
 		else if (leave === "sidebar") await row().locator(".room-leave").click();
 		else await say(tab, "/leave");
 		await row().waitFor({ state: "detached", timeout: 10_000 });

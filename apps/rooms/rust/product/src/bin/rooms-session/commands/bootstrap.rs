@@ -4,7 +4,7 @@ use super::Failure;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Empty, LengthLimitError, Limited};
 use hyper_util::rt::TokioIo;
-use rooms_application::failure::Retry;
+use rooms_application::{failure::Retry, host::unbracketed};
 use std::{sync::Arc, time::Duration};
 use tokio::{
 	io::{AsyncRead, AsyncWrite},
@@ -47,6 +47,7 @@ async fn fetch(locator: &str) -> Result<String, Failure> {
 		}
 		let host = url
 			.host_str()
+			.map(unbracketed)
 			.ok_or_else(|| Failure::invalid("bootstrap needs a host"))?
 			.to_owned();
 		let port = url
@@ -62,10 +63,8 @@ async fn fetch(locator: &str) -> Result<String, Failure> {
 				.connect(name, socket)
 				.await?;
 			exchange(socket, &url).await?
-		} else if url.scheme() == "http" {
-			exchange(socket, &url).await?
 		} else {
-			return Err(Failure::invalid("bootstrap requires HTTP or HTTPS"));
+			exchange(socket, &url).await?
 		};
 		if status.is_redirection() {
 			let next = url

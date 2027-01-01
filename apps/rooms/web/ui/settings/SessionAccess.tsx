@@ -1,48 +1,44 @@
-// Session access: the management controls this viewer holds, each a row with
-// the doors it opens. Issuing access, holding a pasted control, and managing
-// one control each take a card of their own.
-import { accessText as text, permissionLine } from "../../../lib/text/access.ts";
+// Session access: the management controls this viewer holds. Issuing access,
+// holding a pasted control, and managing one control each take a card of their
+// own. The card holds the press under way on a row and which card is over it.
+// The rows (`SessionAccessList.tsx`) load as it opens.
+import { accessText as text } from "../../../lib/text/access.ts";
 import { useState } from "react";
 import { useSession, useSessionManagement } from "../session/context.tsx";
-import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/access/held_control.ts";
-import { controlName, knownPermissions } from "./control_facts.ts";
-import { rowOffers } from "../session/access/access_row.ts";
-import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/access/access_card.ts";
-import { sessionTryNow } from "../../../lib/text/page.ts";
+import type { HeldControl } from "../session/access/held_control.ts";
+import { holdPress, rowPressed, type RowRefusals } from "../session/access/access_card.ts";
 import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
-import { permissionSummary } from "./PermissionFields.tsx";
-import { Button } from "../controls/Button.tsx";
-import { Said } from "../controls/Said.tsx";
-import { LinkForm } from "./LinkForm.tsx";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { LatePart } from "../controls/Loading.tsx";
+import { LinkCard } from "./LinkCard.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
-import { AccessStatusTag } from "./AccessStatusTag.tsx";
 import { useAccessLate } from "./access_press.ts";
-import { HeldCard, type Opening, useAccessDoor } from "./access_door.tsx";
-import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
+import { HeldCard, useAccessDoor } from "./access_door.tsx";
+import { useChangeGroup } from "../behavior/commitment.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { useServerGate } from "../state/use_state.ts";
 import { linkNeedsServer } from "../rust/application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 
-/** The row's one-line account of what its access allows, when this viewer knows. */
-const rowSaid = (control: HeldControl): string | null =>
-	control.id === OWN_CONTROL
-		? text.ownSaid
-		: knownStatus(control) === "revoked"
-		? text.endedSaid
-		: (described(control) && control.state.grant != null) || control.committed?.permissions != null
-		? permissionLine(permissionSummary(knownPermissions(control)))
-		: null;
-
 /** What a row does itself, without a card. A revoked access has nothing left to
  * manage, so its row forgets it, and losing nothing, it asks nothing. */
-type RowGesture = "reachAgain" | "save" | "forget";
+export type RowGesture = "reachAgain" | "save" | "forget";
+
+/** A row's gesture, and the access it was pressed on. */
+export interface Acting {
+	readonly id: string;
+	readonly gesture: RowGesture;
+}
+
+export const loadAccessList = kept(() => import("./SessionAccessList.tsx"));
+
+const SessionAccessList = arriving(loadAccessList, (module) => module.SessionAccessList);
 
 export function SessionAccessModal({ open, onClose }: { open: boolean; onClose(): void }) {
 	const management = useSessionManagement();
 	/** The last gesture pressed, and the row it was pressed on. */
-	const [acting, setActing] = useState<{ id: string; gesture: RowGesture } | null>(null);
+	const [acting, setActing] = useState<Acting | null>(null);
 	// Each row's last refused press, which its row shows by the rule
 	// `rowRefused` keeps.
 	const [refusals, setRefusals] = useState<RowRefusals>(new Map());
@@ -66,37 +62,14 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 			onClose={onClose}
 		>
 			<p className="lead guidance">{text.sharingLead}</p>
-			<h3 className="well-title overline" id="sessionControlsTitle">{text.heldTitle}</h3>
-			<div className="group well" role="group" aria-labelledby="sessionControlsTitle">
-				{management.held.length === 0 && <p className="empty">{text.noControl}</p>}
-				<ul className="entries">
-					{management.held.map((control) => (
-						<AccessRow
-							key={control.id}
-							control={control}
-							refused={rowRefused(refusals, management, control)}
-							running={row.busy && acting?.id === control.id ? acting.gesture : null}
-							waiting={row.busy}
-							press={(gesture) => void row.run(control, gesture)}
-							go={go}
-						/>
-					))}
-					<li className="entry">
-						<div className="entry-head" data-one-line>
-							<span className="entry-name">{text.holdRow}</span>
-							<div className="actions">
-								<Button
-									id="sessionHoldOpen"
-									variant="quiet"
-									onClick={(event) => go(event, { kind: "hold" })}
-								>
-									{text.holdAsk}
-								</Button>
-							</div>
-						</div>
-					</li>
-				</ul>
-			</div>
+			<LatePart what={text.title}>
+				<SessionAccessList
+					refusals={refusals}
+					running={row.busy ? acting : null}
+					press={(control, gesture) => void row.run(control, gesture)}
+					go={go}
+				/>
+			</LatePart>
 			{door != null && door.kind !== "hold" && (
 				<HeldCard
 					key={opening}
@@ -111,89 +84,10 @@ export function SessionAccessModal({ open, onClose }: { open: boolean; onClose()
 	);
 }
 
-/** One held control and the buttons that can work on it now. */
-function AccessRow({ control, refused, running, waiting, press, go }: {
-	control: HeldControl;
-	/** The answer to a press on this row that was refused. */
-	refused: string | null;
-	/** This row's gesture under way. */
-	running: RowGesture | null;
-	/** Whether any row's gesture is under way. */
-	waiting: boolean;
-	press(gesture: RowGesture): void;
-	go(event: { currentTarget: HTMLElement }, opening: Opening): void;
-}) {
-	const { management } = useSession();
-	const offers = rowOffers(management, control);
-	const { manage, share } = offers;
-	const hint = rowSaid(control);
-	return (
-		<li className="entry">
-			<div className="entry-head" data-one-line>
-				<span className="entry-name">{controlName(control)}</span>
-				<AccessStatusTag status={knownStatus(control)} />
-				{!saved(control) && <span className="tag" data-tone="warn">{text.notSaved}</span>}
-				<div className="actions">
-					{offers.tryNow && (
-						<Button
-							variant="quiet"
-							busy={running === "reachAgain"}
-							disabled={waiting}
-							onClick={() => press("reachAgain")}
-						>
-							{sessionTryNow}
-						</Button>
-					)}
-					{offers.save && (
-						<Button
-							variant="quiet"
-							busy={running === "save"}
-							disabled={waiting}
-							onClick={() => press("save")}
-						>
-							{text.saveControl}
-						</Button>
-					)}
-					{manage != null
-						? (
-							<Button
-								key="manage"
-								variant="quiet"
-								onClick={(event) => go(event, { kind: "manage", control: manage })}
-							>
-								{text.manage}
-							</Button>
-						)
-						: offers.remove && (
-							<Button
-								key="remove"
-								variant="quiet"
-								busy={running === "forget"}
-								disabled={waiting}
-								onClick={() => press("forget")}
-							>
-								{text.remove}
-							</Button>
-						)}
-					{share != null && (
-						<Button onClick={(event) => go(event, { kind: "issue", control: share.control })}>
-							{share.kind === "resume" ? text.issuePendingAsk : text.issueAsk}
-						</Button>
-					)}
-				</div>
-			</div>
-			{offers.failure != null && <Said kind="failure">{offers.failure}</Said>}
-			{refused != null && <Said kind="failure">{refused}</Said>}
-			{hint != null && <p className="hint guidance">{hint}</p>}
-		</li>
-	);
-}
-
 /** A pasted management control, held and saved on a card of its own. */
 function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(): void; onExited(): void }) {
 	const { management } = useSession();
 	const serverGate = useServerGate();
-	const commitments = useCommitments();
 	const [uri, setUri] = useState("");
 	const group = "settings-session-hold";
 	const { save, settling } = useFormSave(
@@ -228,28 +122,26 @@ function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(
 		void save.run();
 	};
 	return (
-		<Submodal
+		<LinkCard
 			title={text.holdTitle}
 			titleId="sessionHoldTitle"
 			className="session-hold-modal"
+			lead={text.holdLead}
+			group={group}
 			open={open}
 			onExited={onExited}
-			onClose={() => commitments.request(onClose, { only: [group] })}
-		>
-			<p className="lead guidance">{text.holdLead}</p>
-			<LinkForm
-				id="sessionControlUri"
-				label={text.controlLink}
-				hint={text.controlLinkHint}
-				commit={text.holdControl}
-				link={uri}
-				onLink={(next) => {
-					setUri(next);
-					save.clear();
-				}}
-				save={save}
-				onTake={hold}
-			/>
-		</Submodal>
+			onClose={onClose}
+			id="sessionControlUri"
+			label={text.controlLink}
+			hint={text.controlLinkHint}
+			commit={text.holdControl}
+			link={uri}
+			onLink={(next) => {
+				setUri(next);
+				save.clear();
+			}}
+			save={save}
+			onTake={hold}
+		/>
 	);
 }

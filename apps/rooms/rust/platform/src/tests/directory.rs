@@ -125,7 +125,7 @@ async fn scenario() {
 				}
 				"advertisedLocation" => {
 					assert!(args.is_empty());
-					Ok("directory.id".into())
+					Ok("ocapn://directory.id".into())
 				}
 				"listPublications" => {
 					assert!(args.is_empty());
@@ -177,7 +177,7 @@ async fn scenario() {
 	directory.open_private("private", &key).await.unwrap();
 	assert_eq!(directory.private_link(&key).await.unwrap(), managed.room_link);
 	assert_eq!(directory.link("garden").await.unwrap(), managed.room_link);
-	assert_eq!(directory.advertised_location().await.unwrap(), "directory.id");
+	assert_eq!(directory.advertised_location().await.unwrap(), "ocapn://directory.id");
 	assert_eq!(
 		serde_json::to_value(directory.list(None).await.unwrap()).unwrap(),
 		fixture["pages"][0]["result"]

@@ -196,17 +196,15 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 					else {
 						return Ok(false);
 					};
-					let carries =
-						requirements::command(Route::Effect(Effect::ApplyRoomProfile)).is_some_and(|required| {
-							match access.view() {
-								loam::UseDescription::Active(source) => required
-									.workspace
-									.iter()
-									.chain([&requirements::room_profile(room.profile.kind)])
-									.all(|needed| source.effective.permissions().any(|held| held == needed.key())),
-								_ => false,
-							}
-						});
+					let carries = match access.view() {
+						loam::UseDescription::Active(source) => {
+							requirements::command(Route::Effect(Effect::ApplyRoomProfile))
+								.iter()
+								.chain([&requirements::room_profile(room.profile.kind)])
+								.all(|needed| source.effective.permissions().any(|held| held == needed.key()))
+						}
+						_ => false,
+					};
 					if !carries {
 						self.rate_retry.reset();
 						return Ok(true);

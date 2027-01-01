@@ -16,8 +16,7 @@ enum Stop {
 	Deadline,
 }
 
-/// What one turn on a thread hears from outside and where its steps go, as
-/// [`super::super::run`] takes them.
+/// What one turn on a thread hears from outside and where its steps go.
 pub struct Hearing<'a> {
 	pub told: Told<'a>,
 	/// The reply's deadline, which the agent's work moves.

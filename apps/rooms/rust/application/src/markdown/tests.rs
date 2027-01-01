@@ -179,10 +179,45 @@ fn references_footnotes_spoilers_and_mentions_share_the_projection() {
 	assert!(!names(&Document::read("zoe@example.com"), "example"));
 }
 
+/// A spoiler hides its words whatever stands among them.
+#[test]
+fn a_spoiler_closes_past_a_mention_and_a_line_break() {
+	for source in [
+		"||it was @bob||",
+		"||@bob||",
+		"|| @bob ||",
+		"||@bob did\nthis||",
+		"||@bob and **that**||",
+	] {
+		let document = Document::read(source);
+		let [Node::Paragraph { children }] = document.blocks.as_slice() else {
+			panic!("{source}: {:?}", document.blocks);
+		};
+		assert!(
+			matches!(children.as_slice(), [Node::Spoiler { .. }]),
+			"{source}: {children:?}"
+		);
+	}
+	assert!(names(&Document::read("||it was @bob||"), "bob"));
+	assert!(names(&Document::read("@bob||away hi"), "bob||away"));
+}
+
 #[test]
 fn pathological_depth_degrades_to_exact_source() {
 	let source = "> ".repeat(MAX_DEPTH + 2) + "deep";
 	let document = Document::read(&source);
 	assert_eq!(document.degraded, Some(Degradation::DocumentTooComplex));
 	assert_eq!(document.blocks, vec![Node::Text { text: source }]);
+}
+
+#[test]
+fn a_definition_repeated_past_its_bound_degrades_to_exact_source() {
+	let link =
+		|bytes: usize, times: usize| format!("[a]: https://x.test/{}\n\n{}", "p".repeat(bytes), "[a] ".repeat(times));
+	assert_eq!(Document::read(&link(40, 500)).degraded, None);
+	for source in [link(4_000, 1_000), link(4_000, 800).replace("[a] ", "![a] ")] {
+		let document = Document::read(&source);
+		assert_eq!(document.degraded, Some(Degradation::DocumentTooComplex));
+		assert_eq!(document.blocks, vec![Node::Text { text: source }]);
+	}
 }

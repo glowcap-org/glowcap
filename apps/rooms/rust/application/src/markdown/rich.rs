@@ -49,8 +49,12 @@ pub struct Part {
 }
 
 fn formatted(text: &str) -> bool {
-	text.chars()
-		.any(|c| matches!(c, BOLD | COLOUR | RESET | MONO | REVERSE | ITALIC | STRIKE | UNDERLINE))
+	text.chars().any(formats)
+}
+
+/// Whether IRC reads `c` as formatting.
+fn formats(c: char) -> bool {
+	matches!(c, BOLD | COLOUR | RESET | MONO | REVERSE | ITALIC | STRIKE | UNDERLINE)
 }
 
 /// Read a line into the parts it is drawn and searched as.
@@ -93,7 +97,7 @@ fn runs(text: &str) -> Vec<Run> {
 	let mut held = String::new();
 	let mut chars = text.chars().peekable();
 	while let Some(c) = chars.next() {
-		if !matches!(c, BOLD | COLOUR | RESET | MONO | REVERSE | ITALIC | STRIKE | UNDERLINE) {
+		if !formats(c) {
 			held.push(c);
 			continue;
 		}

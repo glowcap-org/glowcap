@@ -205,6 +205,26 @@ fn a_subagents_step_fails_by_how_its_work_stopped() {
 	}
 }
 
+/// A prompt held while the agent works on its own sees that work's steps, so
+/// a subagent that finishes in it is closed too, and the work still gives no
+/// answer.
+#[test]
+fn work_the_agent_began_on_its_own_closes_its_finished_subagents() {
+	let (mut run, _) = Run::open(Setup {
+		resume: Some(testing::resume(OLD)),
+		..setup()
+	});
+	run.respond(0, initialized(false));
+	run.state("running");
+	run.respond(1, json!({}));
+	run.update(json!({"sessionUpdate": "subagent_update", "sessionId": CHILD, "title": "scout"}));
+	run.update(message(SESSION, CHILD, "find the loop"));
+	run.update_in(CHILD, call("t1", "in_progress", ""));
+	run.update(message(CHILD, SESSION, "in retry.rs"));
+	let (signals, _) = run.ended("end_turn");
+	assert_eq!(signals, [end(CHILD, false, "in retry.rs")]);
+}
+
 /// The turn's end closes a subagent that is idle, or answered with
 /// no report that it still works, with its answer. One reported at work, or
 /// never reported and with no answer, gets no end, and the record says the

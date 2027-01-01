@@ -100,12 +100,7 @@ pub fn confirmed(root: &Path, scope: &Scope, operation: &str, text: &str, seq: S
 		}
 		let new = post.observed.is_none();
 		if new {
-			let end = text.floor_char_boundary(context::MAX_TEXT_BYTES.min(text.len()));
-			let mut kept = text.split_at(end).0.to_owned();
-			if end < text.len() {
-				kept.push_str(" [cut]");
-			}
-			post.text = Some(kept);
+			post.text = Some(context::clipped(text.to_owned()));
 			post.observed = Some(seq);
 			post.scope = scope.clone();
 		}
@@ -155,16 +150,12 @@ pub fn claim(root: &Path, operation: &str, turn: super::ledger::TurnId) -> Resul
 }
 
 pub fn forget(root: &Path, conversation: &str) -> Result<(), Error> {
-	clear(root, |scope| scope.conversation() == conversation)
-}
-
-fn clear(root: &Path, remove: impl Fn(&Scope) -> bool) -> Result<(), Error> {
 	if !present(root) {
 		return Ok(());
 	}
 	edit(root, |posts| {
 		let before = posts.len();
-		posts.retain(|p| !remove(&p.scope));
+		posts.retain(|p| p.scope.conversation() != conversation);
 		((), posts.len() != before)
 	})
 }
@@ -178,7 +169,7 @@ pub async fn say(
 ) -> Result<rooms_services::session::attached::Sent, rooms_services::session::attached::Error> {
 	use rooms_application::content::session::workspace::Conversation;
 	if turn.conversation == conversation {
-		let said = rooms_services::session::attached::Said::from(text).placed(turn.place.0);
+		let said = rooms_services::session::attached::Said::from(text).placed(turn.place_in(conversation));
 		return live.view.say(operation, conversation, said).await;
 	}
 	let before = live.view.snapshot().await?;

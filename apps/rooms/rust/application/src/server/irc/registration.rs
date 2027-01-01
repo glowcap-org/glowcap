@@ -271,6 +271,16 @@ impl Registration {
 			}
 			return Ok(Step::default());
 		}
+		if command == "005" {
+			for param in &message.params {
+				let upper = param.to_ascii_uppercase();
+				if let Some(mapping) = upper.strip_prefix("CASEMAPPING=")
+					&& !mapping.eq_ignore_ascii_case("rfc1459")
+				{
+					return Err(Invalid::UnsupportedCasemapping { param: param.clone() });
+				}
+			}
+		}
 		// IRCv3 makes the mode letter server-owned through the BOT ISUPPORT
 		// token. A feed marks itself when that token appears instead of assuming
 		// the conventional +B or asking an operator to know server vocabulary.
@@ -366,16 +376,6 @@ impl Registration {
 			return Err(Invalid::NickInUse {
 				nick: self.nick.clone(),
 			});
-		}
-		if command == "005" {
-			for param in &message.params {
-				let upper = param.to_ascii_uppercase();
-				if let Some(mapping) = upper.strip_prefix("CASEMAPPING=")
-					&& !mapping.eq_ignore_ascii_case("rfc1459")
-				{
-					return Err(Invalid::UnsupportedCasemapping { param: param.clone() });
-				}
-			}
 		}
 		if command == "ERROR" {
 			return Err(Invalid::ServerClosed {
@@ -549,6 +549,19 @@ mod tests {
 				.send
 				.is_empty()
 		);
+	}
+
+	/// A server states its bot mode and its casemapping on one line, and a feed
+	/// that took only the mode would open rooms no member could join.
+	#[test]
+	fn both_roles_refuse_an_unsupported_casemapping_beside_a_bot_mode() {
+		for role in [Role::Feed, Role::Member] {
+			let mut registration = Registration::new(role, "bridgebot", "Rooms bridge bot", None).unwrap();
+			registration.observe(&line(":s 001 bridgebot :welcome"));
+			let step = registration.observe(&line(":s 005 bridgebot BOT=B CASEMAPPING=ascii :are supported"));
+			assert!(matches!(step.event, Some(Event::Failed(_))));
+			assert!(step.send.is_empty());
+		}
 	}
 
 	#[test]

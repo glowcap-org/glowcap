@@ -1,13 +1,15 @@
 //! Narrowing a list by what its rows are. A search finds rows by their words,
 //! and rows such as private rooms may have none to search for.
-use super::{Category, REFERENCE_KINDS, rows::Row};
+use super::{
+	Category, ReferenceKind,
+	rows::{RoomKind, Row},
+};
+use crate::server::operations::faces::Visibility;
 use alloc::vec::Vec;
 
 /// The longest filter an ask may carry, which holds every term there is.
 pub const MAX_FILTER: usize = 1024;
 
-pub const VISIBILITIES: [&str; 2] = ["listed", "private"];
-pub const ROOM_KINDS: [&str; 5] = ["local", "private", "peered", "pending-peered", "irc"];
 pub const OCCUPANCY: [&str; 3] = [EMPTY, OCCUPIED, UNCOUNTED];
 pub const EMPTY: &str = "empty";
 const OCCUPIED: &str = "occupied";
@@ -91,17 +93,16 @@ impl Term {
 		let (category, tag) = text.split_once(':')?;
 		let category = Category::parse(category)?;
 		let (tag, out) = tag.strip_prefix('-').map_or((tag, false), |tag| (tag, true));
+		let occupancy = |known: &[&'static str]| known.iter().copied().find(|known| *known == tag);
 		let tag = match category {
-			Category::Links => VISIBILITIES.into_iter().find(|known| *known == tag),
-			Category::Stewardships => VISIBILITIES
-				.into_iter()
-				.chain([EMPTY, OCCUPIED])
-				.find(|known| *known == tag),
-			Category::Rooms => ROOM_KINDS.into_iter().chain(OCCUPANCY).find(|known| *known == tag),
-			Category::References => REFERENCE_KINDS
-				.into_iter()
-				.map(super::ReferenceKind::name)
-				.find(|known| *known == tag),
+			Category::Links => Visibility::parse(tag).map(Visibility::name),
+			Category::Stewardships => Visibility::parse(tag)
+				.map(Visibility::name)
+				.or_else(|| occupancy(&[EMPTY, OCCUPIED])),
+			Category::Rooms => RoomKind::parse(tag)
+				.map(RoomKind::name)
+				.or_else(|| occupancy(&OCCUPANCY)),
+			Category::References => ReferenceKind::parse(tag).map(ReferenceKind::name),
 			Category::Registrations | Category::Sessions | Category::Trouble => None,
 		}?;
 		let question = if OCCUPANCY.contains(&tag) {
@@ -127,7 +128,7 @@ fn tags(row: &Row) -> [Option<&'static str>; 2] {
 		Row::Room { kind, members, .. } => [
 			Some(kind.name()),
 			Some(match kind {
-				super::rows::RoomKind::Peered | super::rows::RoomKind::PendingPeered => UNCOUNTED,
+				RoomKind::Peered | RoomKind::PendingPeered => UNCOUNTED,
 				_ => occupancy(members.is_empty()),
 			}),
 		],
@@ -138,8 +139,7 @@ fn tags(row: &Row) -> [Option<&'static str>; 2] {
 
 #[cfg(test)]
 mod tests {
-	use super::{super::rows::RoomKind, *};
-	use crate::server::operations::faces::Visibility;
+	use super::*;
 	use alloc::{
 		format,
 		string::{String, ToString},

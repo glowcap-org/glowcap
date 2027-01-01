@@ -18,7 +18,7 @@ use rooms_application::{
 		authority::{MANAGED_IDENTITY, ROOM_IDENTITY},
 		history::{VERB as HISTORY, row},
 		invitation::MINT,
-		membership::{AWAY, LEAVE, TYPING},
+		membership::{AWAY, LEAVE, STEP_OUT, TYPING, ends_seat},
 		policy::MembershipKind,
 		post, threads,
 	},
@@ -81,7 +81,7 @@ pub(super) fn seat(
 		let mut state = shared.borrow_mut();
 		let connection = state.admit(session.borrowed());
 		let posting = post::LINE.shape(verb);
-		if verb == LEAVE {
+		if ends_seat(verb) {
 			state.admit_work(connection, rooms_application::admission::Class::Cleanup, 1)?;
 		} else if posting.is_none() {
 			state.ingress(connection)?;
@@ -282,11 +282,16 @@ pub(super) fn seat(
 				state.apply_rooms(effects);
 				Ok(Argument::Void)
 			}
-			LEAVE => {
+			LEAVE | STEP_OUT => {
 				if !args.is_empty() {
-					return Err("leave takes no arguments".into());
+					return Err(format!("{verb} takes no arguments"));
 				}
-				let effects = state.rooms.retire_membership(&room, membership);
+				let now = state.now();
+				let effects = if verb == LEAVE {
+					state.rooms.retire_membership(&room, membership)
+				} else {
+					state.rooms.step_out(&room, membership, now)
+				};
 				state.apply_rooms(effects);
 				Ok(Argument::Void)
 			}

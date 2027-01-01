@@ -503,8 +503,8 @@ impl Opened {
 		self.live
 	}
 
-	/// Run the first turn, as [`super::run`] does. The thread is handed back
-	/// when it can take the conversation's next turn.
+	/// Run the first turn. The thread is handed back when it can take the
+	/// conversation's next turn.
 	pub async fn first(self, hearing: Hearing<'_>) -> (Ran, Option<Live>) {
 		let fold = Fold::new();
 		turn::turn(self.live, fold, self.asked, hearing).await

@@ -7,7 +7,7 @@
 //! A directory of notes is the bot's own: it is made readable by its owner
 //! alone, and one that is a link or no directory is refused, so no note is
 //! written to or read from a place someone else chose.
-use crate::{error::Error, store};
+use crate::{error::Error, identity, store};
 use rooms_platform::storage::{Directory, StorageError};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -47,12 +47,6 @@ pub(crate) struct Notes {
 	count: &'static str,
 	/// How a log line names the note of an operation.
 	label: fn(&str) -> String,
-}
-
-/// Accept both the original operation filename and an authenticated action ID.
-/// The filename grammar alone says nothing about which bot issued it.
-pub(super) fn minted(operation: &str) -> bool {
-	crate::identity::legacy_id(operation) || crate::identity::signed_id(operation)
 }
 
 /// Where a note stands with the serving access.
@@ -112,7 +106,7 @@ impl Name {
 		} else {
 			(rest.strip_suffix(LIVE)?, State::Live)
 		};
-		minted(operation).then(|| Self {
+		identity::is_action_id(operation).then(|| Self {
 			operation: operation.to_owned(),
 			state,
 			custody,

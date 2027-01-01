@@ -5,7 +5,7 @@ import {
 	unavailablePermissions,
 } from "../../../lib/text/access.ts";
 // Preset mode is local editing state. Saved authority is explicit values.
-import { type CSSProperties, useId, useState } from "react";
+import { useId, useState } from "react";
 import {
 	ROOMS_PERMISSIONS,
 	type RoomsPermission,
@@ -13,7 +13,7 @@ import {
 } from "../../../lib/generated/session_content_data.ts";
 import { Checkbox } from "../controls/Checkbox.tsx";
 import { Said } from "../controls/Said.tsx";
-import { Choice, Choices } from "../controls/Choices.tsx";
+import { Question } from "../controls/Question.tsx";
 
 type SessionPermission = typeof SESSION_CONTENT.declaration.permissions[number];
 // Every permission a session declares has a reader name. The type says so.
@@ -50,8 +50,12 @@ const presets: readonly PresetChoice[] = Object.entries(SESSION_CONTENT.presets)
 	description: preset.description,
 	values: preset.values,
 }));
-/** The group's question lays out one row per answer, plus the custom one. */
-type QuestionStyle = CSSProperties & Record<"--answers" | "--rows", number>;
+/** The preset a group's permissions amount to, if they are exactly one. */
+const presetOf = (group: Group, values: readonly RoomsPermission[]): PresetChoice | undefined =>
+	presets.find((preset) =>
+		preset.group === group &&
+		fieldsOf(group).every((field) => values.includes(field) === preset.values.includes(field))
+	);
 
 /** A set of permissions in the words the picker uses: each group by the
  * preset it matches, or by its members when it matches none, then the reading
@@ -61,10 +65,7 @@ export function permissionSummary(values: readonly RoomsPermission[]): string[] 
 	for (const group of groups) {
 		const held = fieldsOf(group).filter((field) => values.includes(field));
 		if (held.length === 0) continue;
-		const preset = presets.find((candidate) =>
-			candidate.group === group && candidate.values.length === held.length &&
-			held.every((field) => candidate.values.includes(field))
-		);
+		const preset = presetOf(group, values);
 		if (preset != null) said.push(preset.label);
 		else said.push(...held.map(nameOf));
 	}
@@ -84,6 +85,9 @@ export function permissionRefusal(values: readonly RoomsPermission[]): string {
 	}
 	return "";
 }
+
+/** The answer that picks a group's permissions one by one. No preset has its name. */
+const CUSTOM = "custom";
 
 export function PermissionFields({ value, ceiling, busy = false, disabled = false, onChange }: {
 	value: readonly RoomsPermission[];
@@ -119,81 +123,64 @@ export function PermissionFields({ value, ceiling, busy = false, disabled = fals
 		<>
 			<div className="permission-groups">
 				{groups.map((group) => {
-					const fields = fieldsOf(group);
-					const candidates = presets.filter((preset) => preset.group === group);
-					const match = candidates.find((preset) =>
-						fields.every((field) => value.includes(field) === preset.values.includes(field))
-					);
-					const style: QuestionStyle = {
-						"--answers": candidates.length + 1,
-						"--rows": candidates.length + 2,
-					};
+					const match = presetOf(group, value);
 					const customizing = custom[group] === true || match == null;
-					const labelId = `${id}-${group}`;
+					const candidates = presets.filter((preset) => preset.group === group);
+					const offered = candidates.map((preset) => {
+						const unavailable = preset.values.filter((permission) => !ceiling.includes(permission));
+						const barred = unavailable.length > 0;
+						return {
+							key: preset.name,
+							name: preset.label,
+							said: (
+								<>
+									{preset.description}
+									{barred && (
+										<span className="choice-aside" data-tone="warn">
+											{unavailablePermissions(unavailable.map(nameOf))}
+										</span>
+									)}
+								</>
+							),
+							barred,
+						};
+					});
 					return (
-						<div
-							className="question permission-group"
+						<Question<string>
 							key={group}
-							style={style}
-						>
-							<p className="group-label" id={labelId}>
-								{SESSION_CONTENT.groupLabels[group]}
-							</p>
-							<Choices labelledBy={labelId}>
-								{candidates.map((preset) => {
-									const { name, values } = preset;
-									const unavailable = values.filter((permission) => !ceiling.includes(permission));
-									const barred = unavailable.length > 0;
-									return (
-										<div className="choice-row" key={name}>
-											<Choice
-												name={labelId}
-												checked={!customizing && match?.name === name}
-												busy={busy && !barred}
-												disabled={disabled || barred}
-												onChange={() => {
-													setCustom((prior) => ({ ...prior, [group]: false }));
-													onChange([
-														...value.filter((permission) => !fields.includes(permission)),
-														...values,
-													]);
-												}}
-											>
-												<strong>{preset.label}</strong>
-												{preset.description}
-												{barred && (
-													<span className="choice-aside" data-tone="warn">
-														{unavailablePermissions(
-															unavailable.map((permission) => nameOf(permission)),
-														)}
-													</span>
-												)}
-											</Choice>
-										</div>
-									);
-								})}
-								<div className="choice-row">
-									<Choice
-										name={labelId}
-										checked={customizing}
-										busy={busy}
-										disabled={disabled}
-										onChange={() => setCustom((prior) => ({ ...prior, [group]: true }))}
-									>
-										<strong>{text.custom}</strong>
+							id={`${id}-${group}`}
+							label={SESSION_CONTENT.groupLabels[group]}
+							answers={[...offered, {
+								key: CUSTOM,
+								name: text.custom,
+								said: (
+									<>
 										{text.customSaid}
 										{custom[group] && match && (
 											<span className="choice-aside">{permissionMatch(match.label)}</span>
 										)}
-									</Choice>
-									{customizing && (
-										<div className="permission-picks" data-arrival="rise">
-											{fields.map(checkRow)}
-										</div>
-									)}
-								</div>
-							</Choices>
-						</div>
+									</>
+								),
+								opens: (
+									<div className="permission-picks" data-arrival="rise">
+										{fieldsOf(group).map(checkRow)}
+									</div>
+								),
+							}]}
+							chosen={customizing ? CUSTOM : match.name}
+							busy={busy}
+							disabled={disabled}
+							onChoose={(key) => {
+								setCustom((prior) => ({ ...prior, [group]: key === CUSTOM }));
+								const preset = candidates.find(({ name }) => name === key);
+								if (preset != null) {
+									onChange([
+										...value.filter((permission) => !fieldsOf(group).includes(permission)),
+										...preset.values,
+									]);
+								}
+							}}
+						/>
 					);
 				})}
 			</div>

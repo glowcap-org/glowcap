@@ -2,7 +2,10 @@
 //! Names must exclude competing publication during the wait and uncertainty.
 use super::*;
 use glowcap::Argument;
-use rooms_application::{room::policy::RoomPolicy, server::links::Registration};
+use rooms_application::{
+	room::policy::RoomPolicy,
+	server::{links::Registration, rooms::RoomKey},
+};
 use std::time::Duration;
 
 #[test]
@@ -76,16 +79,22 @@ async fn scenario() {
 	{
 		let state = shared.borrow();
 		assert_eq!(state.authority.managed_room(ID).unwrap().name, "original");
-		assert!(state.rooms_name_taken("ORIGINAL"));
-		assert!(state.rooms_name_taken("NET/#RENAMED"));
-		assert!(!state.rooms_name_taken(ID));
+		assert!(state.public_name_taken("ORIGINAL", None));
+		assert!(state.public_name_taken("NET/#RENAMED", None));
+		assert!(!state.public_name_taken(ID, None));
+		assert!(
+			!state.authority_writer.claims_name("original", None),
+			"a recorded name needs no claim"
+		);
+		let own = RoomKey::managed(ID);
+		assert!(!state.public_name_taken("net/#renamed", Some(&own)));
 	}
 	release.send(()).unwrap();
 	blocking.await.unwrap();
 	renamed.await.unwrap().unwrap();
-	assert!(!shared.borrow().rooms_name_taken("original"));
-	assert!(shared.borrow().rooms_name_taken("net/#renamed"));
-	assert!(!shared.borrow().authority_writer.holds_name("net/#renamed"));
+	assert!(!shared.borrow().public_name_taken("original", None));
+	assert!(shared.borrow().public_name_taken("net/#renamed", None));
+	assert!(!shared.borrow().authority_writer.claims_name("net/#renamed", None));
 
 	let file = temp.join(rooms_application::server::document::FILE);
 	let saved = temp.join("rooms.saved");
@@ -102,8 +111,8 @@ async fn scenario() {
 		|_| Ok(Argument::Void),
 	);
 	assert!(uncertain.await.unwrap_err().contains("write is uncertain"));
-	assert!(shared.borrow().rooms_name_taken("uncertain"));
-	assert!(shared.borrow().rooms_name_taken("net/#renamed"));
+	assert!(shared.borrow().public_name_taken("uncertain", None));
+	assert!(shared.borrow().public_name_taken("net/#renamed", None));
 	let refused = authority::queue::request(
 		&shared.borrow(),
 		"roomAuthorities",
@@ -111,7 +120,7 @@ async fn scenario() {
 		|_| Ok(Argument::Void),
 	);
 	assert!(refused.await.unwrap_err().contains("requires restart reconciliation"));
-	assert!(shared.borrow().rooms_name_taken("uncertain"));
+	assert!(shared.borrow().public_name_taken("uncertain", None));
 	std::fs::remove_dir(&file).unwrap();
 	std::fs::rename(&saved, &file).unwrap();
 	shared.borrow().authority_writer.stop();

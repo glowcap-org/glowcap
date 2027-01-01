@@ -279,6 +279,55 @@
 	box-shadow: none;
 }
 
+/* A count: the number between the two buttons that step it, in one box at the
+   in-row height. The browser's own arrows go, because the buttons replace them. */
+.card-plane .count-input {
+	display: grid;
+	grid-template-columns: auto 4ch auto;
+	align-items: center;
+	justify-self: start;
+	box-sizing: border-box;
+	height: var(--control-h);
+	padding: 0 4px;
+	border: 1px solid var(--field-rule);
+	border-radius: var(--radius-control);
+	background: var(--field-fill);
+	box-shadow: var(--field-lift);
+	transition: border-color var(--motion-state) ease, box-shadow var(--motion-state) ease;
+}
+.card-plane .count-input:focus-within {
+	border-color: var(--accent);
+	box-shadow: var(--ring);
+}
+.card-plane .count-input:has([aria-invalid="true"]) {
+	border-color: color-mix(in srgb, var(--danger) 55%, var(--field-rule));
+}
+.card-plane .count-input:focus-within:has([aria-invalid="true"]) {
+	border-color: var(--danger);
+	box-shadow: var(--ring-danger);
+}
+/* A count beside its name stands alone, so there is no column to line up. */
+.field-stack[data-layout="inline"]:has(> .count-input) {
+	grid-template-columns: auto minmax(0, 1fr);
+}
+/* The `:is` outranks the field's own focused and refused looks, which the box
+   wears for it. */
+.card-plane .count-input > .field:is(*, :focus, [aria-invalid="true"]) {
+	appearance: textfield;
+	height: auto;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	box-shadow: none;
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+.card-plane .count-input > .field::-webkit-inner-spin-button,
+.card-plane .count-input > .field::-webkit-outer-spin-button {
+	margin: 0;
+	appearance: none;
+}
+
 /* A form drawn on a wide surface lays its leaf fields across three columns
    rather than stacking one question per line, so a six-field connection form
    reads as two even rows. A toggle and its revealed fields, and the acts, take

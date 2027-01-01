@@ -1,7 +1,7 @@
 //! The production directory authorizes one exact publication across connections.
 use super::*;
 use glowcap::{Argument, Ref};
-use rooms_application::directory::creation::SUBSCRIBE_PUBLICATION;
+use rooms_application::{directory::creation::SUBSCRIBE_PUBLICATION, room::membership::STEP_OUT};
 use rooms_testing::scratch::Scratch;
 
 async fn named(directory: &Directory<HostPlatform>, name: &str) -> Vec<rooms_application::directory::RoomInfo> {
@@ -76,6 +76,16 @@ async fn an_opened_room_is_named_before_its_opener_enters() {
 async fn named_managed_publication_reopens_without_members_and_fences_policy_replacement() {
 	rooms_testing::local_set::run_within(Duration::from_secs(20), dormant()).await;
 }
+/// A client on a connection of its own, for a visitor who goes offline. The
+/// room outlives them, because their seat is held.
+async fn visitor(location: &str) -> Client<HostPlatform> {
+	let locator = glowcap::parse_locator(location).unwrap();
+	let connected = runtime().await.connect(&locator, ConnectOptions::default()).await;
+	Client::new(connected.unwrap(), HostPlatform)
+}
+async fn go_offline(client: Client<HostPlatform>) {
+	closing_tolerated(client.session().close(PendingWork::Cancel).await);
+}
 async fn dormant() {
 	let temp = Scratch::create("server");
 	let running = super::super::start_with(
@@ -91,7 +101,14 @@ async fn dormant() {
 		HostPlatform,
 	);
 	let directory = Directory::fetch(client.clone()).await.unwrap();
-	let (linked, _, _, _) = join(&client, directory.open("Orchard").await.unwrap(), "Keeper").await;
+	let keeper = visitor(&running.location).await;
+	let orchard = Directory::fetch(keeper.clone())
+		.await
+		.unwrap()
+		.open("Orchard")
+		.await
+		.unwrap();
+	let _joined = join(&keeper, orchard, "Keeper").await;
 	let operator = client.session().fetch(&running.capabilities[0].swiss).await.unwrap();
 	client
 		.session()
@@ -100,16 +117,18 @@ async fn dormant() {
 		.unwrap();
 	let ordinary = named(&directory, "ORCHARD").await.remove(0);
 	let ordinary_id = ordinary.id.text().as_str().unwrap().to_owned();
-	linked.leave().await.unwrap();
+	go_offline(keeper).await;
 	assert_eq!(named(&directory, "Orchard").await[0].id, ordinary.id);
-	let (linked, _, _, _) = join(
-		&client,
-		directory.enter_publication(&ordinary_id).await.unwrap(),
-		"Reader",
-	)
-	.await;
+	let reader = visitor(&running.location).await;
+	let orchard = Directory::fetch(reader.clone())
+		.await
+		.unwrap()
+		.enter_publication(&ordinary_id)
+		.await
+		.unwrap();
+	let (linked, _, _, _) = join(&reader, orchard, "Reader").await;
 	assert_eq!(linked.kind().unwrap(), MembershipKind::Participant);
-	linked.leave().await.unwrap();
+	go_offline(reader).await;
 	let managed = directory
 		.open_managed("Quiet", RoomPolicy::Moderated, &RecoveryKey::from_entropy([12; 16]))
 		.await
@@ -170,7 +189,7 @@ async fn dormant() {
 	let expected =
 		rooms_application::room::authority::room_identity(core::str::from_utf8(&link.swissnum).unwrap()).unwrap();
 	assert_eq!(seat_room.as_str(), Some(expected.as_str()));
-	client.session().send(&seat, "leave", &[]).await.unwrap();
+	client.session().send(&seat, STEP_OUT, &[]).await.unwrap();
 	for verb in ["managedRoomIdentity", "roomIdentity"] {
 		assert!(
 			client.session().send(&seat, verb, &[]).await.is_err(),
@@ -194,13 +213,15 @@ async fn dormant() {
 	);
 	let directory = Directory::fetch(client.clone()).await.unwrap();
 	assert_eq!(named(&directory, "Orchard").await[0].id, ordinary.id);
-	let (linked, _, _, _) = join(
-		&client,
-		directory.enter_publication(&ordinary_id).await.unwrap(),
-		"Reader",
-	)
-	.await;
-	linked.leave().await.unwrap();
+	let reader = visitor(&running.location).await;
+	let orchard = Directory::fetch(reader.clone())
+		.await
+		.unwrap()
+		.enter_publication(&ordinary_id)
+		.await
+		.unwrap();
+	let (_linked, _, _, _) = join(&reader, orchard, "Reader").await;
+	go_offline(reader).await;
 	assert_eq!(named(&directory, "Quiet").await[0].id, entry.id);
 	let (room, _lines, _, _) = join(
 		&client,

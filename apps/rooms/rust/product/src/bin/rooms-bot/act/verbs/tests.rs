@@ -1,8 +1,32 @@
 //! `send` opens only regular files beneath the turn's working directory,
 //! reached without following a link.
 use super::*;
-use crate::rooms::ConversationId;
+use crate::{act::Budget, ledger::TurnId, rooms::ConversationId};
+use rooms_application::room::place::{Place, ThreadWord};
 use rooms_testing::scratch::Scratch;
+
+fn turn(bot: &Path, conversation: &str, id: TurnId, place: Place) -> Turn {
+	Turn {
+		bot: bot.into(),
+		conversation: conversation.into(),
+		id,
+		place: crate::rooms::Spot(place),
+		workdir: None,
+		shared_route: None,
+		private_scope: None,
+		by_tool: false,
+		budget: Budget::starting(None),
+	}
+}
+
+/// A direct message has no room thread, so its session refuses one.
+#[test]
+fn a_turn_in_a_thread_posts_elsewhere_outside_it() {
+	let thread = Place::In(ThreadWord::from_bits(7));
+	let turn = turn(Path::new("bot"), "room", TurnId(1), thread);
+	assert_eq!(turn.place_in("room"), thread);
+	assert_eq!(turn.place_in("direct"), Place::Main);
+}
 
 #[test]
 fn send_opens_only_regular_files_beneath_the_work_directories_without_links() {
@@ -102,7 +126,6 @@ fn a_verb_with_no_room_for_a_step_before_its_tail_refuses_at_the_start() {
 
 #[test]
 fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
-	use super::super::Budget;
 	use crate::{
 		act::action_limit,
 		checkpoints,
@@ -139,17 +162,7 @@ fn a_saved_stop_closes_admission_before_the_harness_and_budget_close() {
 		.unwrap();
 	ledger.start_run(&store, id, 0).unwrap();
 	action_limit::open(store.root(), &conversation, id).unwrap();
-	let turn = Turn {
-		bot: store.root().into(),
-		conversation: conversation.to_string(),
-		id,
-		place: Default::default(),
-		workdir: None,
-		shared_route: None,
-		private_scope: None,
-		by_tool: false,
-		budget: Budget::starting(None),
-	};
+	let turn = turn(store.root(), conversation.as_str(), id, Place::Main);
 	let run = |named: Value| {
 		let body = json!({"verb": "task-checkpoint", "state": "", "arguments": [], "named": named});
 		let request = Request::parse(&body.to_string()).unwrap();

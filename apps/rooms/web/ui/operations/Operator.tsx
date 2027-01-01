@@ -12,6 +12,7 @@ import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx"
 import { TroubleList } from "./TroubleList.tsx";
 import { OperatorSearch } from "./OperatorSearch.tsx";
 import { OperatorRowHead } from "./OperatorRow.tsx";
+import { RoomOccupancy } from "./RoomOccupancy.tsx";
 import { useOperatorChoice } from "./OperatorChoice.tsx";
 import { OperatorRoomLinksCard } from "./OperatorRoomLinks.tsx";
 import { useOpenModal } from "../behavior/modal.ts";
@@ -51,7 +52,6 @@ import {
 	operatorRoomFrom,
 	operatorRoomKind,
 	operatorRoomLinksOpen,
-	operatorRoomMembers,
 	operatorRoomNamed,
 	operatorRoomRemoveAct,
 	operatorRoomRetains,
@@ -372,7 +372,7 @@ export function OperatorBody({ state }: { state: RoomsOperatorState }) {
 									{row.managerLink === null && row.stewardLink === null && (
 										<span className="entry-meta">{operatorNoLinks}</span>
 									)}
-									<span className="entry-meta">{operatorRoomMembers(row.members)}</span>
+									<RoomOccupancy row={row} />
 								</OperatorRowHead>
 							</li>
 						);

@@ -6,7 +6,7 @@
 // different answer from `state.mobile`.
 
 import * as state from "../state/all.ts";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { useShallow } from "zustand/react/shallow";
 import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
@@ -38,7 +38,7 @@ import { Toasts } from "../controls/Toast.tsx";
 import { dirWhere } from "../content/text.ts";
 import { arriving } from "../behavior/lazy.ts";
 import { loadOpsPage } from "../operations/loads.ts";
-import { LoadingSurface, OneWait } from "../controls/Loading.tsx";
+import { LatePart, OneWait } from "../controls/Loading.tsx";
 import { JoinFormProvider } from "../rooms/join_form.tsx";
 import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./tab_effects.tsx";
 import { operationsLoadingNoun } from "../../../lib/text/settings.ts";
@@ -224,20 +224,15 @@ export function Layout() {
 								<GoesWithPage value>
 									{ops.on
 										? (
-											<ErrorBoundary part="operations" over={path}>
-												<OneWait at={path}>
-													<Suspense
-														fallback={
-															<LoadingSurface
-																what={operationsLoadingNoun}
-																layout="page"
-															/>
-														}
-													>
-														<OpsMain segment={ops.segment} page={ops.page} />
-													</Suspense>
-												</OneWait>
-											</ErrorBoundary>
+											<OneWait at={path}>
+												<LatePart
+													what={operationsLoadingNoun}
+													over={path}
+													layout="page"
+												>
+													<OpsMain segment={ops.segment} page={ops.page} />
+												</LatePart>
+											</OneWait>
 										)
 										: (
 											<>

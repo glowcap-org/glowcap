@@ -79,7 +79,7 @@ export class AccessShare {
 		permissions: RoomsPermission[],
 		label: string,
 		paused: boolean,
-		depth: number,
+		depth: number | null,
 		ceilings: { editCeiling: RoomsPermission[] | null; issueCeiling: RoomsPermission[] | null },
 	): Promise<void> {
 		this.#owner.checkOpen();

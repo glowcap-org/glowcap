@@ -42,27 +42,26 @@
 //! operation: the ledger's lines, an open's note, or a claim of a turn still
 //! open. Reading after the answer matters, because an owner records its
 //! operation before the request leaves and lets go only once it settled. The
-//! loop settles the remaining actions this bot authenticated or claimed. It
+//! loop settles the remaining actions this bot issued. It
 //! keeps a committed result, checks back on work still running, and gives the
 //! receipt back when it cannot settle (`engine/deliver/receipt.rs`). One the session will
 //! not take back is logged once, left alone until the next start, and counted
 //! in `status.unsettled_actions` while the list names it.
 use super::{
 	look::{Verdict, failed},
-	note::{Name, Notes, State, minted},
+	note::{Name, Notes, State},
 };
 use crate::{
 	engine::receipt::{self, Given, Receipt, Running},
 	error::Error,
-	group::{Presence, Verb},
+	identity,
 	ledger::{Ledger, TurnId, Unlisted},
+	process_identity::{Presence, VerbProcess},
 	rooms::{ActionSettled, Rooms, RoomsError, RoomsErrorKind, Standing},
 	store::Store,
 	words,
 };
 pub use claim::{Action, Label, Outcome, Place, What, says};
-use origin::Origin;
-pub(crate) use origin::remember_start;
 use rooms_application::content::session::custody::MAX_EFFECTS;
 use rooms_platform::storage::StorageError;
 use std::{
@@ -80,7 +79,7 @@ pub(crate) const ACTIONS: Notes = Notes::new("turn-actions", "turn-actions-count
 /// lease, so two verbs at once never both see room that only one fits, and a
 /// claim past [`MAX_EFFECTS`] is refused before anything is written.
 pub fn note(root: &Path, operation: &str, action: &Action) -> Result<(), Error> {
-	if !minted(operation) {
+	if !identity::is_action_id(operation) {
 		return Err(Error::Usage(format!("operation {operation} is not one the bot made")));
 	}
 	let _counting = match ACTIONS.counting(root) {
@@ -123,7 +122,7 @@ fn held_except(root: &Path, operation: &str) -> Result<u64, Error> {
 /// What the action under `operation` is, when `turn` claims it so its verbs
 /// settle it, and none otherwise.
 pub fn claimed(root: &Path, operation: &str, turn: TurnId) -> Result<Option<What>, Error> {
-	if !minted(operation) {
+	if !identity::is_action_id(operation) {
 		return Ok(None);
 	}
 	Ok(ACTIONS
@@ -186,7 +185,7 @@ fn holder(action: &Action) -> Holder {
 	if action.outcome.is_some() {
 		return Holder::Nobody;
 	}
-	match action.verb.as_ref().map(Verb::presence) {
+	match action.verb.as_ref().map(VerbProcess::presence) {
 		Some(Presence::Alive) => Holder::Verb,
 		Some(Presence::Gone) => Holder::Nobody,
 		Some(Presence::Unknown(why)) => Holder::Unjudged(why),
@@ -410,7 +409,7 @@ pub async fn settle<R: Rooms>(
 	ledger: &RefCell<Ledger>,
 	strays: &mut Strays,
 ) -> Result<Listed, Error> {
-	let key = crate::identity::action_key(store.root())?;
+	let key = identity::action_key(store.root())?;
 	let recorded: BTreeSet<String> = ledger.borrow().left_lines().iter().cloned().collect();
 	let held = match rooms.held().await {
 		Ok(held) => held,
@@ -425,8 +424,6 @@ pub async fn settle<R: Rooms>(
 		.collect();
 	ledger.borrow_mut().forget_left(store, &cleared)?;
 	let claims = ACTIONS.names(store.root())?;
-	let origin = Origin::read(store, key, &claims)?;
-	origin.remember_claims(store)?;
 	let Owners { owned, cut, unjudged } = owners(store, ledger, claims)?;
 	let root = store.root();
 	// A claim cut off at a start that the session does not list holds no
@@ -448,7 +445,7 @@ pub async fn settle<R: Rooms>(
 	}
 	for operation in held
 		.iter()
-		.filter(|operation| origin.owns(operation) && !owned.contains(*operation))
+		.filter(|operation| key.owns(operation) && !owned.contains(*operation))
 	{
 		if strays.left.contains(operation) {
 			continue;
@@ -530,7 +527,7 @@ pub enum LastList {
 /// says nothing about the receipts it gave back, as `opens::look::failed`
 /// reads the same answer for an open's note.
 pub async fn last<R: Rooms>(rooms: &R, store: &Store, ledger: &Ledger) -> Result<LastList, Error> {
-	let key = crate::identity::action_key(store.root())?;
+	let key = identity::action_key(store.root())?;
 	let held = match rooms.held().await {
 		Ok(held) => held,
 		Err(error) if error.kind == RoomsErrorKind::Revoked => {
@@ -557,11 +554,10 @@ pub async fn last<R: Rooms>(rooms: &R, store: &Store, ledger: &Ledger) -> Result
 	owned.extend(ledger.left_lines().iter().cloned());
 	owned.extend(ledger.replaced().iter().map(|line| line.operation.clone()));
 	owned.extend(super::opened(store.root())?);
-	let origin = Origin::read(store, key, &ACTIONS.names(store.root())?)?;
 	let mut left = Vec::new();
 	for operation in held
 		.into_iter()
-		.filter(|operation| origin.owns(operation) && !owned.contains(operation))
+		.filter(|operation| key.owns(operation) && !owned.contains(operation))
 	{
 		let Settled { verdict, outcome } = settle_one(rooms, &operation, &mut Running::default()).await;
 		// A running turn's claim keeps how its action ended, as the serving
@@ -578,6 +574,5 @@ pub async fn last<R: Rooms>(rooms: &R, store: &Store, ledger: &Ledger) -> Result
 }
 
 mod claim;
-mod origin;
 #[cfg(test)]
 mod tests;

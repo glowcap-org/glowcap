@@ -6,7 +6,7 @@
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
 import { botAddRefused, botForgetRefused } from "../../../lib/text/holdings.ts";
-import { Suspense, useCallback, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
@@ -32,12 +32,12 @@ import { arriving } from "../behavior/lazy.ts";
 import { loadLiveLine } from "../live/loads.ts";
 import { useChangeGroup, useUnsavedForm } from "../behavior/commitment.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";
 import { useAskedAction, useLateRefusal } from "../behavior/late_refusal.ts";
 import { Input } from "../controls/Input.tsx";
-import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
+import { LiveWaitingCard } from "../live/line_places.tsx";
 import { useAskAgain } from "../rooms/KeptLink.tsx";
 import { ReadRefused } from "../controls/ReadRefused.tsx";
 import { Said } from "../controls/Said.tsx";
@@ -90,13 +90,13 @@ export function KeptBot(
 					? <ReadRefused why={link.refused} reading={link.reading} again={again} />
 					: (
 						<div className="live-line" ref={line} tabIndex={-1}>
-							{link.value == null ? <LiveWaitingCard /> : (
-								<ErrorBoundary part={liveLinePart}>
-									<Suspense fallback={<LiveWaitingCard />}>
+							{link.value == null
+								? <LiveWaitingCard />
+								: (
+									<LatePart what={liveLinePart} wait={<LiveWaitingCard />}>
 										<KeptBotLine link={link.value} />
-									</Suspense>
-								</ErrorBoundary>
-							)}
+									</LatePart>
+								)}
 						</div>
 					)}
 				{onForget && !asking && (

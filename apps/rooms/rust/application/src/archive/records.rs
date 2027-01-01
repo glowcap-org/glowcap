@@ -63,6 +63,14 @@ pub enum Kind {
 	Standing,
 	Line,
 }
+impl Kind {
+	pub const fn wire(self) -> &'static str {
+		match self {
+			Self::Standing => "standing",
+			Self::Line => "line",
+		}
+	}
+}
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LineState {
@@ -336,7 +344,7 @@ pub(super) fn opaque(text: &DocumentText) -> Result<(), Error> {
 	}
 }
 pub(super) fn digest(text: &str) -> bool {
-	text.len() == 64 && text.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+	crate::fields::is_lower_hex(text, 64)
 }
 pub(super) fn safe(value: u64, positive: bool) -> Result<(), Error> {
 	if crate::fields::is_safe_integer(value, positive) {

@@ -6,6 +6,7 @@ use hyper::{Request, header::HeaderValue};
 use hyper_util::rt::TokioIo;
 use rooms_application::{
 	admission::{Class, Refusal},
+	host::unbracketed,
 	ice::{Limits, Servers},
 };
 use std::{net::IpAddr, rc::Rc, sync::Arc, time::Duration};
@@ -127,8 +128,7 @@ impl Policy {
 }
 impl Issuer {
 	async fn request(&self, tls: &TlsConnector) -> Result<Servers, String> {
-		let host = self.url.host_str().ok_or("TURN issuer has no host")?;
-		let host = host.trim_start_matches('[').trim_end_matches(']');
+		let host = unbracketed(self.url.host_str().ok_or("TURN issuer has no host")?);
 		let socket = TcpStream::connect((host, self.url.port_or_known_default().unwrap_or(443)))
 			.await
 			.map_err(|_| "connecting to TURN issuer failed")?;

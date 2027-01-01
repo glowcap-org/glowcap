@@ -89,7 +89,7 @@ pub fn boot_capability(id: &str) -> Option<&'static BootCapability> {
 pub const SWISS_HEX_LEN: usize = 64;
 
 pub fn is_swiss(text: &str) -> bool {
-	text.len() == SWISS_HEX_LEN && text.bytes().all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+	crate::fields::is_lower_hex(text, SWISS_HEX_LEN)
 }
 
 #[cfg(test)]

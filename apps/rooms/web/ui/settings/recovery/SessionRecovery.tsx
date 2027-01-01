@@ -3,7 +3,7 @@
 // resumes. The card holds the reads and the acts, which go on after it closes,
 // and says when the session's updates stopped. The rest of what it says
 // (`SessionRecoveryBody.tsx`) loads as its own part.
-import { Suspense, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useSession } from "../../session/context.tsx";
 import { useOpenChanges } from "../../session/changes/open_changes.ts";
 import { recoveryRetryUpdates, recoveryTitle, recoveryUpdatesStopped } from "../../../../lib/text/recovery.ts";
@@ -11,8 +11,7 @@ import { refusalText } from "../../../../lib/text/failure.ts";
 import { useRecoveryActs } from "./recovery_acts.ts";
 import { arriving, kept, prefetch } from "../../behavior/lazy.ts";
 import { Button } from "../../controls/Button.tsx";
-import { ErrorBoundary } from "../../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../../controls/Loading.tsx";
+import { LatePart } from "../../controls/Loading.tsx";
 import { Refusal } from "../../controls/Refusal.tsx";
 import { Submodal } from "../../controls/Submodal.tsx";
 
@@ -55,16 +54,14 @@ export function SessionRecoveryModal(
 			open={open}
 			onClose={onClose}
 		>
-			<ErrorBoundary part={title}>
-				<Suspense fallback={<LoadingSurface what={title} layout="pane" />}>
-					<SessionRecoveryBody
-						open={open}
-						read={changes}
-						acts={acts}
-						onLeft={() => close.current?.focus({ preventScroll: true })}
-					/>
-				</Suspense>
-			</ErrorBoundary>
+			<LatePart what={title}>
+				<SessionRecoveryBody
+					open={open}
+					read={changes}
+					acts={acts}
+					onLeft={() => close.current?.focus({ preventScroll: true })}
+				/>
+			</LatePart>
 			{session.updatesFailure != null && (
 				<Refusal kind="warning" said={recoveryUpdatesStopped(refusalText(session.updatesFailure))}>
 					<Button

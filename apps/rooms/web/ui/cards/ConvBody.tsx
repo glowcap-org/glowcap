@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../controls/Menu.tsx";
-import { Fragment, type ReactNode, Suspense, useRef, useState } from "react";
+import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { AdministeredBridge } from "../state/operations/capabilities.ts";
@@ -13,20 +13,18 @@ import { canWatchInstead } from "../state/rooms/room_policy.ts";
 import { memberIdentity } from "../state/rooms/member_identity.ts";
 import type { DirView } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
-import { leavingDrops, standingFor } from "../state/all.ts";
-import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
+import { leavingLoses, type LeavingLosses, standingFor } from "../state/all.ts";
+import { watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Button } from "../controls/Button.tsx";
+import { leaveConversationRefused } from "../rooms/leaving.ts";
 import { StandingMenu } from "../rooms/Standing.tsx";
 import { ConvFacts } from "./ConvFacts.tsx";
-import { RoomCapabilities } from "./RoomCapabilities.tsx";
-import { BridgeIdentityForm } from "./BridgeIdentityForm.tsx";
 import { roomCalled } from "../content/text.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart, OneWait } from "../controls/Loading.tsx";
 import { Said } from "../controls/Said.tsx";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
@@ -36,6 +34,7 @@ import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { onOperations } from "../state/operations/address.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import {
+	leaveDeletesRoom,
 	leaveDmAsk,
 	leaveDmCommit,
 	leaveDmSay,
@@ -46,14 +45,13 @@ import {
 	watchInstead,
 	watchInsteadBusy,
 } from "../../../lib/text/conversation_card.ts";
-import { directoryLeaveKeep, leaveDropsUnsent, memberStanding } from "../../../lib/text/conversation.ts";
 import {
-	roomAboutTab,
-	roomBridgeName,
-	roomLinksTab,
-	roomModerationTab,
-	roomModerationTitle,
-} from "../../../lib/text/room_authority.ts";
+	directoryLeaveKeep,
+	leaveDropsAuthority,
+	leaveDropsUnsent,
+	memberStanding,
+} from "../../../lib/text/conversation.ts";
+import { roomAboutTab, roomBridgeName, roomLinksTab, roomModerationTab } from "../../../lib/text/room_authority.ts";
 
 function leaveAsk(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmAsk : leaveRoomAsk;
@@ -63,14 +61,25 @@ function leaveCommit(conv: SessionConv): string {
 	return conv.type === "dm" ? leaveDmCommit : leaveRoomCommit;
 }
 
-function leaveSaid(conv: SessionConv): string {
-	if (conv.type === "dm") return leaveDmSay(conv.id);
-	if (conv.held) return leavePrivateRoomSay(conv.id);
-	return leaveRoomSay(roomCalled(conv.id, false));
+function leaveSaid(conv: SessionConv, lost: LeavingLosses): string {
+	const said = conv.type === "dm"
+		? leaveDmSay(conv.id)
+		: lost.room
+		? leaveDeletesRoom
+		: lost.entry
+		? leavePrivateRoomSay(conv.id)
+		: leaveRoomSay(roomCalled(conv.id, false));
+	return [said, lost.authority && leaveDropsAuthority, lost.unsent && leaveDropsUnsent].filter(Boolean).join(" ");
 }
 
-/** What a moderator can do here. Its panel is drawn with the card, so it is
- * here by the time a moderator turns to it, and nobody else downloads it. */
+const RoomCapabilities = arriving(
+	kept(() => import("./RoomCapabilities.tsx")),
+	(module) => module.RoomCapabilities,
+);
+const BridgeIdentityForm = arriving(
+	kept(() => import("./BridgeIdentityForm.tsx")),
+	(module) => module.BridgeIdentityForm,
+);
 const RoomModeration = arriving(
 	kept(() => import("./RoomModeration.tsx")),
 	(module) => module.RoomModeration,
@@ -109,7 +118,9 @@ function bridgeTab(serviceBadge: string): TabFace<RoomPane> {
 	return { id: "bridge", domId: "convcardBridgeTab", label: serviceBadge, panelId: "convcardBridgePanel" };
 }
 
-/** One tab's panel, which comes back into view when something in it is opened. */
+/** One tab's panel, which comes back into view when something in it is opened.
+ * What it holds is drawn, and downloaded, when its reader first turns to it.
+ * It stays from then on, so another tab loses nothing typed here. */
 function Panel({ tab, pane, tabbed = true, onShow, children }: {
 	tab: TabFace<RoomPane>;
 	pane: RoomPane;
@@ -118,6 +129,8 @@ function Panel({ tab, pane, tabbed = true, onShow, children }: {
 	children: ReactNode;
 }) {
 	const hidden = pane !== tab.id;
+	const [opened, setOpened] = useState(!hidden);
+	if (!hidden && !opened) setOpened(true);
 	return (
 		<div
 			id={tab.panelId}
@@ -125,7 +138,12 @@ function Panel({ tab, pane, tabbed = true, onShow, children }: {
 			role={tabbed ? "tabpanel" : undefined}
 			aria-labelledby={tabbed ? tab.domId : undefined}
 		>
-			<SurfaceScope hidden={hidden} returnTo={tab.domId} onShow={() => onShow(tab.id)}>{children}</SurfaceScope>
+			<SurfaceScope hidden={hidden} returnTo={tab.domId} onShow={() => onShow(tab.id)}>
+				{/* A tab its reader pressed shows its wait at once, for its code and then its first answer. */}
+				<OneWait at={hidden ? "" : tab.id}>
+					{opened && <LatePart what={tab.label}>{children}</LatePart>}
+				</OneWait>
+			</SurfaceScope>
 		</div>
 	);
 }
@@ -285,16 +303,12 @@ function RoomCardBody(
 			)}
 			{canModerate && (
 				<Panel tab={MODERATION_TAB} pane={pane} onShow={setChosen}>
-					<ErrorBoundary part={roomModerationTitle}>
-						<Suspense fallback={<LoadingSurface what={roomModerationTitle} layout="pane" />}>
-							<RoomModeration
-								conv={conv}
-								you={dir?.nick ?? ""}
-								available={roomAvailable}
-								administeredBridge={administeredBridge}
-							/>
-						</Suspense>
-					</ErrorBoundary>
+					<RoomModeration
+						conv={conv}
+						you={dir?.nick ?? ""}
+						available={roomAvailable}
+						administeredBridge={administeredBridge}
+					/>
 				</Panel>
 			)}
 		</>
@@ -311,16 +325,14 @@ function LeaveControls(
 	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
-	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
+	const lost = useRoomsState(useShallow((state) => leavingLoses(state, conv.key)));
 	const watching = useAsyncAction(
 		() => acts.watchRoom(conv.key),
 		useLateRefusal((why) => watchRefused(roomCalled(conv.id, false), why)),
 	);
 	const leaving = useAsyncAction(
-		() => acts.endConv(),
-		useLateRefusal((why) =>
-			conv.type === "dm" ? closeDmRefused(conv.id, why) : leaveRefused(roomCalled(conv.id, conv.held), why)
-		),
+		() => acts.leaveConversation(conv.key),
+		useLateRefusal((why) => leaveConversationRefused(conv, why)),
 	);
 	return asking
 		? (
@@ -328,7 +340,7 @@ function LeaveControls(
 				<Confirm
 					id="convcardLeaveSaid"
 					label={leaveAsk(conv)}
-					say={drops ? `${leaveSaid(conv)} ${leaveDropsUnsent}` : leaveSaid(conv)}
+					say={leaveSaid(conv, lost)}
 					keep={directoryLeaveKeep}
 					commit={leaveCommit(conv)}
 					keepId="convcardLeaveStay"

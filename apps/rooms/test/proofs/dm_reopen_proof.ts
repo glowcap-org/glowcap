@@ -52,7 +52,7 @@ import { fail } from "../support/fail.ts";
 import { fromPlaywright, ReopenCapture } from "../support/reopen_capture.ts";
 import { PAGE_CAPTURE_KEY, type PageSnapshot } from "../support/reopen_capture_page.ts";
 import { reportReopenJournals } from "../support/reopen_journal.ts";
-import { confirmTitleLeave, openDmTo } from "../scenes/harness.ts";
+import { confirmLeave, openDmTo } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const ROOM = "lobby";
@@ -237,9 +237,8 @@ async function say(tab: Page, text: string): Promise<void> {
 const openDm = (tab: Page, peer: string): Promise<void> =>
 	capture.phase("openDmTo", capture.who(tab), () => openDmTo(tab, peer), peer);
 
-/** `confirmTitleLeave`, marked for the failure capture. */
-const leaveDm = (tab: Page): Promise<void> =>
-	capture.phase("confirmTitleLeave", capture.who(tab), () => confirmTitleLeave(tab));
+/** `confirmLeave`, marked for the failure capture. */
+const leaveDm = (tab: Page): Promise<void> => capture.phase("confirmLeave", capture.who(tab), () => confirmLeave(tab));
 
 async function sees(tab: Page, text: string, who: string): Promise<void> {
 	await capture.phase("sees", capture.who(tab), () =>

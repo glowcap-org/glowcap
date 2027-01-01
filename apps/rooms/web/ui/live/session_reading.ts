@@ -54,7 +54,8 @@ export function useSessionReading(
 	const follow = useFollowed(standing);
 	const copy = copyOf(follow);
 	const session = standing ?? viaTurn.session;
-	const opened = copy == null ? null : parseThread(copy.state);
+	const state = copy?.state ?? null;
+	const opened = useMemo(() => state == null ? null : parseThread(state), [state]);
 	const thread = standing == null ? viaTurn.thread : opened?.word === word ? opened : null;
 	const turnPending = standing == null ? viaTurn.turnPending : follow == null || follow.phase === "asking";
 	const turnChildren = useStamp(viaTurn.turnChildren);

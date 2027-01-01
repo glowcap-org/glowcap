@@ -62,7 +62,7 @@ mod by_echo;
 mod pace;
 pub mod receipt;
 mod refusal;
-pub(super) use pace::within;
+pub(super) use pace::{scoped_base, within};
 mod replaced;
 use super::{Core, Env, Step, shown_threads::turn_link};
 use crate::words::{AGENT_LINE_LEFT, CANNOT_SAY_WHETHER, MOVED_ON, NO_RECEIPT, NOT_KEPT};
@@ -215,7 +215,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 		Attempt::Unsent => {
 			let scope = send_scope(env, id, slot);
 			let checked = match scope {
-				Some(scope) => super::checkins::base(env, &scope).await,
+				Some(scope) => scoped_base(env, &scope).await,
 				None => within(SEND_DEADLINE, env.rooms.base()).await.map(Some),
 			};
 			let base = match checked {
@@ -253,7 +253,7 @@ async fn step<R: Rooms>(env: &Core<'_, R>, id: TurnId, tries: &mut Tries) -> Res
 			let (answer, call) = if let Some(call) = tries.again.take() {
 				let scope = send_scope(env, id, slot);
 				if let Some(scope) = scope {
-					match super::checkins::base(env, &scope).await {
+					match scoped_base(env, &scope).await {
 						Ok(Some(_)) => {}
 						Ok(None) => return turn.give_up(base),
 						Err(error) => return turn.failed(&error, tries),

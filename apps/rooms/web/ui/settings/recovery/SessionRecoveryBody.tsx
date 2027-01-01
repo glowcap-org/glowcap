@@ -3,6 +3,7 @@
 import { useEffect, useEffectEvent } from "react";
 import { useProgress } from "../../behavior/presentation.ts";
 import { focusUnplaced } from "../../behavior/focus.ts";
+import { LoadingRows } from "../../controls/Loading.tsx";
 import { Said } from "../../controls/Said.tsx";
 import type { useOpenChanges } from "../../session/changes/open_changes.ts";
 import {
@@ -40,6 +41,8 @@ export function SessionRecoveryBody({ open, read, acts, onLeft }: {
 				? away
 					? <Said kind="warning">{recoveryListAway}</Said>
 					: <Said kind="failure">{recoveryListUnread(unread)}</Said>
+				: open && rows == null && items.length === 0
+				? <LoadingRows said={recoveryReading} />
 				: (
 					<p className="lead soft-reveal" data-revealed={rows != null || slow || undefined}>
 						{slow ? recoveryReading : recoveryLead(items.length)}

@@ -27,7 +27,6 @@
 ;; OCapN wire: the room cannot tell which language a member is written in.
 
 (require "room-client.rkt"
-         (only-in "member-name.rkt" flattened)
          "protocol-gen.rkt" ; the generated wire grammar, beside this file
          "../../../_demo/rooms_cli.rkt"
          racket/string)

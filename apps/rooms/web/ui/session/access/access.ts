@@ -167,10 +167,6 @@ export class AccessControls {
 	get issue(): PendingIssue | null {
 		return this.#sharing.issue;
 	}
-	/** The new access the share under way made, held under the share's id. */
-	get issued(): HeldControl | null {
-		return this.#sharing.made;
-	}
 	/** Prepare a share from `source` in turn. A source the owner let go of,
 	 * as a removal queued ahead of this press does, sends nothing. */
 	prepareIssue(source: HeldControl, ...terms: ShareRequest): Promise<void> {

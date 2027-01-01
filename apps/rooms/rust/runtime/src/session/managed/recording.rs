@@ -206,14 +206,14 @@ impl<P: Platform> Sink for Recording<P> {
 				.map(|file| {
 					File::mediated(
 						file.clone(),
-						OutgoingFile {
+						RecordedFile {
 							host: owner.writer.host.clone(),
 							platform: owner.platform.clone(),
-							source: source.clone(),
+							origin: FileOrigin::Upload(source.clone()),
 							blob: file.blob.clone(),
 							reader: Rc::new(tokio::sync::Mutex::new(None)),
 						},
-						core::mem::size_of::<OutgoingFile<P>>()
+						core::mem::size_of::<RecordedFile<P>>()
 							+ core::mem::size_of::<tokio::sync::Mutex<Option<Ref>>>()
 							+ 2 * core::mem::size_of::<usize>(),
 					)
@@ -303,10 +303,10 @@ impl<P: Platform> Sink for Recording<P> {
 				.map(|file| {
 					File::mediated(
 						file.clone(),
-						CallbackFile {
+						RecordedFile {
 							host: owner.writer.host.clone(),
 							platform: owner.platform.clone(),
-							origin: origin.clone(),
+							origin: FileOrigin::Delivery(origin.clone()),
 							blob: file.blob.clone(),
 							reader: Rc::new(tokio::sync::Mutex::new(None)),
 						},
@@ -390,111 +390,77 @@ impl<P: Platform> Recording<P> {
 	}
 }
 
-/// Local uploads retain their exact source. Capture never refetches by name.
-struct OutgoingFile<P> {
-	host: Host,
-	platform: P,
-	source: Ref,
-	blob: Ref,
-	reader: Rc<tokio::sync::Mutex<Option<Ref>>>,
+/// Where a recorded file's bytes come from.
+#[derive(Clone)]
+enum FileOrigin {
+	/// A local upload keeps its exact source. Capture never fetches by name.
+	Upload(Ref),
+	/// A delivered file, whose callback authority holds before and after
+	/// each read.
+	Delivery(InboxOrigin),
 }
-impl<P: Platform> Reader for OutgoingFile<P> {
-	fn read(
-		&self,
-		offset: usize,
-		length: usize,
-	) -> Pin<Box<dyn Future<Output = core::result::Result<Vec<u8>, String>>>> {
-		let (host, platform, source, blob, reader) = (
-			self.host.clone(),
-			self.platform.clone(),
-			self.source.clone(),
-			self.blob.clone(),
-			self.reader.clone(),
-		);
-		Box::pin(async move {
-			let read = async {
-				let mut held = reader.lock().await;
-				if held.is_none() {
-					*held = Some(
-						Workspace::local(host.clone(), platform.clone(), source)
-							.file_reader(&blob)
-							.await
-							.map_err(|e| e.to_string())?,
-					);
-				}
-				let opened = held
-					.as_ref()
-					.ok_or_else(|| "outgoing archive file reader is not opened".to_owned())?;
-				match host
-					.send(
-						opened,
-						rooms_application::protocol_data::READ,
-						&[(offset as i64).into(), (length as i64).into()],
-					)
-					.await
-					.map_err(|e| e.to_string())?
-				{
-					glowcap::Argument::Bytes(bytes) => Ok(bytes),
-					_ => Err("invalid outgoing archive file chunk".into()),
-				}
-			};
-			platform
-				.within(rooms_application::files::transfer::STALL_MS, read)
-				.await
-				.ok_or_else(|| "outgoing archive file source stopped answering".to_owned())?
-		})
+impl FileOrigin {
+	fn source(&self) -> &Ref {
+		match self {
+			Self::Upload(source) => source,
+			Self::Delivery(origin) => origin.source(),
+		}
+	}
+	async fn check<P: Platform>(&self, host: &Host, platform: &P) -> core::result::Result<(), String> {
+		match self {
+			Self::Upload(_) => Ok(()),
+			Self::Delivery(origin) => origin.check(host, platform.clone()).await.map_err(|e| e.to_string()),
+		}
 	}
 }
-/// Capture keeps only bounded attachment metadata, exact callback authority
+/// Capture keeps only bounded attachment metadata, the file's exact origin
 /// and one lazy managed reader. It borrows no viewer event or ring entry and
 /// copies no file bytes beyond the source's returned chunk.
-struct CallbackFile<P> {
+#[derive(Clone)]
+struct RecordedFile<P> {
 	host: Host,
 	platform: P,
-	origin: InboxOrigin,
+	origin: FileOrigin,
 	blob: Ref,
 	reader: Rc<tokio::sync::Mutex<Option<Ref>>>,
 }
-impl<P: Platform> Reader for CallbackFile<P> {
+impl<P: Platform> RecordedFile<P> {
+	async fn chunk(&self, offset: usize, length: usize) -> core::result::Result<Vec<u8>, String> {
+		self.origin.check(&self.host, &self.platform).await?;
+		let mut held = self.reader.lock().await;
+		let opened = match &mut *held {
+			Some(opened) => opened,
+			empty => {
+				let source = Workspace::local(self.host.clone(), self.platform.clone(), self.origin.source().clone());
+				empty.insert(source.file_reader(&self.blob).await.map_err(|e| e.to_string())?)
+			}
+		};
+		let chunk = self
+			.host
+			.send(
+				opened,
+				rooms_application::protocol_data::READ,
+				&[(offset as i64).into(), (length as i64).into()],
+			)
+			.await
+			.map_err(|e| e.to_string())?;
+		self.origin.check(&self.host, &self.platform).await?;
+		match chunk {
+			glowcap::Argument::Bytes(bytes) => Ok(bytes),
+			_ => Err("invalid archive file chunk".into()),
+		}
+	}
+}
+impl<P: Platform> Reader for RecordedFile<P> {
 	fn read(
 		&self,
 		offset: usize,
 		length: usize,
 	) -> Pin<Box<dyn Future<Output = core::result::Result<Vec<u8>, String>>>> {
-		let (host, platform, origin, blob, reader) = (
-			self.host.clone(),
-			self.platform.clone(),
-			self.origin.clone(),
-			self.blob.clone(),
-			self.reader.clone(),
-		);
+		let file = self.clone();
 		Box::pin(async move {
-			let read = async {
-				origin.check(&host, platform.clone()).await.map_err(|e| e.to_string())?;
-				let mut held = reader.lock().await;
-				if held.is_none() {
-					let source = Workspace::local(host.clone(), platform.clone(), origin.source().clone());
-					*held = Some(source.file_reader(&blob).await.map_err(|e| e.to_string())?);
-				}
-				let opened = held
-					.as_ref()
-					.ok_or_else(|| "captured file reader is not opened".to_owned())?;
-				let result = host
-					.send(
-						opened,
-						rooms_application::protocol_data::READ,
-						&[(offset as i64).into(), (length as i64).into()],
-					)
-					.await
-					.map_err(|e| e.to_string())?;
-				origin.check(&host, platform.clone()).await.map_err(|e| e.to_string())?;
-				match result {
-					glowcap::Argument::Bytes(bytes) => Ok(bytes),
-					_ => Err("invalid captured file chunk".into()),
-				}
-			};
-			platform
-				.within(rooms_application::files::transfer::STALL_MS, read)
+			file.platform
+				.within(rooms_application::files::transfer::STALL_MS, file.chunk(offset, length))
 				.await
 				.ok_or_else(|| "archive file source stopped answering".to_owned())?
 		})

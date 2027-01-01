@@ -11,8 +11,11 @@ const DEFAULT_SESSIONS: usize = 256;
 /// Rendezvous registrations a relay holds at once unless the operator sets a
 /// limit, each a waiting socket of the same cost.
 const DEFAULT_REGISTRATIONS: usize = 256;
-/// iroh sessions a relay runs at once unless the operator sets a limit.
-const DEFAULT_IROH_SESSIONS: usize = 16;
+/// iroh sessions a relay runs at once unless the operator sets a limit. A
+/// server that announces iroh spends one on each browser it serves. Each runs
+/// its own endpoint, about 4 MiB, three threads and thirteen open files, so the
+/// default stays below the usual limit of 1,024 open files.
+const DEFAULT_IROH_SESSIONS: usize = 48;
 #[derive(Clone)]
 pub(in crate::web) struct Limits {
 	pub sessions: usize,

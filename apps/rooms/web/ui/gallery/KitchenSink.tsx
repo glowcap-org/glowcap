@@ -6,6 +6,9 @@
 // without hunting through Settings, the rail, and the log.
 
 import { useState } from "react";
+import { MAX_SHARING_DEPTH } from "../../../lib/generated/application_data.ts";
+import { accessText, sharingWords } from "../../../lib/text/access.ts";
+import { Allowance, answerAllowing } from "../controls/Allowance.tsx";
 import { Avatar, PresenceAvatar } from "../controls/Avatar.tsx";
 import { JOIN_ADDRESS_SHAPE, JOIN_DEFAULT_ROOM } from "../state/joining/joining.ts";
 import { Button } from "../controls/Button.tsx";
@@ -41,9 +44,17 @@ const iconTones: readonly IconButtonTone[] = [
 	"danger",
 ];
 
+/** A directory's name and how it is doing, either of them left out. */
+const DIRECTORIES = [
+	["this directory", ""],
+	["127.0.0.1:6000", PHASE_SAID.reconnecting],
+	["", PHASE_SAID.disconnected],
+] as const;
+
 export function KitchenSink() {
 	const [on, setOn] = useState(true);
 	const [kept, setKept] = useState(true);
+	const [sharing, setSharing] = useState(() => answerAllowing(4));
 	return (
 		<div id="kitchenSink" className="kitchen">
 			<p className="lead guidance">The parts this window is made of.</p>
@@ -102,7 +113,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Buttons"
-				note="Three boxed variants at three sizes. The commitment is amber, the commitment that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait says what it is doing, and the × beside it stops it."
+				note="The commitment is amber, one that takes something away is red, and the quiet way out is teal. Small is the height of the small icon button, normal the in-row height, large the field height. A wait says what it is doing, and the × beside it stops it."
 			>
 				<Row>
 					<Button>Save</Button>
@@ -125,12 +136,6 @@ export function KitchenSink() {
 					Use <Button variant="link">this directory</Button> or{" "}
 					<Button variant="link">a step sideways</Button>.
 				</p>
-				<Row>
-					<Button variant="caption" className="rwhere">
-						<Icon name="directory" size={12} />
-						<span className="rwhere-said">in example</span>
-					</Button>
-				</Row>
 			</Sample>
 			<Sample
 				label="A question"
@@ -298,7 +303,7 @@ export function KitchenSink() {
 			</Sample>
 			<Sample
 				label="Checkbox"
-				note="The switch's form-dwelling sibling: include this, inside a form that still has its own submit."
+				note="A choice inside a form that still has its own submit."
 			>
 				<Row>
 					<label className="check-row">
@@ -306,6 +311,21 @@ export function KitchenSink() {
 						<span>Remember on this device</span>
 					</label>
 				</Row>
+			</Sample>
+			<Sample
+				label="An allowance"
+				note="None and unlimited are answers of their own, so no number stands for either."
+			>
+				<div className="kitchen-stack">
+					<Allowance
+						id="kitchenAllowance"
+						label={accessText.depth}
+						words={sharingWords}
+						answer={sharing}
+						max={MAX_SHARING_DEPTH}
+						onChange={setSharing}
+					/>
+				</div>
 			</Sample>
 			<Sample label="Copy">
 				<Row>
@@ -372,19 +392,13 @@ export function KitchenSink() {
 				note="Which directory the room is on, and how it is doing once it has been out of reach for two seconds. Pressing it opens the directory."
 			>
 				<div className="kitchen-stage">
-					<Button variant="caption" className="rwhere">
-						<Icon name="directory" size={12} />
-						<span className="rwhere-said">in this directory</span>
-					</Button>
-					<Button variant="caption" className="rwhere">
-						<Icon name="directory" size={12} />
-						<span className="rwhere-said">in 127.0.0.1:6000</span>
-						<span className="rwhere-how">{PHASE_SAID.reconnecting}</span>
-					</Button>
-					<Button variant="caption" className="rwhere">
-						<Icon name="directory" size={12} />
-						<span className="rwhere-how">{PHASE_SAID.disconnected}</span>
-					</Button>
+					{DIRECTORIES.map(([name, standing]) => (
+						<Button key={name + standing} variant="caption" className="rwhere">
+							<Icon name="directory" size={12} />
+							{name !== "" && <span className="rwhere-said">in {name}</span>}
+							{standing !== "" && <span className="rwhere-how">{standing}</span>}
+						</Button>
+					))}
 				</div>
 			</Sample>
 			<KitchenAnswers />

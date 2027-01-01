@@ -58,7 +58,7 @@ fn publish(shared: &Shared, session: &Session, name: &str, room: Ref) -> Result<
 	let connection = state.admit(session.borrowed());
 	let source = source_of(session);
 	let id = fresh_id(&state)?;
-	let taken = state.rooms_name_taken(name) || state.irc.holds_name(name);
+	let taken = state.public_name_taken(name, None);
 	let entry_id = {
 		state
 			.foreign

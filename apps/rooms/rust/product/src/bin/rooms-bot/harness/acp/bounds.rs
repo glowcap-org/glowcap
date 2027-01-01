@@ -86,7 +86,7 @@ impl<V> Children<V> {
 	}
 }
 
-/// Whether the state report `state` says a child's work runs: `running`
+/// Whether the state report `state` says the work it reports on runs: `running`
 /// and `requires_action` say it does, and `idle` says it does not. A cleared
 /// report, `null`, no longer says it runs. Any other report, `unknown` among
 /// them, leaves what was known.

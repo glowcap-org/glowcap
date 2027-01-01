@@ -17,7 +17,9 @@ export interface ShareTerms {
 	readonly permissions: readonly RoomsPermission[];
 	readonly label: string;
 	readonly paused: boolean;
-	readonly depth: number;
+	/** How many levels of further access its link can create, or null for no
+	 * limit. */
+	readonly depth: number | null;
 	readonly powers: ManagementPowers;
 }
 /** What every standing of a share knows. `reason` says why it stands where

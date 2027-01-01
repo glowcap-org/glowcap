@@ -68,9 +68,9 @@ pub(super) fn run() {
 		effects: List::new(vec![receipt]).unwrap(),
 	};
 	let encoded = records::encode(&record).unwrap();
-	let restored_effect = records::decode_effect(encoded.effects[0].iter().map(restored).collect()).unwrap();
+	let decoded = Graph::of(&encoded).decode(41, restored).unwrap();
 	assert_eq!(
-		restored_effect.outgoing,
+		decoded.effects.as_slice()[0].outgoing,
 		Some(update()),
 		"private reservation round trips with its receipt"
 	);
@@ -165,40 +165,15 @@ pub(super) fn run() {
 		.unwrap();
 	assert!(record.outgoing.try_push(update().origin.clone()).is_ok());
 	let encoded = records::encode(&record).unwrap();
-	let pages: Vec<_> = encoded
-		.workspace
-		.iter()
-		.map(|payload| records::GraphPage {
-			schema: records::WORKSPACE.id,
-			version: 1,
-			payload,
-			field_count: 0,
-		})
-		.chain(encoded.custody.iter().map(|page| records::GraphPage {
-			schema: records::CUSTODY.id,
-			version: 1,
-			payload: &page.payload,
-			field_count: page.fields.len(),
-		}))
-		.chain(encoded.provenance.iter().map(|payload| records::GraphPage {
-			schema: records::PROVENANCE.id,
-			version: 1,
-			payload,
-			field_count: 0,
-		}))
-		.collect();
-	let restore = |page: usize, coordinate, index| {
-		let field = restored(&encoded.custody[page - encoded.workspace.len()])
-			.fields
-			.into_iter()
-			.nth(index)
-			.unwrap();
+	let saved = Graph::of(&encoded);
+	let restore = |page, coordinate, index| {
+		let field = restored(saved.field(page, index)?);
 		assert_eq!(coordinate, field.borrowed().coordinate());
 		Ok(field)
 	};
-	let graph = records::decode_graph(custody::ResourceBinding { resource: 41 }, &pages, restore).unwrap();
+	let graph = records::decode_graph(custody::ResourceBinding { resource: 41 }, &saved.pages, restore).unwrap();
 	// A reading steps over this page, and the page read alone gives the same origins.
-	let reading = records::decode_reading(&pages, restore).unwrap();
+	let reading = records::decode_reading(&saved.pages, restore).unwrap();
 	assert_eq!(reading.intent, graph.intent);
 	assert_eq!(reading.custody.fields().count(), graph.custody.fields().count());
 	let provenance: Vec<_> = encoded.provenance.iter().map(Vec::as_slice).collect();
@@ -209,22 +184,13 @@ pub(super) fn run() {
 	assert_eq!(graph.outgoing.as_slice(), &[update().origin]);
 	// Only the whole decode answers for the provenance, so a reader of a store
 	// that no open has checked needs it.
-	let mut damaged = pages;
+	let mut damaged = saved.pages.clone();
 	let last = damaged.last_mut().unwrap();
 	last.payload = &last.payload[..last.payload.len() - 1];
 	assert!(records::decode_reading(&damaged, restore).is_ok());
 	assert!(records::decode_graph(custody::ResourceBinding { resource: 41 }, &damaged, restore).is_err());
-	let decoded = records::decode(
-		custody::ResourceBinding { resource: 41 },
-		&encoded.workspace.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		encoded.custody.iter().map(restored).collect(),
-		&encoded.provenance.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		Vec::new(),
-	)
-	.unwrap();
-	assert_eq!(decoded.outgoing.as_slice(), &[update().origin]);
 	assert!(
-		!serde_json::to_string(&decoded.intent)
+		!serde_json::to_string(&graph.intent)
 			.unwrap()
 			.contains("incarnation:sent")
 	);

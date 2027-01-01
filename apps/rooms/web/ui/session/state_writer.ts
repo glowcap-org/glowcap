@@ -344,7 +344,7 @@ export class StateWriter {
 					const keep = followed ? this.#rosters.hold(conversation.key) : undefined;
 					this.#withoutSeat(conversation, row, sessionNotices.membershipEnded);
 					this.#rosters.forget(conversation.key);
-					this.#files.markLost(sessionNotices.membershipEnded, conversation.dir);
+					this.#files.markLost(conversation.key, sessionNotices.membershipEnded);
 					keep?.();
 				}
 				if (seated) this.#joinMembership(conversation);
@@ -534,7 +534,7 @@ export class StateWriter {
 				});
 				this.#rosters.forget(conversation.key);
 			}
-			this.#files.markLost(reason, conversation.dir);
+			this.#files.markLost(conversation.key, reason);
 			return;
 		}
 		if (notice.kind === "policy" && notice.policy != null) {

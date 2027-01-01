@@ -49,10 +49,9 @@ import { savedWorkspaceTitle, serverNeedAddress } from "../../../lib/text/sessio
 import { browseWorkspaces } from "../../../lib/text/workspaces.ts";
 import { Said } from "../controls/Said.tsx";
 import { useAppActs } from "../state/app_acts.ts";
-import { LinkForm } from "./LinkForm.tsx";
-import { Submodal } from "../controls/Submodal.tsx";
+import { LinkCard } from "./LinkCard.tsx";
 import { useRequestReload } from "../behavior/request_reload.ts";
-import { useChangeGroup, useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
+import { useChangeGroup, useConfirmedAct } from "../behavior/commitment.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
@@ -166,7 +165,6 @@ function AttachModal(
 ) {
 	const app = useAppActs();
 	const serverGate = useServerGate();
-	const commitments = useCommitments();
 	const requestReload = useRequestReload();
 	const [link, setLink] = useState("");
 	const { save, settling } = useFormSave(
@@ -212,30 +210,26 @@ function AttachModal(
 		requestReload(() => save.run(candidate), { except: [SESSION_ATTACH_GROUP] });
 	};
 	return (
-		<Submodal
+		<LinkCard
 			title={attached ? sessionAttachAnotherTitle : sessionAttachTitle}
 			titleId="sessionAttachTitle"
 			className="session-attach-modal"
+			lead={attached ? sessionAttachSharedLead : sessionAttachLocalLead}
+			group={SESSION_ATTACH_GROUP}
 			open={open}
-			onClose={() => commitments.request(onClose, { only: [SESSION_ATTACH_GROUP] })}
-		>
-			<p className="lead guidance">
-				{attached ? sessionAttachSharedLead : sessionAttachLocalLead}
-			</p>
-			<LinkForm
-				id="sharedSessionCapability"
-				commitId="sessionAttachGo"
-				label={sessionCapabilityLabel}
-				hint={attached ? sessionAttachSharedHint : sessionAttachLocalHint}
-				commit={sessionAttachCommit}
-				link={link}
-				onLink={(next) => {
-					setLink(next);
-					save.clear();
-				}}
-				save={save}
-				onTake={submit}
-			/>
-		</Submodal>
+			onClose={onClose}
+			id="sharedSessionCapability"
+			commitId="sessionAttachGo"
+			label={sessionCapabilityLabel}
+			hint={attached ? sessionAttachSharedHint : sessionAttachLocalHint}
+			commit={sessionAttachCommit}
+			link={link}
+			onLink={(next) => {
+				setLink(next);
+				save.clear();
+			}}
+			save={save}
+			onTake={submit}
+		/>
 	);
 }

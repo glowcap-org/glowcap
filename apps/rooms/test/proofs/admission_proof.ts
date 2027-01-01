@@ -10,7 +10,7 @@ import { waitForFiniteAnimations } from "../support/animations.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
-import { awaitBubble, confirmTitleLeave, reachDirectoryOnCard, say } from "../scenes/harness.ts";
+import { awaitBubble, confirmLeave, reachDirectoryOnCard, say } from "../scenes/harness.ts";
 
 const front = spawnWeb({
 	args: [
@@ -74,7 +74,7 @@ try {
 	await join(first, "limited");
 	// Re-entering immediately meets the exact room's retained debt. The visible
 	// membership stays unjoined, and leaving it cancels the worker's only wait.
-	await confirmTitleLeave(first);
+	await confirmLeave(first);
 	await first.waitForSelector("#room");
 	await first.fill("#room", "admission");
 	await first.click("#joinBtn");
@@ -103,7 +103,7 @@ try {
 	) {
 		fail(`timed feedback does not use its compact treatment: ${JSON.stringify(timedFeedback)}`);
 	}
-	await confirmTitleLeave(first);
+	await confirmLeave(first);
 	await first.waitForFunction(() =>
 		![...document.querySelectorAll("#roomList .rname")].some((row) => row.textContent?.trim() === "admission")
 	);
@@ -170,7 +170,7 @@ try {
 		const screenshot = Deno.env.get("GLOWCAP_ADMISSION_SCREENSHOT");
 		if (screenshot) await first.screenshot({ path: `${screenshot}-${width}.png` });
 	}
-	await confirmTitleLeave(first);
+	await confirmLeave(first);
 	await first.waitForFunction(() =>
 		![...document.querySelectorAll("#roomList .rname")].some((row) => row.textContent?.trim() === "admission")
 	);

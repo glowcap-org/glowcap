@@ -188,22 +188,23 @@ export async function awaitBubble(tab: Page, text: string, who: string): Promise
 	});
 }
 
-/** End the conversation on screen from its title. On a wide screen the title's
- * mark asks in that conversation's card. A phone or touch screen draws no mark,
- * so this opens the card from the name and asks there. This confirms, and
- * returns once the card is closing.
+/** Leave a room its card asks about first, because nobody else is in it and
+ * leaving deletes it. */
+export async function confirmRoomDeletion(tab: Page, room: string): Promise<void> {
+	await tab.click("#convcardLeave", { timeout: 10_000 })
+		.catch(() => fail(`leaving ${JSON.stringify(room)} did not ask before deleting it`));
+}
+
+/** End the conversation on screen from its card, which always asks. This
+ * confirms, and returns once the card is closing.
  *
  * The page refuses a leave while a change this tab made to the same
  * conversation is unfinished, such as a line whose receipt has not settled.
  * The card says the refusal under its control and changes nothing, so this
  * confirms again until the page accepts. It fails after thirty seconds. */
-export async function confirmTitleLeave(tab: Page): Promise<void> {
-	if (await tab.locator("#leaveBtn").isVisible()) {
-		await tab.click("#leaveBtn");
-	} else {
-		await tab.click("#roomAbout");
-		await tab.locator("dialog[open]").locator("#convcardLeaveAsk, #dircardLeaveAsk").click();
-	}
+export async function confirmLeave(tab: Page): Promise<void> {
+	await tab.click("#roomAbout");
+	await tab.locator("dialog[open]").locator("#convcardLeaveAsk, #dircardLeaveAsk").click();
 	// A card stops being `open` when it starts to close, so its control counts
 	// only while the card stands.
 	const commit = tab.locator("dialog[open]").locator("#convcardLeave, #dircardLeave");

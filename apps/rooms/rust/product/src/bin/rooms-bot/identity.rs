@@ -14,7 +14,7 @@ pub fn seed(store: &Store) -> Result<[u8; 32], Error> {
 	if let Some(identity) = read(store.root())? {
 		return Ok(*identity.seed());
 	}
-	for existing in ["session.link", "turns.json"] {
+	for existing in [crate::link::FILE, crate::ledger::FILE] {
 		if store
 			.root()
 			.join(existing)
@@ -81,17 +81,15 @@ pub fn new_action(root: &Path) -> Result<String, Error> {
 	action_key(root)?.mint()
 }
 
-pub fn legacy_id(id: &str) -> bool {
-	id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
-}
-
-pub fn signed_id(id: &str) -> bool {
+/// Whether `id` has the form of an action ID. Only [`ActionKey::owns`] says
+/// which bot issued it.
+pub fn is_action_id(id: &str) -> bool {
 	signed_parts(id).is_some()
 }
 
 fn signed_parts(id: &str) -> Option<(ActionNonce<'_>, Hex<32>)> {
 	let (nonce, tag) = id.split_once('-')?;
-	if !legacy_id(nonce) || nonce.bytes().any(|b| b.is_ascii_uppercase()) {
+	if !rooms_application::fields::is_lower_hex(nonce, 32) {
 		return None;
 	}
 	use serde::Deserialize;

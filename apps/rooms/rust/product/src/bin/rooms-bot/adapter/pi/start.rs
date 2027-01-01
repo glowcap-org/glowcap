@@ -20,7 +20,7 @@ use crate::{
 	harness::{
 		Extensions, Prepare,
 		acp::rpc::{self, Refusal},
-		lines::{resumable, str_at},
+		lines::{is_uuid, str_at},
 	},
 };
 use serde_json::{Value, json};
@@ -71,11 +71,11 @@ pub(super) fn start(options: &Options, open: &Open) -> Result<Start, Refusal> {
 			.ok_or_else(|| invalid("Pi keeps its sessions in --sessions"))?;
 		args.extend(["--session-dir".into(), sessions.into()]);
 		if let Some(asked) = &open.resume {
-			let session = resumable(Some(asked)).ok_or_else(|| {
+			if !is_uuid(asked) {
 				let detail = format!("Pi names its sessions by UUID, and {asked} is not one");
-				Refusal::new(rpc::RESOURCE_NOT_FOUND, detail)
-			})?;
-			args.extend(["--session".into(), session.into()]);
+				return Err(Refusal::new(rpc::RESOURCE_NOT_FOUND, detail));
+			}
+			args.extend(["--session".into(), asked.into()]);
 		}
 	}
 	if let Some(system) = &open.system {

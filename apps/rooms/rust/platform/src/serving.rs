@@ -3,15 +3,17 @@
 //! end. A peer composes these. None of them knows what the peer answers, so
 //! the session peer, the archive peer, and the next one share exactly one
 //! listener, one option grammar, and one account of a partner leaving.
-use glowcap::{ErrorKind, Locator, PendingWork, Session, iroh, tcp};
+use glowcap::{ErrorKind, Locator, Session, iroh, tcp};
 use rooms_application::server::operations::listeners::{self, Transport as Profile};
-use std::{fmt, time::Duration};
+use std::time::Duration;
 pub mod onion;
 pub use onion::Config as OnionConfig;
 pub mod endpoint;
 mod opening;
+mod partner;
 pub mod relay;
 pub use opening::{BindError, HostPort, OpenError};
+pub use partner::{Crowded, Ended, PartnerNotice, left, serve_partner, serve_partner_until};
 
 /// How a Rooms peer finds a TCP partner that vanished without closing: after
 /// a silent minute, three probes ten seconds apart. Without it such a partner
@@ -380,96 +382,6 @@ impl Listener {
 /// stop serving the partners already here.
 pub fn accept_ended(error: &glowcap::Error) -> bool {
 	error.kind() == ErrorKind::Closed
-}
-
-/// How an accepted partner's service ended when it did not end.
-#[derive(Debug)]
-pub struct Ended {
-	/// Why serving stopped, when the partner did not merely leave.
-	pub cause: Option<TransportError>,
-	/// What closing the session left behind.
-	pub cleanup: Option<TransportError>,
-}
-
-impl fmt::Display for Ended {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		match (&self.cause, &self.cleanup) {
-			(Some(cause), None) => write!(f, "{cause}"),
-			(None, Some(cleanup)) => write!(f, "closing the session failed: {cleanup}"),
-			(Some(cause), Some(cleanup)) => write!(f, "{cause}; closing the session also failed: {cleanup}"),
-			(None, None) => f.write_str("ended"),
-		}
-	}
-}
-
-/// Serve one accepted partner to its end. A partner that left, its
-/// session closed or its connection lost under it, is not an outcome anyone
-/// needs to hear. Anything else is the partner's business, returned so the
-/// peer can report it, and never the peer's own failure.
-pub async fn serve_partner(session: Session) -> Result<(), Ended> {
-	serve_partner_until(session, std::future::pending()).await
-}
-
-/// Stop an accepted partner while keeping the shared Host alive. Retire its
-/// admitted calls before the application releases their source attachment.
-pub async fn serve_partner_until(session: Session, halt: impl std::future::Future<Output = ()>) -> Result<(), Ended> {
-	let served = tokio::select! {
-		_ = halt => Ok(()),
-		served = session.serve() => served,
-	};
-	let closed = session.close(PendingWork::Cancel).await;
-	let cause = match served {
-		Ok(()) => None,
-		Err(error) if left(&error) => None,
-		Err(error) => Some(Box::new(error)),
-	};
-	let cleanup = match closed {
-		Ok(()) => None,
-		Err(error) if left(&error) => None,
-		Err(error) => Some(Box::new(error)),
-	};
-	match (cause, cleanup) {
-		(None, None) => Ok(()),
-		(cause, cleanup) => Err(Ended { cause, cleanup }),
-	}
-}
-
-/// A session that ended because the partner went away: closed cleanly, lost by
-/// iroh, or discovered gone when TCP tried to flush its final write. The same
-/// is true from the dialing side when the peer it reached has stopped.
-pub fn left(error: &glowcap::Error) -> bool {
-	if error.secondary_error_count() != 0 {
-		return false;
-	}
-	match error.kind() {
-		ErrorKind::Closed => true,
-		ErrorKind::Io => error
-			.message()
-			.is_some_and(|message| message.ends_with("ConnectionLost") || message.ends_with("WriteFailed")),
-		_ => false,
-	}
-}
-
-/// What a serving loop tells its operator about partners and accepts, which
-/// have no caller left to answer and never end the peer.
-#[derive(Debug)]
-pub enum PartnerNotice {
-	/// An accepted connection ended for a reason other than the partner leaving.
-	Ended(Ended),
-	/// A task serving one accepted connection did not run to completion.
-	TaskFailed(tokio::task::JoinError),
-	/// The listener refused an accept for a passing reason. The peer asks again.
-	AcceptRefused(TransportError),
-}
-
-impl fmt::Display for PartnerNotice {
-	fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-		match self {
-			Self::Ended(ended) => write!(f, "a peer connection ended: {ended}"),
-			Self::TaskFailed(cause) => write!(f, "a peer connection task failed: {cause}"),
-			Self::AcceptRefused(cause) => write!(f, "accepting a connection failed, trying again: {cause}"),
-		}
-	}
 }
 
 #[cfg(test)]

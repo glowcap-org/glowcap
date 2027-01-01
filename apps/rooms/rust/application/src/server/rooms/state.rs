@@ -1,7 +1,7 @@
 //! What one live room holds, and the keys the adapter's actors are named by.
 use super::MAX_ROOM_MEMBERS;
 use crate::{
-	directory::{OriginProof, PublicationKind, RoomInfo, registration::Id},
+	directory::{OriginProof, PublicationKind, RoomInfo, creation::RecoveryKey, registration::Id},
 	fields::{Nullable, SafeInteger, Text},
 	files::{FileMember, FileRoom},
 	room::{
@@ -10,12 +10,7 @@ use crate::{
 	},
 	server::history::{KeptLine, Token},
 };
-use alloc::{
-	collections::{BTreeSet, VecDeque},
-	string::String,
-	sync::Arc,
-	vec::Vec,
-};
+use alloc::{collections::BTreeSet, string::String, sync::Arc, vec::Vec};
 
 /// The key a room lives under. Two namespaces share one table, a listed
 /// room's public name and a managed or private room's opaque id, and the
@@ -33,6 +28,8 @@ pub enum RoomKey {
 	Managed(String),
 }
 
+const _: () = assert!(super::MAX_ROOM < RecoveryKey::LEN);
+
 impl RoomKey {
 	pub fn public(name: &str) -> Self {
 		let mut key = String::with_capacity(name.len() + 1);
@@ -43,6 +40,15 @@ impl RoomKey {
 	pub fn managed(id: &str) -> Self {
 		Self::Managed(id.into())
 	}
+	/// The key the room with the durable `name` lives under. A public name is
+	/// always shorter than a recovery key, so it never reads as one.
+	pub fn durable(name: &str) -> Self {
+		if RecoveryKey::accepts(name) {
+			Self::managed(name)
+		} else {
+			Self::public(name)
+		}
+	}
 	/// The key a history row names, read back: the text `as_str` gave when
 	/// the room was recorded, so the mark says which namespace it is.
 	pub(super) fn from_text(text: &str) -> Self {
@@ -50,6 +56,13 @@ impl RoomKey {
 			Self::Public(text.into())
 		} else {
 			Self::Managed(text.into())
+		}
+	}
+	/// The name durable authority files the room under, a public one folded.
+	pub fn durable_name(&self) -> &str {
+		match self {
+			Self::Public(key) => key.strip_prefix('#').unwrap_or(key),
+			Self::Managed(key) => key,
 		}
 	}
 	pub fn is_public(&self) -> bool {
@@ -113,12 +126,6 @@ pub(super) struct Member<C, R> {
 	pub files: FileMember,
 }
 
-pub(super) struct OfflineName {
-	pub nick: String,
-	/// Computed once on disconnect. Joins compare keys without folding every row.
-	key: String,
-}
-
 pub(super) struct Room<C, R> {
 	/// Opaque identity for this exact public-room generation.
 	pub entry_id: Id,
@@ -128,11 +135,6 @@ pub(super) struct Room<C, R> {
 	pub policy: RoomPolicy,
 	pub members: Vec<Member<C, R>>,
 	pub authors: super::author_presence::Authors,
-	/// Disconnected display names only, bounded oldest first.
-	/// No seat, registration, callback, or other authority survives here. The
-	/// queue dies with this room generation. Removing it loses offline presence
-	/// on a fresh subscription while existing readers still retain those names.
-	pub offline: VecDeque<OfflineName>,
 	pub invitations: BTreeSet<super::InvitationKey>,
 	/// The lines this generation still answers edits on, oldest first, so
 	/// the editable window closes from its oldest end.
@@ -140,9 +142,13 @@ pub(super) struct Room<C, R> {
 	/// The connection that opened the room. An empty room it opened goes
 	/// with it.
 	pub lifetime_owner: C,
+	/// No registration, callback, or other authority survives in these.
+	pub dropped: super::dropped::DroppedSeats<C>,
 	/// Room-local numbers in the range reserved for this server run.
 	pub line_numbers: core::ops::Range<u64>,
 	pub retain_numbering: bool,
+	/// The server document names this room.
+	pub owned: bool,
 	/// The threads this room has open. The room admits a line against it, and
 	/// the history the room keeps advances a copy on the same lines.
 	pub threads: crate::room::threads::Threads,
@@ -151,27 +157,6 @@ pub(super) struct Room<C, R> {
 }
 
 impl<C: Copy + PartialEq, R> Room<C, R> {
-	pub fn forget_offline(&mut self, nick: &str) -> Option<String> {
-		if self.offline.is_empty() {
-			return None;
-		}
-		let key = folded(nick);
-		let index = self.offline.iter().position(|name| name.key == key)?;
-		self.offline.remove(index).map(|name| name.nick)
-	}
-	pub fn remember_offline(&mut self, nick: String) -> Option<String> {
-		// Every successful subscribe removes its old offline entry first.
-		let evicted = if self.offline.len() == super::MAX_ROOM_OFFLINE {
-			self.offline.pop_front()
-		} else {
-			None
-		};
-		self.offline.push_back(OfflineName {
-			key: folded(&nick),
-			nick,
-		});
-		evicted.map(|name| name.nick)
-	}
 	/// The name durable authority files this room under: a managed room's
 	/// opaque key, or a public room's display name.
 	pub fn durable_name(&self) -> &str {

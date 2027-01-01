@@ -22,7 +22,8 @@ use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Gate {
 	Always,
-	/// The room is listed and its public name offers entry.
+	/// The room is listed and its public name offers entry, or it is empty
+	/// and waits for the people who were in it.
 	Public,
 	/// A managed room's public entrance, retired by a policy change.
 	Managed {
@@ -95,10 +96,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	pub fn offered(&self, entrance: &Entrance, authority: &Authority) -> bool {
 		match &entrance.gate {
 			Gate::Always => true,
-			Gate::Public => self
-				.rooms
-				.get(&entrance.room)
-				.is_some_and(|room| offers(room.policy, entrance.kind)),
+			Gate::Public => match self.rooms.get(&entrance.room) {
+				Some(room) => offers(room.policy, entrance.kind),
+				None => entrance.durable.is_some() && self.vacant.until(&entrance.room).is_some(),
+			},
 			// A generation counts one registration's changes and starts
 			// again when a forgotten room is registered again, so the
 			// entrance must also be what the room offers the public now.
@@ -131,13 +132,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 
 	pub(super) fn register_room(&mut self, room: Room<C, R>) -> Result<(), Refusal> {
-		let held = self.per_owner.get(&room.lifetime_owner).copied().unwrap_or(0);
-		if held >= MAX_ROOMS_PER_CREATOR {
-			return Err(Refusal::coded(
-				FailureCode::TooManyRooms,
-				format!("this connection already has {MAX_ROOMS_PER_CREATOR} rooms open"),
-			));
-		}
+		self.may_own_another(room.lifetime_owner)?;
 		let listed = room.policy.is_listed();
 		let public = folded(&room.name);
 		if listed && self.public_name_taken(&room.name) {
@@ -150,10 +145,47 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			self.public.insert(public, room.key.clone());
 			self.by_entry.insert(room.entry_id.as_str().into(), room.key.clone());
 		}
-		self.per_owner.insert(room.lifetime_owner, held + 1);
+		*self.per_owner.entry(room.lifetime_owner).or_default() += 1;
 		self.numbering.room_live(&room.key);
 		self.rooms.insert(room.key.clone(), room);
 		Ok(())
+	}
+
+	/// Whoever opens an empty room again is who it waits for, so the earlier
+	/// opener's connection no longer ends it.
+	fn adopt_room(&mut self, key: &RoomKey, opener: C) -> Result<(), Refusal> {
+		if self.rooms.get(key).is_none_or(|room| room.lifetime_owner == opener) {
+			return Ok(());
+		}
+		self.may_own_another(opener)?;
+		if let Some(room) = self.rooms.get_mut(key) {
+			let earlier = core::mem::replace(&mut room.lifetime_owner, opener);
+			*self.per_owner.entry(opener).or_default() += 1;
+			self.disown_room(earlier);
+		}
+		Ok(())
+	}
+	fn may_own_another(&self, opener: C) -> Result<(), Refusal> {
+		if self
+			.per_owner
+			.get(&opener)
+			.is_some_and(|held| *held >= MAX_ROOMS_PER_CREATOR)
+		{
+			return Err(Refusal::coded(
+				FailureCode::TooManyRooms,
+				format!("this connection already has {MAX_ROOMS_PER_CREATOR} rooms open"),
+			));
+		}
+		Ok(())
+	}
+	/// One room fewer counts against the connection that opened it.
+	pub(super) fn disown_room(&mut self, opener: C) {
+		if let Some(held) = self.per_owner.get_mut(&opener) {
+			*held -= 1;
+			if *held == 0 {
+				self.per_owner.remove(&opener);
+			}
+		}
 	}
 
 	#[allow(clippy::too_many_arguments)]
@@ -175,6 +207,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.map_or(1, |history| history.next_line(key.as_str()));
 		let line_numbers = self.numbering.range(&key, kept_next);
 		let retain_numbering = numbering::publication(&key, authority);
+		let owned = authority.owned_name(key.durable_name()).is_some();
 		let threads = self
 			.history
 			.as_ref()
@@ -187,12 +220,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			policy,
 			members: Vec::new(),
 			authors: Default::default(),
-			offline: Default::default(),
 			invitations: BTreeSet::new(),
 			lines: BTreeSet::new(),
 			lifetime_owner: owner,
+			dropped: Default::default(),
 			line_numbers,
 			retain_numbering,
+			owned,
 			threads,
 			subject,
 			files,
@@ -207,6 +241,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		request: Open<'_>,
 		fresh: Fresh,
 		authority: &Authority,
+		now: u64,
 	) -> Result<Opening, Refusal> {
 		let Open {
 			name,
@@ -222,6 +257,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		{
 			return Err(Refusal::plain("a private room recovery key is invalid"));
 		}
+		if let Some(recovery) = recovery {
+			self.not_being_forgotten(&RoomKey::managed(recovery))?;
+		}
 		let differs =
 			|| Refusal::plain("this room is recorded with another name or policy, and its manager changes them");
 		// A managed room opens as the authority records it, live or not.
@@ -230,7 +268,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		{
 			return Err(differs());
 		}
-		if policy.is_listed() && self.listed_name_taken(name, recovery, authority) {
+		let key = match recovery {
+			Some(recovery) => RoomKey::managed(recovery),
+			None if policy.is_listed() => RoomKey::public(name),
+			None => RoomKey::managed(fresh.private_key.as_str()),
+		};
+		// A public room is opened once, and entered from then on.
+		let opened = key.is_public() && (self.rooms.contains_key(&key) || authority.room_link_active(name));
+		if policy.is_listed() && (opened || self.listed_name_taken(name, Some(&key), authority)) {
 			return Err(Refusal::coded(
 				FailureCode::RoomExists,
 				format!("room \"{name}\" already exists"),
@@ -242,27 +287,26 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 				managed: Some((name.into(), policy)),
 			})
 		};
-		if let Some(recovery) = recovery
-			&& let Some(recovered) = self.rooms.get(&RoomKey::managed(recovery))
+		if recovery.is_some()
+			&& let Some(recovered) = self.rooms.get(&key)
 		{
 			if recovered.name != name || recovered.policy != policy {
 				return Err(differs());
 			}
+			if recovered.members.is_empty() {
+				self.adopt_room(&key, connection)?;
+				self.await_opener(&key, now);
+			}
 			return Ok(Opening {
+				bootstrap: bootstrap(&key),
 				entrance: Entrance {
-					room: recovered.key.clone(),
+					room: key,
 					durable: None,
 					kind: MembershipKind::Participant,
 					gate: Gate::Always,
 				},
-				bootstrap: bootstrap(&recovered.key),
 			});
 		}
-		let key = match recovery {
-			Some(recovery) => RoomKey::managed(recovery),
-			None if policy.is_listed() => RoomKey::public(name),
-			None => RoomKey::managed(fresh.private_key.as_str()),
-		};
 		// A private room's subject follows its recovery key; a public room's, its name.
 		let durable = if key.is_public() { name } else { key.as_str() };
 		let subject = authority.subject(durable).cloned().unwrap_or_default();
@@ -276,6 +320,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			authority,
 		)?;
 		self.register_room(room)?;
+		self.await_opener(&key, now);
 		Ok(Opening {
 			entrance: Entrance {
 				room: key.clone(),
@@ -287,8 +332,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		})
 	}
 
-	/// `enter`: a live listed room, or a managed or durable name this server
-	/// answers for.
+	/// `enter`: a live listed room, a managed or durable name this server
+	/// answers for, or a public room that waits for whoever returns.
 	pub fn enter(&self, name: &str, authority: &Authority) -> Result<Entrance, Refusal> {
 		if name.is_empty() {
 			return Err(Refusal::plain("enter needs one room name"));
@@ -330,6 +375,15 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		if authority.room_link_active(name) && authority.managed_room(name).is_none() {
 			return Ok(self.durable_entrance(name, MembershipKind::Participant, authority));
+		}
+		let waiting = RoomKey::public(name);
+		if self.vacant.until(&waiting).is_some() {
+			return Ok(Entrance {
+				room: waiting,
+				durable: Some(name.into()),
+				kind: Self::public_kind(authority.recorded(name).1),
+				gate: Gate::Public,
+			});
 		}
 		Err(Refusal::coded(
 			FailureCode::NoSuchRoom,
@@ -376,13 +430,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	/// The entrance a durable room link publishes: it rebuilds an empty room
 	/// only when its first subscriber arrives.
 	pub fn durable_entrance(&self, durable: &str, kind: MembershipKind, authority: &Authority) -> Entrance {
-		let key = if RecoveryKey::accepts(durable) {
-			RoomKey::managed(durable)
-		} else {
-			RoomKey::public(durable)
-		};
 		Entrance {
-			room: key,
+			room: RoomKey::durable(durable),
 			durable: Some(durable.into()),
 			kind,
 			gate: Gate::Link {
@@ -399,26 +448,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some(room) = self.rooms.get(&entrance.room) {
 			return room.name.clone();
 		}
-		let Some(durable) = &entrance.durable else {
-			return String::new();
-		};
-		match authority.managed_room(durable) {
-			Some(managed) => managed.name.clone(),
-			None if RecoveryKey::accepts(durable) => String::new(),
-			None => durable.clone(),
-		}
+		(entrance.durable.as_deref()).map_or_else(String::new, |durable| authority.recorded(durable).0.into())
 	}
 	pub fn policy(&self, entrance: &Entrance, authority: &Authority) -> RoomPolicy {
 		if let Some(room) = self.rooms.get(&entrance.room) {
 			return room.policy;
 		}
-		let Some(durable) = &entrance.durable else {
-			return RoomPolicy::Open;
-		};
-		match authority.managed_room(durable) {
-			Some(managed) => managed.policy,
-			None if RecoveryKey::accepts(durable) => RoomPolicy::Private,
-			None => RoomPolicy::Open,
-		}
+		(entrance.durable.as_deref()).map_or(RoomPolicy::Open, |durable| authority.recorded(durable).1)
 	}
 }

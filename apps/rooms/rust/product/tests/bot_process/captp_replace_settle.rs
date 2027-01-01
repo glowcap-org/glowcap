@@ -4,6 +4,7 @@
 //! still takes commands.
 use super::captp::{DWELL, World};
 use super::captp_crashes::{answered, killed_at, once_and_still_open, still_open};
+use super::operations::operation;
 use super::session_rig::{assert_same_secret, run_within};
 use super::words;
 use rooms_application::content::session::custody::MAX_EFFECTS;
@@ -109,13 +110,17 @@ fn a_replacement_stopped_before_its_link_is_saved_leaves_the_old_link_and_comple
 			"conversation": "c",
 			"turn": 9999,
 		});
-		std::fs::write(opens.join(format!("{:032x}.json.unsettled", 4)), given_up.to_string()).unwrap();
-		std::fs::write(opens.join(format!("{:032x}.json", 5)), given_up.to_string()).unwrap();
+		std::fs::write(
+			opens.join(format!("{}.json.unsettled", operation(4))),
+			given_up.to_string(),
+		)
+		.unwrap();
+		std::fs::write(opens.join(format!("{}.json", operation(5))), given_up.to_string()).unwrap();
 		let issued = grants.issue("the replacement", &terms).await.unwrap();
 		let mut cut = world.rig.serve_replacing_ended_at(&issued.link, "before-link");
 		assert!(!cut.wait().success(), "the replacement was not stopped before its link");
 		assert!(
-			opens.join(format!("{:032x}.json", 5)).exists(),
+			opens.join(format!("{}.json", operation(5))).exists(),
 			"the stopped replacement's last look decided an open it could not settle"
 		);
 		assert_same_secret(
@@ -209,7 +214,7 @@ fn a_note_the_session_holds_nothing_for_is_dropped_at_a_replacement_and_never_lo
 		assert!(bot.stop().success());
 		let opens = world.rig.dir.join("opens");
 		std::fs::create_dir_all(&opens).unwrap();
-		let name = format!("{:032x}", 9);
+		let name = operation(9);
 		let body = json!({
 			"base": 3,
 			"introduction": {"directory": "d", "peer": "ann", "registration": "r"},

@@ -240,7 +240,7 @@ mod tests {
 			repeat: None,
 			text: "Check the build.",
 		};
-		reminders::create(env.store.root(), scope, order, reminders::now(), || Ok(())).unwrap();
+		reminders::create(env.store.root(), scope, order, crate::stamp::seconds(), || Ok(())).unwrap();
 		let (made, left) = look(&env, &["old", "mid"], 2, |_| Ok(true)).await;
 		assert_eq!(made, Ok(()));
 		assert_eq!(left, ["mid"]);

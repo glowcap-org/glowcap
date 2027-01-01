@@ -134,15 +134,16 @@
    in the pane's own rhythm, it wears `ops-pane` for that, instead of
    flashing blank. The traveling sheen is quiet and stops with
    reduced motion. */
+.loading-rows,
 .ops-loading .well {
 	display: flex;
 	flex-direction: column;
 	gap: var(--gap-row);
 }
-:is(.ops-loading, .chunk-loading, .empty)[data-quiet] {
+:is(.ops-loading, .chunk-loading, .loading-rows)[data-quiet] {
 	visibility: hidden;
 }
-.ops-loading-line {
+.loading-line {
 	display: block;
 	width: 100%;
 	height: 12px;
@@ -154,19 +155,19 @@
 		color-mix(in srgb, var(--rule) 62%, transparent) 60%
 	);
 	background-size: 240% 100%;
-	animation: ops-loading-sheen 1.4s ease-in-out infinite;
+	animation: loading-sheen 1.4s ease-in-out infinite;
 }
-.ops-loading-line.lead-line {
+.loading-line.lead-line {
 	width: min(78%, 620px);
 	height: 16px;
 }
-.ops-loading-line.title-line {
+.loading-line.title-line {
 	width: min(34%, 180px);
 }
-.ops-loading-line.short-line {
+.loading-line.short-line {
 	width: min(58%, 360px);
 }
-@keyframes ops-loading-sheen {
+@keyframes loading-sheen {
 	/* The light is off the line at both ends, and the travel between them is
 	   one whole tile of the background, so the loop has no seam. */
 	from {
@@ -177,7 +178,7 @@
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.ops-loading-line {
+	.loading-line {
 		animation: none;
 	}
 }

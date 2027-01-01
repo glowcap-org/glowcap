@@ -56,9 +56,6 @@ impl Relay {
 			generation: 0,
 		}
 	}
-	pub fn channel(&self) -> &str {
-		&self.channel
-	}
 	pub fn joined(&self) -> bool {
 		self.joined
 	}

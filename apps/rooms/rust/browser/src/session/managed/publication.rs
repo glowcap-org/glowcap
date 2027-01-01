@@ -63,18 +63,22 @@ impl Publication {
 			PublicationHome::LocalOwner => Ok(None),
 			PublicationHome::Remote(uri) => {
 				let route = glowcap::parse_sturdyref(uri, glowcap::CaptpVersion::V1_0).map_err(RuntimeError::from)?;
-				let name = self.held.durable_name().await?;
-				glowcap::format_sturdyref(&route.locator, name.as_bytes(), glowcap::CaptpVersion::V1_0)
-					.map(Some)
-					.map_err(RuntimeError::from)
+				self.link_at(&route.locator).await.map(Some)
 			}
 		}
+	}
+	async fn link_at(&self, locator: &glowcap::Locator) -> Result<String> {
+		let name = self.held.durable_name().await?;
+		glowcap::format_sturdyref(locator, name.as_bytes(), glowcap::CaptpVersion::V1_0).map_err(RuntimeError::from)
 	}
 	pub(super) fn publish(self, driver: &Driver) -> js_sys::Promise {
 		driver.submit(0, move |environment| async move {
 			let link = match self.recipe().await? {
 				Some(link) => link,
-				None => owner(&environment)?.publish(&environment, self.reference()).await?,
+				None => {
+					self.link_at(&owner(&environment)?.relay_locator(&environment).await?)
+						.await?
+				}
 			};
 			Ok(link.into())
 		})

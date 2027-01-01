@@ -6,10 +6,9 @@
 // modules it statically imports is boot: the opening screen covers that, the
 // wasm runtime, and the next named chunk. A returning visit then loads
 // `App-*` (the app over an open session). The generated Rust application glue loads
-// with the Wasm artifact after the opening screen. Session choice, Settings panels, Operations,
-// each pane, the directory's operator and inspect halves, a live object's opened
-// view, and the parts catalog stay off that path until the control that opens
-// them. A direct line's reconnect waits for a direct conversation, and the
+// with the Wasm artifact after the opening screen. Whatever a reader opens, such
+// as a card, a tab, Settings, an Operations pane or a file at full size, stays
+// off that path until the press that opens it. A direct line's reconnect waits for a direct conversation, and the
 // views of a line's live objects wait for the first line that links one. Gzip is
 // summed per chunk, so a split graph compresses a little less than the same
 // bytes in one file.
@@ -39,9 +38,27 @@ const NAMED_CHUNKS = [
 	"Holdings-",
 	"Session-",
 	"ConvBody-",
+	"RoomCapabilities-",
 	"DirectoryBody-",
 	"MemberBody-",
 	"HelpPanel-",
+	"ViewerStage-",
+	"LinkPreviewCards-",
+] as const;
+
+/** What loads when its reader opens the card, tab or line it stands in, so a
+ * returning visit brings none of it. */
+const OPENED_LATER = [
+	"Holdings-",
+	"Session-",
+	"HelpPanel-",
+	"ConvBody-",
+	"RoomCapabilities-",
+	"DirectoryBody-",
+	"MemberBody-",
+	"ViewerStage-",
+	"LinkPreviewCards-",
+	"DirectConversationSessions-",
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot
@@ -64,13 +81,16 @@ const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]
 	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 10_300 },
 	"Operations, trace": { chunks: ["OpsPage-", "Trace-"], gzip: 7_800 },
 	"Operations, diagnostics": { chunks: ["OpsPage-", "Diagnostics-", "Standing-"], gzip: 15_200 },
-	"Operations, operator": { chunks: ["OpsPage-", "Operator-", "Standing-", "operator_reader-"], gzip: 32_500 },
+	"Operations, operator": { chunks: ["OpsPage-", "Operator-", "Standing-", "operator_reader-"], gzip: 33_600 },
 	"Operations, deployment": { chunks: ["OpsPage-", "Deployment-"], gzip: 20_900 },
-	"Settings, session": { chunks: ["Session-"], gzip: 28_000 },
+	"Settings, session": { chunks: ["Session-"], gzip: 20_000 },
 	"Settings, holdings": { chunks: ["Holdings-"], gzip: 11_700 },
 	"Settings, connection": { chunks: ["Connection-"], gzip: 6_800 },
 	"Help": { chunks: ["HelpPanel-"], gzip: 3_200 },
-	"A conversation's card": { chunks: ["ConvBody-"], gzip: 17_200 },
+	"A conversation's card": { chunks: ["ConvBody-"], gzip: 9_400 },
+	"A room's access": { chunks: ["RoomCapabilities-"], gzip: 14_400 },
+	"A file at full size": { chunks: ["ViewerStage-"], gzip: 1_800 },
+	"A link's preview": { chunks: ["LinkPreviewCards-"], gzip: 1_500 },
 	"A room's moderation": { chunks: ["RoomModeration-"], gzip: 2_200 },
 	"A line that links an object": { chunks: ["LiveLine-"], gzip: 15_900 },
 	"A linked object": { chunks: ["LiveLine-", "LiveOpened-"], gzip: 31_800 },
@@ -195,22 +215,11 @@ for (const compiler of ["configured", "deno"] as const) {
 			const app = [...files.keys()].find((name) => name.startsWith("App-"));
 			if (app == null) throw new Error("the Rooms browser bundle produced no App chunk");
 			const returning = new Set([...boot, ...closure(app, graph)]);
-			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
-				throw new Error("the returning session graph includes a deferred Settings panel");
-			}
-			if ([...returning].some((name) => name.startsWith("HelpPanel-"))) {
-				throw new Error("the returning session graph includes Help's text before Help opens");
-			}
-			if ([...returning].some((name) => name.startsWith("ConvBody-"))) {
+			const early = [...returning].filter((name) => OPENED_LATER.some((prefix) => name.startsWith(prefix)));
+			if (early.length > 0) {
 				throw new Error(
-					"the returning session graph includes the conversation card's body before a card opens",
+					`the returning session graph includes a part nobody has opened yet: ${early.join(", ")}`,
 				);
-			}
-			if ([...returning].some((name) => name.startsWith("DirectoryBody-") || name.startsWith("MemberBody-"))) {
-				throw new Error("the returning session graph includes a card's body before that card opens");
-			}
-			if ([...returning].some((name) => name.startsWith("DirectConversationSessions-"))) {
-				throw new Error("the returning session graph includes direct turn recovery before opening a DM");
 			}
 			const opened: string[] = [];
 			const over: string[] = [];

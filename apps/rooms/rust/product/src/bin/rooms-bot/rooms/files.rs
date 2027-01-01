@@ -386,13 +386,13 @@ impl Rooms for Files {
 		self.release_line(line, base)
 	}
 
-	/// Activity's echo: a say's operation in the outbox, or the line a rewrite
-	/// names holding its text. The stand-in keeps no cursor for a line it
-	/// committed, so `after` narrows nothing.
 	async fn own_nick(&self, _conversation: &ConversationId) -> Result<Option<String>, RoomsError> {
 		Ok(Some(OWN_NICK.to_owned()))
 	}
 
+	/// Activity's echo: a say's operation in the outbox, or the line a rewrite
+	/// names holding its text. The stand-in keeps no cursor for a line it
+	/// committed, so `after` narrows nothing.
 	async fn echoed(&self, line: &Outgoing<'_>, _after: &Cursor) -> Result<Echo, RoomsError> {
 		self.log_echo(line)?;
 		match std::fs::read_to_string(self.directory.join("echo-fault")) {

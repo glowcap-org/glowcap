@@ -6,7 +6,7 @@
 // same history every other site's do. Two one-way flows keep that from
 // becoming two authorities: a route element translates the address into the
 // store's own idempotent intents (`showRoom`, `selectDirectory`, `startDm`,
-// `store.showConv`. Each already "show it, getting there if needed"), and one
+// `showConv`, each already "show it, getting there if needed"), and one
 // store subscription writes the active conversation back onto the address when
 // they disagree.
 // Each flow stops where the other one starts, so a change converges in one
@@ -25,7 +25,7 @@
 // the rail is open, whether the phone is on its list screen, whether the
 // roster sheet is up. Those are the reader's, not the link's, so every verb
 // used here is the selection-only half of its pair (`showRoom` beside
-// `pickRoom`, `store.showConv` beside `switchTo`, `store.clearConv` beside
+// `pickRoom`, `showConv` beside `switchTo`, `clearConv` beside
 // `showJoinCard`). Following a link never rearranges the furniture.
 //
 // What an address says is only ever a place to stand, never authority: a

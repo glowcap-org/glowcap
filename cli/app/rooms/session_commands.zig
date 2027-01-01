@@ -39,6 +39,7 @@ const start = selection ++ @import("commands.zig").transport ++ dialing;
 pub const serve_options = @import("commands.zig").transport ++ @import("commands.zig").admission ++ [_]Flag{
     value("checkpoint", "Import managed workspace intent into an empty session"),
     value("readiness-file", "Write the workspace use capability here"),
+    @import("commands.zig").memory,
 } ++ dialing;
 const team_start = [_]Flag{ dir, nick, locator, rooms, existing_room } ++ @import("commands.zig").transport ++ dialing ++ [_]Flag{
     value("lead", "Lead nickname"),

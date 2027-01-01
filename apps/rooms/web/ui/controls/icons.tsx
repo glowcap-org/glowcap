@@ -107,6 +107,7 @@ export const paths = {
 		</>
 	),
 	plus: <path d="M12 5v14M5 12h14" />,
+	minus: <path d="M5 12h14" />,
 	mention: (
 		<>
 			<circle cx="11.2" cy="12" r="3.4" />

@@ -4,7 +4,7 @@ use super::super::{
 	executor::Seat,
 	records::{self, Field, References},
 };
-use super::{dispatch, page_of, refuse, values};
+use super::{dispatch, refuse, values};
 use glowcap::{
 	Argument, Ref, Result,
 	loam::{self, Call, Invocation},
@@ -205,7 +205,7 @@ pub(super) fn admit<P: Tasks + Deadline + Clone + 'static>(
 		let Field::Retained(location) = records::reference(&target) else {
 			return Err(refuse("callback must be selected from retained custody"));
 		};
-		let page = page_of(input, *location, "invalid callback page")?;
+		let page = location.retained(input, "invalid callback page")?;
 		runtime_targets[1] = Ref::try_from(&call.disclose_page(page, location.field, true)?)
 			.map_err(|_| refuse("callback capability required"))?;
 	}
@@ -371,7 +371,7 @@ fn saved_recipe(
 	let Field::Retained(location) = records::reference(&field) else {
 		return Ok(None);
 	};
-	let page = page_of(input, *location, "invalid selected authority page")?;
+	let page = location.retained(input, "invalid selected authority page")?;
 	Ok(call.page_saved_uri(page, location.field)?.map(str::to_owned))
 }
 pub(in crate::session::managed) fn receipt(
