@@ -145,7 +145,7 @@ export abstract class HostApplication extends HostLimits implements FfiBehaviorO
 	}
 
 	/** The canonical key designator (64 lowercase hex digits) for this host's
-	 * identity seed (what a keyed-tcp locator names as its designator,
+	 * identity seed (what a clear-keyed-tcp locator names as its designator,
 	 * (ADR-0028)). */
 	designator(): string {
 		const out = new Uint8Array(64);

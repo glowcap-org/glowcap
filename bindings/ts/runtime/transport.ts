@@ -132,7 +132,7 @@ export {
 	isSealedDesignator,
 	type Locator,
 	stringHint,
-	TRANSPORT_KEYED_TCP,
+	TRANSPORT_CLEAR_KEYED_TCP,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_TCP,
 } from "./locator.ts";

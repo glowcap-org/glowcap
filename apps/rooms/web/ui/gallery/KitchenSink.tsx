@@ -239,7 +239,7 @@ export function KitchenSink() {
 					<ul className="entries">
 						<li className="entry">
 							<div className="entry-head">
-								<span className="entry-name">keyed-relay</span>
+								<span className="entry-name">clear-keyed-relay</span>
 								<span className="tag">this page</span>
 								<div className="actions">
 									<Button variant="quiet">Revoke…</Button>

@@ -22,7 +22,7 @@ ocapn://<designator>.<transport>
 
 The **designator** names the peer. Its form depends on the transport.
 
-- `keyed-tcp` and `keyed-relay` use an Ed25519 public key.
+- `clear-keyed-tcp` and `clear-keyed-relay` use an Ed25519 public key.
 - `noise-tcp` and `noise-relay` on `main` add the fingerprint of a second
   key, ML-DSA-87. [Why two keys?]($link.page('post-quantum'))
 - iroh uses a node id.
@@ -48,7 +48,7 @@ connections, you need a check that lasts beyond one session.
 # Picking one
 
 On a cleartext connection, anyone on the path can read and alter messages.
-A public key in a `keyed-tcp` address tells the caller which peer to ask
+A public key in a `clear-keyed-tcp` address tells the caller which peer to ask
 for. The address alone cannot prove who answered.
 
 A browser can use [WebRTC]($link.page('transports/webrtc')) or a

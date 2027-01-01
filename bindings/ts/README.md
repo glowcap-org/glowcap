@@ -51,7 +51,7 @@ The runtime loads the adapter for Deno, Bun, or the browser.
 
 On Deno, TCP, iroh, onion, WebRTC, and relay connections run on glowcap's
 driver loop, an event loop in the C library that owns the sockets. Bun, the
-browser, and explicit keyed-relay channels use the byte-fed Host instead, where
+browser, and explicit clear-keyed-relay channels use the byte-fed Host instead, where
 your JavaScript supplies the bytes. In the browser, `@glowcap/web` supplies
 the channel, either a WebSocket relay or a WebRTC DataChannel.
 [Developing a binding](../DEVELOPING.md) explains both paths.

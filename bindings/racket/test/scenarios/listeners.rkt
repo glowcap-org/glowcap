@@ -10,7 +10,7 @@
          "../../glowcap-inproc.rkt"
          "../../glowcap-onion.rkt"
          "../../glowcap-iroh.rkt"
-         (only-in "../../glowcap-relay.rkt" listen-keyed-relay)
+         (only-in "../../glowcap-relay.rkt" listen-clear-keyed-relay)
          (combine-in "../../private/session.rkt"
                      "../../private/session/state.rkt"
                      "../../private/session/establish.rkt"
@@ -219,7 +219,7 @@
 ;; leave a sibling listener on the same supplied Host able to admit a session.
 (define sibling-host (make-fresh-host))
 (define sibling-tcp (listen "127.0.0.1" 0 #:host sibling-host))
-(define sibling-keyed (listen-keyed-tcp "127.0.0.1" 0 #:host sibling-host))
+(define sibling-keyed (listen-clear-keyed-tcp "127.0.0.1" 0 #:host sibling-host))
 (server-close! sibling-tcp)
 (define sibling-client
   (open-test-session (server-locator sibling-keyed)))
@@ -394,7 +394,7 @@
 (define relay-syrup-host (make-fresh-host))
 (define relay-codec-refusal
   (with-handlers ([exn:fail:glowcap? values])
-    (listen-keyed-relay relay-dead-url relay-dead-register
+    (listen-clear-keyed-relay relay-dead-url relay-dead-register
                         #:host relay-syrup-host #:codec 'capnp)
     #f))
 (expect (and relay-codec-refusal
@@ -409,7 +409,7 @@
 (define relay-capnp-host (make-fresh-host #:codec 'capnp))
 (define relay-options-refusal
   (with-handlers ([exn:fail:glowcap? values])
-    (listen-keyed-relay relay-dead-url relay-dead-register
+    (listen-clear-keyed-relay relay-dead-url relay-dead-register
                         #:host relay-capnp-host #:codec 'capnp
                         #:options (make-tcp-options))
     #f))
@@ -560,15 +560,15 @@
 ;; close event or the accept comes first is a race here; rejected-handshake.rkt
 ;; pins the close-first order.
 (let ()
-  (define honest (listen-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x72)))
+  (define honest (listen-clear-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x72)))
   (define designator (locator-designator (server-locator honest)))
   (server-close! honest)
-  (define squatter (listen-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x73)))
+  (define squatter (listen-clear-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x73)))
   (define accepted (make-channel))
   (define acceptor (thread (lambda () (channel-put accepted (accept squatter)))))
   (define refusal
     (with-handlers ([exn:fail:glowcap? values])
-      (open-test-session (keyed-tcp-locator designator "127.0.0.1" (server-port squatter)))
+      (open-test-session (clear-keyed-tcp-locator designator "127.0.0.1" (server-port squatter)))
       'connected))
   (expect (exn:fail:glowcap? refusal) "released handle: a dial to the wrong key was accepted")
   (define c (sync/timeout 10 accepted))

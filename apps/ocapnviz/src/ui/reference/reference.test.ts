@@ -175,7 +175,7 @@ Deno.test("no recording claims a proof its transport could not have made", () =>
 	// byte channel holds the key the partner claimed. A cleartext netlayer proves
 	// no such thing, so a recording that pairs the two is teaching a proof that
 	// cannot happen. It reached the shipped fixtures once already: the sturdyref
-	// chapter carried it on `keyed-tcp` for as long as there was a hello
+	// chapter carried it on `clear-keyed-tcp` for as long as there was a hello
 	// credential behind it, and kept carrying it after the credential went.
 	//
 	// Authored recordings are the gap this closes. A live verdict arrives on the

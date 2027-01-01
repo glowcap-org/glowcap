@@ -48,11 +48,11 @@ const Cell = struct {
 // product claim.
 const matrix = [_]Cell{
     .{ .binding = .zig, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.zig", .fence = "zig" } } },
-    .{ .binding = .zig, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/keyed-tcp.zig", .fence = "zig" } } },
+    .{ .binding = .zig, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-keyed-tcp.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "dial/iroh.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/iroh.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .onion, .dial = .{ .supported = true, .example = .{ .file = "dial/onion.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "onion/zig.zig", .fence = "zig" } } },
-    .{ .binding = .zig, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-relay.zig", .fence = "zig" } } },
+    .{ .binding = .zig, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-relay.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-relay.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-relay.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "dial/webrtc.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .inproc, .dial = .{ .supported = true, .example = .{ .file = "dial/inproc.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/inproc.zig", .fence = "zig" } } },
@@ -61,48 +61,48 @@ const matrix = [_]Cell{
     .{ .binding = .zig, .transport = .id },
 
     .{ .binding = .ts, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.ts", .fence = "ts" } } },
-    .{ .binding = .ts, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-tcp.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/keyed-tcp.ts", .fence = "ts" } } },
+    .{ .binding = .ts, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-tcp.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-keyed-tcp.ts", .fence = "ts" } } },
     .{ .binding = .ts, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.ts", .fence = "ts" } } },
     .{ .binding = .ts, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "dial/iroh.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/iroh.ts", .fence = "ts" } } },
     .{ .binding = .ts, .transport = .onion, .dial = .{ .supported = true, .example = .{ .file = "dial/onion.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "onion/ts.ts", .fence = "ts" } } },
-    .{ .binding = .ts, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-relay.ts", .fence = "ts" } } },
+    .{ .binding = .ts, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-relay.ts", .fence = "ts" } } },
     .{ .binding = .ts, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-relay.ts", .fence = "ts" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-relay.ts", .fence = "ts" } } },
     .{ .binding = .ts, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "dial/webrtc.ts", .fence = "ts" } } },
 
-    // The browser runtime owns WebSocket connectors for tcp/keyed-tcp and an
+    // The browser runtime owns WebSocket connectors for tcp/clear-keyed-tcp and an
     // iroh relay connector. @glowcap/relay's keyed/noise connector and the
     // WebRTC connector are browser-safe. noise-tcp still needs a raw socket.
     .{ .binding = .browser, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "browser/tcp.ts", .fence = "ts" } } },
-    .{ .binding = .browser, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "browser/keyed-tcp.ts", .fence = "ts" } } },
+    .{ .binding = .browser, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "browser/clear-keyed-tcp.ts", .fence = "ts" } } },
     .{ .binding = .browser, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "browser/iroh.ts", .fence = "ts" } } },
-    .{ .binding = .browser, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "browser/keyed-relay.ts", .fence = "ts" } } },
+    .{ .binding = .browser, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "browser/clear-keyed-relay.ts", .fence = "ts" } } },
     .{ .binding = .browser, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "browser/noise-relay.ts", .fence = "ts" } } },
     .{ .binding = .browser, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "browser/webrtc.ts", .fence = "ts" } } },
 
     .{ .binding = .python, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.python", .fence = "python" } } },
-    .{ .binding = .python, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-tcp.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/keyed-tcp.python", .fence = "python" } } },
+    .{ .binding = .python, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-tcp.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-keyed-tcp.python", .fence = "python" } } },
     .{ .binding = .python, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.python", .fence = "python" } } },
     .{ .binding = .python, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "dial/iroh.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/iroh.python", .fence = "python" } } },
     .{ .binding = .python, .transport = .onion, .dial = .{ .supported = true, .example = .{ .file = "dial/onion.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "onion/python.python", .fence = "python" } } },
-    .{ .binding = .python, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-relay.python", .fence = "python" } } },
+    .{ .binding = .python, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-relay.python", .fence = "python" } } },
     .{ .binding = .python, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-relay.python", .fence = "python" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-relay.python", .fence = "python" } } },
     .{ .binding = .python, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "dial/webrtc.python", .fence = "python" } } },
 
     .{ .binding = .rust, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.rust", .fence = "rust" } } },
-    .{ .binding = .rust, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-tcp.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/keyed-tcp.rust", .fence = "rust" } } },
+    .{ .binding = .rust, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-tcp.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-keyed-tcp.rust", .fence = "rust" } } },
     .{ .binding = .rust, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.rust", .fence = "rust" } } },
     .{ .binding = .rust, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "dial/iroh.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/iroh.rust", .fence = "rust" } } },
     .{ .binding = .rust, .transport = .onion, .dial = .{ .supported = true, .example = .{ .file = "dial/onion.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "onion/rust.rust", .fence = "rust" } } },
-    .{ .binding = .rust, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-relay.rust", .fence = "rust" } } },
+    .{ .binding = .rust, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-relay.rust", .fence = "rust" } } },
     .{ .binding = .rust, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-relay.rust", .fence = "rust" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-relay.rust", .fence = "rust" } } },
     .{ .binding = .rust, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "dial/webrtc.rust", .fence = "rust" } } },
 
     .{ .binding = .racket, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.racket", .fence = "scheme" } } },
-    .{ .binding = .racket, .transport = .keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-tcp.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/keyed-tcp.racket", .fence = "scheme" } } },
+    .{ .binding = .racket, .transport = .clear_keyed_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-tcp.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-keyed-tcp.racket", .fence = "scheme" } } },
     .{ .binding = .racket, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.racket", .fence = "scheme" } } },
     .{ .binding = .racket, .transport = .iroh, .dial = .{ .supported = true, .example = .{ .file = "dial/iroh.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/iroh.racket", .fence = "scheme" } } },
     .{ .binding = .racket, .transport = .onion, .dial = .{ .supported = true, .example = .{ .file = "dial/onion.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "onion/racket.racket", .fence = "scheme" } } },
-    .{ .binding = .racket, .transport = .keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/keyed-relay.racket", .fence = "scheme" } } },
+    .{ .binding = .racket, .transport = .clear_keyed_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-keyed-relay.racket", .fence = "scheme" } } },
     .{ .binding = .racket, .transport = .noise_relay, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-relay.racket", .fence = "scheme" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-relay.racket", .fence = "scheme" } } },
     .{ .binding = .racket, .transport = .webrtc, .dial = .{ .supported = true, .example = .{ .file = "dial/webrtc.racket", .fence = "scheme" } } },
     // Racket exposes raw in-process frame connections, not a managed Session
@@ -120,13 +120,13 @@ const binding_transports = [_]model.transport.Known{
     .webrtc,
     .noise_relay,
     .onion,
-    .keyed_tcp,
-    .keyed_relay,
+    .clear_keyed_tcp,
+    .clear_keyed_relay,
     .tcp,
     .inproc,
 };
 const noise_transports = [_]model.transport.Known{ .noise_tcp, .noise_relay };
-const relay_transports = [_]model.transport.Known{ .noise_relay, .keyed_relay };
+const relay_transports = [_]model.transport.Known{ .noise_relay, .clear_keyed_relay };
 // Listen on the relay page is the sealed path. Keyed registration is the same
 // constructor with a different profile, not a second full program.
 const relay_listen_transports = [_]model.transport.Known{.noise_relay};
@@ -322,7 +322,7 @@ fn transportGroupLabel(slot_id: []const u8, transport: model.transport.Known) []
     if (std.mem.endsWith(u8, slot_id, ":relay")) {
         return switch (transport) {
             .noise_relay => "Noise",
-            .keyed_relay => "Keyed",
+            .clear_keyed_relay => "Keyed",
             else => unreachable,
         };
     }

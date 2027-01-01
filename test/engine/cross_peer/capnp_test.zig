@@ -78,7 +78,7 @@ test "a Cap'n Proto session round-trips a handoff give with direct-addresses hin
     var entry_buf: [1]model.HintEntry = undefined;
     const hints = model.Hints.forDirectAddresses("127.0.0.1:9202", &entry_buf);
     try expectCapnpGiveRoundTrip(allocator, &pair, gifter_secret, recipient_pub_key[0..], .{
-        .transport = "keyed-tcp",
+        .transport = "clear-keyed-tcp",
         .designator = &@as([64]u8, @splat('a')),
         .hints = hints,
     });

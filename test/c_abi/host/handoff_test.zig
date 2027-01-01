@@ -498,7 +498,7 @@ test "libglowcap_host: a select-or-dial enliven breaks when the embedder cannot 
 
     const relay_route = "ws://127.0.0.1:9999/relay";
     const elsewhere = "ocapn://" ++ key64 ++
-        ".keyed-relay/s/d2lkZ2V0?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A9999%2Frelay";
+        ".clear-keyed-relay/s/d2lkZ2V0?rendezvous-relay=ws%3A%2F%2F127.0.0.1%3A9999%2Frelay";
     var parked_vow: u64 = 0;
     try expectOk(cd.glowcap_host_enliven(client, elsewhere, elsewhere.len, &parked_vow));
     var parked = CapturedSettle{};
@@ -506,7 +506,7 @@ test "libglowcap_host: a select-or-dial enliven breaks when the embedder cannot 
     _ = try drainActions(&hosts, &dials, &watches);
     try std.testing.expectEqual(@as(usize, 1), dials.len);
     try std.testing.expectEqualStrings(
-        "keyed-relay",
+        "clear-keyed-relay",
         dials.items[0].transport[0..dials.items[0].transport_len],
     );
     try std.testing.expectEqualStrings(

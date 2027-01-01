@@ -7,7 +7,7 @@ import { fail } from "../support/fail.ts";
 import { footAboutYou } from "../../lib/text/rail.ts";
 import { holdingsOpenRoomControls } from "../../lib/text/session_settings.ts";
 
-const PORT = "#listenerOpt-keyed-tcp-port";
+const PORT = "#listenerOpt-clear-keyed-tcp-port";
 const NAME = "#gatewayConnection-name";
 
 async function at(tab: Page, path: string, step: string): Promise<void> {

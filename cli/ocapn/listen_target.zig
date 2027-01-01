@@ -111,8 +111,8 @@ fn build(ctx: *Ctx, choice: *const Choice, relay: *?relay_runtime.Provider) !Lis
         return err;
     };
     return .{
-        .transports = .{ .symbols = &.{.keyed_relay}, .relay = options },
-        .transport = glowcap.ocapn.model.transport.keyed_relay,
+        .transports = .{ .symbols = &.{.clear_keyed_relay}, .relay = options },
+        .transport = glowcap.ocapn.model.transport.clear_keyed_relay,
         .designator = "",
     };
 }

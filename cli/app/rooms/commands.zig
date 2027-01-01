@@ -29,14 +29,14 @@ fn prefixed(comptime prefix: []const u8, comptime subject: []const u8, comptime 
 }
 const state = value("state", "Durable service state directory");
 /// The announced listener's help, as every Rooms peer's help names the transports.
-pub const transport_help = "Announced listener: tcp, keyed-tcp, noise-tcp, iroh (default), keyed-relay, noise-relay, or onion";
+pub const transport_help = "Announced listener: tcp, clear-keyed-tcp, noise-tcp, iroh (default), clear-keyed-relay, noise-relay, or onion";
 pub const transport = [_]Flag{
     value("transport", transport_help),
     value("reachability", "iroh discovery (default) or direct"),
     value("bind", "TCP listener address (default loopback)"),
     value("port", "Room listener port (0 chooses an ephemeral port)"),
     value("announce-host", "Advertised TCP host"),
-    value("relay", "WebSocket relay a keyed-relay or noise-relay listener registers at (or GLOWCAP_ROOMS_RELAY_URL)"),
+    value("relay", "WebSocket relay a clear-keyed-relay or noise-relay listener registers at (or GLOWCAP_ROOMS_RELAY_URL)"),
     value("relay-public", "That relay as peers dial it, behind a port forward or proxy (or GLOWCAP_ROOMS_RELAY_PUBLIC_URL)"),
     value("onion-socks", "Running Tor SOCKS endpoint"),
     value("onion-control", "Running Tor control endpoint"),
@@ -104,7 +104,7 @@ const irc = [_]types.Command{
         value("dm-bind", "Direct-message listener address"),
         value("dm-announce-host", "Advertised direct-message host"),
         value("dm-port", "Direct-message listener port (default 0)"),
-        value("dial-transports", "Also dial members on these: noise-tcp, iroh, and the cleartext keyed-tcp and tcp"),
+        value("dial-transports", "Also dial members on these: noise-tcp, iroh, and the cleartext clear-keyed-tcp and tcp"),
         memory,
     }, .run = run("rooms-irc-server", .service) },
 };

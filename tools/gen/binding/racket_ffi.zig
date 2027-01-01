@@ -355,7 +355,7 @@ fn generateRelay(gpa: std.mem.Allocator) ![]u8 {
         .note =
         \\;; The raw `ffi/unsafe` table of libglowcap_net_transport_relay. The
         \\;; hand-written sibling (`ffi-relay.rkt`) owns the config mirror and
-        \\;; re-provides this module. One package owns both keyed-relay and
+        \\;; re-provides this module. One package owns both clear-keyed-relay and
         \\;; noise-relay; profile policy remains in the FFI driver.
         \\
         ,

@@ -157,7 +157,7 @@ message is a bare negotiated-codec frame inside one outer Syrup byte string.
 The outer length supplies the boundary and the inner codec must consume the
 body exactly. A transport that already preserves message boundaries hands bare
 frames to the whole-frame API instead. The transport implementations are iroh,
-WebRTC, Noise-sealed TCP, Noise-sealed relay, onion, keyed TCP, keyed relay,
+WebRTC, Noise-sealed TCP, Noise-sealed relay, onion, `clear-keyed-tcp`, `clear-keyed-relay`,
 plain TCP, and in-process pipes
 ([ADR-0012](decisions/adr/ADR-0012-stream-framing-and-admission.md)).
 
@@ -194,7 +194,7 @@ publishes a dialable locator when it binds a wildcard address.
 
 On Linux, `net.Backend` tries io_uring first and falls back to epoll, with the
 same bounded pool and completion ownership rules, when the kernel or host
-policy cannot support it. After constructing a TCP, onion, keyed-relay, Noise,
+policy cannot support it. After constructing a TCP, onion, relay, Noise,
 or iroh loop, call `net.tcpBackendStatus(&loop)`. A non-null `fallback_reason`
 explains why epoll was selected (on an iroh loop, for the wrapped Linux
 platform layer). The library prints nothing, because the application owns its
@@ -392,8 +392,8 @@ no background runtime inside Python, Racket, Rust, or TypeScript.
 `libglowcap_driver` starts with no transports. The application installs
 provider packages through `glowcap_transport_provider.h`:
 
-- The TCP archive supplies `noise-tcp`, `keyed-tcp`, and the testing `tcp`.
-- The relay archive supplies `keyed-relay` and `noise-relay`.
+- The TCP archive supplies `noise-tcp`, `clear-keyed-tcp`, and the testing `tcp`.
+- The relay archive supplies `clear-keyed-relay` and `noise-relay`.
 - Onion, iroh, and WebRTC ship as separate archives. The driver uses them
   without naming what is inside.
 

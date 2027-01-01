@@ -15,7 +15,7 @@
 
 (provide driver-loop-add-relay!
          relay-provider
-         keyed-relay-locator
+         clear-keyed-relay-locator
          noise-relay-locator)
 
 (define RENDEZVOUS-RELAY-HINT "rendezvous-relay")
@@ -26,8 +26,8 @@
   (locator transport designator
            (hash RENDEZVOUS-RELAY-HINT relay-url) 'map))
 
-(define (keyed-relay-locator designator relay-url)
-  (profile-locator TRANSPORT-KEYED-RELAY designator relay-url))
+(define (clear-keyed-relay-locator designator relay-url)
+  (profile-locator TRANSPORT-CLEAR-KEYED-RELAY designator relay-url))
 
 (define (noise-relay-locator designator relay-url)
   (profile-locator TRANSPORT-NOISE-RELAY designator relay-url))
@@ -102,8 +102,8 @@
             (= (exn:fail:glowcap-code failure) ERR-INVALID-ARGUMENT)))
      (lambda () (runtime-connect rt loc)))
     (runtime-close! rt))
-  (check-refused (keyed-relay-locator designator "ws://127.0.0.1:1/#"))
-  (check-refused (keyed-relay-locator (string-upcase designator) "ws://127.0.0.1:1/"))
+  (check-refused (clear-keyed-relay-locator designator "ws://127.0.0.1:1/#"))
+  (check-refused (clear-keyed-relay-locator (string-upcase designator) "ws://127.0.0.1:1/"))
   (check-refused (noise-relay-locator designator "ws://127.0.0.1:1/"))
   ;; The handshake budget covers a relay that accepts and never upgrades. The
   ;; locator's own route carries the dial, not the configured one.
@@ -116,6 +116,6 @@
    (lambda (failure)
      (and (exn:fail:glowcap? failure) (= (exn:fail:glowcap-code failure) ERR-TIMEOUT)))
    (lambda ()
-     (runtime-connect rt (keyed-relay-locator designator (format "ws://127.0.0.1:~a/" port)))))
+     (runtime-connect rt (clear-keyed-relay-locator designator (format "ws://127.0.0.1:~a/" port)))))
   (runtime-close! rt)
   (tcp-close silent))

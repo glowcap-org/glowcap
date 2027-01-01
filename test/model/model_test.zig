@@ -67,11 +67,11 @@ test "route plan equality treats hint maps semantically" {
         .{ .name = "address", .value = .{ .string = "127.0.0.1:1" } },
     };
     var left_paths = [_]model.PeerLocator{
-        .{ .transport = model.transport.keyed_tcp, .designator = "key", .hints = .{ .entries = &left_entries } },
+        .{ .transport = model.transport.clear_keyed_tcp, .designator = "key", .hints = .{ .entries = &left_entries } },
         .{ .transport = model.transport.tcp, .designator = "127.0.0.1:2", .hints = model.Hints.emptyFalse() },
     };
     var right_paths = [_]model.PeerLocator{
-        .{ .transport = model.transport.keyed_tcp, .designator = "key", .hints = .{ .entries = &right_entries } },
+        .{ .transport = model.transport.clear_keyed_tcp, .designator = "key", .hints = .{ .entries = &right_entries } },
         .{ .transport = model.transport.tcp, .designator = "127.0.0.1:2", .hints = model.Hints.emptyMap() },
     };
     var left_identity = [_]u8{'l'};
@@ -237,7 +237,7 @@ test "route bundle parses primary locators and route-list hints through one owne
     try std.testing.expect(!model.transport.Known.id.metadata().sealed_channel);
 
     const exporter =
-        "ocapn://127.0.0.1%3A9049.tcp?alt-locators=ocapn%3A%2F%2F127.0.0.1%253A9050.tcp%7Cocapn%3A%2F%2Fpeer.keyed-relay";
+        "ocapn://127.0.0.1%3A9049.tcp?alt-locators=ocapn%3A%2F%2F127.0.0.1%253A9050.tcp%7Cocapn%3A%2F%2Fpeer.clear-keyed-relay";
     var fallback = try model.parseExporterRouteBundleUri(allocator, exporter);
     defer fallback.deinit(allocator);
     try std.testing.expectEqual(model.route_bundle.Source.peer_locator, fallback.source);
@@ -246,11 +246,11 @@ test "route bundle parses primary locators and route-list hints through one owne
     try std.testing.expectEqualStrings("tcp", fallback.paths[0].transport);
     try std.testing.expectEqualStrings("127.0.0.1:9049", fallback.paths[0].designator);
     try std.testing.expectEqualStrings("127.0.0.1:9050", fallback.paths[1].designator);
-    try std.testing.expectEqualStrings(model.transport.keyed_relay, fallback.paths[2].transport);
+    try std.testing.expectEqualStrings(model.transport.clear_keyed_relay, fallback.paths[2].transport);
 
     const routes = [_]model.HintEntry{.{
         .name = model.transport.hint_via,
-        .value = .{ .string = "ocapn://127.0.0.1%3A9051.tcp|ocapn://relay-key.keyed-relay" },
+        .value = .{ .string = "ocapn://127.0.0.1%3A9051.tcp|ocapn://relay-key.clear-keyed-relay" },
     }};
     var id = try model.parseIdRouteBundle(allocator, .{
         .transport = model.transport.id,
@@ -265,7 +265,7 @@ test "route bundle parses primary locators and route-list hints through one owne
     try std.testing.expectEqualStrings("relay-key", id.paths[1].designator);
 
     const id_exporter =
-        "ocapn://peer-key.id?via=ocapn%3A%2F%2F127.0.0.1%253A9051.tcp%7Cocapn%3A%2F%2Frelay-key.keyed-relay";
+        "ocapn://peer-key.id?via=ocapn%3A%2F%2F127.0.0.1%253A9051.tcp%7Cocapn%3A%2F%2Frelay-key.clear-keyed-relay";
     var exported_id = try model.parseExporterRouteBundleUri(allocator, id_exporter);
     defer exported_id.deinit(allocator);
     try std.testing.expectEqual(model.route_bundle.Source.id, exported_id.source);
@@ -319,7 +319,7 @@ test "route bundle parses primary locators and route-list hints through one owne
         direct_uri,
     );
     const rendered_routes = try allocator.print(
-        "{s}|ocapn://relay-key.keyed-relay",
+        "{s}|ocapn://relay-key.clear-keyed-relay",
         .{direct_uri},
     );
     defer allocator.free(rendered_routes);

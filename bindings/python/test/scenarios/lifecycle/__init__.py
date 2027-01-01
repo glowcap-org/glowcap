@@ -24,7 +24,7 @@ from glowcap import (
 from glowcap._constants import (
     DESIGNATOR_SCHEME_ADDRESS,
     ERR_INVALID_ARGUMENT,
-    TRANSPORT_KEYED_TCP,
+    TRANSPORT_CLEAR_KEYED_TCP,
     TRANSPORT_NOISE_TCP,
     TRANSPORT_TCP,
 )
@@ -242,13 +242,13 @@ async def _listener_close_preserves_sibling() -> None:
     """Closing one listener leaves a sibling provider on the same Host usable."""
     supplied = Host()
     tcp_server = await tcp.listen("127.0.0.1", 0, host=supplied)
-    keyed_server = await tcp.keyed.listen("127.0.0.1", 0, host=supplied)
+    keyed_server = await tcp.clear_keyed.listen("127.0.0.1", 0, host=supplied)
     noise_server = await tcp.noise.listen("127.0.0.1", 0, host=supplied)
     client = None
     accepted = None
     try:
         await tcp_server.close()
-        assert keyed_server.locator.transport == TRANSPORT_KEYED_TCP
+        assert keyed_server.locator.transport == TRANSPORT_CLEAR_KEYED_TCP
         assert noise_server.locator.transport == TRANSPORT_NOISE_TCP
         assert parse_locator(keyed_server.uri) == keyed_server.locator
         assert parse_locator(noise_server.uri) == noise_server.locator

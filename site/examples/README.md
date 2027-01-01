@@ -46,12 +46,12 @@ The available tabs are:
 | Tab | Why it earns a place |
 | --- | --- |
 | `iroh` | Managed Zig, C and language-binding providers |
-| `noise-tcp` | Same sockets as keyed. Noise_XK seals CapTP |
-| `keyed-tcp` | Key designator, cleartext. Restart-stable identity |
+| `noise-tcp` | Same sockets as `clear-keyed-tcp`. Noise_XK seals CapTP |
+| `clear-keyed-tcp` | Key designator, cleartext. Restart-stable identity |
 | `tcp` | Cleartext address dial. Testing and the Goblins TCP suite |
 
 The full inventory also includes `webrtc`, `noise-relay`, `onion`,
-`keyed-relay`, and `inproc`. Onion needs Tor daemon endpoints, WebRTC needs a
+`clear-keyed-relay`, and `inproc`. Onion needs Tor daemon endpoints, WebRTC needs a
 signaling capability, and relay locators name the rendezvous service. In-process
 dials share a Zig `Network`. Managed bindings keep their in-process API at the
 raw frame-transport seam.

@@ -75,7 +75,7 @@ pub fn sessionOpts() driver.SessionOptions {
 
 /// Dial with explicit session options (tests pass a short handshake budget).
 /// `GLOWCAP_RENDEZVOUS` (a `ws://` or `wss://` relay URL) joins a
-/// relay provider to the dial set, so `keyed-relay` and `noise-relay` locators
+/// relay provider to the dial set, so `clear-keyed-relay` and `noise-relay` locators
 /// cold-dial through the same deployment-configured mapping ADR-0034 keeps out
 /// of locator bytes.
 pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) !*driver.Session {
@@ -104,7 +104,7 @@ pub fn dialUriWithOpts(ctx: *Ctx, uri: []const u8, opts: driver.SessionOptions) 
         if (failure == null) ctx.rendezvous_provider = null;
     };
     const symbols: []const model.transport.Known = if (ctx.rendezvous_provider != null)
-        &.{ .tcp, .keyed_relay, .noise_relay }
+        &.{ .tcp, .clear_keyed_relay, .noise_relay }
     else
         &.{.tcp};
     for (symbols) |symbol| {

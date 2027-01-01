@@ -30,10 +30,10 @@ pub const Context = struct {
 
 const Transport = enum {
     tcp,
-    @"keyed-tcp",
+    @"clear-keyed-tcp",
     @"noise-tcp",
     iroh,
-    @"keyed-relay",
+    @"clear-keyed-relay",
     @"noise-relay",
     onion,
 
@@ -135,7 +135,7 @@ pub fn register(ctx: Context) Registered {
 
     // The room transport is one option because the production and development
     // fronts forward the same `--transport=` contract to the room server.
-    const transport = b.option(Transport, "transport", "The room transport rooms-web and rooms-dev announce: iroh (default, encrypted QUIC), noise-tcp or noise-relay (Noise-sealed), tcp, keyed-tcp, or keyed-relay (cleartext, for a peer that speaks nothing else), or onion (a Tor onion service that requires tor)");
+    const transport = b.option(Transport, "transport", "The room transport rooms-web and rooms-dev announce: iroh (default, encrypted QUIC), noise-tcp or noise-relay (Noise-sealed), tcp, clear-keyed-tcp, or clear-keyed-relay (cleartext, for a peer that speaks nothing else), or onion (a Tor onion service that requires tor)");
 
     const production = addLaunch(ctx, transport, .{});
     b.step("rooms-web", "Serve the rooms browser UI for public rooms and direct messages by introduction. Open the printed URL. This needs cargo and deno, while onion also needs tor. `-Dtransport=<transport>` picks the announced room transport from the seven the server accepts, default iroh. Server flags follow `--`: `--capabilities=all` or a comma-separated list of the names in `apps/rooms/operating.md` mints the operator capabilities.")
@@ -200,7 +200,7 @@ fn addDependencies(run: *std.Build.Step.Run, ctx: Context, transport: Transport)
     run.step.dependOn(ctx.web_services);
     switch (transport) {
         .iroh => run.step.dependOn(ctx.iroh_abi_step),
-        .tcp, .@"keyed-tcp", .@"noise-tcp", .@"keyed-relay", .@"noise-relay" => {
+        .tcp, .@"clear-keyed-tcp", .@"noise-tcp", .@"clear-keyed-relay", .@"noise-relay" => {
             run.step.dependOn(ctx.ocapn_install);
             run.step.dependOn(ctx.host_install);
             run.step.dependOn(ctx.driver_install);

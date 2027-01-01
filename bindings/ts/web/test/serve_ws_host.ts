@@ -8,7 +8,7 @@
 //   --tcp-only: Listen on TCP instead of WebSocket (for relay tests)
 //   address: TCP bind address (host:port, e.g. 127.0.0.1:0); ignored for WebSocket
 
-import { type Channel, HANDSHAKE_TIMEOUT_MS, Host, Ref, Session, TRANSPORT_KEYED_TCP } from "@glowcap/runtime";
+import { type Channel, HANDSHAKE_TIMEOUT_MS, Host, Ref, Session, TRANSPORT_CLEAR_KEYED_TCP } from "@glowcap/runtime";
 import * as tcp from "@glowcap/tcp";
 import { webSocketChannel } from "@glowcap/runtime";
 import { DESIGNATOR_SCHEME_KEY } from "@glowcap/abi";
@@ -57,7 +57,7 @@ function serveHost(acceptingHost: Host, hostDesignator: string): Deno.HttpServer
 					const session = await Session.establishAccepted(
 						acceptingHost,
 						{
-							transport: TRANSPORT_KEYED_TCP,
+							transport: TRANSPORT_CLEAR_KEYED_TCP,
 							designatorScheme: DESIGNATOR_SCHEME_KEY,
 							serverDesignator: hostDesignator,
 							channel: webSocketChannel(socket),
@@ -114,7 +114,7 @@ async function serveTcpHost(
 					const session = await Session.establishAccepted(
 						acceptingHost,
 						{
-							transport: TRANSPORT_KEYED_TCP,
+							transport: TRANSPORT_CLEAR_KEYED_TCP,
 							designatorScheme: DESIGNATOR_SCHEME_KEY,
 							serverDesignator: hostDesignator,
 							channel: wrapTcpConn(conn),

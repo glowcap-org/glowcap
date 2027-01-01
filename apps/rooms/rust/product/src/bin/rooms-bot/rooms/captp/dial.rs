@@ -151,7 +151,7 @@ fn cleartext_reach(designator: &str) -> Result<(), Error> {
 		return Ok(());
 	}
 	Err(Error::Config(
-		"this session link uses plain tcp to another machine, which nobody could trust. Issue the access from a session that serves keyed-tcp or noise-tcp, or reach the session on this machine"
+		"this session link uses plain tcp to another machine, which nobody could trust. Issue the access from a session that serves clear-keyed-tcp or noise-tcp, or reach the session on this machine"
 			.into(),
 	))
 }
@@ -167,12 +167,12 @@ impl Dial {
 				cleartext_reach(&parsed.locator.designator)?;
 				Family::Tcp(glowcap::TRANSPORT_TCP)
 			}
-			glowcap::TRANSPORT_KEYED_TCP => Family::Tcp(glowcap::TRANSPORT_KEYED_TCP),
+			glowcap::TRANSPORT_CLEAR_KEYED_TCP => Family::Tcp(glowcap::TRANSPORT_CLEAR_KEYED_TCP),
 			glowcap::TRANSPORT_NOISE_TCP => Family::Tcp(glowcap::TRANSPORT_NOISE_TCP),
 			glowcap::TRANSPORT_IROH => Family::Iroh,
 			other => {
 				return Err(Error::Config(format!(
-					"the bot attaches over tcp, keyed-tcp, noise-tcp, or iroh, and this link names {other}"
+					"the bot attaches over tcp, clear-keyed-tcp, noise-tcp, or iroh, and this link names {other}"
 				)));
 			}
 		};

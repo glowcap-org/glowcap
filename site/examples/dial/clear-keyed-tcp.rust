@@ -1,0 +1,17 @@
+use glowcap::{tcp, Argument, ConnectOptions, PendingWork, Runtime, RuntimeConfig};
+
+// Key designator, cleartext CapTP. Partners dial the public key; the host:port is a hint.
+let peer_key = "<64 lowercase hex characters from the server>";
+let partner = tcp::clear_keyed::locator(peer_key, "127.0.0.1", 9099);
+
+let runtime = Runtime::open(RuntimeConfig::providers([tcp::provider(tcp::Config::default())])).await?;
+// From here, the CapTP workflow is transport-independent.
+let session = runtime.connect(&partner, ConnectOptions::default()).await?;
+let greeter = session.fetch("greeter").await?; // a capability this peer published
+match session.send(&greeter, "greet", &["world".into()]).await {
+    Ok(Argument::String(reply)) => println!("{reply}"),
+    Ok(other) => println!("unexpected reply: {other:?}"),
+    Err(reason) => eprintln!("the greeter refused: {reason:?}"),
+}
+session.close(PendingWork::Cancel).await?;
+runtime.close(PendingWork::Cancel).await?;

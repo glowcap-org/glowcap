@@ -117,7 +117,7 @@
   #:malloc-mode 'atomic-interior)
 
 ;; Mirrors `GlowcapRelayConfig`: one archive-owned runtime serves both
-;; keyed-relay and noise-relay. The constructor copies both URL views before
+;; clear-keyed-relay and noise-relay. The constructor copies both URL views before
 ;; returning, so the pinned buffers are call-local.
 (define-cstruct _GlowcapRelayConfig
   ([abi_version _uint32] [struct_size _size]

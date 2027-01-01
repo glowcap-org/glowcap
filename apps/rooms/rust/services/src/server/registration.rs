@@ -2,8 +2,8 @@
 //! registration's identity and its name capability, and filing it.
 use super::behavior::{Reply, Shared, capability, text};
 use glowcap::{
-	Argument, Locator, Ref, Session, TRANSPORT_ID, TRANSPORT_KEYED_RELAY, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_RELAY,
-	TRANSPORT_NOISE_TCP, TRANSPORT_WEBRTC, current_session,
+	Argument, Locator, Ref, Session, TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_CLEAR_KEYED_TCP, TRANSPORT_ID,
+	TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP, TRANSPORT_WEBRTC, current_session,
 };
 use rooms_application::{
 	directory::registration::{Id, NicknameAllocation, VOUCHER},
@@ -38,9 +38,9 @@ fn names_host_key(transport: &str) -> bool {
 	[
 		TRANSPORT_ID,
 		TRANSPORT_WEBRTC,
-		TRANSPORT_KEYED_TCP,
+		TRANSPORT_CLEAR_KEYED_TCP,
 		TRANSPORT_NOISE_TCP,
-		TRANSPORT_KEYED_RELAY,
+		TRANSPORT_CLEAR_KEYED_RELAY,
 		TRANSPORT_NOISE_RELAY,
 	]
 	.contains(&transport)
@@ -315,9 +315,9 @@ mod tests {
 		for transport in [
 			glowcap::TRANSPORT_ID,
 			glowcap::TRANSPORT_WEBRTC,
-			glowcap::TRANSPORT_KEYED_TCP,
+			glowcap::TRANSPORT_CLEAR_KEYED_TCP,
 			glowcap::TRANSPORT_NOISE_TCP,
-			glowcap::TRANSPORT_KEYED_RELAY,
+			glowcap::TRANSPORT_CLEAR_KEYED_RELAY,
 			glowcap::TRANSPORT_NOISE_RELAY,
 		] {
 			assert!(names_host_key(transport), "{transport}");

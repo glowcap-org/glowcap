@@ -60,10 +60,10 @@ test "a refused session open leaves an empty advertised catalog empty" {
 test "a refused session open keeps another transport's selection and adds no route" {
     const raw = try fullHost(0x92);
     defer _ = cd.glowcap_host_release(raw);
-    try harness.ensureAdvertisedLocator(raw, "keyed-tcp");
+    try harness.ensureAdvertisedLocator(raw, "clear-keyed-tcp");
     const before = try Advertised.read(raw);
     try std.testing.expect(before.tcp.slice() == null);
-    try std.testing.expectEqualStrings("keyed-tcp", before.selected.slice().?);
+    try std.testing.expectEqualStrings("clear-keyed-tcp", before.selected.slice().?);
     try expectRefusedOpensRestore(raw);
 }
 
@@ -80,20 +80,20 @@ test "a refused session open keeps a tcp route that was advertised and selected"
 test "a refused session open keeps a tcp route that was advertised but not selected" {
     const raw = try fullHost(0x94);
     defer _ = cd.glowcap_host_release(raw);
-    try harness.ensureAdvertisedLocator(raw, "keyed-tcp");
+    try harness.ensureAdvertisedLocator(raw, "clear-keyed-tcp");
     try harness.ensureAdvertisedLocator(raw, tcp);
     const before = try Advertised.read(raw);
     try std.testing.expect(before.tcp.slice() != null);
-    try std.testing.expectEqualStrings("keyed-tcp", before.selected.slice().?);
+    try std.testing.expectEqualStrings("clear-keyed-tcp", before.selected.slice().?);
     try expectRefusedOpensRestore(raw);
 }
 
 test "a refused session open keeps a tcp route that was advertised while nothing was selected" {
     const raw = try fullHost(0x95);
     defer _ = cd.glowcap_host_release(raw);
-    try harness.ensureAdvertisedLocator(raw, "keyed-tcp");
+    try harness.ensureAdvertisedLocator(raw, "clear-keyed-tcp");
     try harness.ensureAdvertisedLocator(raw, tcp);
-    try expectOk(cd.glowcap_host_remove_advertised_locator(raw, "keyed-tcp", "keyed-tcp".len));
+    try expectOk(cd.glowcap_host_remove_advertised_locator(raw, "clear-keyed-tcp", "clear-keyed-tcp".len));
     const before = try Advertised.read(raw);
     try std.testing.expect(before.tcp.slice() != null);
     try std.testing.expect(before.selected.slice() == null);

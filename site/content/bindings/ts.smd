@@ -107,26 +107,26 @@ when another task waits for the session to shut down.
 > 	providers: [provider({ socks: "/run/tor/socks" })],
 > });
 > ```
-> **keyed-tcp**
+> **clear-keyed-tcp**
 > ```ts
-> import { keyed, provider } from "@glowcap/tcp";
+> import { clearKeyed, provider } from "@glowcap/tcp";
 > import { Runtime } from "@glowcap/runtime";
 >
 > // Key designator, cleartext CapTP. Partners dial the public key; the host:port is a hint.
 > const peerKey = "<64 lowercase hex characters from the server>";
-> const partner = keyed.locator(peerKey, "127.0.0.1", 9099);
+> const partner = clearKeyed.locator(peerKey, "127.0.0.1", 9099);
 >
-> await using runtime = await Runtime.open({ providers: [provider({ profiles: [keyed] })] });
+> await using runtime = await Runtime.open({ providers: [provider({ profiles: [clearKeyed] })] });
 > ```
-> **keyed-relay**
+> **clear-keyed-relay**
 > ```ts
 > import { Runtime } from "@glowcap/runtime";
-> import { keyed, provider } from "@glowcap/relay";
+> import { clearKeyed, provider } from "@glowcap/relay";
 >
 > // The key names the peer; the hint names the relay that can reach it.
 > const peerKey = "<64 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
-> const partner = keyed.locator(peerKey, relayUrl);
+> const partner = clearKeyed.locator(peerKey, relayUrl);
 >
 > await using runtime = await Runtime.open({
 > 	providers: [provider({ relayUrl })],
@@ -182,7 +182,7 @@ restarts. iroh binds a node id instead of a host and port.
 > import type { Argument } from "@glowcap/runtime";
 > import { noise } from "@glowcap/tcp";
 >
-> // Same bind as keyed-tcp; Noise_XK seals every accepted CapTP stream.
+> // Same bind as clear-keyed-tcp; Noise_XK seals every accepted CapTP stream.
 > const seed = crypto.getRandomValues(new Uint8Array(32));
 > await using server = await noise.listen("127.0.0.1", 9099, { seed });
 > ```
@@ -220,14 +220,14 @@ restarts. iroh binds a node id instead of a host and port.
 > });
 > // To restore this service later, save server.serviceKey in your secret store.
 > ```
-> **keyed-tcp**
+> **clear-keyed-tcp**
 > ```ts
 > import type { Argument } from "@glowcap/runtime";
-> import { keyed } from "@glowcap/tcp";
+> import { clearKeyed } from "@glowcap/tcp";
 >
 > // Key designator, cleartext CapTP. Reuse a 32-byte seed to keep the same key.
 > const seed = crypto.getRandomValues(new Uint8Array(32));
-> await using server = await keyed.listen("127.0.0.1", 9099, { seed });
+> await using server = await clearKeyed.listen("127.0.0.1", 9099, { seed });
 > ```
 > **tcp**
 > ```ts

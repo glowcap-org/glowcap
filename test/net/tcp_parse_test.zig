@@ -1,7 +1,7 @@
 //! `tcp.parseDesignator` / `tcp.DialResolver.resolve` branch coverage, no
 //! sockets. The locator reconnect path (`tcp.connect`) is proven end to end
 //! over loopback in `tcp_test.zig`. This pins the designator-splitting itself
-//! and the completion-loop dial resolve (tcp vs keyed-tcp vs unknown),
+//! and the completion-loop dial resolve (tcp vs clear-keyed-tcp vs unknown),
 //! including the IPv6 bracket rule and the malformed cases, which a single
 //! IPv4 loopback dial does not reach.
 
@@ -39,13 +39,13 @@ test "parseDesignator rejects a non-address host" {
     try std.testing.expectError(error.InvalidAddress, tcp.parseDesignator("not-an-ip:9000"));
 }
 
-test "DialResolver.resolve: tcp uses the designator; keyed-tcp uses the hint" {
+test "DialResolver.resolve: tcp uses the designator; clear-keyed-tcp uses the hint" {
     const plain = try resolve("tcp", "127.0.0.1:8080", "");
     try std.testing.expectEqual(@as(u16, 8080), plain.getPort());
 
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5d))).publicKey();
     const designator = key.toDesignator();
-    const keyed = try resolve("keyed-tcp", &designator, "127.0.0.1:9000");
+    const keyed = try resolve("clear-keyed-tcp", &designator, "127.0.0.1:9000");
     try std.testing.expectEqual(@as(u16, 9000), keyed.getPort());
 }
 
@@ -67,11 +67,11 @@ test "profile resolution needs no transport-name dispatch" {
     try std.testing.expectEqual(@as(u16, 9002), sealed.getPort());
 }
 
-test "DialResolver.resolve: keyed-tcp multi-address hint dials the first entry, trimmed" {
+test "DialResolver.resolve: clear-keyed-tcp multi-address hint dials the first entry, trimmed" {
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x5e))).publicKey();
     const designator = key.toDesignator();
     const keyed = try resolve(
-        "keyed-tcp",
+        "clear-keyed-tcp",
         &designator,
         " 127.0.0.1:9001 , 10.0.0.1:9002 ",
     );
@@ -89,10 +89,10 @@ test "DialResolver.resolve refuses unknown transports, empty hostports, and non-
     );
     try std.testing.expectError(
         error.InvalidAddress,
-        resolve("keyed-tcp", "some-key", ""),
+        resolve("clear-keyed-tcp", "some-key", ""),
     );
     try std.testing.expectError(
         error.InvalidAddress,
-        resolve("keyed-tcp", "not-a-canonical-key", "127.0.0.1:9000"),
+        resolve("clear-keyed-tcp", "not-a-canonical-key", "127.0.0.1:9000"),
     );
 }

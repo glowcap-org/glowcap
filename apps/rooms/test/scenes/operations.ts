@@ -319,7 +319,7 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 			tcp: row("tcp"),
 			iroh: row("iroh"),
 			onion: row("onion"),
-			relay: row("keyed-relay"),
+			relay: row("clear-keyed-relay"),
 		};
 	});
 	if (shown.count < 5) fail(`the listeners pane did not draw the server's seat list: ${JSON.stringify(shown)}`);
@@ -341,24 +341,24 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	}
 
 	// The switches are real controls, and a refusal lands in the row that
-	// asked: a keyed-relay up pointed at a dead relay comes back as the
+	// asked: a clear-keyed-relay up pointed at a dead relay comes back as the
 	// server's sentence, in that row, with the switch still off.
 	// Each down seat draws one field per knob the server listed; the tcp
 	// family's three are there to fill.
 	for (const knob of ["bind", "port", "advertise"]) {
-		if (await tab.$(`#listenerOpt-keyed-tcp-${knob}`) === null) {
-			fail(`the keyed-tcp seat is missing its ${knob} field`);
+		if (await tab.$(`#listenerOpt-clear-keyed-tcp-${knob}`) === null) {
+			fail(`the clear-keyed-tcp seat is missing its ${knob} field`);
 		}
 	}
-	await tab.fill("#listenerOpt-keyed-relay-relay", "ws://127.0.0.1:9/");
-	await tab.click("#listenerSwitch-keyed-relay");
-	await tab.waitForSelector("#listenerWhy-keyed-relay");
-	const said = await tab.textContent("#listenerWhy-keyed-relay");
+	await tab.fill("#listenerOpt-clear-keyed-relay-relay", "ws://127.0.0.1:9/");
+	await tab.click("#listenerSwitch-clear-keyed-relay");
+	await tab.waitForSelector("#listenerWhy-clear-keyed-relay");
+	const said = await tab.textContent("#listenerWhy-clear-keyed-relay");
 	if (said === null || !/relay/.test(said)) {
 		fail(`the dead-relay refusal did not surface the typed sentence: "${said}"`);
 	}
-	if (await tab.getAttribute("#listenerSwitch-keyed-relay", "aria-checked") !== "false") {
-		fail("a refused up still landed the keyed-relay switch on");
+	if (await tab.getAttribute("#listenerSwitch-clear-keyed-relay", "aria-checked") !== "false") {
+		fail("a refused up still landed the clear-keyed-relay switch on");
 	}
 
 	// Pointed back at this page's own relay, the field's prefilled default,
@@ -367,30 +367,30 @@ export async function run(tab: Page, statePath: string, foreignLocator: string):
 	const ownRelay = await tab.evaluate(() =>
 		`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/relay`
 	);
-	await tab.fill("#listenerOpt-keyed-relay-relay", ownRelay);
-	await tab.click("#listenerSwitch-keyed-relay");
+	await tab.fill("#listenerOpt-clear-keyed-relay-relay", ownRelay);
+	await tab.click("#listenerSwitch-clear-keyed-relay");
 	await tab.waitForFunction(
 		() =>
-			document.getElementById("listenerSwitch-keyed-relay")?.getAttribute("aria-checked") ===
+			document.getElementById("listenerSwitch-clear-keyed-relay")?.getAttribute("aria-checked") ===
 				"true",
 		undefined,
 		{ timeout: 15_000 },
-	).catch(() => fail("the keyed-relay listener did not come up on this page's own relay"));
+	).catch(() => fail("the clear-keyed-relay listener did not come up on this page's own relay"));
 	const relayLocator = await tab.evaluate(() =>
-		document.querySelector('#listenersList .entry[data-transport="keyed-relay"] .copy-field-text')
+		document.querySelector('#listenersList .entry[data-transport="clear-keyed-relay"] .copy-field-text')
 			?.textContent ?? ""
 	);
 	if (!relayLocator.includes("rendezvous-relay")) {
-		fail(`the keyed-relay locator does not carry its relay route: "${relayLocator}"`);
+		fail(`the clear-keyed-relay locator does not carry its relay route: "${relayLocator}"`);
 	}
-	await tab.click("#listenerSwitch-keyed-relay");
+	await tab.click("#listenerSwitch-clear-keyed-relay");
 	await tab.waitForFunction(
 		() =>
-			document.getElementById("listenerSwitch-keyed-relay")?.getAttribute("aria-checked") ===
+			document.getElementById("listenerSwitch-clear-keyed-relay")?.getAttribute("aria-checked") ===
 				"false",
 		undefined,
 		{ timeout: 15_000 },
-	).catch(() => fail("the keyed-relay listener did not come down"));
+	).catch(() => fail("the clear-keyed-relay listener did not come down"));
 
 	await takeAndInspectDiagnostics(tab, diagnosticsSwiss);
 

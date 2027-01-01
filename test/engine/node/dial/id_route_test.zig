@@ -36,7 +36,7 @@ test "id route bundles refuse carriers that cannot prove the canonical key" {
     const recipient = try node.registerPeer(routeOptions());
     const key = crypto.SecretKey.fromSeed(@as([crypto.seed_bytes]u8, @splat(0x30))).publicKey().toDesignator();
     const unsafe = try allocator.print(
-        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.keyed-relay",
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.clear-keyed-relay",
         .{ key[0..], key[0..] },
     );
     defer allocator.free(unsafe);

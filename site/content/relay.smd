@@ -68,7 +68,7 @@ apply backpressure, and reclaim idle sessions the same way.
 
 # Locators
 
-A `keyed-relay` locator names the waiting peer's key, and the dialing host
+A `clear-keyed-relay` locator names the waiting peer's key, and the dialing host
 reaches it through its configured relay URL
 ([ADR-0034](https://github.com/glowcap-org/glowcap/blob/main/docs/decisions/adr/ADR-0034-browser-peers.md)).
 `noise-relay` uses the same registration path and encrypts the CapTP stream
@@ -79,7 +79,7 @@ the [Noise guide]($link.page('transports/noise')) covers the sealed path.
 
 # Dial
 
-Choose `noise-relay` for an end-to-end sealed stream. Use `keyed-relay` only
+Choose `noise-relay` for an end-to-end sealed stream. Use `clear-keyed-relay` only
 when the relay and network are already trusted. Each tab stops once the
 runtime and locator are ready, and the binding page covers connect, fetch, and
 call.
@@ -218,7 +218,7 @@ so none exercises a relay with a public certificate.
 >     };
 >     var entropy: [std.Random.DefaultCsprng.secret_seed_length]u8 = undefined;
 >     try io.randomSecure(&entropy);
->     const transports: glowcap.driver.Transports = .{ .symbols = &.{.keyed_relay}, .relay = .{
+>     const transports: glowcap.driver.Transports = .{ .symbols = &.{.clear_keyed_relay}, .relay = .{
 >         .url = relay_url,
 >         .entropy_seed = entropy,
 >         .resolver_io = io,
@@ -226,7 +226,7 @@ so none exercises a relay with a public certificate.
 >     } };
 >     var hint_storage: [1]glowcap.ocapn.model.HintEntry = undefined;
 >     const peer_key = "<64 lowercase hex characters from the server>";
->     const partner = glowcap.net.relay.keyed.locator(peer_key, relay_url, &hint_storage);
+>     const partner = glowcap.net.relay.clear_keyed.locator(peer_key, relay_url, &hint_storage);
 >     const session = try glowcap.driver.connect(
 >         allocator,
 >         io,
@@ -239,12 +239,12 @@ so none exercises a relay with a public certificate.
 > **TypeScript**
 > ```ts
 > import { Runtime } from "@glowcap/runtime";
-> import { keyed, provider } from "@glowcap/relay";
+> import { clearKeyed, provider } from "@glowcap/relay";
 >
 > // The key names the peer; the hint names the relay that can reach it.
 > const peerKey = "<64 lowercase hex characters from the server>";
 > const relayUrl = "wss://relay.example/relay";
-> const partner = keyed.locator(peerKey, relayUrl);
+> const partner = clearKeyed.locator(peerKey, relayUrl);
 >
 > await using runtime = await Runtime.open({
 > 	providers: [provider({ relayUrl })],
@@ -252,7 +252,7 @@ so none exercises a relay with a public certificate.
 > ```
 > **Browser**
 > ```ts
-> import { connector, keyed } from "@glowcap/relay";
+> import { connector, clearKeyed } from "@glowcap/relay";
 > import { init } from "@glowcap/web";
 >
 > const relayUrl = "wss://relay.example/relay";
@@ -261,7 +261,7 @@ so none exercises a relay with a public certificate.
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = keyed.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = clearKeyed.locator("<64 lowercase hex characters>", relayUrl);
 > ```
 > **Python**
 > ```python
@@ -270,7 +270,7 @@ so none exercises a relay with a public certificate.
 > # The key names the peer; the hint names the relay that can reach it.
 > peer_key = "<64 lowercase hex characters from the server>"
 > relay_url = "wss://relay.example/relay"
-> partner = relay.keyed.locator(peer_key, relay_url)
+> partner = relay.clear_keyed.locator(peer_key, relay_url)
 >
 > async with Runtime.open(providers=[relay.provider(relay_url)]) as runtime:
 > ```
@@ -281,7 +281,7 @@ so none exercises a relay with a public certificate.
 > // The key names the peer; the hint names the relay that can reach it.
 > let peer_key = "<64 lowercase hex characters from the server>";
 > let relay_url = "wss://relay.example/relay";
-> let partner = relay::keyed::locator(peer_key, relay_url);
+> let partner = relay::clear_keyed::locator(peer_key, relay_url);
 > let runtime = Runtime::open(RuntimeConfig::providers([relay::provider(
 > 	relay::Config::dial_only(relay_url),
 > )]))
@@ -294,7 +294,7 @@ so none exercises a relay with a public certificate.
 > ;; The key names the peer; the hint names the relay that can reach it.
 > (define peer-key "<64 lowercase hex characters from the server>")
 > (define relay-url "wss://relay.example/relay")
-> (define partner (keyed-relay-locator peer-key relay-url))
+> (define partner (clear-keyed-relay-locator peer-key relay-url))
 > (define runtime
 >   (open-runtime #:providers (list (relay-provider #:relay-url relay-url))))
 > ```
@@ -312,9 +312,9 @@ Racket provide managed `noise-relay` listeners. Zig registers through
 from source. It uses the operating system's certificate store for `wss://`.
 A browser page registers through `@glowcap/web` instead.
 
-For cleartext keyed registration, use `resident(.keyed)` in Zig, `keyed.listen` in TypeScript, Python, and Rust, or
-`listen-keyed-relay` in Racket. The locator is still identity-addressed, and the
-relay path is not sealed.
+For `clear-keyed-relay`, use `resident(.clear_keyed)` in Zig, `clearKeyed.listen`
+in TypeScript, `clear_keyed.listen` in Python, `clear_keyed::listen` in Rust or
+`listen-clear-keyed-relay` in Racket. The relay can read and change the messages.
 
 ```=html
 <!-- site-examples:listen:relay GENERATED by `zig build gen-site-examples`; edits are overwritten -->

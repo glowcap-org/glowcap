@@ -397,7 +397,7 @@ Deno.test("an end two producers agreed on says the viewer correlated it", () => 
 
 Deno.test("the netlayer a session runs over reaches the stage", () => {
 	// A designator is half a name: the same key reached over `iroh` and
-	// over `keyed-relay` is two locators, so the producer reports the
+	// over `clear-keyed-relay` is two locators, so the producer reports the
 	// transport beside it and the viewer has to carry it across. The
 	// Inspector reads it off this observation, so dropping it here is
 	// the whole difference between a session that names its netlayer

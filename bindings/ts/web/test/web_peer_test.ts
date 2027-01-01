@@ -77,7 +77,7 @@ try {
 	// 3. Dial the keyed locator. The handshake verifies the host's key inside
 	//    the wasm session; a squatter would refuse here.
 	const session = await runtime.connect(
-		tcp.keyed.locator(ready.designator, "127.0.0.1", ready.port),
+		tcp.clearKeyed.locator(ready.designator, "127.0.0.1", ready.port),
 	);
 	const sessionServing = session.serve();
 
@@ -131,7 +131,7 @@ try {
 	//    capnp host, so both codecs run inside the wasm peer on this proof.
 	const capnpRuntime = await runtime.openRuntime({ codec: "capnp" });
 	const capnpSession = await capnpRuntime.connect(
-		tcp.keyed.locator(ready.capnpDesignator, "127.0.0.1", ready.capnpPort),
+		tcp.clearKeyed.locator(ready.capnpDesignator, "127.0.0.1", ready.capnpPort),
 	);
 	const capnpServing = capnpSession.serve();
 	const capnpGreeter = await capnpSession.fetch("greeter");

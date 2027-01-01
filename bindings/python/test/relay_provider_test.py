@@ -21,10 +21,10 @@ class RelayDialTests(unittest.TestCase):
     def test_a_dial_refuses_a_locator_the_library_does_not_admit(self) -> None:
         route = "ws://127.0.0.1:1/relay"
         refused_locators = {
-            "route with a fragment": relay.keyed.locator(DESIGNATOR, "ws://127.0.0.1:1/#"),
-            "empty route": relay.keyed.locator(DESIGNATOR, ""),
-            "designator in capitals": relay.keyed.locator(DESIGNATOR.upper(), route),
-            "sealed name on the clear profile": relay.keyed.locator(DESIGNATOR + "cd" * 32, route),
+            "route with a fragment": relay.clear_keyed.locator(DESIGNATOR, "ws://127.0.0.1:1/#"),
+            "empty route": relay.clear_keyed.locator(DESIGNATOR, ""),
+            "designator in capitals": relay.clear_keyed.locator(DESIGNATOR.upper(), route),
+            "sealed name on the clear profile": relay.clear_keyed.locator(DESIGNATOR + "cd" * 32, route),
             "clear name on the sealed profile": relay.noise.locator(DESIGNATOR, route),
         }
 
@@ -57,10 +57,10 @@ class RelayDialTests(unittest.TestCase):
             route = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}/relay"
             if hinted:
                 configured = "ws://127.0.0.1:1/relay"
-                locator = relay.keyed.locator(DESIGNATOR, route)
+                locator = relay.clear_keyed.locator(DESIGNATOR, route)
             else:
                 configured = route
-                locator = Locator(_constants.TRANSPORT_KEYED_RELAY, DESIGNATOR, {}, "map")
+                locator = Locator(_constants.TRANSPORT_CLEAR_KEYED_RELAY, DESIGNATOR, {}, "map")
             try:
                 async with Runtime.open(
                     providers=[relay.provider(relay.RelayConfig.dial_only(configured))], handshake_timeout_ms=200

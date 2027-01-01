@@ -1,25 +1,25 @@
 //! The relay provider package. One configured provider realizes both the
-//! cleartext `keyed-relay` and Noise-sealed `noise-relay` transport profiles.
-//! Relay route policy lives in `keyed_relay/route.zig`, reusable RFC 6455
+//! cleartext `clear-keyed-relay` and Noise-sealed `noise-relay` transport profiles.
+//! Relay route policy lives in `relay/route.zig`, reusable RFC 6455
 //! grammar in `websocket.zig`'s `client_protocol`, resident socket ownership in
-//! `keyed_relay/resident.zig`, and completion-only operation accounting and
-//! buffer lending in `keyed_relay/completion.zig`.
+//! `relay/resident.zig`, and completion-only operation accounting and
+//! buffer lending in `relay/completion.zig`.
 
 const model = @import("model");
 const builtin = @import("builtin");
-const address_race = @import("keyed_relay/address_race.zig");
-const blocking_frame = @import("keyed_relay/blocking_frame.zig");
-const close_machine = @import("keyed_relay/close.zig");
-const endpoint_race = @import("keyed_relay/endpoint_race.zig");
+const address_race = @import("relay/address_race.zig");
+const blocking_frame = @import("relay/blocking_frame.zig");
+const close_machine = @import("relay/close.zig");
+const endpoint_race = @import("relay/endpoint_race.zig");
 const protocol = @import("../websocket.zig").client_protocol;
-const profile = @import("keyed_relay/profile.zig");
-const provider = @import("keyed_relay/provider.zig");
-const route = @import("keyed_relay/route.zig");
-const resident = @import("keyed_relay/resident.zig");
-const stream = @import("keyed_relay/stream.zig");
-const completion = @import("keyed_relay/completion.zig");
-const completion_options = @import("keyed_relay/completion/options.zig");
-const configuration = @import("keyed_relay/configuration.zig");
+const profile = @import("relay/profile.zig");
+const provider = @import("relay/provider.zig");
+const route = @import("relay/route.zig");
+const resident = @import("relay/resident.zig");
+const stream = @import("relay/stream.zig");
+const completion = @import("relay/completion.zig");
+const completion_options = @import("relay/completion/options.zig");
+const configuration = @import("relay/configuration.zig");
 
 pub const transport_name = resident.transport_name;
 pub const rendezvous_query = route.rendezvous_query;
@@ -57,9 +57,9 @@ pub const Configuration = configuration.Options;
 
 pub const white_box = if (builtin.is_test) struct {
     pub const Stream = stream.RelayStream;
-    pub const WsSource = @import("keyed_relay/ws_source.zig").Source(stream.RelayStream);
-    pub const carrier = @import("keyed_relay/carrier/byte_stream.zig");
-    pub const CarrierLease = @import("keyed_relay/carrier/runtime.zig").Lease;
+    pub const WsSource = @import("relay/ws_source.zig").Source(stream.RelayStream);
+    pub const carrier = @import("relay/carrier/byte_stream.zig");
+    pub const CarrierLease = @import("relay/carrier/runtime.zig").Lease;
     pub const FailureLedger = address_race.FailureLedger;
     pub const max_resolved_addresses = address_race.max_resolved_addresses;
     pub const max_frames_per_read = stream.max_frames_per_read;
@@ -99,7 +99,7 @@ fn Profile(comptime transport: model.transport.Known) type {
 }
 
 /// Identity-addressed cleartext over the relay provider package.
-pub const keyed = Profile(.keyed_relay);
+pub const clear_keyed = Profile(.clear_keyed_relay);
 
 /// Noise_XK-sealed streams over the relay provider package.
 pub const noise = Profile(.noise_relay);

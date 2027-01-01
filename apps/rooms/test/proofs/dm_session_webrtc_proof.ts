@@ -19,7 +19,7 @@ import { spawnWeb, webAnnouncements, webPort } from "../support/web_front.ts";
 // with it. That member registered a relay locator, whose designator is its
 // Host key, so the room names its offer by that key and the process answers
 // it. Each conversation must open a webrtc session the live trace had not
-// seen, and no keyed-relay session may stand in for either.
+// seen, and no clear-keyed-relay session may stand in for either.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed Rooms
 // executables, and a Playwright Chromium (the devcontainer image ships one).
@@ -150,7 +150,7 @@ try {
 	viewer = await connectTraceViewer(sturdyref, (record) => {
 		if (record.kind !== "ocapn.session-opened") return;
 		if (record.transport === "webrtc") webrtcSessions.add(String(record.session_id ?? ""));
-		if (record.transport === "keyed-relay") sawRelay = true;
+		if (record.transport === "clear-keyed-relay") sawRelay = true;
 	});
 
 	// The native peer and browser share this host. Use numeric candidates so
@@ -194,7 +194,7 @@ try {
 	if (answered.status !== "committed") fail(`the answer was not committed: ${JSON.stringify(answered)}`);
 	await awaitBubble(carol, ANSWER_TEXT, "Carol");
 	await openedWebrtc(webrtcSessions, seen, "the member's messages");
-	if (sawRelay) fail("a keyed-relay session stood in for WebRTC");
+	if (sawRelay) fail("a clear-keyed-relay session stood in for WebRTC");
 
 	console.log(
 		"PASS: the session process direct-messaged a browser member over a WebRTC DataChannel the " +

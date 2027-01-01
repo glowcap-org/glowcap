@@ -51,7 +51,7 @@ try {
 	// 4. Dial the host's keyed locator through the relay, then prove the session
 	// end to end.
 	const session = await runtime.connect(
-		tcp.keyed.locator(hostReady.designator, "127.0.0.1", hostReady.port),
+		tcp.clearKeyed.locator(hostReady.designator, "127.0.0.1", hostReady.port),
 	);
 	const greeter = await session.fetch("greeter");
 	const reply = await session.send(greeter, "greet", [`${inv.label} Relay`]);

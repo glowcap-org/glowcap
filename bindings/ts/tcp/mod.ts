@@ -5,14 +5,14 @@
 // listener or `@glowcap/tcp/transport` operation is used.
 
 import {
-	TCP_PROFILE_KEYED_TCP,
+	TCP_PROFILE_CLEAR_KEYED_TCP,
 	TCP_PROFILE_NOISE_TCP,
 	TCP_PROFILE_TCP,
-	TRANSPORT_KEYED_TCP,
+	TRANSPORT_CLEAR_KEYED_TCP,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_TCP,
 } from "@glowcap/abi";
-import { keyedLocator, locator as plainLocator, noiseLocator } from "./address.ts";
+import { clearKeyedLocator, locator as plainLocator, noiseLocator } from "./address.ts";
 import type { KeyedListenOptions, ListenOptions, Server } from "./listen.ts";
 
 export { addressDesignator, locator } from "./address.ts";
@@ -29,12 +29,12 @@ export async function listen(
 	return await (await import("./listen.ts")).listen(hostname, port, options);
 }
 
-async function listenKeyed(
+async function listenClearKeyed(
 	hostname: string,
 	port: number,
 	options: KeyedListenOptions = {},
 ): Promise<Server> {
-	return await (await import("./listen.ts")).listenKeyed(hostname, port, options);
+	return await (await import("./listen.ts")).listenClearKeyed(hostname, port, options);
 }
 
 async function listenNoise(
@@ -53,10 +53,10 @@ export const plain = {
 };
 
 /** The identity-addressed cleartext profile over this TCP package. */
-export const keyed = {
-	profile: TCP_PROFILE_KEYED_TCP,
-	locator: keyedLocator,
-	listen: listenKeyed,
+export const clearKeyed = {
+	profile: TCP_PROFILE_CLEAR_KEYED_TCP,
+	locator: clearKeyedLocator,
+	listen: listenClearKeyed,
 };
 
 /** The Noise_XK-sealed profile over this TCP package. */
@@ -80,7 +80,7 @@ export const profiles = [
 		],
 	},
 	{
-		transport: TRANSPORT_KEYED_TCP,
+		transport: TRANSPORT_CLEAR_KEYED_TCP,
 		summary: "TCP dialed by key designator. Still in the clear: the key names a dial target and proves nobody.",
 		reference: "",
 		referenceName: "",

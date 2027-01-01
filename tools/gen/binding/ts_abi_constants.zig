@@ -434,7 +434,7 @@ pub const groups = [_]Group{
         .doc = "A `GlowcapTcpConfig.profiles` bit, or the set of every TCP profile (libglowcap_net_transport_tcp).",
         .entries = &.{
             kt("TCP_PROFILE_TCP", "GLOWCAP_TCP_PROFILE_TCP"),
-            kt("TCP_PROFILE_KEYED_TCP", "GLOWCAP_TCP_PROFILE_KEYED_TCP"),
+            kt("TCP_PROFILE_CLEAR_KEYED_TCP", "GLOWCAP_TCP_PROFILE_CLEAR_KEYED_TCP"),
             kt("TCP_PROFILE_NOISE_TCP", "GLOWCAP_TCP_PROFILE_NOISE_TCP"),
             kt("TCP_PROFILES_ALL", "GLOWCAP_TCP_PROFILES_ALL"),
         },

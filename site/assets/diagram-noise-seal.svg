@@ -4,7 +4,7 @@
   width="760"
   height="420"
   role="img"
-  aria-label="Three key-addressed paths: keyed-tcp is cleartext on the wire, noise-tcp seals the same sockets with Noise_XK, and noise-relay runs that sealed channel through a relay that only forwards ciphertext."
+  aria-label="Three key-addressed paths: clear-keyed-tcp is cleartext on the wire, noise-tcp seals the same sockets with Noise_XK, and noise-relay runs that sealed channel through a relay that only forwards ciphertext."
 >
   <style>
     text { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); paint-order: stroke; stroke: var(--paper, #fff3df); stroke-width: 3.5px; stroke-linejoin: round; }
@@ -15,7 +15,7 @@
     .ok { font-size: 12px; font-weight: 600; fill: var(--teal-deep, #1b5f66); }
     .lab { font-size: 12.5px; font-weight: 700; }
 
-    /* Motion: one 14s loop. keyed-tcp draws cleartext, noise-tcp seals the
+    /* Motion: one 14s loop. clear-keyed-tcp draws cleartext, noise-tcp seals the
        same path, then noise-relay hops sealed bytes through a relay.
        Base styles are the finished static diagram. */
     .dot { visibility: hidden; }
@@ -219,10 +219,10 @@
     </marker>
   </defs>
 
-  <!-- Row 1: keyed-tcp -->
+  <!-- Row 1: clear-keyed-tcp -->
   <g class="row1">
-    <text x="24" y="34" class="title">keyed-tcp</text>
-    <text x="120" y="34" class="warn lab1">cleartext</text>
+    <text x="24" y="34" class="title">clear-keyed-tcp</text>
+    <text x="164" y="34" class="warn lab1">cleartext</text>
     <rect x="24" y="52" width="110" height="52" rx="12" fill="var(--dia-warm-fill, #fdf4e3)" stroke="var(--dia-warm-rule, #ead9bb)"/>
     <text x="79" y="82" text-anchor="middle" class="chip">you</text>
     <path class="w1" d="M140 78 H 300" fill="none" stroke="var(--accent, #c76f18)" stroke-width="2.4"/>
@@ -239,7 +239,7 @@
   <!-- Row 2: noise-tcp -->
   <g class="row2">
     <text x="24" y="154" class="title">noise-tcp</text>
-    <text x="120" y="154" class="ok lab2">Noise_XK sealed</text>
+    <text x="164" y="154" class="ok lab2">Noise_XK sealed</text>
     <rect x="24" y="172" width="110" height="52" rx="12" fill="var(--dia-cool-fill, #edf5f3)" stroke="var(--dia-cool-strong, #cfe4e1)"/>
     <text x="79" y="202" text-anchor="middle" class="chip">you</text>
     <circle class="seal" cx="220" cy="198" r="18" fill="none" stroke="var(--teal, #257f88)" stroke-width="2"/>
@@ -257,7 +257,7 @@
   <!-- Row 3: noise-relay -->
   <g class="row3">
     <text x="24" y="274" class="title">noise-relay</text>
-    <text x="130" y="274" class="ok lab3">sealed through a relay</text>
+    <text x="164" y="274" class="ok lab3">sealed through a relay</text>
     <rect x="24" y="292" width="110" height="52" rx="12" fill="var(--dia-cool-fill, #edf5f3)" stroke="var(--dia-cool-strong, #cfe4e1)"/>
     <text x="79" y="322" text-anchor="middle" class="chip">you</text>
     <path class="w3a" d="M140 318 H 250" fill="none" stroke="var(--teal, #257f88)" stroke-width="2.4"/>

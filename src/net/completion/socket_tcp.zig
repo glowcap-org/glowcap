@@ -518,7 +518,7 @@ fn checkLinux(rc: usize, comptime fallback: CheckError) CheckError!void {
         // Name the actionable bind/listen faults so openListener's caller can
         // tell "my prior socket is in TIME_WAIT / a squatter holds the port"
         // (retry on another port) from a fatal misconfig (fail hard), the
-        // decision a keyed-tcp restart and a reconnecting client must make
+        // decision a clear-keyed-tcp restart and a reconnecting client must make
         // (ADR-0030). Everything else names the operation that failed.
         .ADDRINUSE => error.AddressInUse,
         .ACCES => error.PermissionDenied,

@@ -1,7 +1,7 @@
 // Relay archive provider composition for the generic driver loop.
 //
 // One configured archive runtime installs one provider package advertising both
-// keyed-relay and noise-relay. Multiplexed execution, readiness, Host sealing, and
+// clear-keyed-relay and noise-relay. Multiplexed execution, readiness, Host sealing, and
 // lifetime remain in the FFI archive and generic driver.
 
 import {
@@ -34,7 +34,7 @@ import {
 } from "@glowcap/runtime/transport";
 import type { DriverProvider, ProviderTarget, Ptr } from "@glowcap/runtime/transport";
 import { relayS } from "./ffi.ts";
-import { INVALID_ARGUMENT, releaseResultCode, TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
+import { INVALID_ARGUMENT, releaseResultCode, TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY } from "@glowcap/abi";
 import { dialUrl, routeFromLocator } from "./route.ts";
 
 const OK = 0;
@@ -108,7 +108,7 @@ function openRuntime(options: RelayOptions): Ptr {
 	return outPointer(out);
 }
 
-/** Install one shared keyed-relay/noise-relay package into a driver loop. */
+/** Install one shared clear-keyed-relay/noise-relay package into a driver loop. */
 export async function installProvider(
 	loop: ProviderTarget,
 	options: RelayOptions,
@@ -127,7 +127,7 @@ export async function installProvider(
 		));
 }
 
-/** Configure this archive's keyed-relay/noise-relay package for `connect`. */
+/** Configure this archive's clear-keyed-relay/noise-relay package for `connect`. */
 export function provider(
 	options: RelayOptions,
 ): DriverProvider {
@@ -141,7 +141,7 @@ export function provider(
 /** Configure the managed WebSocket connector. The byte-fed Host applies the
  * Noise channel for `noise-relay`; the connector remains byte plumbing. */
 export function connector(): Connector {
-	return new Connector([TRANSPORT_KEYED_RELAY, TRANSPORT_NOISE_RELAY], async (host, locator, request) => {
+	return new Connector([TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_NOISE_RELAY], async (host, locator, request) => {
 		const route = routeFromLocator(locator);
 		if (route == null) {
 			throw new GlowcapError(

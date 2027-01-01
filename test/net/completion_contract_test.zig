@@ -135,7 +135,7 @@ test "an adapter with nothing open still delivers what it owes before a pass goe
     // The idle pass hands the caller's room to the platform untouched. A
     // record already owed on the adapter's ready queue is one of the things
     // that keeps the pass from going through, so it leaves first.
-    const admission = @import("../support/keyed_relay_admission.zig");
+    const admission = @import("../support/relay_admission.zig");
     var backend = try admission.admissionBackend(std.testing.allocator);
     defer admission.deinitAdmissionBackend(&backend);
     try std.testing.expectEqual(@as(usize, 0), backend.conns.count());

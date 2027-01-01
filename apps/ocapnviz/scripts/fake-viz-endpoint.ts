@@ -44,7 +44,7 @@ Deno.serve({ port, hostname: "127.0.0.1" }, (req) => {
 			a: self,
 			b: partner,
 			session_id: WIRE,
-			transport: "keyed-tcp",
+			transport: "clear-keyed-tcp",
 			provenance: "unauthenticated",
 			codec: "capnp",
 			// The handshake's own spelling, which is what a trace reports.

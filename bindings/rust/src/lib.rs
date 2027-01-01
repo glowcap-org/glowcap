@@ -13,7 +13,7 @@
 //! (ADR-0024). The Host archive owns `glowcap_host_*`. The driver exports only
 //! `glowcap_driver_*` and adopts a quiescent Host.
 //!
-//! Bounded `iroh`, `noise-tcp`, `keyed-tcp`, `tcp`, and routed relay dials and
+//! Bounded `iroh`, `noise-tcp`, `clear-keyed-tcp`, `tcp`, and routed relay dials and
 //! listeners ride the loop (`driver_loop`). A quiescent caller-supplied Host
 //! transfers to that same runtime before its first network operation. The
 //! byte-fed pump serves explicit externally supplied channels such as a bare
@@ -213,8 +213,8 @@ pub use uri::{
 
 /// OCapN transport / hint vocabulary. Mirrors `model.transport.*`.
 pub use abi_constants::{
-	HINT_ALT_LOCATORS, HINT_DIRECT_ADDRESSES, HINT_VIA, TRANSPORT_ID, TRANSPORT_INPROC, TRANSPORT_IROH,
-	TRANSPORT_KEYED_RELAY, TRANSPORT_KEYED_TCP, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP, TRANSPORT_ONION,
+	HINT_ALT_LOCATORS, HINT_DIRECT_ADDRESSES, HINT_VIA, TRANSPORT_CLEAR_KEYED_RELAY, TRANSPORT_CLEAR_KEYED_TCP,
+	TRANSPORT_ID, TRANSPORT_INPROC, TRANSPORT_IROH, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP, TRANSPORT_ONION,
 	TRANSPORT_TCP, TRANSPORT_WEBRTC,
 };
 

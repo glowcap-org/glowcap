@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .tcp import StreamOptions, _Profile
 
 _ERR_INVALID_ARGUMENT = _abi.ERR_INVALID_ARGUMENT
-_IDENTITY_PROFILES = {_abi.TRANSPORT_KEYED_TCP, _abi.TRANSPORT_NOISE_TCP}
+_IDENTITY_PROFILES = {_abi.TRANSPORT_CLEAR_KEYED_TCP, _abi.TRANSPORT_NOISE_TCP}
 
 
 def _wildcard(host: str) -> bool:

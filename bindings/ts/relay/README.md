@@ -2,7 +2,7 @@
 
 Carry an [OCapN](https://glowcap.org/protocol/) session through a WebSocket
 relay when a peer cannot accept a socket directly. `noise-relay` encrypts the
-session between peers. `keyed-relay` sends it in the clear. The relay forwards
+session between peers. `clear-keyed-relay` sends it in the clear. The relay forwards
 bytes without parsing CapTP or holding capabilities.
 
 ## Install
@@ -51,8 +51,8 @@ not read the session.
 
 ## Connect or accept peers
 
-- Browser runtimes use `connector()` to dial `keyed-relay` or `noise-relay`.
-- Deno runtimes use `provider()` to dial and `keyed.listen` or `noise.listen`
+- Browser runtimes use `connector()` to dial `clear-keyed-relay` or `noise-relay`.
+- Deno runtimes use `provider()` to dial and `clearKeyed.listen` or `noise.listen`
   to register an accepting peer at the relay's `/register` endpoint.
 - Both support `ws://` and `wss://` routes, including DNS names.
 

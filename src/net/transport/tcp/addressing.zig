@@ -28,7 +28,7 @@ pub fn parseDesignator(designator: []const u8) Error!IpAddress {
 }
 
 /// Resolve one TCP-backed locator to its socket address. Plain `tcp` carries
-/// the address in its designator. `keyed-tcp` and `noise-tcp` carry a canonical
+/// the address in its designator. `clear-keyed-tcp` and `noise-tcp` carry a canonical
 /// peer key there and require the address hint.
 pub const DialResolver = struct {
     pub fn resolve(

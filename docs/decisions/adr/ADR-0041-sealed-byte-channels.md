@@ -2,7 +2,7 @@
 id: ADR-0041
 status: accepted
 date: 2026-10-19
-tags: ["captp", "handshake", "identity", "transport", "relay", "keyed-tcp", "noise", "browser"]
+tags: ["captp", "handshake", "identity", "transport", "relay", "clear-keyed-tcp", "noise", "browser"]
 decision: "The sealed transport symbols use Noise_XK_25519_ChaChaPoly_BLAKE2s over a byte pipe."
 supersedes: []
 superseded_by: []

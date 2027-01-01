@@ -49,5 +49,5 @@ The [packaging notes](https://github.com/glowcap-org/glowcap/blob/main/bindings/
 explain where each binding looks for them.
 
 The TCP library supports encrypted [Noise]($link.page('transports/noise')),
-keyed TCP and the cleartext `tcp` transport for tests. For other ways
+plus `clear-keyed-tcp` and `tcp` for cleartext tests. For other ways
 to connect, see [Choose a transport]($link.page('transports/choosing')).

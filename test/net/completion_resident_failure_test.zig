@@ -3,12 +3,12 @@
 
 const std = @import("std");
 const glowcap = @import("glowcap");
-const admission = @import("../support/keyed_relay_admission.zig");
+const admission = @import("../support/relay_admission.zig");
 const fake_tls = @import("../support/fake_tls_runtime.zig");
 const Platform = admission.AdmissionPlatform;
 const net = glowcap.net;
 const Resident = net.completion_resident.Resident(Platform, net.external_completion.PlatformRefused(Platform));
-/// The resident over the keyed-relay backend, for the cases where the relay's
+/// The resident over the clear-keyed-relay backend, for the cases where the relay's
 /// own WebSocket and TLS state sit between the resident and the platform.
 const RelayResident = net.completion_resident.Resident(admission.AdmissionBackend, net.external_completion.PlatformRefused(admission.AdmissionBackend));
 

@@ -201,7 +201,7 @@ test "id gives without a recipient-compatible baseline route fail closed for unk
     const allocator = std.testing.allocator;
     const routes = [_]model.HintEntry{.{
         .name = model.transport.hint_via,
-        .value = .{ .string = "ocapn://relay-key.keyed-relay" },
+        .value = .{ .string = "ocapn://relay-key.clear-keyed-relay" },
     }};
     const raw = try recordBytes(allocator, .{
         .transport = model.transport.id,

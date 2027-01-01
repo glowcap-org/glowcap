@@ -36,9 +36,9 @@ pub const Error = error{
     UnsupportedUriComponent,
     InvalidHostPort,
     /// `connectHostPort` was asked for a transport it does not resolve
-    /// (`tcp`, `keyed-tcp`, and `noise-tcp` only).
+    /// (`tcp`, `clear-keyed-tcp`, and `noise-tcp` only).
     UnknownTransport,
-    /// A `keyed-tcp` or `noise-tcp` dial has no usable `direct-addresses`
+    /// A `clear-keyed-tcp` or `noise-tcp` dial has no usable `direct-addresses`
     /// hint entry.
     MissingDirectAddressesHint,
     OutOfMemory,
@@ -231,7 +231,7 @@ pub const HostPort = struct {
 };
 
 /// The first entry of a comma-separated `direct-addresses` hint, trimmed.
-/// A `keyed-tcp` hint carries the address(es) to dial. An implementation that
+/// A `clear-keyed-tcp` hint carries the address(es) to dial. An implementation that
 /// published several picks the first. Returns a sub-slice of `hint` (empty when
 /// the first entry is empty or the hint is only separators).
 pub fn firstDirectAddress(hint: []const u8) []const u8 {

@@ -141,7 +141,7 @@ export {
 // The WebSocket byte channel and the cold-dial rendezvous accept half
 // (ADR-0034). Runtime-neutral: the `WebSocket` global is a web standard every
 // supported runtime ships. The dialing half is not exported here: a
-// `keyed-relay` locator names its relay route in its `rendezvous-relay` hint,
+// `clear-keyed-relay` locator names its relay route in its `rendezvous-relay` hint,
 // and `@glowcap/relay` supplies the connector and FFI provider that
 // follow it.
 export {
@@ -176,11 +176,11 @@ export {
 	parseSturdyRef,
 	stringHint,
 	type SturdyRef,
+	TRANSPORT_CLEAR_KEYED_RELAY,
+	TRANSPORT_CLEAR_KEYED_TCP,
 	TRANSPORT_ID,
 	TRANSPORT_INPROC,
 	TRANSPORT_IROH,
-	TRANSPORT_KEYED_RELAY,
-	TRANSPORT_KEYED_TCP,
 	TRANSPORT_NOISE_RELAY,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_ONION,

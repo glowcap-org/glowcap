@@ -11,7 +11,7 @@ import {
 	type Session,
 } from "../../runtime/mod.ts";
 import { assert, assertDeepEquals, assertEquals } from "../../test/assert.ts";
-import { addressDesignator, keyedLocator, locator, noiseLocator } from "../address.ts";
+import { addressDesignator, clearKeyedLocator, locator, noiseLocator } from "../address.ts";
 import {
 	HINT_DIRECT_ADDRESSES,
 	INTERNAL,
@@ -24,7 +24,7 @@ import {
 
 Deno.test("high-level servers expose the driver's complete listener locator", async () => {
 	const plain = await tcp.listen("127.0.0.1", 0);
-	const keyed = await tcp.keyed.listen("127.0.0.1", 0, {
+	const keyed = await tcp.clearKeyed.listen("127.0.0.1", 0, {
 		seed: new Uint8Array(32).fill(7),
 	});
 	const noise = await tcp.noise.listen("127.0.0.1", 0, {
@@ -33,7 +33,7 @@ Deno.test("high-level servers expose the driver's complete listener locator", as
 	try {
 		assert(plain.locator.transport === "tcp", "plain server did not expose a tcp locator");
 		assert(formatLocatorUri(plain.locator) === plain.uri, "plain server URI drifted from its locator");
-		assert(keyed.uri.includes(".keyed-tcp?"), "keyed server did not expose its locator hint");
+		assert(keyed.uri.includes(".clear-keyed-tcp?"), "keyed server did not expose its locator hint");
 		assert(noise.uri.includes(".noise-tcp?"), "noise server did not expose its locator hint");
 		assert(
 			formatLocatorUri(keyed.locator) === keyed.uri,
@@ -214,7 +214,7 @@ Deno.test("a driver loop that never goes idle lets a timer fire", async () => {
 Deno.test("keyed and Noise listeners preserve a supplied Host", async () => {
 	const seed = new Uint8Array(32).fill(9);
 	const host = new Host(seed);
-	const keyed = await tcp.keyed.listen("127.0.0.1", 0, { host });
+	const keyed = await tcp.clearKeyed.listen("127.0.0.1", 0, { host });
 	const noise = await tcp.noise.listen("127.0.0.1", 0, { host });
 	try {
 		assert(keyed.host === host, "keyed listener replaced the supplied Host");
@@ -233,7 +233,7 @@ Deno.test("an IPv6 host keeps its brackets in every locator the package builds",
 	assertEquals(addressDesignator("127.0.0.1", 4242), "127.0.0.1:4242");
 	assertEquals(locator("::1", 4242).designator, "[::1]:4242");
 	assertEquals(locator("127.0.0.1", 4242).designator, "127.0.0.1:4242");
-	for (const build of [keyedLocator, noiseLocator]) {
+	for (const build of [clearKeyedLocator, noiseLocator]) {
 		assertDeepEquals([...build("peer", "::1", 4242).hints], [[HINT_DIRECT_ADDRESSES, "[::1]:4242"]]);
 		assertDeepEquals([...build("peer", "127.0.0.1", 4242).hints], [[HINT_DIRECT_ADDRESSES, "127.0.0.1:4242"]]);
 	}

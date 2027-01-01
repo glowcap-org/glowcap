@@ -30,7 +30,7 @@ pub fn sessionLimitOptions(
         .max_sessions = 0,
     };
 }
-const keyed_relay = glowcap.net.relay;
+const relay_net = glowcap.net.relay;
 const stream_framing = glowcap.foundation.stream_framing;
 const c_args = @import("../../support/c_abi_args.zig");
 const host_pair = @import("../../support/host_pair.zig");
@@ -428,7 +428,7 @@ pub fn drainActions(hosts: []const ?*cd.GlowcapHost, dials: *Dials, watches: *Wa
                     const hints = if (view.hint_count == 0) &.{} else view.hints.?[0..view.hint_count];
                     for (hints) |hint| {
                         const name = hint.name.?[0..hint.name_len];
-                        if (!std.mem.eql(u8, name, keyed_relay.rendezvous_relay_hint)) continue;
+                        if (!std.mem.eql(u8, name, relay_net.rendezvous_relay_hint)) continue;
                         if (hint.bytes_len > out.relay_route.len) return c.GLOWCAP_ERR_BUFFER_TOO_SMALL;
                         out.relay_route_len = hint.bytes_len;
                         if (hint.bytes_len != 0) @memcpy(out.relay_route[0..hint.bytes_len], hint.bytes.?[0..hint.bytes_len]);

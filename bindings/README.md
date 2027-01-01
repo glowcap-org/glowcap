@@ -238,10 +238,10 @@ iroh, onion, Noise, and WebRTC are the transports for real deployments
 ([known limitations](../docs/boundaries.md#transports-and-peer-identity) says
 what each one proves). iroh and onion are optional archives: iroh links a Rust
 library, and onion needs a Tor daemon you run. The TCP archive carries
-`noise-tcp`, `keyed-tcp`, and the testing `tcp`. `inproc` has its own
+`noise-tcp`, `clear-keyed-tcp`, and the testing `tcp`. `inproc` has its own
 archive.
 
-The TCP provider registers `noise-tcp` alone. Plain `tcp` and `keyed-tcp` send cleartext with
+The TCP provider registers `noise-tcp` alone. Plain `tcp` and `clear-keyed-tcp` send cleartext with
 no peer proof, so each is an explicit opt-in through the provider's `profiles`. A runtime
 without a locator's profile refuses the dial with the code `INVALID_ARGUMENT` and the
 transport-unavailable cause, so callers branch on the cause.

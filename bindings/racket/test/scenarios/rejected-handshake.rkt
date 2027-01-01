@@ -36,10 +36,10 @@
   (if (exn? outcome) (exn-message outcome) outcome))
 
 (let ()
-  (define honest (listen-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x72)))
+  (define honest (listen-clear-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x72)))
   (define designator (locator-designator (server-locator honest)))
   (server-close! honest)
-  (define squatter (listen-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x73)))
+  (define squatter (listen-clear-keyed-tcp "127.0.0.1" 0 #:seed (make-bytes 32 #x73)))
   (define m (server-host squatter))
   (define closed-ptrs (driver-loop-closed-ptrs (host-loop-of m)))
   ;; The acceptor does not take the session until the driver has closed it.
@@ -49,7 +49,7 @@
     (thread (lambda () (sync accept-gate) (channel-put accepted (accept squatter)))))
   (define refusal
     (with-handlers ([exn:fail:glowcap? values])
-      (open-test-session (keyed-tcp-locator designator "127.0.0.1" (server-port squatter)))
+      (open-test-session (clear-keyed-tcp-locator designator "127.0.0.1" (server-port squatter)))
       'connected))
   (expect (exn:fail:glowcap? refusal) "close before wrap: a dial to the wrong key was accepted")
   ;; Wait on host progress, which the driver's close event bumps, until the

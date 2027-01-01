@@ -1,6 +1,6 @@
 //! Raw FFI for `libglowcap_net_transport_relay`.
 //!
-//! The archive owns one provider runtime for both `keyed-relay` and
+//! The archive owns one provider runtime for both `clear-keyed-relay` and
 //! `noise-relay`. It exposes no connection handles: the generic driver owns
 //! multiplexed readiness and session lifetime after provider installation.
 #![allow(dead_code)]

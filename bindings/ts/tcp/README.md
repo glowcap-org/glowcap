@@ -6,7 +6,7 @@
 | Profile | Locator | What it proves |
 | --- | --- | --- |
 | `noise-tcp` | `noise.locator(peerKey, host, port)` | Sealed end to end with Noise_XK. Finishing the handshake proves the peer's durable key. |
-| `keyed-tcp` | `keyed.locator(peerKey, host, port)` | In the clear. The key names a dial target and proves nobody. |
+| `clear-keyed-tcp` | `clearKeyed.locator(peerKey, host, port)` | In the clear. The key names a dial target and proves nobody. |
 | `tcp` | `locator(host, port)` | In the clear, for local development and peers that speak nothing else. |
 
 Use `noise-tcp` for anything that leaves one machine. [Choosing a transport](https://glowcap.org/transports/choosing/)
@@ -40,9 +40,9 @@ const greeter = await session.fetch("greeter");
 console.log(await session.send(greeter, "greet", ["world"]));
 ```
 
-A provider registers the sealed `noise-tcp` profile alone. Plain `tcp` and `keyed-tcp` send
-cleartext with no peer proof, so each is an explicit opt-in: `provider({ profiles: [noise, keyed] })`,
-with `plain`, `keyed`, and `noise` exported by this package. A runtime without a locator's profile
+A provider registers the sealed `noise-tcp` profile alone. Plain `tcp` and `clear-keyed-tcp` send
+cleartext with no peer proof, so each is an explicit opt-in: `provider({ profiles: [noise, clearKeyed] })`,
+with `plain`, `clearKeyed`, and `noise` exported by this package. A runtime without a locator's profile
 rejects `Runtime.connect` with a `GlowcapError` whose code is `INVALID_ARGUMENT` and whose
 `breakCause` is the transport-unavailable break cause, so branch on `breakCause`. An empty list is refused with
 `INVALID_ARGUMENT` when the provider installs.
@@ -76,7 +76,7 @@ for await (const accepted of server) {
 `serve` rejects when its session ends in failure. Catching it inside the loop keeps the server
 accepting the next one.
 
-- `listen`, `keyed.listen`, and `noise.listen` return the same `Server`. Keyed and Noise
+- `listen`, `clearKeyed.listen`, and `noise.listen` return the same `Server`. Keyed and Noise
   listeners take an optional 32-byte `seed` that keeps the Host's identity across restarts.
 - `ListenOptions` names an existing `host`, the `codec`, and `advertisedHost`, the name or
   address partners dial. A wildcard bind requires it, because a bind address is not a route.

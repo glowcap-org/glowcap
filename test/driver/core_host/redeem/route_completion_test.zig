@@ -135,10 +135,10 @@ test "core host: weak id fallback dials only its own concrete identity" {
 
     const outer_key = keyedDesignator(@as([32]u8, @splat(0x64)));
     const server_key = keyedDesignator(server_seed);
-    const accepted = try publishAndOpenAccepted(&server, model.transport.keyed_tcp, &server_key, &.{});
-    try client.ensureAdvertisedLocator(model.transport.keyed_tcp);
+    const accepted = try publishAndOpenAccepted(&server, model.transport.clear_keyed_tcp, &server_key, &.{});
+    try client.ensureAdvertisedLocator(model.transport.clear_keyed_tcp);
     const locator = try allocator.print(
-        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh&alt-locators=ocapn%3A%2F%2F{s}.keyed-tcp",
+        "ocapn://{s}.id?via=ocapn%3A%2F%2F{s}.iroh&alt-locators=ocapn%3A%2F%2F{s}.clear-keyed-tcp",
         .{ outer_key[0..], outer_key[0..], server_key[0..] },
     );
     defer allocator.free(locator);
@@ -149,7 +149,7 @@ test "core host: weak id fallback dials only its own concrete identity" {
     try client.dialFailed(ticket, 0, .peer_unreachable, "identity route unavailable");
     _ = try client.nextAction();
     const weak = client.pendingDial(ticket, 1) orelse return error.MissingPendingDial;
-    try std.testing.expectEqualStrings(model.transport.keyed_tcp, weak.locator.transport);
+    try std.testing.expectEqualStrings(model.transport.clear_keyed_tcp, weak.locator.transport);
     try std.testing.expect(weak.demanded_partner == null);
     try std.testing.expect(!weak.authenticated_partner_required);
 

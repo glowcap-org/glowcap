@@ -51,9 +51,9 @@ test "Linux completion status survives Zig loop adapter stacks" {
     defer onion.deinit();
     try std.testing.expectEqualDeep(expected, net.tcpBackendStatus(&onion));
 
-    var relay = try net.KeyedRelayLoop.initWithBackend(
+    var relay = try net.RelayLoop.initWithBackend(
         std.testing.allocator,
-        try net.KeyedRelayBackend.init(std.testing.allocator, 1, 1, 64),
+        try net.RelayBackend.init(std.testing.allocator, 1, 1, 64),
         unusedMakePeer,
         null,
         .{ .max_conns = 0 },

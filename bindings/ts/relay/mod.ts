@@ -28,20 +28,20 @@ export { denoIrohChannel, denoTcpChannel, type IrohReach } from "./deno_channels
 export { Rendezvous } from "./rendezvous.ts";
 export { connector, installProvider, provider, type RelayOptions, type TlsTrust } from "./transport.ts";
 export { dialUrl, routeFromLocator } from "./route.ts";
-export { listenKeyed, listenNoise, type RelayListenOptions } from "./listen.ts";
+export { listenClearKeyed, listenNoise, type RelayListenOptions } from "./listen.ts";
 
 /** The word `serve.ts` prints before its port once it is listening: the line a
  * harness waits for (`${RELAY_READY_MARKER} <port>`). */
 export const RELAY_READY_MARKER = "DENO-RELAY-READY";
 
-import { keyed as keyedRoute, noise as noiseRoute } from "./route.ts";
-import { listenKeyed as listenKeyedProfile, listenNoise as listenNoiseProfile } from "./listen.ts";
+import { clearKeyed as clearKeyedRoute, noise as noiseRoute } from "./route.ts";
+import { listenClearKeyed as listenClearKeyedProfile, listenNoise as listenNoiseProfile } from "./listen.ts";
 
 /** The identity-addressed cleartext relay profile: locator and registered
  * accept. */
-export const keyed = {
-	...keyedRoute,
-	listen: listenKeyedProfile,
+export const clearKeyed = {
+	...clearKeyedRoute,
+	listen: listenClearKeyedProfile,
 };
 
 /** The Noise_XK-sealed relay profile, the same way. */
@@ -53,7 +53,7 @@ export const noise = {
 /** This package's two profiles, in its own words (`ProfileInfo`). */
 export const profiles = [
 	{
-		transport: "keyed-relay",
+		transport: "clear-keyed-relay",
 		summary:
 			"Held sockets registered at a WebSocket relay, in the clear. Somebody reaches this peer through the relay, so it opens no port of its own.",
 		reference: "",

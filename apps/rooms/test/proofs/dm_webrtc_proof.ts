@@ -16,7 +16,7 @@
 // directory it already reaches, installed as `webrtc.connector`'s signaling,
 // the same configured posture the rendezvous cold dial holds.
 //
-// The live timeline must name `webrtc` and no keyed-relay session, so relay
+// The live timeline must name `webrtc` and no clear-keyed-relay session, so relay
 // delivery cannot pass for this proof.
 //
 // Needs deno, the wasm module (`zig build wasm-host`), the installed archives
@@ -111,7 +111,7 @@ try {
 	viewer = await connectTraceViewer(sturdyref, (record) => {
 		if (record.kind !== "ocapn.session-opened") return;
 		if (record.transport === "webrtc") sawWebrtc = true;
-		if (record.transport === "keyed-relay") sawRelay = true;
+		if (record.transport === "clear-keyed-relay") sawRelay = true;
 	});
 
 	browser = await chromium.launch({ args: ["--no-sandbox"] });
@@ -143,11 +143,11 @@ try {
 
 	// Delivery alone is not transport evidence: an accidental relay selection
 	// carries the same application message. The live product timeline must have
-	// observed the actual browser-to-browser WebRTC session, and no keyed-relay
+	// observed the actual browser-to-browser WebRTC session, and no clear-keyed-relay
 	// session may have stood in for it.
 	deadline.at("waiting for the timeline to show the WebRTC session");
 	await until(() => sawWebrtc, "the live timeline to observe a webrtc session after the messages arrived", 5_000);
-	if (sawRelay) fail("the WebRTC proof opened a keyed-relay session");
+	if (sawRelay) fail("the WebRTC proof opened a clear-keyed-relay session");
 
 	console.log(
 		"PASS: two browser tabs direct-messaged over a WebRTC DataChannel — the give's " +

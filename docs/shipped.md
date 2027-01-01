@@ -65,7 +65,7 @@ The Zig package includes optional iroh, WebRTC, relay TLS, LMDB, and SQLite modu
 The bindings combine `libglowcap_host` and `libglowcap_driver`. The driver adopts a Host and exposes dialing,
 listening, and events through one transport-independent ABI.
 
-- The TCP provider package handles `noise-tcp`, `keyed-tcp`, and the testing `tcp`.
+- The TCP provider package handles `noise-tcp`, `clear-keyed-tcp`, and the testing `tcp`.
 - The iroh provider dials and listens. Zig uses `iroh.MultiplexedAdapter` with `driver.connect` and
   `driver.listen`.
 - The onion archive supplies the standard Tor transport. Zig and the Rust, TypeScript, Python, and Racket bindings host onion like any other
@@ -207,8 +207,8 @@ Cap'n Proto socket. Zig applications can register another codec.
 | `noise-tcp`   | TCP sealed with Noise_XK between the two peers, its keys agreed by X25519 and ML-KEM-1024 together ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)). Completing the handshake proves the dialed name, an Ed25519 key and the fingerprint of an ML-DSA-87 key ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md), [ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md)). |
 | `noise-relay` | A relay pipe sealed the same way. The relay only forwards ciphertext. Browsers and every binding that loads the C library can listen and dial. |
 | `onion`       | The standard OCapN Tor netlayer. Tor proves the service to the dialer but reveals no caller identity to the listener. |
-| `keyed-tcp`   | TCP with a key designator as the dial target. Cleartext and unauthenticated. |
-| `keyed-relay` | Cleartext WebSocket to a relay, for a peer with no listening address. Trusted network and relay only. |
+| `clear-keyed-tcp`   | TCP with a key designator as the dial target. Cleartext and unauthenticated. |
+| `clear-keyed-relay` | Cleartext WebSocket to a relay, for a peer with no listening address. Trusted network and relay only. |
 | `tcp`         | Cleartext testing path, with a host:port designator. |
 | `inproc`      | An in-process connection for tests and deterministic local scenarios. |
 

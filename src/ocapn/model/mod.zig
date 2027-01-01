@@ -82,7 +82,7 @@ pub const argumentIsPlainData = @import("plain.zig").argumentIsPlainData;
 /// locator types here, with no netlayer and no I/O. See `uri`.
 pub const uri = @import("uri.zig");
 
-/// Transport symbols carried in a `PeerLocator` (`tcp`, `keyed-tcp`, …) and the
+/// Transport symbols carried in a `PeerLocator` (`tcp`, `clear-keyed-tcp`, …) and the
 /// shared locator hint names. Netlayers and `driver_core` both import these so
 /// the strings cannot drift across the I/O ban. See `transport`.
 pub const transport = @import("transport.zig");

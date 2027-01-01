@@ -1,7 +1,7 @@
 import type { Argument } from "@glowcap/runtime";
 import { noise } from "@glowcap/tcp";
 
-// Same bind as keyed-tcp; Noise_XK seals every accepted CapTP stream.
+// Same bind as clear-keyed-tcp; Noise_XK seals every accepted CapTP stream.
 const seed = crypto.getRandomValues(new Uint8Array(32));
 await using server = await noise.listen("127.0.0.1", 9099, { seed });
 // From here, the CapTP workflow is transport-independent.

@@ -420,7 +420,7 @@ fn providerListen(
         return c.transport_provider.failProvider(out_failure, GLOWCAP_ERR_INVALID_ARGUMENT, error.InvalidOptions);
     var listener = switch (profile.transport) {
         .tcp => net.tcp.ProfileListener.bind(.tcp, profile.owner.io(), address, peer_key),
-        .keyed_tcp => net.tcp.ProfileListener.bind(.keyed_tcp, profile.owner.io(), address, peer_key),
+        .clear_keyed_tcp => net.tcp.ProfileListener.bind(.clear_keyed_tcp, profile.owner.io(), address, peer_key),
         .noise_tcp => net.tcp.ProfileListener.bind(.noise_tcp, profile.owner.io(), address, peer_key),
         else => unreachable,
     } catch |err| {

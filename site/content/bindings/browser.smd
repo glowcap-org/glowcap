@@ -40,9 +40,9 @@ through WebRTC or a registered relay route, as described under
 - `noise-relay` reaches a peer registered at the relay. The
   [Noise]($link.page('transports/noise')) handshake seals the stream, so the
   relay forwards only ciphertext. It needs the `@glowcap/relay` connector.
-- `keyed-relay` takes the same path through the same connector but sends
+- `clear-keyed-relay` takes the same path through the same connector but sends
   CapTP frames in the clear.
-- `keyed-tcp` names a key at a host and port and sends frames in the clear.
+- `clear-keyed-tcp` names a key at a host and port and sends frames in the clear.
   The built-in runtime opens it through WebSocket.
 - `tcp` is the cleartext testing path, which the built-in runtime also opens
   through WebSocket.
@@ -90,9 +90,9 @@ through WebRTC or a registered relay route, as described under
 > await using runtime = web.runtime;
 > const partner = noise.locator("<128 lowercase hex characters>", relayUrl);
 > ```
-> **keyed-tcp**
+> **clear-keyed-tcp**
 > ```ts
-> import { keyed } from "@glowcap/tcp";
+> import { clearKeyed } from "@glowcap/tcp";
 > import { init } from "@glowcap/web";
 >
 > const web = await init({
@@ -101,12 +101,12 @@ through WebRTC or a registered relay route, as described under
 > 	wsUrl: (host, port) => `ws://127.0.0.1:9000/relay?to=${host}:${port}`,
 > });
 > await using runtime = web.runtime;
-> // keyed-tcp is cleartext through the relay. Use WebRTC for a sealed browser path.
-> const partner = keyed.locator("<64 lowercase hex characters>", "127.0.0.1", 9099);
+> // clear-keyed-tcp is cleartext through the relay. Use WebRTC for a sealed browser path.
+> const partner = clearKeyed.locator("<64 lowercase hex characters>", "127.0.0.1", 9099);
 > ```
-> **keyed-relay**
+> **clear-keyed-relay**
 > ```ts
-> import { connector, keyed } from "@glowcap/relay";
+> import { connector, clearKeyed } from "@glowcap/relay";
 > import { init } from "@glowcap/web";
 >
 > const relayUrl = "wss://relay.example/relay";
@@ -115,7 +115,7 @@ through WebRTC or a registered relay route, as described under
 > 	connectors: [connector()],
 > });
 > await using runtime = web.runtime;
-> const partner = keyed.locator("<64 lowercase hex characters>", relayUrl);
+> const partner = clearKeyed.locator("<64 lowercase hex characters>", relayUrl);
 > ```
 > **tcp**
 > ```ts
@@ -148,7 +148,7 @@ console.log(reply);
 ```
 
 If you have the key and address separately, import
-`keyed` from `@glowcap/tcp` before `init` and call `keyed.locator`. The locator package
+`clearKeyed` from `@glowcap/tcp` before `init` and call `clearKeyed.locator`. The locator package
 does not load a compiled library or depend on the initialized wasm adapter.
 
 `init` instantiates the bundle's `glowcap_host.wasm` and

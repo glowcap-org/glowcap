@@ -16,7 +16,7 @@ loads the C libraries loads `libglowcap_host` for the `glowcap_host_*` family
 and `libglowcap_driver` for the `glowcap_driver_*` family. The driver adopts a
 quiescent Host and neither re-exports nor duplicates Host state. Transport
 archives contribute packages through `glowcap_driver_add_provider`: the TCP
-archive's one package owns `noise-tcp`, `keyed-tcp`, and testing `tcp`, and the
+archive's one package owns `noise-tcp`, `clear-keyed-tcp`, and testing `tcp`, and the
 iroh package owns both dial and listener execution. A binding loads and
 registers a package and mirrors none of its profiles, implementation tables,
 socket choreography, or callback lifetime.
@@ -24,7 +24,7 @@ socket choreography, or callback lifetime.
 Python, Rust, TypeScript, and Racket use that driver path for TCP and
 iroh. The binding parks on the driver's one readiness descriptor, steps, and
 drains one event queue. The byte-fed Host is the path for wasm and for channels
-an embedder supplies, including the keyed-relay bridge. TypeScript has one
+an embedder supplies, including the clear-keyed-relay bridge. TypeScript has one
 runtime constraint: parking is an off-thread `poll(2)`, so Bun and the wasm
 adapter keep the byte-fed path. Racket parks through
 `unsafe-file-descriptor->semaphore`, and its reentrant Host lock serializes

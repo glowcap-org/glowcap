@@ -20,7 +20,10 @@ Deno.test("Live mode reports module and wasm startup failures separately from pe
 				},
 			});
 		// Both feeds share the same pending runtime startup and its failure.
-		const feeds = Array.from({ length: 2 }, () => new LiveFeed("ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss"));
+		const feeds = Array.from(
+			{ length: 2 },
+			() => new LiveFeed("ocapn://key.clear-keyed-tcp?h=127.0.0.1:1/s/swiss"),
+		);
 		const reported = feeds.map((feed) => new Promise<EngineError>((resolve) => feed.onError(resolve)));
 		try {
 			for (const feed of feeds) feed.connect();
@@ -41,7 +44,7 @@ Deno.test("Live mode reports module and wasm startup failures separately from pe
 Deno.test("Live mode keeps a peer dial failure attributed to reachability", async () => {
 	const failure = new Error("WebSocket could not connect");
 	const feed = new LiveFeed(
-		"ocapn://key.keyed-tcp?h=127.0.0.1:1/s/swiss",
+		"ocapn://key.clear-keyed-tcp?h=127.0.0.1:1/s/swiss",
 		() => Promise.reject(failure),
 	);
 	const reported = new Promise<EngineError>((resolve) => feed.onError(resolve));

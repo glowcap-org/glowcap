@@ -55,7 +55,7 @@ export const SESSION_SIDES: readonly SessionSide[] = ["a", "b"];
  * Each value says what did the backing, never merely where it came from. A
  * bare `transport` here would sit one row above the session's own `transport`
  * field, which names the netlayer the bytes ride, and a reader could not tell
- * the two apart: one is a name like `keyed-tcp`, the other is the claim that
+ * the two apart: one is a name like `clear-keyed-tcp`, the other is the claim that
  * a lower layer authenticated a durable key.
  *
  * `self-reported` is why no session is ever loose at both ends. The producer

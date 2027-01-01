@@ -5,10 +5,10 @@ import {
 	type Locator,
 	parseLocator,
 	stringHint,
+	TRANSPORT_CLEAR_KEYED_RELAY,
+	TRANSPORT_CLEAR_KEYED_TCP,
 	TRANSPORT_ID,
 	TRANSPORT_IROH,
-	TRANSPORT_KEYED_RELAY,
-	TRANSPORT_KEYED_TCP,
 	TRANSPORT_NOISE_RELAY,
 	TRANSPORT_NOISE_TCP,
 	TRANSPORT_ONION,
@@ -18,7 +18,12 @@ import {
 import { roomsLocator } from "../../lib/peer/locator.ts";
 
 const ROUTE_ORDER = [TRANSPORT_WEBRTC, TRANSPORT_IROH, TRANSPORT_NOISE_RELAY, TRANSPORT_NOISE_TCP] as const;
-const FALLBACK_ORDER = [TRANSPORT_ONION, TRANSPORT_TCP, TRANSPORT_KEYED_TCP, TRANSPORT_KEYED_RELAY] as const;
+const FALLBACK_ORDER = [
+	TRANSPORT_ONION,
+	TRANSPORT_TCP,
+	TRANSPORT_CLEAR_KEYED_TCP,
+	TRANSPORT_CLEAR_KEYED_RELAY,
+] as const;
 
 /** The Host key a proving route names. A sealed route proves it through a
  * sealed name, whose first 64 digits are the key (ADR-0082). */

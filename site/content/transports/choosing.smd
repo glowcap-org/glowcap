@@ -21,8 +21,8 @@ If your messages need to stay private for years, see
 | `noise-tcp` | Untrusted | glowcap peers with a direct TCP route | Each peer proves it holds both private keys. Messages stay encrypted between the peers. Only glowcap peers have been tested. |
 | `noise-relay` | Untrusted | glowcap peers that need a relay | The peers verify each other directly. The relay sees timing and size, but cannot read the messages. |
 | `onion` | Untrusted | Connecting to Goblins as shipped, on the standardized path | Tor proves you reached the service you dialed and hides where both ends are. It proves this only to the dialing side, inside the Tor daemon, so glowcap does not treat it as proof of who the CapTP peer is. |
-| `keyed-tcp` | Trusted only | A stable key name on a network you already trust | Dialing demands that key, but nothing proves possession, and the frames are cleartext. |
-| `keyed-relay` | Trusted only | Peers through a relay, cleartext | The relay can read every frame. The remote peer can claim a key without proving it holds it. |
+| `clear-keyed-tcp` | Trusted only | A stable key name on a network you already trust | Dialing demands that key, but nothing proves possession, and the frames are cleartext. |
+| `clear-keyed-relay` | Trusted only | Peers through a relay, cleartext | The relay can read every frame. The remote peer can claim a key without proving it holds it. |
 | `tcp` | Testing only | Cleartext testing against Goblins, through glowcap's adapter | The address identifies a socket. The connection provides neither authentication nor encryption. |
 | `inproc` | Testing only | Both peers in one process | Calls stay in the process. |
 
@@ -45,12 +45,12 @@ traffic is worth the extra signaling and NAT work.
 
 # Similar transports
 
-- `keyed-tcp`, `noise-tcp`, and iroh all name a peer by key. `noise-tcp` and
+- `clear-keyed-tcp`, `noise-tcp`, and iroh all name a peer by key. `noise-tcp` and
   iroh encrypt and authenticate. Only iroh adds discovery and NAT traversal.
 - iroh and WebRTC are both encrypted peer-to-peer channels. iroh is the non-browser
   path. WebRTC is the browser path.
-- `tcp` and `keyed-tcp` use the same sockets. `tcp` names an address.
-  `keyed-tcp` names an identity and carries the address as a hint.
+- `tcp` and `clear-keyed-tcp` use the same sockets. `tcp` names an address.
+  `clear-keyed-tcp` names an identity and carries the address as a hint.
 - Three paths reach Goblins. `onion` is the transport the OCapN draft
   standardizes and the one Goblins ships. `tcp` and `iroh` reach Goblins
   through adapters glowcap provides: cleartext loopback, and encrypted QUIC.

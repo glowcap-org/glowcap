@@ -31,14 +31,14 @@ const MAX_ID: u64 = 1_000_000;
 pub enum Transport {
 	#[serde(rename = "tcp")]
 	Tcp,
-	#[serde(rename = "keyed-tcp")]
-	KeyedTcp,
+	#[serde(rename = "clear-keyed-tcp")]
+	ClearKeyedTcp,
 	#[serde(rename = "noise-tcp")]
 	NoiseTcp,
 	#[serde(rename = "iroh")]
 	Iroh,
-	#[serde(rename = "keyed-relay")]
-	KeyedRelay,
+	#[serde(rename = "clear-keyed-relay")]
+	ClearKeyedRelay,
 	#[serde(rename = "noise-relay")]
 	NoiseRelay,
 	#[serde(rename = "onion")]
@@ -47,10 +47,10 @@ pub enum Transport {
 
 pub const TRANSPORTS: [Transport; 7] = [
 	Transport::Tcp,
-	Transport::KeyedTcp,
+	Transport::ClearKeyedTcp,
 	Transport::NoiseTcp,
 	Transport::Iroh,
-	Transport::KeyedRelay,
+	Transport::ClearKeyedRelay,
 	Transport::NoiseRelay,
 	Transport::Onion,
 ];
@@ -103,10 +103,10 @@ impl Transport {
 	pub const fn name(self) -> &'static str {
 		match self {
 			Self::Tcp => "tcp",
-			Self::KeyedTcp => "keyed-tcp",
+			Self::ClearKeyedTcp => "clear-keyed-tcp",
 			Self::NoiseTcp => "noise-tcp",
 			Self::Iroh => "iroh",
-			Self::KeyedRelay => "keyed-relay",
+			Self::ClearKeyedRelay => "clear-keyed-relay",
 			Self::NoiseRelay => "noise-relay",
 			Self::Onion => "onion",
 		}
@@ -115,14 +115,14 @@ impl Transport {
 	pub const fn summary(self) -> &'static str {
 		match self {
 			Self::Tcp => "Plain TCP, in the clear. For local development and peers that speak nothing else.",
-			Self::KeyedTcp => {
+			Self::ClearKeyedTcp => {
 				"TCP dialed by key designator. Still in the clear: the key names a dial target and proves nobody."
 			}
 			Self::NoiseTcp => {
 				"TCP sealed end to end with Noise_XK. Finishing the handshake proves the peer's durable key."
 			}
 			Self::Iroh => "Encrypted QUIC. Peers dial the node id.",
-			Self::KeyedRelay => {
+			Self::ClearKeyedRelay => {
 				"Held sockets registered at a WebSocket relay, in the clear. Somebody reaches this peer through the relay, so it opens no port of its own."
 			}
 			Self::NoiseRelay => {
@@ -134,7 +134,7 @@ impl Transport {
 	/// Where a reader learns more, and what to call it.
 	pub const fn reference(self) -> (&'static str, &'static str) {
 		match self {
-			Self::Tcp | Self::KeyedTcp | Self::KeyedRelay => ("", ""),
+			Self::Tcp | Self::ClearKeyedTcp | Self::ClearKeyedRelay => ("", ""),
 			Self::NoiseTcp | Self::NoiseRelay => ("https://noiseprotocol.org/", "Noise"),
 			Self::Iroh => ("https://www.iroh.computer/", "iroh"),
 			Self::Onion => ("https://community.torproject.org/onion-services/", "onion services"),
@@ -142,8 +142,8 @@ impl Transport {
 	}
 	pub const fn takes(self) -> &'static [Takes] {
 		match self {
-			Self::Tcp | Self::KeyedTcp | Self::NoiseTcp => TCP_TAKES,
-			Self::KeyedRelay | Self::NoiseRelay => RELAY_TAKES,
+			Self::Tcp | Self::ClearKeyedTcp | Self::NoiseTcp => TCP_TAKES,
+			Self::ClearKeyedRelay | Self::NoiseRelay => RELAY_TAKES,
 			Self::Iroh | Self::Onion => &[],
 		}
 	}
