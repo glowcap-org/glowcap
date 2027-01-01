@@ -52,7 +52,7 @@ path = "src/probe.rs"
 # (transports/sidecar-runtime).
 glowcap-sidecar-runtime.workspace = true
 # dep webrtc: Data channels behind the `webrtc` transport.
-webrtc = "=0.21.3"
+webrtc = "=0.21.5"
 tokio = { workspace = true, features = ["macros", "io-std", "io-util", "sync", "time"] }
 # dep async-trait: Async methods on the peer's traits.
 async-trait = "=0.1.92"

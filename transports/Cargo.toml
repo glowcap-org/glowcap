@@ -22,7 +22,7 @@ homepage = "https://glowcap.org"
 
 [workspace.dependencies]
 # dep tokio: The async runtime shared by the Rust iroh and WebRTC transports.
-tokio = { version = "=1.54.1", features = ["rt-multi-thread"] }
+tokio = { version = "=1.55.0", features = ["rt-multi-thread"] }
 glowcap-sidecar-runtime = { path = "sidecar-runtime", version = "=0.1.10" }
 
 [lib]
