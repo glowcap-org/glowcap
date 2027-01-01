@@ -51,6 +51,17 @@
       "npm:@noble/post-quantum@0.8.1",
       "npm:playwright@1.66.1",
       "npm:zod@4.6.7"
-    ]
+    ],
+    "links": {
+      "jsr:@glowcap/abi@0.1.10": {},
+      "jsr:@glowcap/inproc@0.1.10": {},
+      "jsr:@glowcap/iroh@0.1.10": {},
+      "jsr:@glowcap/onion@0.1.10": {},
+      "jsr:@glowcap/relay@0.1.10": {},
+      "jsr:@glowcap/runtime@0.1.10": {},
+      "jsr:@glowcap/tcp@0.1.10": {},
+      "jsr:@glowcap/web@0.1.10": {},
+      "jsr:@glowcap/webrtc@0.1.10": {}
+    }
   }
 }

@@ -13,7 +13,7 @@
     "npm:oxlint@1.99.0": "1.99.0",
     "npm:playwright@1.66.1": "1.66.1",
     "npm:react-dom@19.3.1": "19.3.1_react@19.3.1",
-    "npm:react-router@8.5.5": "8.5.5_@types+react@19.3.4_@types+react-dom@19.3.0__@types+react@19.3.4_react@19.3.1_react-dom@19.3.1__react@19.3.1",
+    "npm:react-router@8.5.5": "8.5.5_@types+react@19.3.4_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1",
     "npm:react@19.3.1": "19.3.1",
     "npm:vite@8.4.6": "8.4.6",
     "npm:zod@4.6.7": "4.6.7",
@@ -71,11 +71,11 @@
       "tarball": "https://npm.jsr.io/~/11/@jsr/std__jsonc/1.0.3.tgz"
     },
     "@jsr/std__streams@1.2.0": {
-      "integrity": "sha512-fG39fRuddaBVcFddLtdxwcIdmfE4Xay2cjzQGl54Z0n4mzFgL3YVhCWgTzv2hxYK/y0fQ6lj5Jc7Tgqjnux4BA==",
+      "integrity": "sha512-cQnU2wdP12rYRy+gGAiFarEK9YmWjVwnFMiOGIe0wMKmRLY68INH9hB/mqjKdPX/ruUhNYB70x5YRPLzUYIrbg==",
       "dependencies": [
         "@jsr/std__bytes"
       ],
-      "tarball": "https://npm.jsr.io/@jsr/std__streams/-/std__streams-1.2.0.tgz"
+      "tarball": "https://npm.jsr.io/~/11/@jsr/std__streams/1.2.0.tgz"
     },
     "@oxc-project/types@0.164.0": {
       "integrity": "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="
@@ -448,7 +448,7 @@
         "scheduler"
       ]
     },
-    "react-router@8.5.5_@types+react@19.3.4_@types+react-dom@19.3.0__@types+react@19.3.4_react@19.3.1_react-dom@19.3.1__react@19.3.1": {
+    "react-router@8.5.5_@types+react@19.3.4_@types+react-dom@19.3.0_react@19.3.1_react-dom@19.3.1": {
       "integrity": "sha512-32uuYM/Yc647w2J5x/nbT+WNZbdoqGdUegH0Pg51nXEGdrt5VppHQzQ1V4cACcFMpdf00ohQw16eCGZwpJvATg==",
       "dependencies": [
         "@remix-run/route-pattern",
@@ -553,6 +553,17 @@
       "npm:vite@8.4.6",
       "npm:zod@4.6.7",
       "npm:zustand@5.1.1"
-    ]
+    ],
+    "links": {
+      "jsr:@glowcap/abi@0.1.10": {},
+      "jsr:@glowcap/inproc@0.1.10": {},
+      "jsr:@glowcap/iroh@0.1.10": {},
+      "jsr:@glowcap/onion@0.1.10": {},
+      "jsr:@glowcap/relay@0.1.10": {},
+      "jsr:@glowcap/runtime@0.1.10": {},
+      "jsr:@glowcap/tcp@0.1.10": {},
+      "jsr:@glowcap/web@0.1.10": {},
+      "jsr:@glowcap/webrtc@0.1.10": {}
+    }
   }
 }
