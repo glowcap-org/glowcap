@@ -4,11 +4,11 @@
 // direct message there goes browser to browser and asks for a server when no
 // route opens.
 //
-// The scenario is `test/page/relay_door.ts`. It brings up its own web front
+// The scenario is `test/scenes/relay_door.ts`. It brings up its own web front
 // with a declared `noise-relay` listener and its own static host for the
 // exported page, so the only thing the page shares with the server it reaches
 // is the door that server declared. The direct message scene runs a second
-// Chromium with non-proxied UDP disabled (`test/page/relay_door_direct.ts`).
+// Chromium with non-proxied UDP disabled (`test/scenes/relay_door_direct.ts`).
 // It stands alone because the page journey
 // in `page_proof.ts` is one conversation on one served page, and this page
 // has no server at all.
@@ -18,8 +18,8 @@
 // Run: `zig build rooms-web-relay-door`.
 
 import { type Browser, chromium } from "playwright";
-import { run } from "../page/relay_door.ts";
-import { run as runDirect } from "../page/relay_door_direct.ts";
+import { run } from "../scenes/relay_door.ts";
+import { run as runDirect } from "../scenes/relay_door_direct.ts";
 import { reapOwned } from "../support/children.ts";
 import { scenarioDeadline } from "../support/deadline.ts";
 

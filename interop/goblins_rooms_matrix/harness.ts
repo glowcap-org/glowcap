@@ -9,7 +9,7 @@ import { acquireTraceCapability, connectTraceViewer, vatTraceEnv } from "../../a
 import { ChatPeer, WAIT_MS } from "./chat_peer.ts";
 import { until } from "../../apps/rooms/test/support/wait.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
-import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/page/harness.ts";
+import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";
 import { retryCountdown } from "../../apps/rooms/lib/text/admission.ts";
 import { sessionEffectOne } from "../../apps/rooms/lib/text/page.ts";

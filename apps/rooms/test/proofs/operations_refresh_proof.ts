@@ -6,7 +6,7 @@ import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { removeCapability, takeCapability } from "../page/capability_set.ts";
+import { removeCapability, takeCapability } from "../scenes/capability_set.ts";
 import { fail } from "../support/fail.ts";
 import { roomsLocator } from "../../lib/peer/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";

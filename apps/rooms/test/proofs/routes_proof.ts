@@ -38,7 +38,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Run: `zig build rooms-web-routes`.
 
 import { type Browser, chromium, type Page } from "playwright";
-import { lateOpenings, reloadedAtFront } from "../page/late_openings.ts";
+import { lateOpenings, reloadedAtFront } from "../scenes/late_openings.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";

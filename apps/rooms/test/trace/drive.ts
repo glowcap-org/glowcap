@@ -2,7 +2,7 @@
 // conversation up from the rail, and ending one from its title.
 
 import type { Page } from "playwright";
-import { confirmTitleLeave } from "../page/harness.ts";
+import { confirmTitleLeave } from "../scenes/harness.ts";
 
 /** Bring a conversation up from the rail. Leaving a room puts the join card
  * back, which can take the rail with it, so the rail is asked for first. */

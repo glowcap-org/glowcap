@@ -4,7 +4,7 @@
 // asserts where the page lands, then closes the page with every handle freed
 // once. A cell the table leaves out is counted under the reason it names, and
 // the table pins both counts to literals, so a cell that drops out shows.
-import { assertEquals } from "../assert.ts";
+import { assertEquals } from "./assert.ts";
 import { closedClean } from "./held_access_gestures.ts";
 import type { Page } from "./held_access_page.ts";
 

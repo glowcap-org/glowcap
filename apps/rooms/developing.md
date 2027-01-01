@@ -78,7 +78,7 @@ session holds no saved write of, picked files, a form with unsaved text
 (`useUnsavedForm`), a change still being prepared, or a failure notice
 nobody has read. A change the session holds a receipt of is picked up again by the
 reloaded page (`web/ui/state/view/build_reload.ts` and `web/ui/browser/served_build.ts`, proved
-by `test/build_reload_test.ts` and `test/session/reload_loss_test.ts`).
+by `test/ui/state/view/build_reload_test.ts` and `test/ui/session/changes/reload_loss_test.ts`).
 In development the build is named by the Wasm application file, so component
 edits keep using Fast Refresh.
 
@@ -93,9 +93,9 @@ needs `zig build rooms-browser-build` first.
 Joining a room adds the conversation without opening it. The
 [openings module](web/ui/session/rooms/openings.ts) cancels and cleans up each
 attempt, and hands off to [navigation](web/ui/session/workspace/navigation.ts)
-before the open conversation changes. `test/session/navigation_test.ts`,
-`test/session/cancellation_test.ts`, and the browser departure scene
-(`test/page/departure.ts`) prove how a cancelled join settles.
+before the open conversation changes. `test/ui/session/workspace/navigation_test.ts`,
+`test/ui/session/changes/cancellation_test.ts`, and the browser departure scene
+(`test/scenes/departure.ts`) prove how a cancelled join settles.
 
 ### Reconnecting an attached page
 
@@ -643,8 +643,8 @@ The server therefore enforces limits:
 | `lib/peer/` | The code of a Deno program that joins a room itself, which the page never imports |
 | `lib/text/` | Every sentence the page shows a reader |
 | `clients/` | One terminal client per language beside its generated protocol table |
-| `irc/` | The IRC guide, and the line grammar the TypeScript tests read |
+| `irc/` | The IRC guide |
 | `demos/` | The scripted scenarios |
-| `test/` | The Deno unit tests, the page scenes, and the browser proofs |
+| `test/` | `ui/` and `lib/` follow the folders of `web/ui/` and `lib/`. `scenes/` and `proofs/` drive a real browser |
 
 The [Rust workspace guide](rust/README.md) describes each crate.

@@ -5,7 +5,7 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 // Chromium are production-shaped; only remote publisher responses are fixed.
 
 import { chromium } from "playwright";
-import { run } from "../page/link_previews.ts";
+import { run } from "../scenes/link_previews.ts";
 import { fail } from "../support/fail.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";

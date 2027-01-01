@@ -7,7 +7,7 @@
 import type { Page } from "playwright";
 import { fail } from "./fail.ts";
 import { ROOM } from "./join.ts";
-import { awaitBubble, say } from "../page/harness.ts";
+import { awaitBubble, say } from "../scenes/harness.ts";
 import { heard, openRailRoom, railRooms, roomLink, said, told } from "./private_room_page.ts";
 import { roomLinkLine } from "../../lib/text/commands.ts";
 import { roomCapabilitiesLead, roomManagerTakeCommit, roomModeratorTakeCommit } from "../../lib/text/room_authority.ts";

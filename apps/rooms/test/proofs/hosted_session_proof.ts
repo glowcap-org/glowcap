@@ -11,14 +11,14 @@ import { reapOwned } from "../support/children.ts";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { fail } from "../support/fail.ts";
 import { ROOMS_FAILURES } from "../../lib/generated/failure_data.ts";
-import { reachDirectoryOnCard } from "../page/harness.ts";
+import { reachDirectoryOnCard } from "../scenes/harness.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import {
 	attachRefused,
 	attachThroughSettings,
 	reattachThroughSettings,
 	shareThroughSettings,
-} from "../page/session_attach.ts";
+} from "../scenes/session_attach.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 

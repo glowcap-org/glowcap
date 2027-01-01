@@ -1,7 +1,7 @@
 // What happens to a page holding management access whatever it holds: its
 // link breaking and coming back, a gesture's refusal read as the code it names,
 // and the page closing with every handle it made freed once.
-import { assertEquals } from "../assert.ts";
+import { assertEquals } from "./assert.ts";
 import { settle, within } from "./wait.ts";
 import { failureView, LocalRefusal } from "../../lib/text/failure.ts";
 import type { Page } from "./held_access_page.ts";

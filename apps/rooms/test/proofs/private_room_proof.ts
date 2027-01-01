@@ -64,7 +64,7 @@ import { reapOwned, spawnOwned } from "../support/children.ts";
 import { fail } from "../support/fail.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { joinAs, ROOM } from "../support/join.ts";
-import { say } from "../page/harness.ts";
+import { say } from "../scenes/harness.ts";
 import { invitedRoomOnCard, linksTakenFromASeat } from "../support/private_room_links.ts";
 import { readPort, waitForHttp } from "../support/rooms_server.ts";
 import {
@@ -78,7 +78,7 @@ import {
 	told,
 	waitForTcp,
 } from "../support/private_room_page.ts";
-import { reachDirectoryOnCard } from "../page/harness.ts";
+import { reachDirectoryOnCard } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const LABEL = "plans";

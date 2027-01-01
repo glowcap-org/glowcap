@@ -2,8 +2,8 @@
 // writes and the server half of one SASL PLAIN registration. Production IRC
 // policy remains in the Rust bridge.
 
-import { type IrcMessage, readIrcLines } from "../../irc/protocol.ts";
-import { assert } from "../assert.ts";
+import { type IrcMessage, readIrcLines } from "./line_grammar.ts";
+import { assert } from "../support/assert.ts";
 
 export async function writeAll(conn: Deno.Conn, bytes: Uint8Array): Promise<void> {
 	let offset = 0;

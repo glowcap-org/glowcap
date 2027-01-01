@@ -3,8 +3,8 @@
 // answer nor the stop. Only the browser's sealed directory connection is cut.
 import { type Browser, chromium, type Page, type Route } from "playwright";
 import { liveWaitingOnOriginalAsker, liveWaitingOnYou } from "../../lib/text/live.ts";
-import { fillSettled, keptItself, markKept, reachDirectoryOnCard, say } from "../page/harness.ts";
-import { RelayWire } from "../page/shared_session_offline.ts";
+import { fillSettled, keptItself, markKept, reachDirectoryOnCard, say } from "../scenes/harness.ts";
+import { RelayWire } from "../scenes/shared_session_offline.ts";
 import { control, startBot } from "../support/agent_bot.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { reapOwned } from "../support/children.ts";

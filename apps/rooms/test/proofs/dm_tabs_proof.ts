@@ -1,4 +1,4 @@
-import { proveFiniteAnimationWait } from "../page/animation_wait.ts";
+import { proveFiniteAnimationWait } from "../scenes/animation_wait.ts";
 import { waitForFiniteAnimations } from "../support/animations.ts";
 import { spawnWeb, webPort } from "../support/web_front.ts";
 // Two browser tabs direct-message each other end to end on the page's default
@@ -41,11 +41,11 @@ import { spawnWeb, webPort } from "../support/web_front.ts";
 import { Buffer } from "node:buffer";
 import { type Browser, type BrowserContext, chromium, type Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
-import { inkContrast } from "../ink_contrast.ts";
+import { inkContrast } from "../support/ink_contrast.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
-import { awaitBubble, confirmTitleLeave, directOpened, openDmTo, openLineMenu, pathTaken } from "../page/harness.ts";
+import { awaitBubble, confirmTitleLeave, directOpened, openDmTo, openLineMenu, pathTaken } from "../scenes/harness.ts";
 import { namedDirectRow, namedRoomRow } from "../support/conversation_row.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;

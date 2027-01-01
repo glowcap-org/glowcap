@@ -37,7 +37,7 @@ import { acquireTraceCapability, connectTraceViewer, tracePortOf } from "../trac
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
-import { openDmTo } from "../page/harness.ts";
+import { openDmTo } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const ROOM = "lobby";

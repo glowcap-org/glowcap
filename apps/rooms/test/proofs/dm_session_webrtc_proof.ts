@@ -32,7 +32,7 @@ import { acquireTraceCapability, connectTraceViewer } from "../trace/viewer.ts";
 import { roomPortOf, sturdyrefPort } from "../support/rooms_server.ts";
 import { until } from "../support/wait.ts";
 import { fail } from "../support/fail.ts";
-import { awaitBubble, openDmTo } from "../page/harness.ts";
+import { awaitBubble, openDmTo } from "../scenes/harness.ts";
 import { startSessionPeer } from "../support/session_peer.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { ROOT, SESSION } from "../support/paths.ts";

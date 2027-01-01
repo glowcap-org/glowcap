@@ -37,8 +37,8 @@ import { spawnWeb, webPort } from "../../apps/rooms/test/support/web_front.ts";
 import { roomPortOf } from "../../apps/rooms/test/support/rooms_server.ts";
 import { reapOwned } from "../../apps/rooms/test/support/children.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
-import { directOpened, openDmTo, reachDirectoryOnCard } from "../../apps/rooms/test/page/harness.ts";
-import { shareThroughSettings } from "../../apps/rooms/test/page/session_attach.ts";
+import { directOpened, openDmTo, reachDirectoryOnCard } from "../../apps/rooms/test/scenes/harness.ts";
+import { shareThroughSettings } from "../../apps/rooms/test/scenes/session_attach.ts";
 import { outDirArg, pinToLatest, plainRun, shot, still } from "./capture.ts";
 import {
 	filmArgs,

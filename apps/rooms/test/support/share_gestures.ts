@@ -2,7 +2,7 @@
 // it, the gestures its card and rows offer, and the source losing its
 // connection.
 import { described, type HeldControl } from "../../web/ui/session/access/held_control.ts";
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 import { noCeilings } from "./attached_link.ts";
 import { offered as pageOffers, type ShareGesture } from "./share_offers.ts";
 import { refused } from "./held_access_gestures.ts";

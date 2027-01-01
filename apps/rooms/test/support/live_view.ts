@@ -10,7 +10,7 @@ import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import type { Followed } from "../../web/ui/session/following.ts";
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 
 /** `assert` with the failing condition as its message when the test gave none. */
 export function ok(condition: unknown, message = "the expected condition did not hold"): asserts condition {

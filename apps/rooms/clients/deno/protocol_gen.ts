@@ -3,7 +3,7 @@
 //
 // The Rooms wire grammar the application and terminal clients read. The human specification
 // is apps/rooms/lib/protocol.ts.
-// apps/rooms/test/protocol_gen_test.ts holds this module to the server's own
+// apps/rooms/test/lib/protocol_gen_test.ts holds this module to the server's own
 // readers.
 
 /** The wire type of one field or trailing argument. */

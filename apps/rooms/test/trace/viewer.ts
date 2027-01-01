@@ -10,7 +10,7 @@
 // against.
 
 import type { Page } from "playwright";
-import { takeCapability } from "../page/capability_set.ts";
+import { takeCapability } from "../scenes/capability_set.ts";
 import { designatorHostPort, parseSturdyRef } from "@glowcap/runtime";
 
 // The viewer contract itself is shared with the `rooms-trace-tail` tool, so it

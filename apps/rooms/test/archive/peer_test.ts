@@ -20,7 +20,7 @@ import { fetchBlob } from "../support/archive/files.ts";
 import { roomsHost } from "../../lib/peer/locator.ts";
 import { roomsAddress } from "../support/sturdyref.ts";
 import { stopOwned } from "../support/children.ts";
-import { assert } from "../assert.ts";
+import { assert } from "../support/assert.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { dial, roomsTest } from "../support/rooms_server.ts";
 import { readAnnounced } from "../support/announce.ts";

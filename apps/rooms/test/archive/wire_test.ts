@@ -3,7 +3,7 @@
 
 import { type ArchiveLine, parseArchiveRecord } from "../../lib/archive/record.ts";
 import { archiveRecordRow } from "../support/archive/row.ts";
-import { assertEquals } from "../assert.ts";
+import { assertEquals } from "../support/assert.ts";
 
 const linked: ArchiveLine = {
 	kind: "line",

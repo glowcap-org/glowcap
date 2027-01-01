@@ -45,7 +45,7 @@ import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
 import { fail } from "../support/fail.ts";
 import { until } from "../support/wait.ts";
-import { awaitBubble, openDmTo } from "../page/harness.ts";
+import { awaitBubble, openDmTo } from "../scenes/harness.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;
 const ROOM = "lobby";
