@@ -100,8 +100,8 @@ async function checkNavigation(browser: Browser, base: string): Promise<void> {
 		await page.goto(base + "/performance/memory-pressure/");
 		const browse = page.getByRole("button", { name: "Browse documentation" });
 		const drawer = page.getByRole("dialog", { name: "Documentation" });
-		await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
-		const before = await page.evaluate(() => window.scrollY);
+		await page.evaluate(() => globalThis.scrollTo({ top: 600, behavior: "instant" }));
+		const before = await page.evaluate(() => globalThis.scrollY);
 		await browse.tap();
 		const current = drawer.locator('[aria-current="page"]');
 		if (
@@ -113,7 +113,7 @@ async function checkNavigation(browser: Browser, base: string): Promise<void> {
 		) throw new Error("Current documentation link is outside the drawer or too small to tap");
 		await page.keyboard.press("Escape");
 		await drawer.waitFor({ state: "hidden" });
-		if (await page.evaluate(() => window.scrollY) !== before) {
+		if (await page.evaluate(() => globalThis.scrollY) !== before) {
 			throw new Error("Closing the drawer moved the article");
 		}
 		await browse.tap();

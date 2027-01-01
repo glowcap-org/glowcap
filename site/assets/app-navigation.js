@@ -37,7 +37,7 @@ function revealCurrent(scroller) {
 
 if (drawer.showModal) {
 	const narrow = matchMedia("(max-width: 52rem)");
-	function placeIndex() {
+	const placeIndex = () => {
 		browse.hidden = !narrow.matches;
 		sidebar.hidden = narrow.matches;
 		if (narrow.matches) {
@@ -47,7 +47,7 @@ if (drawer.showModal) {
 			sidebar.append(docs);
 			revealCurrent(sidebar);
 		}
-	}
+	};
 	browse.addEventListener("click", () => {
 		drawer.showModal();
 		revealCurrent(docs);
