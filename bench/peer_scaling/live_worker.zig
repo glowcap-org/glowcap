@@ -70,7 +70,6 @@ fn waitForRelease(io: std.Io) !void {
 }
 
 const ServerShared = struct {
-    opened: std.atomic.Value(usize) = .init(0),
     stop: std.atomic.Value(bool) = .init(false),
 };
 
@@ -84,6 +83,7 @@ const ServerShard = struct {
     resident: TcpResident,
     runtime: driver.HostRuntime,
     shared: *ServerShared,
+    opened_count: usize,
     port: u16,
     loop_error: ?anyerror = null,
 
@@ -95,7 +95,7 @@ const ServerShard = struct {
 
     fn opened(ctx: *anyopaque, _: u64, _: *driver.core.HostSession) anyerror!void {
         const self: *ServerShard = @ptrCast(@alignCast(ctx));
-        _ = self.shared.opened.fetchAdd(1, .acq_rel);
+        self.opened_count += 1;
     }
 
     fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
@@ -119,6 +119,7 @@ const ServerShard = struct {
             try initHost(allocator, 0x53, shard, quota);
         errdefer self.host.deinit();
         self.shared = shared;
+        self.opened_count = 0;
         self.loop_error = null;
         self.resident = try TcpResident.init(allocator, try net.Backend.init(allocator, 256, 256, frame_cap), .{});
         errdefer retireResident(&self.resident);
@@ -158,6 +159,16 @@ const ServerShard = struct {
                 return;
             };
         }
+    }
+
+    // After the last pump and before teardown, every admitted session
+    // must still have a transport and an open protocol on that transport.
+    fn verifyLive(self: *ServerShard, quota: usize) !void {
+        if (self.loop_error) |err| return err;
+        if (self.opened_count != quota or self.runtime.resident_wires.count() != quota)
+            return error.LiveConnectShortfall;
+        var wires = self.runtime.resident_wires.valueIterator();
+        while (wires.next()) |wire| if (!wire.*.session.wireLive()) return error.LiveSessionClosed;
     }
 
     fn deinit(self: *ServerShard) void {
@@ -424,12 +435,10 @@ pub fn runServer(io: std.Io, allocator: std.mem.Allocator, total: usize, shard_c
     try stdout.interface.flush();
 
     try waitForRelease(io);
-    const opened_before_stop = shared.opened.load(.acquire);
     shared.stop.store(true, .release);
     for (futures) |*future| future.await(worker_io);
     started = 0;
-    for (shards) |*shard| if (shard.loop_error) |err| return err;
-    if (opened_before_stop != total) return error.LiveConnectShortfall;
+    for (shards, 0..) |*shard, i| try shard.verifyLive(shardQuota(total, shard_count, i));
     if (counted) {
         var bytes: u64 = 0;
         for (shards) |*shard| bytes += shard.memory.allocated();

@@ -159,9 +159,9 @@ fn runStep(
         if (!std.mem.startsWith(u8, line, "COUNTED ")) return error.InvalidServerCount;
         counted_bytes = try std.fmt.parseInt(u64, line["COUNTED ".len..], 10);
     }
+    try server.waitOk(io);
     try client.signal(io);
     try client.waitOk(io);
-    try server.waitOk(io);
 
     std.debug.print(
         "peer_scaling phase2 n={d} ok=true live={d} shards={d} " ++
