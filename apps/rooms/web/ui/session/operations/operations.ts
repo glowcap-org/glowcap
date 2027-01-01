@@ -5,11 +5,11 @@ import { conversationById } from "../conversation_lookup.ts";
 import { invariant } from "../../../../lib/invariant.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { SessionRequests } from "../requests.ts";
 import type { OperationsActs, OperatorReach } from "../acts.ts";
-import type { OperationsCapability } from "../../rust/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import { operatorInventorySelectionChanged, operatorRoomUnfinished } from "../../../../lib/text/operation_answers.ts";
 import type { OperatorCategory, OperatorFilter } from "../../../../lib/operator_vocabulary.ts";
 import type { OperatorInventoryScope, RoomsOperatorState } from "../../state/operations/capabilities.ts";
@@ -76,7 +76,7 @@ type PeeringPublication = WorkspaceSnapshot["intent"]["peering"][number];
  * first send does, and `requestNow` never waits, for a press that has sent. */
 type Reach = RoomsSession["request"];
 
-export function operationsActs(tab: RoomsTabParts, session: OperationsSession): OperationsActs {
+export function operationsActs(tab: RoomsTab, session: OperationsSession): OperationsActs {
 	const store = tab.store;
 	let deferredOperatorRefresh = false;
 	const operatorActivity = createOperatorActivity(() => {

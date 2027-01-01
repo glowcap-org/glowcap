@@ -3,6 +3,7 @@
 // lost link throws the raw loss, which the owner of the completion
 // (`surviving`, or a held acquisition's `#shown`) answers by running the
 // completion again over the next link.
+import type { Report } from "../../state/view/trouble.ts";
 import { connectionLost, LocalRefusal } from "../../../../lib/text/failure.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import type { SessionOperation } from "./operation.ts";
@@ -30,11 +31,11 @@ function lostLink(error: unknown): unknown {
  * press acquired outlives the link a rerun starts over. */
 export class Committed {
 	readonly #session: Owner;
-	readonly #report: (source: string, error: unknown) => void;
+	readonly #report: Report;
 	/** The results this press already acquired, by receipt. A completion run
 	 * again finds its result in place and goes on to what is left. */
 	readonly #acquired = new Map<string, unknown>();
-	constructor(session: Owner, report: (source: string, error: unknown) => void) {
+	constructor(session: Owner, report: Report) {
 		this.#session = session;
 		this.#report = report;
 	}

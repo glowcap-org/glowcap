@@ -36,7 +36,7 @@ import { awaitBubble, directOpened, openDmTo, pathSaid, pathTaken } from "../pag
 import { takeCapability } from "../page/capability_set.ts";
 import { roomsLocator } from "../../lib/locator.ts";
 import { formatRoomsSturdyref } from "../support/sturdyref.ts";
-import { SIGNAL_CONNECT_TIMEOUT_MS, SIGNAL_EXCHANGE_TIMEOUT_MS } from "../../lib/limits.ts";
+import { SIGNAL_CONNECT_TIMEOUT_MS, SIGNAL_EXCHANGE_TIMEOUT_MS } from "../../lib/application_data.ts";
 import { factDmRelay } from "../../lib/text/conversation.ts";
 
 const ROOT = new URL("../../../../", import.meta.url).pathname;

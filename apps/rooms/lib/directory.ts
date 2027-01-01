@@ -10,7 +10,7 @@
 import { Ref, retainCleanupFailures, retainSecondaryFailure } from "@glowcap/runtime";
 import type { Argument, Session } from "@glowcap/runtime";
 import type { RoomsDirectoryDial } from "./locator.ts";
-import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "./limits.ts";
+import { INTRODUCTION_TIMEOUT_MS, REQUEST_TIMEOUT_MS } from "./application_data.ts";
 import type { RoomPolicy } from "./room/policy.ts";
 import { DIRECTORY, ENTER, INTRODUCE, LINK, LIST_PUBLICATIONS, NOTIFY, OPEN, WATCH_PUBLICATIONS } from "./protocol.ts";
 import { ask, askRef } from "./ask.ts";

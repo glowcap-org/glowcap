@@ -10,7 +10,7 @@ import {
 	ResultExpired,
 	TerminalObservationError,
 } from "../../../web/ui/session/changes/operation.ts";
-import type { CommandPowers } from "../../../web/ui/state/commands/commands.ts";
+import type { CommandPowers } from "../../../web/ui/state/commands/types.ts";
 import { discardable } from "../../../web/ui/state/chat/conversation.ts";
 import { editLine } from "../../../web/ui/session/lines/edit.ts";
 import { fakeHandle } from "../../support/attached_link.ts";

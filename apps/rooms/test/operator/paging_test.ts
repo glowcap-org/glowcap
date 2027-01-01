@@ -1,7 +1,7 @@
 // A reread of the operator inventory keeps the rows its reader loaded.
 import { parseOperatorPage } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES, type OperatorCategory } from "../../lib/operator_vocabulary.ts";
-import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
+import { MAX_OPERATOR_CURSOR } from "../../lib/application_data.ts";
 import type { OperatorPage, OperatorReferenceRow, OperatorRoomRow, StewardshipRow } from "../../lib/operator_rows.ts";
 import type { RoomsOperatorState } from "../../web/ui/state/operations/capabilities.ts";
 import { appendOperatorPage, MAX_OPERATOR_ROWS, readToDepth } from "../../web/ui/state/operations/operator_facts.ts";

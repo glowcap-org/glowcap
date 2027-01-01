@@ -2,7 +2,7 @@
 // the reader asks to edit.
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_PROFILE_ABOUT } from "../../../lib/limits.ts";
+import { MAX_PROFILE_ABOUT } from "../../../lib/application_data.ts";
 import {
 	type MemberProfile,
 	MemberProfileSchema,

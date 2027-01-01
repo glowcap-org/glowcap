@@ -1,8 +1,9 @@
 // A boundary's failure belongs to what it stood over when it failed, and is
-// dropped as the boundary comes to stand over something else.
+// dropped as the boundary comes to stand over something else or goes away.
 
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
+import { kept } from "../web/ui/behavior/lazy.ts";
 import { ErrorBoundary } from "../web/ui/controls/ErrorBoundary.tsx";
 
 const failed = new Error("the log broke");
@@ -27,4 +28,18 @@ Deno.test("a failure caught after a move is kept as the new part's own", () => {
 		null,
 	);
 	assertEquals(after.failed, failed);
+});
+
+Deno.test("a card that closes on a failed download lets the next one fetch again", async () => {
+	let asked = 0;
+	const part = kept(() => {
+		asked += 1;
+		return Promise.reject(new TypeError("offline"));
+	});
+	const lost = await part().catch((cause: TypeError) => cause);
+	const card = new ErrorBoundary({ part: "details", children: null });
+	card.state = { ...card.state, ...ErrorBoundary.getDerivedStateFromError(lost) };
+	card.componentWillUnmount();
+	await part().catch(() => {});
+	assertEquals(asked, 2);
 });

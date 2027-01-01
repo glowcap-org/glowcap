@@ -1,16 +1,16 @@
 // Submission stays with the initiating draft and conversation through command
 // admission, effect completion and exact result acquisition.
 import { invariant } from "../../../../lib/invariant.ts";
-import { admissionRefusal } from "../../state/joining/admission_feedback.ts";
+import { admissionRefusal } from "../../state/action_refusals.ts";
 import { editLine } from "./edit.ts";
 import { withdrawLine } from "./withdraw.ts";
 import { postAct } from "../changes/act.ts";
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import { CommandRefused, type PowersIn } from "../../state/commands/types.ts";
 import type { ConversationActs } from "../acts.ts";
-import { applyComposerPlan, composerLineRefusal, type ComposerPlan, planComposerSend } from "./submission.ts";
+import { applyComposerPlan, composerLineRefusal, type ComposerPlan, planComposerSend } from "./send_plan.ts";
 import { draftWithMention, recalledDraft } from "./draft_text.ts";
 import {
 	type ChatItem,
@@ -53,7 +53,7 @@ type Composer = Pick<
 	| "withdraw"
 	| "act"
 >;
-export function composerActs(tab: RoomsTabParts, session: RoomsSession, powersIn: PowersIn): Composer {
+export function composerActs(tab: RoomsTab, session: RoomsSession, powersIn: PowersIn): Composer {
 	const store = tab.store;
 	const refusals = sendRefusals(store);
 	const sending = new Map<string, Send>();

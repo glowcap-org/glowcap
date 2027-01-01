@@ -42,7 +42,6 @@ import { keptLinks } from "../../state/chat/conversation.ts";
 import { sameArchiveCoordinates } from "../../../../lib/archive/coordinates.ts";
 import { lineNotShowable } from "../../content/text.ts";
 import { maybeNotify } from "../../content/notify.ts";
-import { hasWords, isStateOnlyRoomEvent } from "../../state/rooms/room_event.ts";
 import { applicationModule } from "../../rust/application.ts";
 import type { PresenceDescription } from "../../../../lib/text/admission.ts";
 import { fetchesOnArrival } from "../../state/chat/media.ts";
@@ -56,7 +55,7 @@ import {
 } from "../../state/chat/conversation.ts";
 import type { AttachedSessionFiles } from "./attached_files.ts";
 import { earlierConnectionBytesUnavailable } from "../../../../lib/text/attached.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 
 /** What one accepted line event calls for, classified once. The kind carries
  * its custody: `refiled`, `replaced`, and `arrived` adopt the event's
@@ -92,19 +91,39 @@ function confirmedBy(event: PresentedLine, named: ChatItem, correlated: Item | u
 	};
 }
 
+/** Whether a line says anything: it has text or carries a file. A line posted
+ * with links alone has not, until a said event gives it words. */
+function hasWords(text: string, attachments: readonly unknown[]): boolean {
+	return text !== "" || attachments.length !== 0;
+}
+
+/** Whether a room line is state and nothing to read: a line with no words,
+ * files, or change of its own. Whatever it carries still folds in, such as a
+ * bridge's seat, an introduction, a forgotten offline name, or what the room
+ * carries, and the member list and the conversation draw it. Only the log is
+ * spared a blank system line. A line that names a line already posted (a
+ * withdrawal is empty too) is a line. */
+function isStateOnlyRoomEvent(
+	text: string,
+	attachments: readonly unknown[],
+	change: string | null | undefined,
+): boolean {
+	return !hasWords(text, attachments) && change == null;
+}
+
 /** Own the synchronous handoff from one accepted session event to either the
  * visible log or file-capability release. Snapshot topology remains in the
  * state writer. This owner only resolves its stable conversation key. */
 export class IncomingLines<F extends FileDescription = FileDescription> {
 	readonly #conversationKey: (conversationId: string) => string | null;
 	readonly #files: AttachedSessionFiles<F> | null;
-	readonly #tab: RoomsTabParts;
+	readonly #tab: RoomsTab;
 	#presence: PresenceNarration | undefined;
 
 	constructor(
 		conversationKey: (conversationId: string) => string | null,
 		files: AttachedSessionFiles<F> | null,
-		tab: RoomsTabParts,
+		tab: RoomsTab,
 	) {
 		this.#conversationKey = conversationKey;
 		this.#files = files;

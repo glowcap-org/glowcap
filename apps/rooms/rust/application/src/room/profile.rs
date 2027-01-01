@@ -3,6 +3,7 @@ use alloc::string::String;
 use serde::{Deserialize, Deserializer, Serialize};
 
 pub use crate::protocol_data::{PROFILE as TAG, SET_PROFILE};
+/// The longest introduction a member gives a room, in UTF-16 units.
 pub const MAX_ABOUT: usize = 120;
 /// One late join receives at most two introduction batches at the room limit.
 /// Even maximally quoted descriptions fit an event’s 64 Ki UTF-16 field.

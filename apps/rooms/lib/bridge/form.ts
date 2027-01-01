@@ -27,7 +27,7 @@ import {
 	MAX_FORM_SCOPE,
 	MAX_FORM_TITLE,
 	MAX_FORM_VALUE,
-} from "../limits.ts";
+} from "../application_data.ts";
 import { boundedText, nonemptyText } from "../schema.ts";
 
 /** An identifier a bridge gives one of its fields or actions. It is never

@@ -12,21 +12,15 @@ import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import * as z from "zod/mini";
 import { dirMarkIn, type DirView, liveRoomNamed, liveRoomNames } from "../rooms/directory.ts";
 import type { JoinNickTarget } from "./join_nick.ts";
-import type { RefusedJoin } from "./admission_feedback.ts";
+import type { RefusedJoin } from "./refused_joins.ts";
 import { type RoomConv, roomSeat } from "../chat/conversation.ts";
 import { existingRoom } from "../chat/convs.ts";
 import type { State } from "../store.ts";
 import { refusedRoomLink } from "../../../../lib/text/admission.ts";
 import { noDirectoryName } from "../../../../lib/text/directory.ts";
 import { applicationModule, directoryId, inspectCapability, inspectDirectory } from "../../rust/application.ts";
-import {
-	openRoomPolicy,
-	policyForRoomPreset,
-	type RoomPolicy,
-	type RoomPreset,
-	roomPreset,
-	standingOffered,
-} from "../rooms/room_policy.ts";
+import { openRoomPolicy, policyForRoomPreset } from "../rooms/room_policy.ts";
+import { type RoomPolicy, type RoomPreset, roomPreset, standingOffered } from "../../../../lib/room/policy.ts";
 import {
 	joinLeadLink,
 	joinLeadNamedDirectory,
@@ -81,25 +75,25 @@ export function directoryDestinationContext(
  * path it carries. The same tell `/join` uses, so the command and the join
  * card cannot disagree about what a paste is. */
 export function looksLikeRoomLink(value: string): boolean {
-	return askedJoin(value)?.kind === "link";
+	return parseRoomJoin(value)?.kind === "link";
 }
 
 /** What `/join` does with its argument: take up a room link, or enter a room
  * by name. Null when the field is empty. Never "the room I am in": a join is
  * a destination. The schema is the one definition: the type and the
  * validator both derive from it. */
-const AskedJoinSchema = z.discriminatedUnion("kind", [
+const RoomJoinSchema = z.discriminatedUnion("kind", [
 	z.object({ kind: z.literal("link"), link: z.string(), label: z.string() }),
 	z.object({ kind: z.literal("name"), name: z.string() }),
 ]);
-type AskedJoin = z.infer<typeof AskedJoinSchema>;
+type RoomJoin = z.infer<typeof RoomJoinSchema>;
 
-export function askedJoin(asked: string): AskedJoin | null {
+export function parseRoomJoin(asked: string): RoomJoin | null {
 	const encoded = applicationModule().readRoomJoin(asked);
 	if (encoded == null) return null;
 	// An answer without the join shape is not a join, the same refusal the
 	// reader gives text that holds no destination.
-	const parsed = z.safeParse(AskedJoinSchema, JSON.parse(encoded));
+	const parsed = z.safeParse(RoomJoinSchema, JSON.parse(encoded));
 	return parsed.success ? parsed.data : null;
 }
 
@@ -344,7 +338,7 @@ export function joinNickTarget(
 /** The room a join asks for, as its refusals are filed: the name exactly as
  * typed, which is the one the room is made under. A room link is told
  * apart by the link itself, because another room may hold the name it gives. */
-export function askedRoom({ address, room }: Pick<RoomDestination, "address" | "room">): string {
+export function refusalRoomName({ address, room }: Pick<RoomDestination, "address" | "room">): string {
 	const linked = typedRoomLink(address, room);
 	return linked === null ? room : linked.link;
 }
@@ -356,7 +350,7 @@ export function joinRefusalTarget(
 	directoryOf: (address: string) => DirId | null,
 ): { directory: string; room: string } {
 	const target = joinNickTarget(destination.address, destination.room, context, directoryOf);
-	return { directory: target?.directory ?? context.home ?? "", room: askedRoom(destination) };
+	return { directory: target?.directory ?? context.home ?? "", room: refusalRoomName(destination) };
 }
 
 /** The empty field offers this page's own directory. A reader's edit stays

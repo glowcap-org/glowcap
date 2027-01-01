@@ -3,6 +3,7 @@
 // memberships, persistent authority, retained effect execution and physical
 // storage. The link to a session elsewhere is `SessionLink`'s, and who hears
 // of each change is `Changes`'s.
+import type { Report } from "../state/view/trouble.ts";
 import { permitted, type UseView } from "../state/access.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
@@ -99,7 +100,7 @@ export class RoomsSession {
 	#retryObservation = 0;
 	#retryingUpdates = false;
 	readonly #activity: ActivityReading;
-	readonly #report: (source: string, error: unknown) => void;
+	readonly #report: Report;
 	/** What a press does once its change is committed. */
 	readonly committed: Committed = new Committed(this, (source, error) => this.#report(source, error));
 	readonly #clock: LinkClock;
@@ -108,7 +109,7 @@ export class RoomsSession {
 		application: RoomsManagedApplication,
 		workspace: RoomsManagedWorkspace,
 		custody: RoomsManagedWorkspace,
-		report: (source: string, error: unknown) => void,
+		report: Report,
 		/** Whether this browser runs the session, dialing every directory
 		 * itself, or is attached to one a process elsewhere runs. */
 		readonly local = true,

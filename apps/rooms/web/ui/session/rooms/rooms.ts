@@ -1,7 +1,7 @@
 // Room use, control and receipt occurrences stay in separately typed fields.
 import { dirId } from "../../rust/directory_id.ts";
 import { invariant } from "../../../../lib/invariant.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { RoomActs } from "../acts.ts";
 import * as state from "../../state/all.ts";
@@ -17,7 +17,7 @@ import { ResultRecipe } from "../changes/result_recipe.ts";
 import { setRoomMentions } from "../lines/mentions.ts";
 import { asking, goInto, heldRoom as held } from "./going_in.ts";
 
-export function roomActs(tab: RoomsTabParts, session: RoomsSession): RoomActs {
+export function roomActs(tab: RoomsTab, session: RoomsSession): RoomActs {
 	const store = tab.store;
 	const room = (key: string) => {
 		const view = state.getConv(store, key);

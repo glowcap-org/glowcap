@@ -33,7 +33,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppActs } from "../state/app_acts.ts";
 import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Button } from "../controls/Button.tsx";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { arriving, type Kept, kept, prefetch } from "../behavior/lazy.ts";

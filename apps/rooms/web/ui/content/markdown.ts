@@ -3,7 +3,7 @@
 // the Rust application. This layer only decodes what it answers.
 import * as z from "zod/mini";
 import { applicationProjection, lineMentionsOf, richTextOf } from "../rust/application.ts";
-import { MAX_SCROLLBACK } from "../rust/limits.ts";
+import { MAX_SCROLLBACK } from "../../../lib/limits.ts";
 
 export type MarkdownNode =
 	| { readonly kind: "text"; readonly text: string }

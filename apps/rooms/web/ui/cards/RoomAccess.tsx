@@ -4,7 +4,7 @@ import { Button } from "../controls/Button.tsx";
 import { Icon, type IconName } from "../controls/icons.tsx";
 import { useWhileRunning } from "../behavior/presentation.ts";
 import { Said } from "../controls/Said.tsx";
-import { nextRoomPreset, type RoomPolicy, type RoomPreset, roomPreset } from "../state/rooms/room_policy.ts";
+import { nextRoomPreset, type RoomPolicy, type RoomPreset, roomPreset } from "../../../lib/room/policy.ts";
 import {
 	accessClosing,
 	accessModerated,

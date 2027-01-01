@@ -1,12 +1,12 @@
 // A withdrawal hides only its own line while the exact receipt settles. The
 // accepted line is untouched until commitment, so refusal never restores a snapshot.
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 
 export async function withdrawLine(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	session: RoomsSession,
 	key: string,
 	id: number,

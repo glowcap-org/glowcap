@@ -9,8 +9,8 @@ import type { Conv } from "../state/chat/conversation.ts";
 import { canWatchInstead } from "../state/rooms/room_policy.ts";
 import { withdrawLine } from "./lines/withdraw.ts";
 import * as state from "../state/all.ts";
-import { type AskedJoin, joinLanded } from "../state/joining/admission_feedback.ts";
-import type { RoomsTabParts } from "./tab.ts";
+import { type AskedJoin, joinLanded } from "../state/joining/refused_joins.ts";
+import type { RoomsTab } from "./tab.ts";
 import type { AppActs } from "../state/app_acts.ts";
 import type { RoomActs } from "./acts.ts";
 import { sayAlreadyIn } from "./rooms/entering.ts";
@@ -21,14 +21,15 @@ import { joinJoinRoom, nameToJoin } from "../../../lib/text/join.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import type { RoomsSession } from "./session.ts";
 import { type ConversationOpening, gaveUp } from "./rooms/openings.ts";
-import { commandGrants, type CommandPowers } from "../state/commands/commands.ts";
+import { commandGrants } from "../state/commands/catalog.ts";
+import type { CommandPowers } from "../state/commands/types.ts";
 import { liveRoomCounts } from "../state/rooms/directory.ts";
 import { convCalled, roomCalled } from "../content/text.ts";
 import { roomBearer } from "./custody_reads.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../lib/text/room_link_answers.ts";
 import { heldNickname } from "../state/joining/join_nick.ts";
 import { dirAddress } from "../state/rooms/directory_address.ts";
-import { askedRoom, roomLinkDestination } from "../state/joining/joining.ts";
+import { refusalRoomName, roomLinkDestination } from "../state/joining/joining.ts";
 import {
 	cannotWatchHere,
 	inviteWithoutTheRoom,
@@ -76,7 +77,7 @@ export type CommandBrowser = Pick<
  * typed in and never on the one on screen. */
 export function commandPowers(
 	conv: Conv,
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	browser: CommandBrowser,
 	session: RoomsSession,
 	rooms: RoomActs,
@@ -170,7 +171,7 @@ export function commandPowers(
 					async (opening) => {
 						if (held != null) {
 							const already = await openJoined(store, session, held, opening);
-							joinLanded(store, id, askedRoom({ address: link, room: name }));
+							joinLanded(store, id, refusalRoomName({ address: link, room: name }));
 							if (already) sayAlreadyIn(store, held);
 							return;
 						}

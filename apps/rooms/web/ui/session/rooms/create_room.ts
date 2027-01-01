@@ -2,7 +2,7 @@
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import { mayHaveCommitted } from "../changes/operation.ts";
 import type { Door, RoomsSession } from "../session.ts";
-import type { RoomPolicy } from "../../state/rooms/room_policy.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import { type ConversationOpening, gaveUp } from "./openings.ts";
 import { fieldKey } from "../model.ts";
 import { directoryById } from "../conversation_lookup.ts";

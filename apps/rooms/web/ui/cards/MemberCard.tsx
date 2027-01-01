@@ -22,7 +22,7 @@ import { PresenceAvatar, type PresenceState } from "../controls/Avatar.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { useAppActs } from "../state/app_acts.ts";
-import type { Standing } from "../state/chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import type { DirView } from "../state/rooms/directory.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useConversationMembers, useRoomsState } from "../state/use_state.ts";
@@ -54,7 +54,7 @@ export interface MemberView {
 	 * reader's own identity control names the service rather than a hardcoded
 	 * "IRC". Null in a room with no bridge. */
 	bridgeBadge: string | null;
-	standing: Standing;
+	standing: RoomMemberState;
 	you: boolean;
 	/** The room this reading came from. Null when the foot opened the card, which
 	 * is about the reader on the page rather than in any one room, and null for a

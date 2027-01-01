@@ -12,7 +12,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
-import { OPERATIONS_CAPABILITIES } from "../rust/application_data.ts";
+import { OPERATIONS_CAPABILITIES } from "../../../lib/application_data.ts";
 import { opsAddress, opsPlaceOf, paneCapsHeld, paneForCap } from "../state/operations/panes.ts";
 
 export function OpsRoute() {

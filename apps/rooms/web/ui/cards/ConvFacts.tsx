@@ -59,8 +59,7 @@ import { factPending, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { Button } from "../controls/Button.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
-import { roomPreset } from "../state/rooms/room_policy.ts";
-import type { RoomPolicy } from "../../../lib/room/policy.ts";
+import { type RoomPolicy, roomPreset } from "../../../lib/room/policy.ts";
 
 function roomKind(held: boolean, policy: RoomPolicy): string {
 	if (held) return factPrivateRoom;

@@ -10,15 +10,17 @@ import {
 	activeRefusal,
 	clearRefusal,
 	dismissRefusal,
+	type JoinTarget,
+	remaining,
+	rememberRefusal,
+} from "../web/ui/state/action_refusals.ts";
+import {
 	dismissRefusedJoin,
 	joinLanded,
 	joinRefusalKeys,
-	type JoinTarget,
 	keepRefusedJoin,
-	remaining,
 	rememberJoinRefusal,
-	rememberRefusal,
-} from "../web/ui/state/joining/admission_feedback.ts";
+} from "../web/ui/state/joining/refused_joins.ts";
 import { refusalBesideCountdown } from "../lib/text/failure.ts";
 import { initializeApplication } from "./support/application.ts";
 const { RoomsStore } = await import("../web/ui/state/store.ts");
@@ -30,7 +32,7 @@ const { dirId } = await import("../web/ui/rust/directory_id.ts");
 const { ActionFeedback, useActionCooldown } = await import("../web/ui/controls/ActionFeedback.tsx");
 const { reloadLosesWork } = await import("../web/ui/state/view/build_reload.ts");
 const { privateRoomPolicy } = await import("../web/ui/state/rooms/room_policy.ts");
-const { JoinRefusal } = await import("../web/ui/sidebar/JoinRefusal.tsx");
+const { RefusedJoinRow } = await import("../web/ui/sidebar/RefusedJoinRow.tsx");
 const { JoinFeedback } = await import("../web/ui/cards/JoinFeedback.tsx");
 const { SessionActsProvider } = await import("../web/ui/session/acts.ts");
 const { AppActsProvider } = await import("../web/ui/state/app_acts.ts");
@@ -68,7 +70,7 @@ const drawSidebar = (store: InstanceType<typeof RoomsStore>, onCard: JoinTarget 
 		createElement(
 			SessionActsProvider,
 			{ value: {} as never },
-			createElement(AppActsProvider, { value: {} as never }, createElement(JoinRefusal, { onCard })),
+			createElement(AppActsProvider, { value: {} as never }, createElement(RefusedJoinRow, { onCard })),
 		),
 	);
 

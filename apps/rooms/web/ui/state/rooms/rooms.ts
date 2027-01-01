@@ -13,7 +13,7 @@ import { getConv, put } from "../chat/convs.ts";
 import { type DirView, saidSession } from "./directory.ts";
 import { refusedName } from "./refused_name.ts";
 import { retireRoomLineIds } from "../chat/items.ts";
-import type { RoomPolicy } from "./room_policy.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 import { INVITATION_ENDED, NO_SUCH_ROOM, NOT_ROOM_MEMBER, ROOM_RETIRED } from "../../../../lib/failure_data.ts";
 
 /** Where the reader stands in a room. Every surface that says or offers

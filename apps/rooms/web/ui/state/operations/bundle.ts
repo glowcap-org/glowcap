@@ -3,7 +3,7 @@ import { invariant } from "../../../../lib/invariant.ts";
 import { LocalRefusal } from "../../../../lib/text/failure.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../../rust/application.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../rust/application_data.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/application_data.ts";
 
 export type OpsBundleDraft = ReadonlyMap<OperationsCapability, string>;
 type Checked = { entries: [OperationsCapability, string][]; ready: boolean; formatted: string };

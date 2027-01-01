@@ -1,13 +1,7 @@
 import { retryCountdown } from "../../../lib/text/admission.ts";
 import { type ReactNode, useEffect, useState } from "react";
-import {
-	type ActionRefusal,
-	activeRefusal,
-	joinHeld,
-	joinRefusalKeys,
-	type JoinTarget,
-	remaining,
-} from "../state/joining/admission_feedback.ts";
+import { type ActionRefusal, activeRefusal, type JoinTarget, remaining } from "../state/action_refusals.ts";
+import { joinHeld, joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { Said } from "./Said.tsx";
 

@@ -1,14 +1,14 @@
 // A line this reader sent, named by its commit receipt and settled by result
 // acquisition, with the room's echo of it folded into the one bubble.
 
-import type { HistoryCoordinate } from "./conversation.ts";
+import type { ArchiveCoordinates } from "../../../../lib/archive/record.ts";
 import type { RoomsStore } from "../store.ts";
 import { foldLine, historyOf, lineByCoordinate, lineByLineId, updateItem } from "./items.ts";
 
 /** The room's names for a committed send. */
 interface SentLineReceipt {
 	id?: number;
-	history?: HistoryCoordinate | null;
+	history?: ArchiveCoordinates | null;
 }
 
 /** Commit observation proves delivery before returned names or controls can be

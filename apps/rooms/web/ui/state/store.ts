@@ -25,7 +25,8 @@ import type { Act, Edits, Remembered } from "./joining/intent.ts";
 import type { DraftPreview } from "./chat/link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ArchiveShareView, ArchiveTargetView } from "./chat/archive_model.ts";
-import type { AttachmentView, Conv, Invitation, Item, Standing, Unread } from "./chat/conversation.ts";
+import type { AttachmentView, Conv, Invitation, Item, Unread } from "./chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { ListenerRow } from "../../../lib/listeners.ts";
 import type { DirView } from "./rooms/directory.ts";
@@ -37,7 +38,7 @@ import type {
 	TroubleRow,
 } from "./operations/capabilities.ts";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import { type Layers, NO_LAYERS } from "./view/layers.ts";
 import type { ToastNotice } from "./view/toast.ts";
 
@@ -114,7 +115,7 @@ export const NO_TYPERS: ReadonlySet<string> = new Set();
 
 /** Nobody is in the room yet. Shared so a missing roster and an empty one
  * compare equal by identity rather than allocating a map per read. */
-export const NO_MEMBERS: ReadonlyMap<string, Standing> = new Map();
+export const NO_MEMBERS: ReadonlyMap<string, RoomMemberState> = new Map();
 
 /** The tabs of Help: what Rooms is, how to write a message, and the protocol
  * names for what the reader has been using. A control opens Help on one. */
@@ -168,9 +169,9 @@ export interface State {
 	 * standing: that belongs to the directory, is drawn on the rows that are on
 	 * it, and stays until that directory says otherwise. */
 	toasts: readonly ToastNotice[];
-	actionRefusals: ReadonlyMap<string, import("./joining/admission_feedback.ts").ActionRefusal>;
+	actionRefusals: ReadonlyMap<string, import("./action_refusals.ts").ActionRefusal>;
 	/** Joins the reader asked for that were refused, the latest last. */
-	refusedJoins: ReadonlyMap<string, import("./joining/admission_feedback.ts").RefusedJoin>;
+	refusedJoins: ReadonlyMap<string, import("./joining/refused_joins.ts").RefusedJoin>;
 	/** The composers with a gesture sent and still waiting behind another. */
 	waitingSends: ReadonlySet<string>;
 	/** Whether the tab is being looked at, and a count that rises each time it is
@@ -214,7 +215,7 @@ export interface State {
 	 * there replaces the conversation on every join, leave, or away word. The
 	 * rail, the member column, and a direct line's away chip subscribe here. The
 	 * shell does not. Forgotten with the conversation. */
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>;
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
 	/** What was said in each conversation, keyed the way `convs` is.
 	 *
 	 * Not a field on the conversation: a line is not identity, and putting it

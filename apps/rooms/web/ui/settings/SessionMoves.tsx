@@ -189,7 +189,7 @@ function AttachModal(
 	const submit = () => {
 		if (save.busy) return;
 		const candidate = link.trim();
-		const current = app.open.getSnapshot();
+		const current = app.openSession.getSnapshot();
 		// A link no session has is refused where it was pasted, and the session's
 		// own leaves the page and its drafts in place. Neither reloads.
 		if (

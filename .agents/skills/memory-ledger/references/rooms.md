@@ -63,7 +63,7 @@ execution costs.
   and bytes from empty-withdrawal custody. `Charge` shares one Rc and returns
   custody on every terminal path. Two cleanup slots per inbox and independent
   session-wide limits prevent data pressure from taking the retirement path.
-- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/state/joining/admission_feedback.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
+- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/state/action_refusals.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
   action errors per page and one monotonic deadline per action. It copies the
   small map on change, not per frame or successful message. Countdown timers
   affect presentation only and retire at expiry or component disposal.
@@ -82,7 +82,7 @@ execution costs.
   snapshots cannot renew advice or clear a newer gesture's feedback. Only
   changed failures enter the journal. Directory projection uses its existing
   map directly. Both maps retire with the page's membership observer.
-- **Sidebar refused-target lookup**: `JoinRefusal` builds one temporary scalar
+- **Sidebar refused-target lookup**: the sidebar's refused joins build one temporary scalar
   set of joined targets per conversation/refusal-map change. It borrows stored
   refusal objects and avoids a conversation scan per retained refusal. The
   page's existing conversation and feedback limits bound the projection.

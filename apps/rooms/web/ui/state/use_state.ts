@@ -17,7 +17,8 @@ import {
 } from "./all.ts";
 import { serverAskFor } from "../../../lib/text/session.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
-import type { Conv, Standing } from "./chat/conversation.ts";
+import type { Conv } from "./chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import type { DirView } from "./rooms/directory.ts";
 
 /** The subscription of a store that is absent or never changes. */
@@ -84,7 +85,7 @@ export function useListedRoomsOn(conv: Conv | null): readonly string[] {
 
 /** Who is in this room. Subscribes here, not at the page root, so a join or
  * away word does not rebuild the shell. */
-export function useConversationMembers(key: string | null): ReadonlyMap<string, Standing> {
+export function useConversationMembers(key: string | null): ReadonlyMap<string, RoomMemberState> {
 	return useRoomsState((state) => key == null ? NO_MEMBERS : state.members.get(key) ?? NO_MEMBERS);
 }
 

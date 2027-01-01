@@ -9,7 +9,7 @@
 // route to choose and draws no choice.
 
 import type { Browser, Page } from "playwright";
-import { SIGNAL_CONNECT_TIMEOUT_MS } from "../../lib/limits.ts";
+import { SIGNAL_CONNECT_TIMEOUT_MS } from "../../lib/application_data.ts";
 import { settingsDmNoServer } from "../../lib/text/settings_panels.ts";
 import { serverAskAfterDirect, sessionServerTitle } from "../../lib/text/session.ts";
 import { stopOwned } from "../support/children.ts";

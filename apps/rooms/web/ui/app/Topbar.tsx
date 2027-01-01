@@ -35,7 +35,7 @@ import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../state/
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../state/rooms/room_policy.ts";
+import { roomPreset } from "../../../lib/room/policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { panesHeld } from "../state/operations/panes.ts";
 import { loadOpsPage } from "../operations/loads.ts";

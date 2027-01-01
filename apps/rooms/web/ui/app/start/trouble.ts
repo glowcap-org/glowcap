@@ -1,5 +1,6 @@
 // Where the page keeps a failure nobody asked about, for as long as it is open,
 // and where it says why Rooms did not open.
+import type { Report } from "../../state/view/trouble.ts";
 import { failureView, LocalRefusal, refusalText, renderFailure } from "../../../../lib/text/failure.ts";
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { sessionDidNotOpen } from "../../../../lib/text/session.ts";
@@ -7,8 +8,6 @@ import { pageDidNotOpen } from "../../browser/opening_screen.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../../session/workspace/workspace_choice.ts";
 import type { RoomsStore } from "../../state/store.ts";
 import * as state from "../../state/all.ts";
-
-export type Report = (source: string, error: unknown) => void;
 
 /** Keeps a failure nobody asked about in the page's diagnostics. A row there
  * is not an action that failed. A failure the reader's words explain keeps

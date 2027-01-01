@@ -4,7 +4,7 @@ import { conversationById } from "../conversation_lookup.ts";
 import { LOCAL_LIMITS } from "../changes/local_limits.ts";
 import { archiveDropFull, archiveReadFull } from "../../../../lib/text/archive.ts";
 import { sessionNotices, sharedHistoryLabel } from "../../../../lib/text/session_notices.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { SessionRequests } from "../requests.ts";
 import type { WorkspaceActs } from "../acts.ts";
@@ -51,7 +51,7 @@ export type ArchiveSession =
 	};
 
 export function archiveActs(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	session: ArchiveSession,
 	files: AttachedSessionFiles<PresentedFile>,
 ): Reading {

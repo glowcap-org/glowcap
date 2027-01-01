@@ -6,7 +6,8 @@
 import type { DirId } from "../../rust/directory_id.ts";
 import type { Conv, DirectoryConv, DmConv, RoomConv, SessionConv } from "./conversation.ts";
 import { type DirView, liveRoomKey } from "../rooms/directory.ts";
-import { openRoomPolicy, roomIsListed, type RoomPolicy, roomPreset } from "../rooms/room_policy.ts";
+import { openRoomPolicy } from "../rooms/room_policy.ts";
+import { roomIsListed, type RoomPolicy, roomPreset } from "../../../../lib/room/policy.ts";
 import type { RoomsStore, State } from "../store.ts";
 import { isSelf } from "../rooms/dirs.ts";
 import { layersAfter } from "../view/layers.ts";

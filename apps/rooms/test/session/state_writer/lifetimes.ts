@@ -3,9 +3,10 @@ import { dirId } from "../../../web/ui/rust/directory_id.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../assert.ts";
 import * as state from "../../../web/ui/state/all.ts";
-import { roomIssue, type RoomSeat, type Standing } from "../../../web/ui/state/chat/conversation.ts";
+import { roomIssue, type RoomSeat } from "../../../web/ui/state/chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { direct, fixture, room } from "./fixture.ts";
-import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/state/joining/admission_feedback.ts";
+import { keepRefusedJoin, rememberJoinRefusal } from "../../../web/ui/state/joining/refused_joins.ts";
 
 for (const target of [room, direct]) {
 	for (const saved of [false, true]) {
@@ -557,7 +558,7 @@ Deno.test("a reader is out of a room, watches it, reads it, is off its network, 
 				dirs: store.get().dirs,
 				members: new Map([[
 					held.key,
-					new Map([[you, { online: true, seat: seat && { state: seat } } as Standing]]),
+					new Map([[you, { online: true, seat: seat && { state: seat } } as RoomMemberState]]),
 				]]),
 			}, { ...held, membership: { state: "joined" }, membershipKind: "participant", ...room });
 		assertEquals([

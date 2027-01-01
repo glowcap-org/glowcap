@@ -2,8 +2,8 @@
 // Rust owns the submitted files.
 import type { DragEvent } from "react";
 import * as state from "../../state/all.ts";
-import { MAX_MESSAGE_FILES } from "../../rust/limits.ts";
-import type { RoomsTabParts } from "../../session/tab.ts";
+import { MAX_MESSAGE_FILES } from "../../../../lib/application_data.ts";
+import type { RoomsTab } from "../../session/tab.ts";
 import { useAppActs } from "../../state/app_acts.ts";
 import { conversationTakesFiles } from "../../state/chat/conversation.ts";
 import { filesLeftOut, filesNotCarried, tooManyFiles } from "../../../../lib/text/attached.ts";
@@ -53,7 +53,7 @@ export function useFileDrop(takes: boolean, thread?: string) {
  * that has no way to carry a file answers them all the same way: the attach
  * control is absent there, and a file that arrives anyway is told why in the
  * log rather than silently ignored. */
-export function addFiles(tab: RoomsTabParts, files: readonly File[], thread?: string): void {
+export function addFiles(tab: RoomsTab, files: readonly File[], thread?: string): void {
 	const store = tab.store;
 	if (files.length === 0) return;
 	const conv = state.activeConv(store);

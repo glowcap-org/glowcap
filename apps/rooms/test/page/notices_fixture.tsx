@@ -7,11 +7,8 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { flushSync } from "react-dom";
 import { ActionFeedback } from "../../web/ui/controls/ActionFeedback.tsx";
-import {
-	keepRefusedJoin,
-	rememberJoinRefusal,
-	rememberRefusal,
-} from "../../web/ui/state/joining/admission_feedback.ts";
+import { keepRefusedJoin, rememberJoinRefusal } from "../../web/ui/state/joining/refused_joins.ts";
+import { rememberRefusal } from "../../web/ui/state/action_refusals.ts";
 import { loadApplication } from "../../web/ui/rust/application.ts";
 import { useAsyncAction } from "../../web/ui/behavior/async_action.ts";
 import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
@@ -21,7 +18,7 @@ import { useLateRefusal, useSayLate } from "../../web/ui/behavior/late_refusal.t
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { JoinFeedback } from "../../web/ui/cards/JoinFeedback.tsx";
-import { JoinRefusal } from "../../web/ui/sidebar/JoinRefusal.tsx";
+import { RefusedJoinRow } from "../../web/ui/sidebar/RefusedJoinRow.tsx";
 import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
 import { StandingMenu } from "../../web/ui/rooms/Standing.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
@@ -394,7 +391,7 @@ function Page() {
 				<OpsHead cap="listeners">Listeners</OpsHead>
 			</MemoryRouter>
 			<ul>
-				<JoinRefusal onCard={null} />
+				<RefusedJoinRow onCard={null} />
 			</ul>
 			<ErrorDetail />
 			<Toasts />

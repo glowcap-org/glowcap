@@ -135,8 +135,7 @@ Each service is one module and one binary: `server` (`rooms-server`),
 The [browser guide](browser/README.md) names the exports the page
 constructs and how bytes and strings cross the Wasm boundary.
 `lib/application_data.ts` is generated from the application crate's shared
-limits and boot capabilities. `web/ui/rust/application_data.ts` re-exports that
-catalog beside the browser-only draft timing. Generate both with:
+limits and boot capabilities. Generate it with:
 
 ```sh
 cargo run --manifest-path apps/rooms/rust/Cargo.toml -p rooms-application --example browser_metadata

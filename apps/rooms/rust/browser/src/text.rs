@@ -1,4 +1,4 @@
-//! Stateless UI admission and measurement through the shared application.
+//! Stateless UI admission through the shared application.
 use wasm_bindgen::prelude::*;
 
 #[wasm_bindgen(js_name = nicknameRefusal)]
@@ -7,11 +7,6 @@ pub fn nickname_refusal(text: js_sys::JsString) -> Option<String> {
 		return Some(rooms_application::room::inbox::InvalidNick::TooLong.into());
 	}
 	rooms_application::room::inbox::nick_refusal(&String::from(text)).map(String::from)
-}
-
-#[wasm_bindgen(js_name = lineBytes)]
-pub fn line_bytes(text: &str) -> usize {
-	text.len()
 }
 
 /// A browser receives only Rooms' inert document projection. Authored source

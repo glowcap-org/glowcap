@@ -8,8 +8,8 @@ import * as places from "./places.ts";
 import { addFiles } from "../chat/composer/files.ts";
 import { draftPreviewRequests } from "../chat/composer/previews.ts";
 import { recordWorkspaceChoice, workspaceChosen } from "../session/workspace/workspace_choice.ts";
-import { attachedSessionFailureText } from "../session/link/attached_failure.ts";
-import type { RoomsTabParts } from "../session/tab.ts";
+import { setupRefusal } from "../session/link/attached_failure.ts";
+import type { RoomsTab } from "../session/tab.ts";
 import type { AppActs } from "../state/app_acts.ts";
 import { coverForReload, finishCommittedMove, finishCoveredReload, uncoverReload } from "../browser/opening_screen.ts";
 import type { RoomsSession } from "../session/session.ts";
@@ -18,7 +18,6 @@ import { pagePath } from "../browser/base_path.ts";
 import { addressAt } from "../state/route_address.ts";
 import { serverInUse } from "../server/server_choice.ts";
 import type { RoomsStore } from "../state/store.ts";
-import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../lib/error_codes.ts";
 
 async function toggleNotify(store: RoomsStore): Promise<string | null> {
 	const { notifyOn } = store.get();
@@ -39,7 +38,7 @@ async function toggleNotify(store: RoomsStore): Promise<string | null> {
 }
 
 export function createAppActs(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	navigate: (path: string) => void,
 	addressOfActive: () => string,
 	openLocalWorkspace: () => Promise<{ session: RoomsSession }>,
@@ -149,7 +148,7 @@ export function createAppActs(
 		closeViewer: () => state.closeViewer(store),
 		editJoin: (patch) => state.editJoin(store, patch),
 		attachRoomsSession: async (uri) => {
-			const current = tab.open.getSnapshot();
+			const current = tab.openSession.getSnapshot();
 			if (current.kind === "attached" && current.sturdyref === uri) return "";
 			return await moveTo(uri, true, false);
 		},
@@ -157,7 +156,7 @@ export function createAppActs(
 		server: serverInUse,
 		serverHeld: () => tab.session != null,
 		leaveRoomsSession: () => selectLocal(false),
-		open: tab.open,
+		openSession: tab.openSession,
 		deleteBrowserData: () => {
 			const refused = requestBrowserDataDeletion();
 			if (refused != null) return Promise.resolve(refusalText(refused));
@@ -166,12 +165,4 @@ export function createAppActs(
 			return Promise.resolve("");
 		},
 	};
-}
-/** What setup says when an act that opens a session fails with `error`, on
- * the way to `link` when the act has one. Saved data this version can't read
- * is said once, by setup's own notice beside the way out, so a failure the
- * page holds as that fact says nothing here. */
-export function setupRefusal(store: RoomsStore, error: unknown, link: string | null = null): string {
-	if (store.get().savedSessionUnreadable && roomsErrorIn(error)?.code === SESSION_STATE_UNREADABLE) return "";
-	return attachedSessionFailureText(error, store.get().server, link);
 }

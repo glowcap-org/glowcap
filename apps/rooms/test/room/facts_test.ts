@@ -12,7 +12,6 @@
 
 import { lineNotShowable, lineRoom } from "../../web/ui/content/text.ts";
 import {
-	lineCost,
 	MAX_DIRECTORY_DISCOVERY_ROWS,
 	MAX_LINE,
 	MAX_NICK,
@@ -22,7 +21,8 @@ import {
 	MAX_SUBJECT_DESCRIPTION,
 	MAX_SUBJECT_LINK,
 	SUBJECT_LINK_SCHEME,
-} from "../../lib/limits.ts";
+} from "../../lib/application_data.ts";
+import { lineCost } from "../../lib/limits.ts";
 import {
 	readCarries,
 	readLineBytes,

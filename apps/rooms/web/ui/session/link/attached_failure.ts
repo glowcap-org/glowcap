@@ -5,6 +5,8 @@
 // relay door of the link being attached, which this browser opened by itself.
 // `server` is the one in use, or null on a static page that chose none, and
 // `link` is the capability being attached, when the act has one.
+import { roomsErrorIn, SESSION_STATE_UNREADABLE } from "../../../../lib/error_codes.ts";
+import type { RoomsStore } from "../../state/store.ts";
 import { capabilityDoors } from "../../rust/application.ts";
 import {
 	doorUnreachable,
@@ -36,4 +38,13 @@ export function attachedSessionFailureText(
 		if (through != null) return doorUnreachable("session", through, broke);
 	}
 	return renderFailure(reworded(failureView(error), ATTACHING));
+}
+
+/** What setup says when an act that opens a session fails with `error`, on
+ * the way to `link` when the act has one. Saved data this version can't read
+ * is said once, by setup's own notice beside the way out, so a failure the
+ * page holds as that fact says nothing here. */
+export function setupRefusal(store: RoomsStore, error: unknown, link: string | null = null): string {
+	if (store.get().savedSessionUnreadable && roomsErrorIn(error)?.code === SESSION_STATE_UNREADABLE) return "";
+	return attachedSessionFailureText(error, store.get().server, link);
 }

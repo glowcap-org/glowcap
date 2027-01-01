@@ -26,7 +26,8 @@ import { askWithCapabilities } from "./ask.ts";
 import type { Directory } from "./directory.ts";
 import { PostedLine } from "./posted_line.ts";
 import { refuseCapabilityArguments, releaseUnexpectedCapabilityArguments } from "./argument_custody.ts";
-import { lineCost, MAX_LINE } from "./limits.ts";
+import { MAX_LINE } from "./application_data.ts";
+import { lineCost } from "./limits.ts";
 
 /** The direct protocol accepted on a public inbox or reply route. Messages and
  * reciprocal route delivery are the whole contract. */

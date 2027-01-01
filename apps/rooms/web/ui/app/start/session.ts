@@ -3,7 +3,7 @@ import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import { savedWorkspaceTitle } from "../../../../lib/text/session.ts";
-import type { RoomsTabParts } from "../../session/tab.ts";
+import type { RoomsTab } from "../../session/tab.ts";
 import {
 	coldWorkspace,
 	forgetWorkspaceResume,
@@ -17,11 +17,11 @@ import {
 import { serverInUse } from "../../server/server_choice.ts";
 import { openSession, SessionStartupFailure } from "../../session/open.ts";
 import * as state from "../../state/all.ts";
-import { setupRefusal } from "../create_app_acts.ts";
+import { setupRefusal } from "../../session/link/attached_failure.ts";
 import { standOnActive } from "../navigate.ts";
 import { keepsTyped } from "../places.ts";
 import type { SetupReason } from "./setup.tsx";
-import type { Report } from "./trouble.ts";
+import type { Report } from "../../state/view/trouble.ts";
 
 type Opened = Awaited<ReturnType<typeof openSession>>;
 
@@ -42,7 +42,7 @@ export interface SessionStart {
 	openedId(): string | null;
 }
 
-export function createSessionStart(tab: RoomsTabParts, report: Report): SessionStart {
+export function createSessionStart(tab: RoomsTab, report: Report): SessionStart {
 	const { store } = tab;
 	let opening: Promise<Opened> | null = null;
 	let recovering: string | null = null;

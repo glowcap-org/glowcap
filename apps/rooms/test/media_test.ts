@@ -8,8 +8,8 @@
 // a headless browser to learn the same fact.
 
 import { blobType, fetchesOnArrival, fileSize, kindOf, pictureOf, presentedKind } from "../web/ui/state/chat/media.ts";
-import { attachmentRefusal } from "../lib/limits.ts";
-import { AUTO_IMAGE_BYTES, MAX_ATTACHMENT_BYTES } from "../lib/limits.ts";
+import { MAX_ATTACHMENT_BYTES } from "../lib/application_data.ts";
+import { attachmentRefusal, AUTO_IMAGE_BYTES } from "../lib/limits.ts";
 import { assertEquals } from "./assert.ts";
 
 Deno.test("a media type picks how the file is met", () => {

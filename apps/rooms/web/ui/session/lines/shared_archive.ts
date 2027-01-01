@@ -1,6 +1,6 @@
 // Present an attributed archive account without acquiring archive authority.
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { Item } from "../../state/chat/conversation.ts";
 import type { ArchiveLine, ArchiveRecord } from "../../../../lib/archive/record.ts";
 import {
@@ -18,7 +18,7 @@ function shortId(value: string): string {
 }
 
 export function reconcileSharedArchive(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	key: string,
 	records: readonly ArchiveRecord[],
 	from: string,

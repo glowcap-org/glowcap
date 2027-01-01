@@ -2,7 +2,7 @@ import { describePresence, type PresenceDescription, type PresenceOutcome } from
 // Presentation may summarize who came and went. Membership truth is reduced by
 // the parent before this owner sees the notice, and the member list draws it.
 // No timer changes authority.
-import { MAX_ROSTER_SEEN } from "../../../../lib/limits.ts";
+import { MAX_ROSTER_SEEN } from "../../../../lib/application_data.ts";
 import type { Presence } from "../../../../lib/room/presence.ts";
 import { dayKey } from "../../../../lib/text/log.ts";
 

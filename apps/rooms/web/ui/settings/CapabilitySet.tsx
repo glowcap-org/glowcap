@@ -17,7 +17,7 @@ import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../controls/IconButton.tsx";
-import { OPERATIONS_CAPABILITIES } from "../rust/application_data.ts";
+import { OPERATIONS_CAPABILITIES } from "../../../lib/application_data.ts";
 import { OPS_CATALOG } from "../state/operations/catalog.ts";
 import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../state/operations/bundle.ts";
 import { Switch } from "../controls/Switch.tsx";

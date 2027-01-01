@@ -4,7 +4,7 @@
 import { invariant } from "../../../../lib/invariant.ts";
 import * as z from "zod/mini";
 import { applicationModule } from "../../rust/application.ts";
-import type { CommandPowers } from "../../state/commands/commands.ts";
+import type { CommandPowers } from "../../state/commands/types.ts";
 import { applyCommandPlan, type Effect, EffectSchema } from "../../state/commands/execute.ts";
 import { type Conv, conversationTakesFiles, type SubmittedLine } from "../../state/chat/conversation.ts";
 import type { DraftPreview } from "../../state/chat/link_preview.ts";

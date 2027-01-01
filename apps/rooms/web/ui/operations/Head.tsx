@@ -12,7 +12,7 @@ import { classNames } from "../controls/classes.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useRoomsState } from "../state/use_state.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import { opsRefresh, opsRefreshing, opsUnread } from "../../../lib/text/ops.ts";
 
 /** The pane whose Refresh left the page while it held focus, and the history

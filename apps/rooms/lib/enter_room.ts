@@ -11,8 +11,17 @@
 // `Directory`, and never inside it.
 
 import type { Directory } from "./room/client.ts";
-import type { Ref } from "@glowcap/runtime";
-import { NO_ROOM_MANAGERS, NO_SUCH_ROOM, ROOM_EXISTS, roomsErrorOf } from "./errors.ts";
+import { type Ref, VowBroken } from "@glowcap/runtime";
+import { NO_ROOM_MANAGERS, NO_SUCH_ROOM, ROOM_EXISTS, RoomsError, roomsErrorIn } from "./error_codes.ts";
+
+/** Read protocol codes only from wire breaks or explicit local Loam refusals. */
+export function roomsErrorOf(err: unknown): RoomsError | null {
+	if (err instanceof VowBroken) {
+		const message = err.applicationMessage();
+		return message == null ? null : RoomsError.from(message);
+	}
+	return roomsErrorIn(err);
+}
 
 /** Get a reference to `name` on `dir`, opening the room if it does not exist
  * yet. Composes the directory's strict `enter`/`open`. The leniency is here. */

@@ -2,7 +2,7 @@
 // send. The room answers a name it holds with the line that send made, so
 // pressing this while the first send did land adds no second line.
 import * as state from "../../state/all.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { SendAgain, SessionConv } from "../../state/chat/conversation.ts";
 import type { RoomsStore } from "../../state/store.ts";
@@ -44,7 +44,7 @@ export function landed(store: RoomsStore, key: string, id: number, held: string 
  * sending until the room answers, and goes back to not confirmed when the
  * answer is lost again. */
 export async function sendAgain(
-	{ store }: RoomsTabParts,
+	{ store }: RoomsTab,
 	session: RoomsSession,
 	row: SessionConv,
 	{ id, again }: { readonly id: number; readonly again: SendAgain },

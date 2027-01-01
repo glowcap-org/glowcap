@@ -18,7 +18,7 @@ import { deferred, viewer } from "../support/viewer.ts";
 import { settle, until } from "../support/wait.ts";
 import { LINK_WAIT_MS } from "../../web/ui/session/link/link.ts";
 import { OpenSession } from "../../web/ui/state/open_session.ts";
-import { openOver, presentSession } from "../../web/ui/session/open.ts";
+import { closingOnFailure, presentSession } from "../../web/ui/session/open.ts";
 const { RoomsStore } = await import("../../web/ui/state/store.ts");
 const { SessionLinkHolding } = await import("../../web/ui/settings/Holdings.tsx");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
@@ -46,24 +46,24 @@ Deno.test("a page whose link is lost while it opens, and stays away past the wai
 		false,
 		clock,
 	);
-	const page = { store: new RoomsStore(), open: new OpenSession() };
+	const page = { store: new RoomsStore(), openSession: new OpenSession() };
 	await session.start();
 	const stop = presentSession(page, session, (_source, error) => reports.push(error));
 	assertEquals(
-		[page.open.getSnapshot(), session.link?.live],
+		[page.openSession.getSnapshot(), session.link?.live],
 		[{ kind: "attached", sturdyref: null }, false],
 		"the page shows the session as attached while its link is away",
 	);
 	clock.advance(LINK_WAIT_MS);
 	await settle();
-	assertEquals(page.open.getSnapshot(), { kind: "attached", sturdyref: null });
+	assertEquals(page.openSession.getSnapshot(), { kind: "attached", sturdyref: null });
 	back.resolve();
 	await until(
-		() => page.open.getSnapshot().kind === "attached" && session.link?.live === true,
+		() => page.openSession.getSnapshot().kind === "attached" && session.link?.live === true,
 		"the link to answer",
 	);
 	await until(() => {
-		const shown = page.open.getSnapshot();
+		const shown = page.openSession.getSnapshot();
 		return shown.kind === "attached" && shown.sturdyref === "ocapn://the-session";
 	}, "the session's link once the link answers");
 	assertEquals(reports, [], "the link's notice says why the page waited, so nothing more is reported");
@@ -80,13 +80,13 @@ Deno.test("a session link read still under way when the link is replaced is read
 	});
 	const { session } = relinking(first.workspace, second.workspace);
 	await session.start();
-	const page = { store: new RoomsStore(), open: new OpenSession() };
+	const page = { store: new RoomsStore(), openSession: new OpenSession() };
 	const stop = presentSession(page, session, () => {});
 	first.lose();
 	await until(() => session.link?.live === true && first.state.freed === 1, "the new link");
 	gate.reject(closed());
 	await until(() => {
-		const shown = page.open.getSnapshot();
+		const shown = page.openSession.getSnapshot();
 		return shown.kind === "attached" && shown.sturdyref === "ocapn://the-session";
 	}, "the session's link, read over the new link");
 	stop();
@@ -98,11 +98,11 @@ Deno.test("a page that does not open closes its session, so its link dials no mo
 	const second = linkedWorkspace("second", []);
 	const { session, dials } = relinking(first.workspace, second.workspace);
 	await session.start();
-	const page = { store: new RoomsStore(), open: new OpenSession() };
+	const page = { store: new RoomsStore(), openSession: new OpenSession() };
 	let stopped = 0;
 	const stop = presentSession(page, session, () => {});
 	const failure = new Error("the page did not render");
-	const opened = await openOver(session, () => {
+	const opened = await closingOnFailure(session, () => {
 		stopped++;
 		stop();
 	}, () => Promise.reject(failure)).then(() => null, (error: unknown) => error);
@@ -121,13 +121,13 @@ Deno.test("a session link read that fails for a reason other than a lost connect
 	const { session } = relinking(first.workspace, linkedWorkspace("second", []).workspace);
 	await session.start();
 	const reports: unknown[] = [];
-	const page = { store: new RoomsStore(), open: new OpenSession() };
+	const page = { store: new RoomsStore(), openSession: new OpenSession() };
 	const stop = presentSession(page, session, (_source, error) => reports.push(error));
 	await until(() => {
-		const shown = page.open.getSnapshot();
+		const shown = page.openSession.getSnapshot();
 		return shown.kind === "attached" && shown.unread != null;
 	}, "the failed read to show");
-	const shown = page.open.getSnapshot();
+	const shown = page.openSession.getSnapshot();
 	assert(shown.kind === "attached" && shown.unread != null, "the failed read shows");
 	assertEquals([shown.sturdyref, shown.unread.failure, reports], [null, failure, [failure]]);
 	const html = renderToStaticMarkup(
@@ -151,7 +151,7 @@ Deno.test("a session link read that fails for a reason other than a lost connect
 		"the page offers Try now for the read",
 	);
 	await shown.unread.readAgain();
-	assertEquals(page.open.getSnapshot(), { kind: "attached", sturdyref: "ocapn://the-session" });
+	assertEquals(page.openSession.getSnapshot(), { kind: "attached", sturdyref: "ocapn://the-session" });
 	stop();
 	await session.close();
 });

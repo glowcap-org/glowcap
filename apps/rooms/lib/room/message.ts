@@ -23,8 +23,8 @@ import {
 	MAX_SEAT_BADGE,
 	MAX_SEAT_PREFIX,
 	MAX_SEAT_SAID,
-	nickRefusal,
-} from "../limits.ts";
+} from "../application_data.ts";
+import { nickRefusal } from "../limits.ts";
 import { MemberProfileSchema, type Presence } from "./presence.ts";
 import { type Subject, subject, SubjectSchema } from "./subject.ts";
 import { nonemptyText, nonnegativeSafeInteger, positiveSafeInteger } from "../schema.ts";

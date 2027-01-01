@@ -19,7 +19,7 @@ import { Button } from "../controls/Button.tsx";
 import { Said } from "../controls/Said.tsx";
 import { JoinPrefix } from "../cards/JoinField.tsx";
 import { JOIN_DEFAULT_ROOM } from "../state/joining/joining.ts";
-import { nextRoomPreset, type RoomPreset } from "../state/rooms/room_policy.ts";
+import { nextRoomPreset, type RoomPreset } from "../../../lib/room/policy.ts";
 import { joinAccessFixedLabel, joinAccessLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
 import { useLeavePage, useUnsavedForm } from "../behavior/commitment.tsx";

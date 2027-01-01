@@ -14,7 +14,7 @@ import { initializeApplication } from "../support/application.ts";
 import { composerRestoreAccess, composerRetryJoining } from "../../lib/text/controls.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { rememberJoinRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
+import { rememberJoinRefusal } from "../../web/ui/state/joining/refused_joins.ts";
 import { INVITATION_ENDED, JOIN_UNCERTAIN, NICK_NEEDED, NICK_TAKEN, NO_SUCH_ROOM } from "../../lib/failure_data.ts";
 import { failureSaid, LocalRefusal, refusalText } from "../../lib/text/failure.ts";
 import {

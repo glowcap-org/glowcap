@@ -1,17 +1,12 @@
 // Supervisor reports are snapshots. Only a new failure is a journal event.
+import type { Report } from "../state/view/trouble.ts";
 import { dirId } from "../rust/directory_id.ts";
 import * as state from "../state/all.ts";
 import type { RoomsStore } from "../state/store.ts";
 import { joinStop, roomIssue } from "../state/chat/conversation.ts";
 import { sessionNotices as text } from "../../../lib/text/session_notices.ts";
-import {
-	type ActionRefusal,
-	admissionRefusal,
-	clearRefusal,
-	joinRefusalKeys,
-	remaining,
-	rememberJoinRefusal,
-} from "../state/joining/admission_feedback.ts";
+import { type ActionRefusal, admissionRefusal, clearRefusal, remaining } from "../state/action_refusals.ts";
+import { joinRefusalKeys, rememberJoinRefusal } from "../state/joining/refused_joins.ts";
 import { projectedError, roomsErrorIn } from "../../../lib/error_codes.ts";
 import { DIRECT_UNCERTAIN } from "../../../lib/failure_data.ts";
 import { refusedName } from "../state/rooms/refused_name.ts";
@@ -39,7 +34,7 @@ function destination(store: RoomsStore, target: Failure["target"]): ActionRefusa
  * with unchanged failures. Clearing a failure allows a later recurrence. */
 export function supervisionReport(
 	store: RoomsStore,
-	report: (source: string, error: unknown) => void,
+	report: Report,
 	registration: (directory: string, error?: unknown) => void = () => {},
 ): (status: SupervisionReport) => void {
 	let previous = new Map<string, string>();
