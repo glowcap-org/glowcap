@@ -8,22 +8,15 @@ sources: []
 
 ## What starts next
 
-Start with the cost of opening a session. We know how long a client takes
-to connect, fetch one object and close. We don’t know how much of that time
-we can save, or how many encrypted sessions the same machine can hold.
-The first measurement guides the second.
+The [opening measurements](../bench/README.md#session-opening) tell us
+what a new client pays to fetch its first object. Next, find out how
+many sealed connections the server can keep open at once.
 
 A regression in recovery, access checks or protocol behavior takes
 precedence over this list. Follow the [release procedure](maintaining.md)
 for changes that reach users.
 
 ### Measure the cost of a connection and a grant
-
-- **Measure session opening.** Separate key derivation, socket setup,
-  accept wake and fetch round trip for both transports. In the
-  [session report](https://glowcap.org/performance/#live-sessions), explain
-  any total above twice the measured component costs or fix its source
-  ([session measurements](planning/session-cost.md)).
 
 - **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
   Give every load connection its own fresh identity and seal the stream

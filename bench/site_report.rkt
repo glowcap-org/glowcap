@@ -20,7 +20,7 @@
 (require racket/string racket/list racket/format racket/system racket/port racket/file "site_chart.rkt" "site_sessions.rkt" "site_machine.rkt")
 
 (provide report-path parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-transports
-         rpc-medians parse-langs-md parse-loam parse-live sessions-region
+         rpc-medians parse-langs-md parse-loam parse-live parse-stages sessions-region
          svg-bars legend html-table thousands splice PERF COMPARED
          codec-region peer-region frameview-region goblins-region snapshot-region transport-region langs-region loam-region
          capnp-rpc-region glance-region)
@@ -579,9 +579,10 @@
   (define live (parse-live (run-command "python3 tools/run-with-timeout.py --kill-after 5s --heartbeat 30s 10m unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up; exec zig build bench-peer-scaling -Doptimize=fast -- --live --live-max=500000' 2>&1")))
   (define cores (fast-cores))
   (define each-core (format "~a,~a" (car cores) (cadr cores)))
-  (define opens (parse-transports (string-append
-    (run (format "zig build bench-transports -Doptimize=fast -- --transport=tcp --row=session-open --pin=~a 2>&1" each-core))
-    (run (format "zig build bench-transports -Doptimize=fast -- --transport=noise-tcp --row=session-open --pin=~a 2>&1" each-core)))))
+  (define (opening row)
+    (run (format "zig build bench-transports -Doptimize=fast -- --row=~a --pin=~a 2>&1" row each-core)))
+  (define opens (parse-transports (opening "session-open")))
+  (define stages (parse-stages (opening "session-stages")))
   (define snap-p (parse-snapshot (run "zig build bench-snapshot -Doptimize=fast 2>&1")))
   (define snap-g (parse-goblins-snapshot (run "racket bench/goblins/snapshot.rkt 2>&1")))
   ;; Each group runs first, last and in every intervening position once.
@@ -621,7 +622,7 @@
                           (cons "glance" (glance-region codec fv peer iroh langs loam))
                           (cons "codec" (codec-region codec))
                           (cons "peer-scaling" (peer-region peer))
-                          (cons "sessions" (sessions-region live opens html-table))
+                          (cons "sessions" (sessions-region live opens stages html-table))
                           (cons "frame-view" (frameview-region fv))
                           (cons "langs" (langs-region langs))
                           (cons "iroh" (transport-region two-core))

@@ -239,3 +239,26 @@ barrier duration, backend, and machine configuration. Same-machine capacity
 and amortized handshake time do not measure WAN latency. The generated
 [live-session report](https://glowcap.org/performance/#live-sessions) contains
 completed capacity runs and separate session-opening timings.
+## Session opening
+
+Run both commands on the same pair of cores. Replace 16 and 17 with
+two fast cores that share a cache on your machine.
+
+```sh
+zig build bench-transports -Doptimize=fast -- --row=session-open --pin=16,17
+zig build bench-transports -Doptimize=fast -- --row=session-stages --pin=16,17
+```
+
+The control times one complete client lifetime. The second run adds
+clock reads when connect and fetch return. Each sample starts a fresh
+Host and ends after client teardown. The server stays up. Fetch waits
+for a usable capability. Both runs discard 300 warmups per transport.
+
+For a deeper profile, split connect at the start of the resident dial
+and the return from `awaitResidentConnect`. Pair each dial with the
+server’s successful accept by ordinal. Only one dial is in flight.
+
+Both threads use the same monotonic clock. Socket setup and accept
+overlap, and the sealed identity is built before dialing. Count each
+interval once. See the [session report](https://glowcap.org/performance/#live-sessions)
+for the client timings.
