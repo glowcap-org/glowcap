@@ -56,21 +56,11 @@ pub(super) fn references(input: Invocation<'_>, root: &Ref) -> Result<Vec<Refere
 				.get(coordinate)
 				.ok_or_else(|| refuse("exact custody is absent"))?;
 			let location = records::location(&field);
-			let page = location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid custody page"))?;
-			Ok(if input.args.len() == 3 {
-				ReferenceRequest::RestorePageWithUri {
-					page,
-					field: location.field,
-				}
+			if input.args.len() == 3 {
+				location.restore_with_uri()
 			} else {
-				ReferenceRequest::RestorePage {
-					page,
-					field: location.field,
-				}
-			})
+				location.restore()
+			}
 		})
 		.collect()
 }

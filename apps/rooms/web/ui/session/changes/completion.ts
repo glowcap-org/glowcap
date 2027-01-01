@@ -204,6 +204,7 @@ async function completeOnce(
 				name: directory.name,
 				callback: directory.inbox,
 				registration: args[2],
+				nick: directory.assignedNick ?? directory.nick,
 				opening: args[3],
 			};
 			recipe.check(`introduction:${operation.id}`, introduction);

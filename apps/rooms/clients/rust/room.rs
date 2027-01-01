@@ -10,7 +10,7 @@
 //!   let dir = Directory::connect(addr).await?;
 //!   let mut room = Room::subscribe(dir.session(), dir.enter("general").await?, "alice").await?;
 //!   room.say("hello").await?;
-//!   while let Some(msg) = room.recv().await { println!("{}: {}", msg.from, msg.text); }
+//!   while let Some(msg) = room.recv().await { println!("{}", flattened(&format!("{}: {}", msg.from, msg.text))); }
 //!   room.leave().await?;
 //!
 //! [`Directory::open`] and [`Directory::enter`] mirror the wire one-to-one and

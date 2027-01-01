@@ -30,7 +30,7 @@ impl RoomNickname {
 			};
 		}
 		Self {
-			nick: directory.assigned_nick.as_ref().unwrap_or(&directory.nick).clone(),
+			nick: directory.nickname().clone(),
 			registration: directory.name,
 		}
 	}

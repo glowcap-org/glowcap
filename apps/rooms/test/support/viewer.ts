@@ -46,7 +46,7 @@ export function heldRoom(overrides: Partial<RoomIntent> = {}): RoomIntent {
 		id: "first",
 		directory: "directory",
 		name: "first",
-		access: null,
+		access: "1.2",
 		control: null,
 		reconnect: "manual",
 		standing: null,

@@ -64,10 +64,18 @@ fn member_name(text: &str) -> bool {
 	!text.is_empty()
 		&& text.encode_utf16().count() <= MAX_MEMBER_NAME_UTF16
 		&& !RESERVED_MEMBER_NAMES.iter().any(|name| text.eq_ignore_ascii_case(name))
-		&& !text.chars().any(|c| {
-			c.is_control()
-				|| matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-		})
+		&& !text.chars().any(control_or_direction)
+}
+
+fn control_or_direction(c: char) -> bool {
+	c.is_control()
+		|| matches!(c, '\u{061c}' | '\u{200e}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// `text` on one line that a terminal shows and never obeys: each control or
+/// direction character another member sent becomes a space.
+pub fn flattened(text: &str) -> String {
+	text.replace(control_or_direction, " ")
 }
 
 /// Whether one wire value fits its declared field: a wire void where the field
@@ -358,6 +366,12 @@ mod tests {
 			let values = [Argument::from("Ada"), Argument::from(invalid)];
 			assert!(!tail_fits(tail, ROOM_SENDER, "update", &values));
 		}
+	}
+
+	#[test]
+	fn a_printed_line_carries_no_terminal_controls() {
+		assert_eq!(flattened("Eve: \u{1b}[2J\nAda: hi\u{202e}"), "Eve:  [2J Ada: hi ");
+		assert_eq!(flattened("Ève 🦉\u{200d}李"), "Ève 🦉\u{200d}李");
 	}
 
 	#[test]

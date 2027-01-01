@@ -30,7 +30,7 @@ import pathlib
 import sys
 
 from _protocol_gen import ARRIVE, DEPART, SESSION_DEADLINE_MS  # the generated wire grammar, next to this file
-from room_client import Directory, Room, RoomInfo  # the glowcap-backed clients, next to this file
+from room_client import Directory, Room, RoomInfo, flattened  # the glowcap-backed clients, next to this file
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3] / "_demo"))
 from rooms_cli import enter_or_open
@@ -54,10 +54,12 @@ async def run_client(locator: str, room_name: str, nick: str, line: str, roster:
     # live list, both the snapshot (`list`) and the change feed (`watch`).
     live = await directory.list()
     more = "" if live.next is None else " and more"
-    print(f"[{nick}] rooms: {_fmt_rooms(live.rooms)}{more}", flush=True)
+    print(flattened(f"[{nick}] rooms: {_fmt_rooms(live.rooms)}{more}"), flush=True)
     await directory.watch(
         lambda kind, room: print(
-            f"[{nick}] directory: {kind} {room.name} ({room.count if room.count is not None else 'unknown'})",
+            flattened(
+                f"[{nick}] directory: {kind} {room.name} ({room.count if room.count is not None else 'unknown'})"
+            ),
             flush=True,
         )
     )
@@ -70,7 +72,7 @@ async def run_client(locator: str, room_name: str, nick: str, line: str, roster:
     try:
         async for message in room:
             if not message.system or message.text:
-                print(f"[{nick}] {message.sender}: {message.text}", flush=True)
+                print(flattened(f"[{nick}] {message.sender}: {message.text}"), flush=True)
             if message.presence is not None:
                 # Membership arrives as structure. Only an arrival or a departure
                 # moves a member in or out; the other tails are facts about a
@@ -119,7 +121,7 @@ def main() -> int:
         print(f"client {nick} failed: timed out after {SESSION_DEADLINE_S:g}s", file=sys.stderr)
         return 1
     except Exception as exc:
-        print(f"client {nick} failed: {exc}", file=sys.stderr)
+        print(flattened(f"client {nick} failed: {exc}"), file=sys.stderr)
         return 1
 
 

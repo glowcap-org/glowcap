@@ -11,7 +11,6 @@ use crate::bridge::{Action, Confirm, Field, Form, Leaf, SecretField, TextField, 
 use alloc::{
 	format,
 	string::{String, ToString},
-	vec::Vec,
 };
 
 /// The attribution prefix an IRC-only member's roster name carries. A
@@ -272,12 +271,6 @@ impl From<RegistrationInvalid> for Invalid {
 	fn from(source: RegistrationInvalid) -> Self {
 		Self::Registration(source)
 	}
-}
-
-/// Every seat word a snapshot or form carries, kept together so a bound on
-/// one is a bound on all.
-pub fn phases() -> Vec<Phase> {
-	alloc::vec![Phase::Rooms, Phase::Connecting, Phase::Linked, Phase::Failed]
 }
 
 #[cfg(test)]

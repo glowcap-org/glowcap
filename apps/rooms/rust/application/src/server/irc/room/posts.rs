@@ -109,6 +109,12 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// `repeated` first.
 	pub fn prepare_post(&mut self, connection: C, asked: Asked<'_>) -> Result<Post<C>, Refusal> {
 		let from = String::from(self.speaker(connection)?);
+		let most = self.line_bytes();
+		if asked.text.len() as u64 > most {
+			return Err(Refusal::plain(format!(
+				"a bridged IRC line may be at most {most} bytes"
+			)));
+		}
 		let line = self.reserve_line()?;
 		if let Some(operation) = asked.operation {
 			let posts = self.names_of(&from);

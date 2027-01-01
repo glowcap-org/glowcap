@@ -125,11 +125,7 @@ pub(super) fn location(
 		.ok_or_else(|| refuse("unknown effect"))
 }
 pub(super) fn restore_source(receipt: &custody::EffectReceipt<records::Metadata>) -> Result<ReferenceRequest> {
-	let held = receipt.source.reference;
-	Ok(ReferenceRequest::RestorePage {
-		page: held.page.checked_sub(1).ok_or_else(|| refuse("invalid source page"))?,
-		field: held.field,
-	})
+	receipt.source.reference.restore()
 }
 pub(in crate::session::managed) fn authenticate(
 	call: &mut Call<'_>,

@@ -21,7 +21,7 @@ export function room(): RoomIntent {
 		id: "conversation",
 		directory: "directory",
 		name: "garden",
-		access: null,
+		access: "room-access",
 		control: null,
 		reconnect: "manual",
 		standing: null,

@@ -1,4 +1,5 @@
 // Delays govern decoration only. Admission, refusal and settled controls never wait.
+import { type AfterClock, realTimers } from "../browser/after_clock.ts";
 import { CONNECTION_DROP_MS } from "../state/rooms/directory.ts";
 import {
 	Children,
@@ -26,16 +27,12 @@ export const PRESENTATION = {
 	 * do until it does not. */
 	connection: CONNECTION_DROP_MS,
 } as const;
-interface PresentationClock {
+interface PresentationClock extends AfterClock {
 	now(): number;
-	later(work: () => void, ms: number): () => void;
 }
 export const clock: PresentationClock = {
 	now: () => performance.now(),
-	later: (work, ms) => {
-		const timer = setTimeout(work, ms);
-		return () => clearTimeout(timer);
-	},
+	after: realTimers.after,
 };
 
 /** Tokens fence retired timers. Monotonic time also handles a sleeping tab.
@@ -55,13 +52,13 @@ export class PresentationRun {
 		const check = () => {
 			if (this.#token !== token || this.#generation !== generation) return;
 			const remaining = delay - (this.time.now() - this.#started);
-			if (remaining > 0) this.#cancel = this.time.later(check, remaining);
+			if (remaining > 0) this.#cancel = this.time.after(remaining, check);
 			else {
 				this.#cancel = null;
 				this.changed();
 			}
 		};
-		this.#cancel = this.time.later(check, delay);
+		this.#cancel = this.time.after(delay, check);
 	}
 	visible(token: unknown, delay: number): boolean {
 		return this.#token === token && this.time.now() - this.#started >= delay;

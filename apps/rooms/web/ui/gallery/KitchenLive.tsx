@@ -9,7 +9,7 @@ import {
 	PROGRESS_OPEN_WORDS,
 } from "../../../lib/generated/application_data.ts";
 import { RoomsError } from "../../../lib/error_codes.ts";
-import { LIVE_CONTROL_REFUSED, SESSION_UNREACHABLE } from "../../../lib/generated/failure_data.ts";
+import { LIVE_CONTROL_REFUSED, SESSION_UNREACHABLE } from "../../../lib/generated/failure_codes.ts";
 import { failureSaid } from "../../../lib/text/failure.ts";
 import * as terminalSamples from "../../../lib/generated/terminal_sample.ts";
 import type { TranscriptHead } from "../../../lib/live/transcript.ts";

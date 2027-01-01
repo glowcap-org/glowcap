@@ -22,20 +22,17 @@ impl<C: Copy + Ord> Seats<'_, C> {
 			nick: seat.live_nick.clone(),
 		})
 	}
+	/// Whether IRC gave `nick` to a member seated here.
 	fn nick(&self, nick: &str) -> bool {
 		let folded = fold(nick);
-		self.seats
-			.into_iter()
-			.flat_map(|seats| seats.iter())
-			.any(|(connection, seat)| {
-				seat.phase.occupies()
-					&& (fold(&seat.live_nick) == folded
-						|| self
-							.identities
-							.get(connection)
-							.and_then(|networks| networks.get(self.key))
-							.is_some_and(|identity| fold(&identity.irc_nick) == folded))
-			})
+		self.seats.into_iter().flatten().any(|(connection, seat)| {
+			seat.phase.occupies()
+				&& self
+					.identities
+					.get(connection)
+					.and_then(|networks| networks.get(self.key))
+					.is_some_and(|identity| identity.registered && fold(&identity.live_nick) == folded)
+		})
 	}
 }
 impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
@@ -118,7 +115,4 @@ fn seats<'a, C: Copy + Ord, R: Clone>(gateway: &'a Gateway<C, R>, key: &str) -> 
 }
 pub(super) fn view<C: Copy + Ord, R: Clone>(gateway: &Gateway<C, R>, key: &str, connection: C) -> Option<View> {
 	seats(gateway, key)?.view(connection)
-}
-pub(super) fn seat_nick<C: Copy + Ord, R: Clone>(gateway: &Gateway<C, R>, key: &str, nick: &str) -> bool {
-	seats(gateway, key).is_some_and(|seats| seats.nick(nick))
 }

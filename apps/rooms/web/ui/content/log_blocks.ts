@@ -107,10 +107,9 @@ export function blocksOf(
 		// out of the history, because the history is what the room said and this is
 		// a decision about what to look at — the lines are still there, and
 		// unignoring shows them without asking the room for anything.
-		if (silencedByIgnore(item, ignored)) continue;
-		// A thread's own lines belong to its thread. The store keeps them, and the
-		// main chat draws the thread's opener alone.
-		if (!place.shows(item)) {
+		// A thread's own lines belong to its thread too. The store keeps them, and
+		// the main chat draws the thread's opener alone.
+		if (silencedByIgnore(item, ignored) || !place.shows(item)) {
 			// The unread rule hangs on the next line the log draws.
 			if (item.id === rule) ruled = true;
 			continue;

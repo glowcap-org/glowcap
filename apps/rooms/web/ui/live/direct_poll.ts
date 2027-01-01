@@ -1,7 +1,7 @@
 // The read loop behind a direct session watch: one read in flight, the next
 // after a wait that grows while reads fail.
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import type { LaterScheduler } from "../session/following.ts";
+import type { AfterClock } from "../browser/after_clock.ts";
 
 export const AGAIN_MS = 5000;
 /** The most a run of failed reads waits between tries. */
@@ -18,7 +18,7 @@ export const AGAIN_MOST_MS = 60_000;
  */
 export function pollDirectThread(
 	read: () => Promise<void>,
-	later: LaterScheduler,
+	clock: AfterClock,
 	report: (error: unknown) => void,
 ): () => void {
 	let stopped = false;
@@ -36,7 +36,7 @@ export function pollDirectThread(
 		}
 		// The first failed read waits as a success does, and each further one doubles.
 		const wait = Math.min(AGAIN_MS * 2 ** Math.max(0, failures - 1), AGAIN_MOST_MS);
-		if (!stopped) cancelWait = later(() => void load(), wait);
+		if (!stopped) cancelWait = clock.after(wait, () => void load());
 	};
 	void load();
 	return () => {

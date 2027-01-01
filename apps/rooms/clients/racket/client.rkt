@@ -27,6 +27,7 @@
 ;; OCapN wire: the room cannot tell which language a member is written in.
 
 (require "room-client.rkt"
+         (only-in "member-name.rkt" flattened)
          "protocol-gen.rkt" ; the generated wire grammar, beside this file
          "../../../_demo/rooms_cli.rkt"
          racket/string)
@@ -46,12 +47,12 @@
 (define (join-room locator room-name nick)
   (define d (room-connect locator))
   (define live (dir-list d))
-  (printf "[~a] rooms: ~a~a\n" nick (format-rooms (room-page-rooms live))
+  (printf "[~a] rooms: ~a~a\n" nick (flattened (format-rooms (room-page-rooms live)))
           (if (room-page-next live) " and more" ""))
   (flush-output)
   (dir-watch d (lambda (kind room)
                  (printf "[~a] directory: ~a ~a (~a)\n"
-                         nick kind (room-info-name room) (or (room-info-count room) "unknown"))
+                         nick kind (flattened (room-info-name room)) (or (room-info-count room) "unknown"))
                  (flush-output)))
   (room-subscribe d
                   (enter-or-open (lambda (n) (dir-enter d n))
@@ -84,7 +85,7 @@
         (define msg (and (positive? remaining) (room-next/timeout room remaining)))
         (when (and msg (not (eof-object? msg)))
           (unless (and (message-system? msg) (equal? (message-text msg) ""))
-            (printf "[~a] ~a: ~a\n" nick (message-sender msg) (message-text msg))
+            (printf "[~a] ~a\n" nick (flattened (format "~a: ~a" (message-sender msg) (message-text msg))))
             (flush-output))
           (cond
             [(message-presence msg)
@@ -142,7 +143,7 @@
     (exit 2))
   (with-handlers ([(lambda (_) #t)
                    (lambda (e)
-                     (eprintf "client ~a failed: ~a\n" nick (if (exn? e) (exn-message e) e))
+                     (eprintf "client ~a failed: ~a\n" nick (flattened (if (exn? e) (exn-message e) (format "~a" e))))
                      (exit 1))])
     (run-client locator room-name nick line roster (/ timeout-ms 1000.0))
     (exit 0)))

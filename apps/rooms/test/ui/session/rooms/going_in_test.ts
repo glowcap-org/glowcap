@@ -72,6 +72,12 @@ const cases: {
 		does: ["replace requested listing"],
 	},
 	{
+		what: "so does one whose link was revoked while it was out of view",
+		row: { access: null, reconnect: "manual" },
+		membership: { state: "unavailable", issue: "" },
+		does: ["replace requested listing"],
+	},
+	{
 		what: "so does one its reader still watches",
 		row: { seat, watching: true, reconnect: "joining" },
 		membership: { state: "joined", refused: { issue: "Spent.", code: INVITATION_ENDED } },
@@ -84,7 +90,7 @@ for (const { what, row, membership, watching, does } of cases) {
 		const { store } = f.tab;
 		f.current.intent.conversations.push(heldRoom({ id: "room", name: "garden", directory: f.id, ...row }));
 		const room = state.ensureRoom(store, f.id, "garden", { persistId: "room" });
-		state.setRoomMembership(store, room.key, membership);
+		state.put(store, { ...room, membership, entrance: row.access !== null });
 		const did: string[] = [];
 		f.session.requests.retryMembership = () => {
 			did.push("retry");

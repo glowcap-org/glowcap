@@ -31,7 +31,7 @@ struct Origin {
 	next_route: Cell<i64>,
 }
 enum Selection {
-	Installed(InboxSelection),
+	Installed(Box<InboxSelection>),
 	Discovery(DiscoverySelection),
 }
 impl InboxOrigin {
@@ -53,7 +53,7 @@ impl InboxOrigin {
 		core::mem::size_of::<Origin>()
 			+ 2 * core::mem::size_of::<usize>()
 			+ match &self.0.selected {
-				Selection::Installed(s) => s.retained_bytes() - core::mem::size_of::<InboxSelection>(),
+				Selection::Installed(selected) => selected.retained_bytes(),
 				Selection::Discovery(_) => 0,
 			}
 	}
@@ -130,7 +130,7 @@ enum Admission<P> {
 	},
 	Install {
 		workspace: Workspace<P>,
-		selected: InboxSelection,
+		selected: Box<InboxSelection>,
 	},
 	Child {
 		workspace: Workspace<P>,
@@ -279,7 +279,10 @@ pub(super) fn open<P: Tasks + Deadline + Clone + 'static>(
 	open_checked(
 		host,
 		platform,
-		Admission::Install { workspace, selected },
+		Admission::Install {
+			workspace,
+			selected: Box::new(selected),
+		},
 		budget,
 		receive,
 	)
@@ -328,7 +331,7 @@ pub(super) fn open_line<P: Tasks + Deadline + Clone + 'static>(
 /// every other kind builds one from the selection it was admitted with.
 enum OriginSource {
 	Existing(InboxOrigin),
-	Selected(Box<Selection>),
+	Selected(Selection),
 }
 fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 	host: &Host,
@@ -350,19 +353,19 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 			synchronized,
 		} => (
 			workspace,
-			OriginSource::Selected(Box::new(Selection::Discovery(selected))),
+			OriginSource::Selected(Selection::Discovery(selected)),
 			Kind::Notification,
 			Some(synchronized),
 		),
 		Admission::Install { workspace, selected } => {
-			let kind = match selected {
+			let kind = match *selected {
 				InboxSelection::Direct { .. } => Kind::Direct,
 				InboxSelection::Directory { .. } => Kind::Directory,
 				InboxSelection::Room { .. } => Kind::Notification,
 			};
 			(
 				workspace,
-				OriginSource::Selected(Box::new(Selection::Installed(selected))),
+				OriginSource::Selected(Selection::Installed(selected)),
 				kind,
 				None,
 			)
@@ -449,7 +452,7 @@ fn open_checked<P: Tasks + Deadline + Clone + 'static>(
 		OriginSource::Existing(origin) => origin,
 		OriginSource::Selected(selected) => InboxOrigin(Rc::new(Origin {
 			source: workspace.reference().clone(),
-			selected: *selected,
+			selected,
 			installed: reference.clone(),
 			live: Rc::downgrade(&live),
 			recording: RefCell::new(None),

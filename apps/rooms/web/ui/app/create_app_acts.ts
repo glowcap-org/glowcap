@@ -66,7 +66,7 @@ export function createAppActs(
 			const refused = recordWorkspaceChoice(chosen);
 			if (refused != null) throw refused;
 			try {
-				await session.selectWorkspace(uri);
+				await session.selection.select(uri);
 			} catch (error) {
 				// tolerant: the browser kept this key a moment ago, and a refusal
 				// here leaves only which screen the next load opens on.

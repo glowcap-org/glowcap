@@ -152,13 +152,7 @@ pub(super) fn references(
 				.get(coordinate)
 				.ok_or_else(|| loam::refusal("archive sharing custody is absent"))?;
 			let location = records::location(&held);
-			Ok(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| loam::refusal("invalid archive share page"))?,
-				field: location.field,
-			})
+			location.restore()
 		})
 		.collect()
 }

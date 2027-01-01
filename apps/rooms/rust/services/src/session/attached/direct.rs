@@ -105,7 +105,7 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			.iter()
 			.find(|row| row.id.text().as_str() == Some(directory))
 			.ok_or_else(|| Error::Input(format!("this session holds no directory {directory}")))?;
-		let nick = own.assigned_nick.as_ref().unwrap_or(&own.nick).text();
+		let nick = own.nickname().text();
 		if nick.as_str().is_some_and(|nick| same_nick(nick, peer)) {
 			return Err(Error::Input(format!("{peer} is this session's own nickname")));
 		}

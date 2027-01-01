@@ -47,13 +47,7 @@ pub(super) fn requirement(input: Invocation<'_>, root: &Ref) -> Result<Requireme
 pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Result<Vec<ReferenceRequest>> {
 	let mut references = inbox::references(callback(input)?, record)?;
 	if let Some(location) = target(input, record)? {
-		references.push(ReferenceRequest::RestorePage {
-			page: location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid direct route page"))?,
-			field: location.field,
-		});
+		references.push(location.restore()?);
 	}
 	Ok(references)
 }

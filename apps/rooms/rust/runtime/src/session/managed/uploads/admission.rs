@@ -14,15 +14,6 @@ use rooms_application::{
 use rooms_glowcap::client::{Deadline, Tasks};
 use std::{num::NonZeroU64, rc::Rc};
 
-fn restore(location: records::Location) -> Result<ReferenceRequest> {
-	Ok(ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid upload custody page"))?,
-		field: location.field,
-	})
-}
 pub(in crate::session::managed) fn references(
 	input: Invocation<'_>,
 	record: &MetadataRecord,
@@ -37,14 +28,14 @@ pub(in crate::session::managed) fn references(
 		.iter()
 		.find(|row| row.operation.text().as_str() == Some(request.intent.operation.as_str()))
 	{
-		let mut requests = vec![restore(receipt.source.reference)?];
+		let mut requests = vec![receipt.source.reference.restore()?];
 		requests.extend(
 			receipt
 				.targets
 				.as_slice()
 				.iter()
 				.skip(request.intent.target_count())
-				.map(|field| restore(records::location(&field.borrowed())))
+				.map(|field| records::location(&field.borrowed()).restore())
 				.collect::<Result<Vec<_>>>()?,
 		);
 		return Ok(requests);
@@ -59,7 +50,7 @@ pub(in crate::session::managed) fn references(
 				.custody
 				.get(coordinate)
 				.ok_or_else(|| refuse("upload target custody is absent"))?;
-			restore(records::location(&target))
+			records::location(&target).restore()
 		})
 		.collect::<Result<Vec<_>>>()?;
 	if let Kind::Refile(_) = request.intent.upload {
@@ -70,7 +61,7 @@ pub(in crate::session::managed) fn references(
 		requests.extend(super::super::outgoing::references(input, record, target)?);
 	}
 	for files in record.effects.as_slice().iter().filter_map(open_room_batch) {
-		requests.push(restore(records::location(&files))?);
+		requests.push(records::location(&files).restore()?);
 	}
 	requests.extend(request.sources.into_iter().map(ReferenceRequest::SaveLive));
 	Ok(requests)

@@ -208,9 +208,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	}
 
 	open(key: string, id: number): void {
-		const item = state.historyOf(this.#store, key).find((row) =>
-			row.kind === "chat" && row.attachments?.some((attachment) => attachment.id === id)
-		);
+		const item = state.historyOf(this.#store, key).find((row) => carries(row, id));
 		const view = item?.kind === "chat" ? item.attachments?.find((attachment) => attachment.id === id) : undefined;
 		const picture = this.#urls.get(id)?.picture;
 		if (picture != null) this.#pictures.touch(picture);
@@ -373,9 +371,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 		for (const conversation of this.#store.get().convs.values()) {
 			if (conversation.dir !== directory) continue;
 			if (
-				state.historyOf(this.#store, conversation.key).some((item) =>
-					item.kind === "chat" && item.attachments?.some((attachment) => attachment.id === id)
-				)
+				state.historyOf(this.#store, conversation.key).some((item) => carries(item, id))
 			) return true;
 		}
 		return false;
@@ -384,9 +380,7 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 	#markViewLost(id: number, reason: string): void {
 		for (const conversation of this.#store.get().convs.values()) {
 			if (
-				!state.historyOf(this.#store, conversation.key).some((item) =>
-					item.kind === "chat" && item.attachments?.some((attachment) => attachment.id === id)
-				)
+				!state.historyOf(this.#store, conversation.key).some((item) => carries(item, id))
 			) continue;
 			state.updateAttachment(this.#store, conversation.key, id, {
 				got: undefined,
@@ -395,6 +389,11 @@ export class AttachedSessionFiles<F extends FileDescription = Attachment> {
 			});
 		}
 	}
+}
+
+/** Whether the line `item` shows the attachment `id`. */
+function carries(item: Item, id: number): boolean {
+	return item.kind === "chat" && (item.attachments?.some((attachment) => attachment.id === id) ?? false);
 }
 
 function releaseData(data: FileData): void {

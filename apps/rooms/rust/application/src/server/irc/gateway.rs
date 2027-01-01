@@ -69,6 +69,9 @@ pub struct Identity {
 	pub irc_nick: String,
 	pub live_nick: String,
 	pub enabled: bool,
+	/// Whether IRC gave this identity its nick on the connection now open.
+	/// Until then the nick may be somebody else's on the channel.
+	pub registered: bool,
 	pub sasl: Option<SaslPlain>,
 	/// The channels this identity is seated on, by channel key.
 	pub seats: BTreeSet<String>,
@@ -319,10 +322,6 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	pub fn view(&self, key: &str, connection: C) -> Option<View> {
 		feed::view(self, key, connection)
 	}
-	/// Whether an IRC nick belongs to a seated member, rather than the feed.
-	pub fn seat_nick(&self, key: &str, nick: &str) -> bool {
-		feed::seat_nick(self, key, nick)
-	}
 	/// Seat one reader who just subscribed, and state the phase the room shows
 	/// now. When the connection holds no identity for the network, it takes the
 	/// one its proved `member` is linked as, and is linking from the start.
@@ -355,6 +354,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 					live_nick: choice.irc_nick.clone(),
 					irc_nick: choice.irc_nick,
 					enabled,
+					registered: false,
 					sasl: choice.sasl,
 					seats: BTreeSet::new(),
 				}

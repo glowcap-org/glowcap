@@ -37,6 +37,7 @@ import {
 	roomLinkRevoke,
 	roomLinkRevokeAsk,
 	roomLinkRevoked,
+	roomLinkRevokePrivateSay,
 	roomLinkRevokeSay,
 	roomLinkSave,
 	roomLinkSaveHint,
@@ -365,7 +366,9 @@ export function RoomCapabilities(
 									<Button
 										id="convcardCreateRoomLink"
 										busy={running === "link"}
-										disabled={!available || authorityWorking}
+										// The manager link makes one from outside the room,
+										// where it may be the only way back in.
+										disabled={(!available && !managerHeld) || authorityWorking}
 										aria-describedby="convcardRoomLinkHint"
 										onClick={createLink}
 									>
@@ -392,7 +395,7 @@ export function RoomCapabilities(
 										? (
 											<Confirm
 												label={roomLinkRevoke}
-												say={roomLinkRevokeSay}
+												say={conv.held ? roomLinkRevokePrivateSay : roomLinkRevokeSay}
 												keep={roomKeepLink}
 												commit={roomRevokeAuthority}
 												busy={running === "revoke-room"}

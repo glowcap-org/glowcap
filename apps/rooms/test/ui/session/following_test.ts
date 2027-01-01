@@ -102,12 +102,14 @@ function harness(opening: (follow: FakeFollow) => Promise<void> = () => Promise.
 	});
 	const frames: (() => void)[] = [];
 	const laters: { run: () => void; ms: number; cancelled: boolean }[] = [];
-	const store = new SessionFollowing(port, () => access.calls, (run) => frames.push(run), (run, ms) => {
-		const later = { run, ms, cancelled: false };
-		laters.push(later);
-		return () => {
-			later.cancelled = true;
-		};
+	const store = new SessionFollowing(port, () => access.calls, (run) => frames.push(run), {
+		after(ms, run) {
+			const later = { run, ms, cancelled: false };
+			laters.push(later);
+			return () => {
+				later.cancelled = true;
+			};
+		},
 	});
 	return {
 		store,

@@ -19,7 +19,7 @@ function manual() {
 	const waits: number[] = [];
 	return {
 		waits,
-		later: (run: () => void, ms: number) => {
+		after: (ms: number, run: () => void) => {
 			waits.push(ms);
 			const entry = { run, live: true };
 			queued = entry;
@@ -57,7 +57,7 @@ async function settle() {
 Deno.test("a successful read keeps the five second cadence", async () => {
 	const clock = manual();
 	const { state, read } = reads(["ok"]);
-	pollDirectThread(read, clock.later, (e) => state.reported.push(e));
+	pollDirectThread(read, clock, (e) => state.reported.push(e));
 	await settle();
 	await clock.fire();
 	await clock.fire();
@@ -69,7 +69,7 @@ Deno.test("a successful read keeps the five second cadence", async () => {
 Deno.test("failed reads back off and report each time, and a success returns to the cadence", async () => {
 	const clock = manual();
 	const { state, read } = reads(["fail", "fail", "fail", "ok"]);
-	pollDirectThread(read, clock.later, (e) => state.reported.push(e));
+	pollDirectThread(read, clock, (e) => state.reported.push(e));
 	await settle();
 	await clock.fire();
 	await clock.fire();
@@ -81,7 +81,7 @@ Deno.test("failed reads back off and report each time, and a success returns to 
 Deno.test("the wait stops doubling at the bound", async () => {
 	const clock = manual();
 	const { state, read } = reads(["fail"]);
-	pollDirectThread(read, clock.later, (e) => state.reported.push(e));
+	pollDirectThread(read, clock, (e) => state.reported.push(e));
 	await settle();
 	for (let at = 0; at < 8; at += 1) await clock.fire();
 	assert(Math.max(...clock.waits) === AGAIN_MOST_MS, `waits ${clock.waits.join()}`);
@@ -90,7 +90,7 @@ Deno.test("the wait stops doubling at the bound", async () => {
 Deno.test("session-unread is neither reported nor waited out", async () => {
 	const clock = manual();
 	const { state, read } = reads(["unread"]);
-	pollDirectThread(read, clock.later, (e) => state.reported.push(e));
+	pollDirectThread(read, clock, (e) => state.reported.push(e));
 	await settle();
 	await clock.fire();
 	assert(clock.waits.join() === "5000,5000", `waits ${clock.waits.join()}`);
@@ -100,7 +100,7 @@ Deno.test("session-unread is neither reported nor waited out", async () => {
 Deno.test("cancelling stops further reads", async () => {
 	const clock = manual();
 	const { state, read } = reads(["ok"]);
-	const stop = pollDirectThread(read, clock.later, (e) => state.reported.push(e));
+	const stop = pollDirectThread(read, clock, (e) => state.reported.push(e));
 	await settle();
 	stop();
 	await clock.fire();
@@ -115,7 +115,7 @@ Deno.test("a fast empty recovery stays quiet and an abandoned read cannot report
 		const recovery = directRecovery(
 			() => result.promise,
 			() => true,
-			clock.later,
+			clock,
 			(phase) => phases.push(phase),
 			() => {},
 		);
@@ -142,7 +142,7 @@ Deno.test("retry holds direct continuation until its whole sequence settles", as
 			return next.promise;
 		},
 		() => true,
-		clock.later,
+		clock,
 		(phase) => phases.push(phase),
 		() => {},
 	);
@@ -182,7 +182,7 @@ Deno.test("direct continuation ignores an old route's result and retry", async (
 	const recovery = directRecovery(
 		() => attempts++ === 0 ? initial.promise : retried.promise,
 		() => selected,
-		clock.later,
+		clock,
 		(phase) => phases.push(phase),
 		() => {},
 	);
@@ -208,7 +208,7 @@ Deno.test("a replacement recovery claims the existing Retry before its read sett
 		directRecovery(
 			() => ++reads === 1 ? Promise.reject(new Error("disconnected")) : held.promise,
 			() => true,
-			clock.later,
+			clock,
 			(phase) => phases.push(phase),
 			() => {},
 		);

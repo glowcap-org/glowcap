@@ -105,15 +105,6 @@ export function dismissToast(store: RoomsStore, id: number): void {
 	if (!toasts.some((notice) => notice.id === id)) return;
 	store.set({ toasts: toasts.filter((notice) => notice.id !== id) });
 }
-/** The name `dir` granted, or empty when it has granted none. */
-export function dirNick(store: RoomsStore, dir: DirId): string {
-	return store.get().dirs.get(dir)?.nick ?? "";
-}
-
-/** The exact name a reconstructed connection should ask this directory for. */
-export function requestedDirNick(store: RoomsStore, dir: DirId): string {
-	return store.get().dirs.get(dir)?.requestedNick ?? "";
-}
 /** Keep that opening this browser's saved session failed with `error`, when
  * it arose from this browser's own saved session and its code says this
  * version can't read what is saved. A session attached elsewhere that can't

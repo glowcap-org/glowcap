@@ -91,7 +91,13 @@ export const accessPrivate = "Private";
 export const recoveryPrivateNeedsLink = "This private room needs a current link. The name on its own won’t find it.";
 export const recoveryPrivateSaved = "Join this private room with its saved link, or paste a current one.";
 const rejoinByName = "Rejoining by name may reach a different room that uses the name now.";
-export const recoveryLinkRevoked = `The saved link was revoked. ${rejoinByName}`;
+/** The room's link was revoked, and its directory does not list the name. */
+export const recoveryLinkRevoked = "This room’s link was revoked. Ask someone in the room for a current one.";
+/** The same, for whoever holds the room's manager link. */
+export const recoveryLinkRevokedManaged =
+	"This room’s link was revoked. You manage the room, so you can create a new link below and join with it.";
+/** The room's link was revoked, and the directory lists the name as open. */
+export const recoveryLinkRevokedListed = `This room’s link was revoked. ${rejoinByName}`;
 /** A spent invitation whose room name the directory lists as open to join. */
 export const recoverySpentListed = `This invitation can’t be used again. ${rejoinByName}`;
 export const recoveryLinkLabel = "Current room link";

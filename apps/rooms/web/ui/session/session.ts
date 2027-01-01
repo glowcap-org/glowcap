@@ -578,9 +578,6 @@ export class RoomsSession {
 	resume(id: string): Promise<SessionOperation> {
 		return this.effects.resume(id);
 	}
-	selectWorkspace(uri: string | null): Promise<void> {
-		return this.selection.select(uri);
-	}
 	close(): Promise<void> {
 		return this.#closing ??= this.#close().catch((error) => {
 			this.#closing = null;

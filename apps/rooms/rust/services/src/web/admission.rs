@@ -48,11 +48,7 @@ impl Config {
 				value(key).map(|v| {
 					(
 						v,
-						if options.contains_key(&format!("http-{key}")) {
-							rooms_application::admission::Source::Argument
-						} else {
-							rooms_application::admission::Source::Environment
-						},
+						rooms_application::admission::Source::of(options.contains_key(&format!("http-{key}"))),
 					)
 				})
 			},
@@ -60,9 +56,9 @@ impl Config {
 			rooms_application::admission::POOLED_AGGREGATE_SCALE,
 		)?;
 		let per_address = match value("admission-per-address").as_deref() {
-			None | Some("" | "0" | "false" | "no") => false,
-			Some("1" | "true" | "yes") => true,
-			Some(_) => return Err("GLOWCAP_ROOMS_HTTP_ADMISSION_PER_ADDRESS must be a boolean".into()),
+			None => false,
+			Some(named) => rooms_application::host::switch(named)
+				.ok_or("GLOWCAP_ROOMS_HTTP_ADMISSION_PER_ADDRESS must be a boolean")?,
 		};
 		let trusted_proxies = match value("trusted-proxies") {
 			None => TrustedProxies::default(),

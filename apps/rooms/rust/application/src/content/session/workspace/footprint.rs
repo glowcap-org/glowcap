@@ -24,7 +24,7 @@ graph!(Room { id, directory, name, publication, identity, lines, standing, profi
 		kind, source, inbox, entering, access, accepted, public_entry, seat, seat_kind, watching, subject, files, moderator,
 		control, reconnect });
 graph!(Direct { id, directory, peer, introduction, openings, lines, draft; kind, source, access, inbox, closed });
-graph!(Introduction { registration, opening; access, name, callback });
+graph!(Introduction { registration, nick, opening; access, name, callback });
 graph!(PublicEntry { ; access });
 graph!(Invitation { id, directory, label, from; authority, source });
 graph!(ReceivedArchive { id, channel, directory, conversation, from; kind, access, source, durable });

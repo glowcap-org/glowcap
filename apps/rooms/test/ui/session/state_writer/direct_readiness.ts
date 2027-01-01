@@ -13,6 +13,7 @@ Deno.test("managed direct readiness waits for committed route and callback custo
 		access: "directory-access",
 		name: "our-name",
 		callback: "our-inbox",
+		nick: "ada",
 		registration: "peer-registration",
 		opening: "opening",
 	};
@@ -57,6 +58,7 @@ for (const change of ["route", "registration", "opening", "local"] as const) {
 			access: "directory-access",
 			name: "our-name",
 			callback: "our-inbox",
+			nick: "ada",
 			registration: "peer-registration",
 			opening: "opening",
 		};
@@ -91,6 +93,7 @@ Deno.test("committed direct reconnect reopens saved presentation only after rout
 		access: "directory-access",
 		name: "our-name",
 		callback: "our-inbox",
+		nick: "ada",
 		registration: "peer-registration",
 		opening: "old-opening",
 	};

@@ -87,6 +87,7 @@ codes! {
 	NotRoomMember => ("not-room-member", "membership", AfterRequestChange, "You're no longer in that room.", Some("Join it again to keep talking.")),
 	ReadOnlyMembership => ("read-only-membership", "membership", AfterStateChange, "You can read this room but not post in it.", None),
 	WorkspaceRevisionChanged => ("workspace-revision-changed", "workspace", AfterStateChange, "This session changed while you were saving.", Some("Nothing was applied. Reload this session, then try again.")),
+	WorkspaceRefused => ("workspace-refused", "workspace", AfterStateChange, "This session can't hold that change.", Some("Nothing was applied. Reload the page, then try again.")),
 	WorkspaceAlreadyOpen => ("workspace-already-open", "workspace", AfterStateChange, "This workspace is already open in another tab.", Some("Close its other tab, then choose Resume workspace.")),
 	RoomRetired => ("room-retired", "room", Never, "That room is gone.", Some("A room with the same name now is a different room.")),
 	NickTooLong => ("nick-too-long", "nickname", AfterRequestChange, "That name is too long.", None),
@@ -141,11 +142,17 @@ impl FailureCode {
 	}
 	/// The codes an admission owner refuses with before it starts the work.
 	/// A session's full receipt window is one: it refuses a request before it
-	/// holds any receipt for it.
+	/// holds any receipt for it. A workspace it cannot hold is another, because
+	/// one transaction checks and saves it.
 	pub fn admission(self) -> bool {
 		matches!(
 			self,
-			Self::RateLimited | Self::AdmissionBusy | Self::RoomJoining | Self::ReceiptsFull | Self::RequestTooLarge
+			Self::RateLimited
+				| Self::AdmissionBusy
+				| Self::RoomJoining
+				| Self::ReceiptsFull
+				| Self::RequestTooLarge
+				| Self::WorkspaceRefused
 		)
 	}
 	/// Whether this code names a failure to reach a peer, a member, or the
@@ -302,6 +309,12 @@ mod tests {
 		assert_eq!(Failure::parse("glowcap error nope: nick-taken: alice"), None);
 		assert_eq!(Failure::parse("glowcap error +14: nick-taken: alice"), None);
 		assert_eq!(Failure::parse("prefix glowcap error -14: nick-taken: alice"), None);
+	}
+
+	#[test]
+	fn a_refused_workspace_is_known_to_have_saved_nothing() {
+		let line = FailureCode::WorkspaceRefused.line("two open rows reach one member");
+		assert!(Failure::parse(&line).unwrap().refused_before_dispatch());
 	}
 
 	#[test]

@@ -102,6 +102,10 @@ pub struct Introduction {
 	pub name: FieldKey<custody::DirectoryName>,
 	pub callback: FieldKey<custody::DirectoryInbox>,
 	pub registration: Text<64, true>,
+	/// The reader's own name when the two were introduced
+	/// ([`Direct::own_nick`]).
+	#[serde(default)]
+	pub nick: Text<32>,
 	/// Retries retain this opening. A fresh gesture cannot revive its callback.
 	pub opening: Text<128, true>,
 }

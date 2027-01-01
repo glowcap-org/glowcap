@@ -24,6 +24,7 @@ import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import type { RoomsManagedFollow } from "../../../../../zig-out/wasm/rooms/rooms_browser.js";
+import { type AfterClock, realTimers } from "../browser/after_clock.ts";
 import { type LinkPort, type Stamp, stampOf } from "./link/link_port.ts";
 
 /** How much of what its share shows a follower asks for. */
@@ -74,18 +75,11 @@ export type Followed =
 
 /** Runs `run` at the next animation frame. */
 type FrameScheduler = (run: () => void) => void;
-/** Runs `run` after `ms` milliseconds, and returns the function that cancels it. */
-export type LaterScheduler = (run: () => void, ms: number) => () => void;
 
 /** The first wait before a stop that time may clear is asked about again,
  * and the bound the wait doubles to. */
 export const REACH_AGAIN_FIRST_MS = 1_000;
 export const REACH_AGAIN_MOST_MS = 30_000;
-
-export function later(run: () => void, ms: number): () => void {
-	const timer = setTimeout(run, ms);
-	return () => clearTimeout(timer);
-}
 
 /** What a refusal says when the session sent an answer this page cannot read. */
 const UNREADABLE_ANSWER = sessionNotices.followUnreadable;
@@ -176,7 +170,7 @@ export class SessionFollowing {
 	readonly #port: LinkPort;
 	readonly #calls: () => boolean;
 	readonly #frame: FrameScheduler;
-	readonly #later: LaterScheduler;
+	readonly #clock: AfterClock;
 	readonly #entries = new Map<string, Entry>();
 	readonly #listeners = new Map<string, Set<Listener>>();
 	/** The keys whose value changed since the last frame. */
@@ -189,12 +183,12 @@ export class SessionFollowing {
 		link: LinkPort,
 		calls: () => boolean,
 		frame: FrameScheduler = (run) => void requestAnimationFrame(run),
-		wait: LaterScheduler = later,
+		clock: AfterClock = realTimers,
 	) {
 		this.#port = link;
 		this.#calls = calls;
 		this.#frame = frame;
-		this.#later = wait;
+		this.#clock = clock;
 	}
 	/** Handles held over the link: each open one and each released one the session has not yet answered. */
 	get resources(): number {
@@ -372,10 +366,10 @@ export class SessionFollowing {
 	#reachAgain(entry: Entry): void {
 		const wait = entry.backoff;
 		entry.backoff = Math.min(wait * 2, REACH_AGAIN_MOST_MS);
-		entry.again = this.#later(() => {
+		entry.again = this.#clock.after(wait, () => {
 			entry.again = null;
 			if (this.#entries.get(entry.key) === entry) this.#begin(entry);
-		}, wait);
+		});
 	}
 
 	#let(handle: RoomsManagedFollow, stamp: Stamp, release: boolean): void {

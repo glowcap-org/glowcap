@@ -88,7 +88,6 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 	let changed = gateway.show_identity(7, "net", Phase::Linked, Some("alice"));
 	assert_eq!(changed.len(), 2);
 	assert_eq!(gateway.view(&one, 7).unwrap().nick, "alice");
-	assert!(gateway.seat_nick(&one, "ALICE"));
 	assert_eq!(gateway.retire_seat(&one, 7), Some(false));
 	assert_eq!(gateway.retire_seat(&two, 7), Some(true));
 	assert!(gateway.identity(7, "net").is_none());
@@ -111,6 +110,36 @@ fn a_member_holds_one_identity_across_a_networks_channels() {
 		gateway.show_seat(&one, at + 10, Phase::Linked, None);
 	}
 	assert!(gateway.speaker_fits(&one, 99).is_err());
+}
+
+#[test]
+fn a_member_hides_an_irc_name_only_once_irc_gives_it_to_them() {
+	let mut gateway: Gateway<u32, u8> = Gateway::default();
+	gateway.open_network(choice("net")).unwrap();
+	gateway.join_bridge("net", "#one", "p1", &|_, _| false).unwrap();
+	let one = channel_key("net", "#one");
+	let kind = crate::room::policy::MembershipKind::Participant;
+	gateway.subscribe_reader(&one, 7, "web", 0, kind).unwrap();
+	gateway.seat_reader(&one, 7, 7, None);
+	let observe = |gateway: &mut Gateway<u32, u8>, line: &str| {
+		let message = crate::server::irc::protocol::parse_line(line).unwrap();
+		gateway.feed_observe(&one, &message).unwrap().tells.len()
+	};
+	observe(&mut gateway, ":alice!u@h JOIN #one");
+	gateway.show_identity(7, "net", Phase::Connecting, Some("alice"));
+	assert_eq!(observe(&mut gateway, ":alice!u@h PRIVMSG #one :still me"), 1);
+	// IRC gives the name to the member once the one who held it let it go,
+	// and the feed may hear that departure last.
+	gateway.identity_mut(7, "net").unwrap().registered = true;
+	assert_eq!(observe(&mut gateway, ":alice!u@h QUIT :bye"), 1);
+	gateway.show_identity(7, "net", Phase::Linked, Some("alice"));
+	for line in [
+		":ALICE!u@h JOIN #one",
+		":alice!u@h PRIVMSG #one :hi",
+		":alice!u@h QUIT :bye",
+	] {
+		assert_eq!(observe(&mut gateway, line), 0, "{line}");
+	}
 }
 
 #[test]

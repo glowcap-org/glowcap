@@ -35,6 +35,7 @@ pub(super) async fn run(host: &Host, owner: &managed::Session<Platform>, source:
 		access: directory.access,
 		name: fresh(),
 		callback: fresh(),
+		nick: directory.nickname().clone(),
 		opening: rooms_application::fields::Text::new("opening".into()).unwrap(),
 		registration: rooms_application::fields::Text::new("00000000-0000-4000-8000-000000000001".into()).unwrap(),
 	});

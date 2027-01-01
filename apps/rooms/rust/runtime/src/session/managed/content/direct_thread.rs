@@ -158,13 +158,7 @@ pub(super) fn references(input: Invocation<'_>, root: &Ref, record: &MetadataRec
 		let mut requests = inbox::references(selected_inbox(callback)?, record)?;
 		let (_, route) = reciprocal(callback, record)?;
 		let location = route_location(record, route)?;
-		requests.push(ReferenceRequest::RestorePage {
-			page: location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid direct route page"))?,
-			field: location.field,
-		});
+		requests.push(location.restore()?);
 		return Ok(requests);
 	}
 	if input.verb == OWN {
@@ -177,13 +171,7 @@ pub(super) fn references(input: Invocation<'_>, root: &Ref, record: &MetadataRec
 		return Ok(Vec::new());
 	}
 	let location = route_location(record, route.access)?;
-	Ok(vec![ReferenceRequest::RestorePage {
-		page: location
-			.page
-			.checked_sub(1)
-			.ok_or_else(|| refuse("invalid direct route page"))?,
-		field: location.field,
-	}])
+	Ok(vec![location.restore()?])
 }
 
 fn route_location(record: &MetadataRecord, route: Route) -> Result<records::Location> {

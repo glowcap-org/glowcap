@@ -186,13 +186,7 @@ pub(super) fn references_from(
 	for entry in request.entries() {
 		if let Some(held) = record.custody.get(entry.coordinate) {
 			let location = records::location(&held);
-			references.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid custody page"))?,
-				field: location.field,
-			});
+			references.push(location.restore()?);
 		}
 		references.push(match entry.dependent_source(source) {
 			Some(source) => ReferenceRequest::SaveLiveDependent {
@@ -267,10 +261,7 @@ fn invoke_checked(call: &mut Call<'_>, input: Invocation<'_>, source: Option<&Re
 			.intent
 			.replace_configuration_retiring(intent, &mut record.custody)
 			.map_err(refuse_configuration)?;
-		record
-			.intent
-			.validate(&record.custody)
-			.map_err(|_| refuse("workspace refers to missing custody"))?;
+		record.intent.validate(&record.custody).map_err(refuse_configuration)?;
 	}
 	if changed {
 		records::replace(call, input, &mut record)?;

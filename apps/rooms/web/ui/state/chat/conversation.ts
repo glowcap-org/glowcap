@@ -322,6 +322,9 @@ export type Conv =
 		grants: ReadonlySet<string>;
 		membershipKind: RoomMembershipKind;
 		policy: RoomPolicy;
+		/** Whether the saved row still holds a way into the room. Revoking its
+		 * link takes that away and leaves the seat, so whoever is in stays in. */
+		entrance: boolean;
 		/** Private or source-owned, not "this tab is presently in the room". */
 		held: boolean;
 		/** Whether the room's directory has told this page its policy, which
@@ -348,6 +351,9 @@ export type Conv =
 		/** The workspace row's id. Session commands name this. */
 		persistId: string;
 		peerRegistrationId: string;
+		/** The reader's own name here. It is the one the two were introduced
+		 * under, and outlasts the directory taking that name back. */
+		nick: string;
 		line: DmLine;
 	})
 	| (ConvBase & { type: "directory" });

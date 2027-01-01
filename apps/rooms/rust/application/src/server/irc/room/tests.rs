@@ -184,7 +184,7 @@ fn a_reader_is_seated_told_the_room_and_hears_the_channel() {
 	let effects = room.retire(1, Some("parted"));
 	assert!(matches!(tells(&effects, 1)[0], Notice::Ended(_)));
 	assert_eq!(effects.releases, [(1, "inbox")]);
-	assert!(!room.is_member(1));
+	assert!(room.membership_kind(1).is_err());
 }
 
 #[test]
@@ -462,4 +462,44 @@ fn a_named_post_speaks_to_the_channel_once_and_names_its_line_to_its_poster_alon
 		room.commit_post(&post);
 	}
 	assert!(room.repeated(1, ask(&uncertain)).is_err());
+}
+
+#[test]
+fn a_name_rooms_cannot_list_never_ends_the_feed() {
+	let mut room = room();
+	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	room.relay().connected();
+	let mut hear = |text: &str| {
+		let effects = room.observe(&line(text), &no_seat, &no_view).unwrap();
+		tells(&effects, 1).into_iter().cloned().collect::<Vec<_>>()
+	};
+	hear(":gwbot!u@h JOIN :#news");
+	let long = "x".repeat(MAX_NICK);
+	assert!(matches!(
+		&hear(&format!(":{long}!u@h JOIN #news"))[..],
+		[Notice::Announcement(_)]
+	));
+	assert!(hear(&format!(":{long}2!u@h JOIN #news")).is_empty(), "it is said once");
+	assert_eq!(
+		hear(&format!(":{long}!u@h PRIVMSG #news :hello")),
+		[Notice::Announcement(format!("irc/{long}: hello"))]
+	);
+	hear(":ada!u@h JOIN #news");
+	assert!(matches!(&hear(&format!(":ada!u@h NICK {long}"))[..], [Notice::Leave { nick, .. }] if nick == "irc/ada"));
+	for at in 0..=super::ROSTER_LIMIT {
+		hear(&format!(":s 353 gwbot = #news :n{at}"));
+	}
+	let refreshed = hear(":s 366 gwbot #news :end");
+	assert!(matches!(&refreshed[0], Notice::Roster { names, .. } if names.len() == super::ROSTER_LIMIT + 1));
+}
+
+#[test]
+fn a_line_irc_would_cut_short_is_refused_before_anyone_hears_it() {
+	let mut room = room();
+	room.subscribe(1, "reader", "inbox", MembershipKind::Participant, "", 400, &no_view)
+		.unwrap();
+	let most = usize::try_from(room.line_bytes()).unwrap();
+	assert!(room.prepare_post(1, said(&"x".repeat(most))).is_ok());
+	assert!(room.prepare_post(1, said(&"x".repeat(most + 1))).is_err());
 }

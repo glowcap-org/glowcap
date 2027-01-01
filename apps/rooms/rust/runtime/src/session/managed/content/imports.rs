@@ -380,25 +380,13 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 			if location == receipt.source.reference {
 				continue;
 			}
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid target page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	if request.created {
 		for field in request.created_directory(record, receipt)? {
 			let location = records::location(&field);
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid directory page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	if let Some(existing) = request
@@ -408,13 +396,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 		.and_then(|source| record.custody.get(source))
 	{
 		let location = records::location(&existing);
-		requests.push(ReferenceRequest::RestorePage {
-			page: location
-				.page
-				.checked_sub(1)
-				.ok_or_else(|| refuse("invalid source page"))?,
-			field: location.field,
-		});
+		requests.push(location.restore()?);
 	}
 	for selection in &request.selections {
 		let field = selected(receipt, selection.result)?;
@@ -424,13 +406,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 				.get(selection.destination)
 				.map(|field| records::location(&field)),
 		) {
-			requests.push(ReferenceRequest::RestorePage {
-				page: location
-					.page
-					.checked_sub(1)
-					.ok_or_else(|| refuse("invalid result page"))?,
-				field: location.field,
-			});
+			requests.push(location.restore()?);
 		}
 	}
 	Ok(requests)
@@ -517,7 +493,9 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 		record
 			.intent
 			.replace_configuration_retiring(intent, &mut record.custody)
-			.map_err(refuse_configuration)?;
+			// The command this result belongs to was carried out, so its receipt
+			// stays and the reason carries no code that says nothing happened.
+			.map_err(|invalid| refuse(&invalid.to_string()))?;
 		record
 			.intent
 			.validate(&record.custody)

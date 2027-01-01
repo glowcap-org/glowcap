@@ -85,6 +85,7 @@ const direct: DmConv = {
 	key: "dm:builder",
 	dir: home,
 	peerRegistrationId: registrationId(7),
+	nick: "ada",
 	line: { state: "live" },
 };
 const WORD = "0123456789abcdef0123456789abcdef";

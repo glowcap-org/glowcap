@@ -1,5 +1,4 @@
-// When a line can go in a direct conversation, and when it would reach nobody
-// or somebody else.
+// When a line can go in a conversation, and what the composer says otherwise.
 import { dirId } from "../../../web/ui/rust/directory_id.ts";
 import "../../support/match_media.ts";
 import { assertEquals } from "../../support/assert.ts";
@@ -25,6 +24,7 @@ const live: DmConv = {
 	key: "dm:bo",
 	dir: home,
 	peerRegistrationId: peer,
+	nick: "ada",
 	line: { state: "live" },
 };
 
@@ -48,11 +48,24 @@ function writes(conv: DmConv, holder = peer, opening = false, permitted = true):
 	}
 }
 
-Deno.test("a direct line takes a message only while it is live and still reaches the same person", () => {
+Deno.test("a direct line takes a message while it is live, whoever holds the other person's name now", () => {
 	assertEquals(writes(live), true);
 	assertEquals(writes({ ...live, line: { state: "closed" } }), false, "it ended");
 	assertEquals(writes(live, peer, true), false, "it is being opened again");
-	assertEquals(writes(live, registrationId(8)), false, "somebody else has the name now");
+	assertEquals(writes(live, registrationId(8)), true, "it still reaches the person it was opened with");
+	const introducing = { ...live, line: { state: "introducing" } } as const;
+	const phase = (holder: typeof peer) => {
+		const store = new RoomsStore();
+		try {
+			openDir(store, home, "127.0.0.1:1");
+			setDmable(store, home, "Bo", holder, true);
+			store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+			return writingPhase(store.get(), introducing);
+		} finally {
+			store.dispose();
+		}
+	};
+	assertEquals([phase(peer), phase(registrationId(8))], ["between", "closed"], "opening it goes by the name");
 	assertEquals(writes(live, peer, false, false), false, "this link may only read");
 });
 

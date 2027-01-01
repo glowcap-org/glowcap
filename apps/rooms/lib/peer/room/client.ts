@@ -10,7 +10,7 @@
 //   const dir = await Directory.connect("127.0.0.1:9099", dial);
 //   const room = await Room.subscribe(dir.session, await dir.enter("general"), "alice");
 //   room.say("hello");
-//   for await (const msg of room.messages) console.log(msg.from, msg.text);
+//   for await (const msg of room.messages) console.log(flattened(`${msg.from}: ${msg.text}`));
 //   await room.leave();   // drop this room (keeps the connection)
 //   await dir.close();    // end the session
 //

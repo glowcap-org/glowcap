@@ -9,7 +9,7 @@ doc-writing skill's reader-voice section holds the judgment for the words.
 A refusal says what happened in the reader's terms, what they can do next, and
 the exact cause for whoever is debugging (`failure.ts`). The codes and each
 refusal's one-line summary come from Rust's failure definitions, generated
-into `../failure_data.ts` and held together by
+into `../generated/failure_data.ts` and held together by
 `zig build rooms-browser-metadata-check`.
 
 English is the only locale. Every entry is a typed function or constant, so

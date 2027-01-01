@@ -3,6 +3,7 @@
 import { ADMISSION_OWNERS, ADMISSION_SCOPES, MAX_RETRY_DELAY_MS } from "./generated/admission_data.ts";
 import { ROOMS_ERROR_CODES, type RoomsErrorCode } from "./generated/failure_data.ts";
 export * from "./generated/admission_data.ts";
+export * from "./generated/failure_codes.ts";
 export * from "./generated/failure_data.ts";
 
 function isCode(value: unknown): value is RoomsErrorCode {

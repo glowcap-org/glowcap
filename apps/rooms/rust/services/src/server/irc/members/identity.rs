@@ -50,6 +50,9 @@ fn detach(state: &mut State, connection: u64, network: &str) -> Option<Rc<Identi
 	for (_, seat) in seats(state, connection, network) {
 		seat.channel.borrow_mut().take();
 	}
+	if let Some(claimed) = state.irc.core.borrow_mut().identity_mut(connection, network) {
+		claimed.registered = false;
+	}
 	let identity = state.irc.identities.remove(&(connection, network.into()));
 	if let Some(identity) = &identity {
 		identity.member.stop();
@@ -208,6 +211,7 @@ fn observe_name(shared: &Shared, identity: &Rc<Identity>, nick: &str) -> Result<
 			return Err(rooms_application::failure::FailureCode::IrcNickChanged.line(reason));
 		}
 		claimed.live_nick = nick.into();
+		claimed.registered = true;
 		let keys: Vec<_> = claimed.seats.iter().cloned().collect();
 		for key in &keys {
 			if let Some(seat) = core.seat(key, identity.connection) {

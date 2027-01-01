@@ -13,7 +13,7 @@ import { Field } from "../controls/Field.tsx";
 import { identifierField } from "../behavior/field.ts";
 import { useRoomsState } from "../state/use_state.ts";
 import { MAX_NICK } from "../../../lib/generated/application_data.ts";
-import { nickRefusal } from "../rust/nickname.ts";
+import { nickRefusal } from "../rust/application.ts";
 import { NAME_ASK_GROUP } from "../behavior/change_groups.ts";
 import type { NameAsk } from "../state/store.ts";
 import { WorkingAction } from "../controls/WorkingAction.tsx";

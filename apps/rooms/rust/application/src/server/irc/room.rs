@@ -10,7 +10,7 @@ use super::{
 	VIEWER_LIMIT,
 	protocol::{Message, bare_names_nick, ctcp_action_text, fold, nick_from_prefix},
 	relay::{Relay, SelfEvent},
-	roster::{Roster, display_nick},
+	roster::{Added, ROSTER_LIMIT, Roster, display_nick},
 	seat::{self, View},
 	wire::Notice,
 };
@@ -25,6 +25,7 @@ use crate::{
 		subject::Subject,
 	},
 	server::rooms::MAX_ROOM,
+	text::is_control_or_direction,
 };
 use alloc::{
 	collections::{BTreeMap, VecDeque},
@@ -68,7 +69,9 @@ pub struct Room<C, R> {
 	origin: String,
 	members: BTreeMap<C, Member<R>>,
 	irc: Roster,
-	names_pending: Option<BTreeMap<String, String>>,
+	names_pending: Option<Roster>,
+	/// Whether the room has said that some names on the channel go unlisted.
+	unlisted_said: bool,
 	/// The channel's topic exactly as the channel last said it, so a topic
 	/// said again, as every rejoin does, is no news.
 	topic: String,
@@ -134,6 +137,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			members: BTreeMap::new(),
 			irc: Roster::default(),
 			names_pending: None,
+			unlisted_said: false,
 			topic: String::new(),
 			subject: Subject::default(),
 			topic_heard: true,
@@ -163,9 +167,6 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	/// Every member, and the name each is shown under if they have one.
 	pub fn members(&self) -> impl Iterator<Item = (C, Option<&str>)> {
 		self.members.iter().map(|(c, m)| (*c, m.nick.as_deref()))
-	}
-	pub fn is_member(&self, connection: C) -> bool {
-		self.members.contains_key(&connection)
 	}
 	pub fn member_nick(&self, connection: C) -> Option<&str> {
 		self.members.get(&connection)?.nick.as_deref()
@@ -377,6 +378,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 	}
 	fn clear_roster(&mut self, notice: &str, seat_view: &dyn Fn(C) -> Option<View>) -> Effects<C, R> {
 		self.names_pending = None;
+		self.unlisted_said = false;
 		let mut effects = Effects::default();
 		if !self.irc.clear() {
 			return effects;
@@ -433,12 +435,16 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			if !ours(Some(channel)) {
 				return Ok(effects);
 			}
-			let pending = self.names_pending.get_or_insert_with(BTreeMap::new);
+			let mut unlisted = false;
+			let pending = self.names_pending.get_or_insert_default();
 			for field in names.split_whitespace() {
 				let nick = bare_names_nick(field);
 				if !nick.is_empty() && !self.relay.is_self_nick(nick) && !seat_nick(nick) {
-					Roster::assemble(pending, nick)?;
+					unlisted |= pending.add(nick) == Added::Unlisted;
 				}
+			}
+			if unlisted {
+				self.note_unlisted(&mut effects);
 			}
 			return Ok(effects);
 		}
@@ -448,7 +454,7 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			if ours(channel)
 				&& let Some(pending) = self.names_pending.take()
 			{
-				self.irc.replace(pending);
+				self.irc = pending;
 				self.broadcast_roster(&mut effects, "the IRC roster was refreshed", seat_view);
 				effects.count_changed = true;
 			}
@@ -462,11 +468,18 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		let Some(nick) = nick_from_prefix(message.prefix.as_deref()) else {
 			return Ok(effects);
 		};
-		if self.relay.is_self_nick(nick) || seat_nick(nick) {
+		if self.relay.is_self_nick(nick) {
 			return Ok(effects);
 		}
+		// A member's own words and arrival are already in the room. A departure
+		// always counts, because a member may have just taken the name a listed
+		// one gave up.
+		let seated = seat_nick(nick);
 		let nick = nick.to_string();
 		if message.is("PRIVMSG") && message.params.len() >= 2 && ours(message.param(0)) {
+			if seated {
+				return Ok(effects);
+			}
 			// A CTCP ACTION crosses as the rooms wire form for one, so every
 			// rooms client draws the action it already knows how to draw.
 			let raw = message.param(1).unwrap_or("");
@@ -474,11 +487,20 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 				Some(action) => format!("/me {action}"),
 				None => raw.into(),
 			};
+			let Some(from) = display_nick(&nick) else {
+				// No Rooms member can hold this name, so the room says who spoke.
+				let nick: String = nick
+					.chars()
+					.map(|c| if is_control_or_direction(c) { ' ' } else { c })
+					.collect();
+				self.tell_all(&mut effects, Notice::room(format!("{}{nick}: {text}", seat::PREFIX)));
+				return Ok(effects);
+			};
 			let line = self.reserve_line()?;
 			self.tell_all(
 				&mut effects,
 				Notice::Line {
-					from: display_nick(&nick)?,
+					from,
 					text,
 					line,
 					operation: None,
@@ -511,15 +533,22 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 			return Ok(effects);
 		}
 		if message.is("JOIN") && ours(message.param(0)) {
-			if let Some(display) = self.irc.add(&nick)? {
-				self.tell_all(
-					&mut effects,
-					Notice::Join {
-						said: format!("{display} joined IRC"),
-						nick: display,
-					},
-				);
-				effects.count_changed = true;
+			if seated {
+				return Ok(effects);
+			}
+			match self.irc.add(&nick) {
+				Added::Listed(display) => {
+					self.tell_all(
+						&mut effects,
+						Notice::Join {
+							said: format!("{display} joined IRC"),
+							nick: display,
+						},
+					);
+					effects.count_changed = true;
+				}
+				Added::Held => {}
+				Added::Unlisted => self.note_unlisted(&mut effects),
 			}
 			return Ok(effects);
 		}
@@ -540,25 +569,36 @@ impl<C: Copy + Ord, R: Clone> Room<C, R> {
 		}
 		if message.is("NICK")
 			&& let Some(next) = message.param(0)
-			&& let Some((was, now)) = self.irc.rename(&nick, next)?
+			&& let Some((was, now)) = self.irc.rename(&nick, next)
 		{
-			self.tell_all(
-				&mut effects,
-				Notice::Leave {
-					said: format!("{was} is now {now}"),
-					nick: was,
-				},
-			);
-			self.tell_all(
-				&mut effects,
-				Notice::Join {
-					said: String::new(),
-					nick: now,
-				},
-			);
+			let said = match &now {
+				Added::Listed(now) => format!("{was} is now {now}"),
+				Added::Held | Added::Unlisted => format!("{was} changed name"),
+			};
+			self.tell_all(&mut effects, Notice::Leave { said, nick: was });
+			match now {
+				Added::Listed(nick) => {
+					let said = String::new();
+					self.tell_all(&mut effects, Notice::Join { said, nick });
+				}
+				Added::Held => {}
+				Added::Unlisted => self.note_unlisted(&mut effects),
+			}
 			effects.count_changed = true;
 		}
 		Ok(effects)
+	}
+	/// Say once for each connection of the feed that the list is not everyone.
+	fn note_unlisted(&mut self, effects: &mut Effects<C, R>) {
+		if !core::mem::replace(&mut self.unlisted_said, true) {
+			self.tell_all(
+				effects,
+				Notice::room(format!(
+					"some people on this IRC channel are not in the member list, which holds {ROSTER_LIMIT} IRC names of up to {} characters",
+					MAX_NICK - seat::PREFIX.len()
+				)),
+			);
+		}
 	}
 	fn remove_irc(&mut self, effects: &mut Effects<C, R>, nick: &str) {
 		if let Some(present) = self.irc.remove(nick) {
