@@ -126,10 +126,11 @@ export async function roomLink(tab: Page, who: string): Promise<string> {
 	) {
 		fail(`the room-link control did not explain its authority and lifetime: ${JSON.stringify(explanation)}`);
 	}
+	// A kept link is read from the session as the card draws, so its field is
+	// unnamed until the text lands.
+	await tab.waitForSelector("#convcardRoomLink, #convcardCreateRoomLink", { timeout: 30_000 })
+		.catch(() => fail(`the Capabilities tab did not offer a room-link control for ${who}`));
 	if (await tab.locator("#convcardRoomLink").count() === 0) {
-		if (await tab.locator("#convcardCreateRoomLink").count() !== 1) {
-			fail(`the Capabilities tab did not offer a room-link control for ${who}`);
-		}
 		await tab.click("#convcardCreateRoomLink");
 		await tab.waitForSelector("#convcardRoomLink", { timeout: 30_000 })
 			.catch(() => fail(`pressing Create room link did not expose ${who}'s link`));
