@@ -194,8 +194,9 @@ async def run_cold(runtime: Runtime, host: str, port: int) -> None:
     conn = await runtime.connect(tcp.locator(host, port))
     root = await conn.fetch("root")
     await run_unit(conn, root)
-    await conn.close()
     emit({"v": 1, "event": "cold-done", "client": CLIENT})
+    sys.stdout.flush()
+    await conn.close()
 
 
 def counter_behavior():

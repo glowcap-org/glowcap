@@ -132,9 +132,10 @@
   (define c (runtime-connect runtime (tcp-locator host port)))
   (define root (session-fetch c "root"))
   (assert-ok (run-unit c root))
+  (printf "{\"v\":1,\"event\":\"cold-done\",\"client\":\"~a\"}\n" CLIENT)
+  (flush-output)
   (session-close! c)
-  (runtime-close! runtime)
-  (printf "{\"v\":1,\"event\":\"cold-done\",\"client\":\"~a\"}\n" CLIENT))
+  (runtime-close! runtime))
 
 ;; The local-turn counter: `hit` increments and returns the count, any other
 ;; verb errors. Spawned fresh per use, so the two paths of run-local never

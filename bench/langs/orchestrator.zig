@@ -161,7 +161,7 @@ pub fn main(init: std.process.Init) !void {
         .lat_n = if (smoke) 20 else 2000,
         .tput_n = if (smoke) 20 else 2000,
         .conns = if (smoke) 4 else 50,
-        .cold_samples = if (smoke) 3 else 5,
+        .cold_samples = if (smoke) 3 else 21,
         .local_n = if (smoke) 20 else 2000,
         .pinned_port = pinned_port,
         .pin = pin,
@@ -420,15 +420,26 @@ fn runConnections(ctx: *Ctx, def: ClientDef, port: u16, n: usize) !ConnResult {
     };
 }
 
-/// Cold start: spawn a fresh client in `cold` mode and time from just-before
-/// spawn to the `cold-done` marker. Repeat `samples` times, return the median
-/// (ms, two decimals, arena-owned).
+/// Pin once, outside the timed launches. Each child inherits the client
+/// core and the parent blocks on its first line.
 fn runCold(ctx: *Ctx, def: ClientDef, port: u16, samples: usize) ![]const u8 {
+    const argv = try buildArgv(ctx, def, "cold", port, 1);
     const times = try ctx.arena.alloc(f64, samples);
-    for (0..samples) |i| {
-        const argv = try buildArgv(ctx, def, "cold", port, 1);
+    if (ctx.pin) |pin| {
+        const own = try affinity.current();
+        try affinity.pinThread(pin[0]);
+        const result = sampleCold(ctx, def, argv, times);
+        try affinity.apply(own);
+        try result;
+    } else try sampleCold(ctx, def, argv, times);
+    std.sort.pdq(f64, times, {}, std.sort.asc(f64));
+    return ctx.arena.print("{d:.2}", .{percentile.of(f64, times, 0.50)});
+}
+
+fn sampleCold(ctx: *Ctx, def: ClientDef, argv: []const []const u8, times: []f64) !void {
+    for (times) |*ms| {
         const t0 = clock.nowNs(ctx.io);
-        var child = try spawnOn(ctx, cores(ctx, .client), .{
+        var child = try std.process.spawn(ctx.io, .{
             .argv = argv,
             .environ_map = ctx.environ,
             .stdout = .pipe,
@@ -438,25 +449,19 @@ fn runCold(ctx: *Ctx, def: ClientDef, port: u16, samples: usize) ![]const u8 {
         const out_file = child.stdout orelse return error.NoClientStdout;
         var buf: [4096]u8 = undefined;
         var reader = out_file.readerStreaming(ctx.io, &buf);
-        var found = false;
-        while (true) {
-            // tolerant: the end of the client's output ends the read, and the missing cold-done marker below fails the run.
-            const l = reader.interface.takeDelimiterInclusive('\n') catch break;
-            if (std.mem.find(u8, l, "cold-done") != null) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            const term = try child.wait(ctx.io);
-            try checkExit(def, "cold", term);
+        const line = reader.interface.takeDelimiterInclusive('\n') catch |err| switch (err) {
+            error.EndOfStream => {
+                try checkExit(def, "cold", try child.wait(ctx.io));
+                return error.MissingColdMarker;
+            },
+            else => return err,
+        };
+        ms.* = @as(f64, @floatFromInt(clock.nowNs(ctx.io) - t0)) / 1_000_000.0;
+        if (!std.mem.eql(u8, jf(line, "\"event\"") orelse "", "cold-done") or
+            !std.mem.eql(u8, jf(line, "\"client\"") orelse "", def.name))
             return error.MissingColdMarker;
-        }
-        times[i] = @as(f64, @floatFromInt(clock.nowNs(ctx.io) - t0)) / 1_000_000.0;
-        child.kill(ctx.io);
+        try checkExit(def, "cold", try child.wait(ctx.io));
     }
-    std.sort.pdq(f64, times, {}, std.sort.asc(f64));
-    return ctx.arena.print("{d:.2}", .{percentile.of(f64, times, 0.50)});
 }
 
 /// Sample a pid's VmRSS `samples` times `dt_ms` apart, keeping the minimum (the

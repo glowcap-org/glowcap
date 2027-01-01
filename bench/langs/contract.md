@@ -91,8 +91,8 @@ names the concrete runtime and version where the client can determine it.
 ```
 
 - `cold`: connect, fetch the root, run one unit, then print the `cold-done`
-  marker and exit. The orchestrator times spawn to this marker, so the client
-  prints nothing else first.
+  marker and flush stdout before closing the session. This must be the first
+  line. The orchestrator stops timing there and checks for a clean exit.
 
 ```json
 { "v": 1, "event": "cold-done", "client": "<name>" }

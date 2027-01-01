@@ -492,7 +492,7 @@
    (charts (figure "Median time per task (ms)." p50-svg)
            (figure "Tasks completed per second." rps-svg))
    (panel (figure "Cold start through the first completed task (ms)." cold-svg)
-          "<p class=\"bench-note\">Cold start includes launching the process, loading the runtime and completing the first task. All clients call the same Zig server. The Goblins client uses its own implementation of CapTP.</p>")
+          "<p class=\"bench-note\">Cold start includes process launch, runtime loading and the first task on a running Zig server. Each bar shows the median of 21 launches. Timing stops when the client reports the verified result, before shutdown. The Goblins client uses its own implementation of CapTP.</p>")
    (html-table '("client" "runtime" "median ms/task" "tasks/s" "setup (ms/conn)" "mem (KiB/conn)" "cold (ms)")
                (for/list ([r (in-list rows)])
                  (list (car r) (list-ref r 1)
