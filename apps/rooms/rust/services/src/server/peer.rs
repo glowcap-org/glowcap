@@ -4,7 +4,7 @@
 //! the history restored from disk, the listeners restored from the operator's
 //! kept intent, and the loop that serves partners, runs the work the verbs
 //! queued, changes durable authority one job at a time, and keeps the clocks
-//! that expire signaling exchanges and quiet uploads.
+//! that expire signaling exchanges, quiet uploads and empty rooms.
 use super::{
 	authority, behavior,
 	config::Config,
@@ -22,7 +22,7 @@ use rooms_application::{
 	files::FileLimits,
 	server::{history::Index, rooms::Rooms},
 };
-use rooms_platform::serving::{CONNECTION_LIMIT, Listener, PartnerNotice, Retry, accept_ended, serve_partner};
+use rooms_platform::serving::{CONNECTION_LIMIT, Crowded, Listener, PartnerNotice, Retry, accept_ended, serve_partner};
 use std::{cell::RefCell, future::Future, rc::Rc};
 use tokio::{sync::mpsc, task::JoinSet, time::Instant};
 
@@ -218,6 +218,8 @@ impl Peer {
 		} = self;
 		let mut connections: JoinSet<()> = JoinSet::new();
 		let mut tasks: JoinSet<()> = JoinSet::new();
+		// Holds one task at a time, which deletes the rooms that are due.
+		let mut expiring: JoinSet<()> = JoinSet::new();
 		let mut workers: JoinSet<Result<(), Error>> = JoinSet::new();
 		let writer = owners
 			.authority
@@ -245,18 +247,22 @@ impl Peer {
 			// A refused accept is asked again after a pause; only a closed
 			// listener ends serving.
 			let mut retry = Retry::default();
-			let upload_admitted = state.borrow().upload_admitted.clone();
+			let mut crowded = Crowded::default();
+			let deadlines = state.borrow().deadlines.clone();
 			loop {
-				let (expiry, upload_deadline) = {
+				let (expiry, upload_deadline, vacancy) = {
 					let state = state.borrow();
 					(
 						state.policy.next_signaling_expiry().map(|at| state.instant(at)),
 						state.rooms.next_upload_deadline().map(|at| state.instant(at)),
+						(state.rooms.next_vacancy_deadline())
+							.filter(|_| expiring.is_empty())
+							.map(|at| state.instant(at)),
 					)
 				};
 				tokio::select! {
 					_ = &mut halt => break Ok(()),
-					_ = upload_admitted.notified() => {},
+					_ = deadlines.notified() => {},
 					ended = &mut operating => {
 						operating_observed = true;
 						break Err(Error::refused(format!("the operations writer ended while serving: {ended:?}")));
@@ -273,7 +279,12 @@ impl Peer {
 						};
 					}
 					accepted = listener.accept(), if connections.len() < CONNECTION_LIMIT && retry.ready() => match accepted {
-						Ok(session) => { connections.spawn_local(served(state.clone(), session, report.clone())); }
+						Ok(session) => {
+							connections.spawn_local(served(state.clone(), session, report.clone()));
+							if crowded.reached(connections.len()) {
+								report(Notice::Partner(PartnerNotice::Crowded));
+							}
+						}
 						Err(error) if accept_ended(&error) => break Err(Error::from(error)),
 						Err(error) => {
 							report(Notice::Partner(PartnerNotice::AcceptRefused(error)));
@@ -316,6 +327,12 @@ impl Peer {
 						let now = state.now();
 						state.rooms.advance(now);
 					}
+					_ = tokio::time::sleep_until(vacancy.unwrap_or_else(Instant::now)), if vacancy.is_some() => {
+						expiring.spawn_local(authority::forget::expire(state.clone()));
+					}
+					Some(ended) = expiring.join_next(), if !expiring.is_empty() => {
+						if let Err(join) = ended { report(Notice::Partner(PartnerNotice::TaskFailed(join))); }
+					}
 				}
 			}
 		};
@@ -326,6 +343,11 @@ impl Peer {
 		state.borrow().authority_writer.stop();
 		if !authorizing_observed && let Err(join) = authorizing.await {
 			report(Notice::Partner(PartnerNotice::TaskFailed(join)));
+		}
+		while let Some(ended) = expiring.join_next().await {
+			if let Err(join) = ended {
+				report(Notice::Partner(PartnerNotice::TaskFailed(join)));
+			}
 		}
 		state.borrow_mut().irc.stop();
 		while let Some(ended) = joined(&state, |state| &mut state.irc.tasks).await {
@@ -479,6 +501,9 @@ async fn assemble(
 		state.boot_listener = Some(listener);
 		operations::listeners::adopt_boot(&mut state, config.transport.profile(), announced);
 		state.restore_links().map_err(Error::refused)?;
+		let now = state.now();
+		let state = &mut *state;
+		state.rooms.follow_authority(&state.authority, now);
 	}
 	if futures_util::FutureExt::now_or_never(halt.as_mut()).is_some() {
 		return Ok(None);
@@ -497,7 +522,6 @@ async fn assemble(
 /// Serve one accepted partner to its end. Admission shares the owner a first
 /// turn may already have created. The end withdraws everything it held.
 pub(super) async fn served(state: Rc<RefCell<State>>, session: Session, report: Report) {
-	let session = session;
 	let connection = state.borrow_mut().admit(session.borrowed());
 	let ended = serve_partner(session).await;
 	state.borrow_mut().closed(connection);

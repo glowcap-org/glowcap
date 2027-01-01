@@ -10,7 +10,7 @@
 import { namedAsCode, type Transcript, type TranscriptEntry } from "../../../../lib/live/transcript.ts";
 import { ClampLabel } from "../../controls/Clamp.tsx";
 import { ControlRefused } from "../control.tsx";
-import { useFilledIn } from "../filled_in.ts";
+import { useFilledIn } from "../../behavior/text_arrival.ts";
 import type { LiveDrawn, LiveStep } from "../kind.ts";
 import { LiveWork } from "../LiveWork.tsx";
 import { isProducing, progressText, progressWord, tookWhole } from "./progress.ts";

@@ -52,12 +52,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 pub(super) fn invoke_from(call: &mut Call<'_>, input: Invocation<'_>, source: &glowcap::Ref) -> Result<Argument> {
 	let record = records::metadata(input)?;
 	let [held_source, inbox] = locations(&record, &selection(input)?)?;
-	let page = |location: records::Location| {
-		input
-			.graph
-			.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-			.ok_or_else(|| refuse("invalid inbox custody page"))
-	};
+	let page = |location: records::Location| location.retained(input, "invalid inbox custody page");
 	if &call.page_reference(page(held_source)?, held_source.field)? != source {
 		return Err(refuse("original inbox source capability required"));
 	}

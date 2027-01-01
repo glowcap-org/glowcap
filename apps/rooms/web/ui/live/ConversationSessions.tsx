@@ -1,11 +1,11 @@
 // The composer's way into the agent sessions in its room or direct conversation.
-import { Suspense, useEffect, useReducer, useSyncExternalStore } from "react";
+import { useEffect, useReducer, useSyncExternalStore } from "react";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { type Conv, roomSeat } from "../state/chat/conversation.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { noSubscription, useRoomsState } from "../state/use_state.ts";
 import { useSessionOrNull } from "../session/context.tsx";
 import { coordinate } from "../session/model.ts";
@@ -82,12 +82,10 @@ function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type
 export function ConversationSessions({ conv, mobile }: { conv: Conv | null; mobile: boolean }) {
 	if (conv == null || conv.type === "directory") return null;
 	return (
-		<ErrorBoundary key={conv.key} part={liveSessionsPart}>
-			<Suspense fallback={null}>
-				{conv.type === "dm"
-					? <DirectConversationSessions conv={conv} mobile={mobile} />
-					: <RoomConversationSessions conv={conv} mobile={mobile} />}
-			</Suspense>
-		</ErrorBoundary>
+		<LatePart key={conv.key} what={liveSessionsPart} wait={null}>
+			{conv.type === "dm"
+				? <DirectConversationSessions conv={conv} mobile={mobile} />
+				: <RoomConversationSessions conv={conv} mobile={mobile} />}
+		</LatePart>
 	);
 }

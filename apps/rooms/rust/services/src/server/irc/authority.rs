@@ -68,6 +68,7 @@ pub(in crate::server) fn row(
 		manager: None,
 		bridged: true,
 		members: publication.seats.borrow().len() as u64,
+		expires_in: None,
 	})
 }
 

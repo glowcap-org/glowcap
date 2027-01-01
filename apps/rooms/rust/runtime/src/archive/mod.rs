@@ -10,7 +10,7 @@ use std::{
 	marker::PhantomData,
 	rc::{Rc, Weak},
 };
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 mod authority;
 pub(crate) mod hosting;
 use authority::Authority;
@@ -44,12 +44,9 @@ pub trait Backend {
 	fn blob_access(&self) -> impl BlobAccess + use<Self> {
 		UnavailableBlobs
 	}
-	/// Trusted owner operation. Archive facets have no wire erasure verb.
-	fn clear(&mut self) -> impl Future<Output = Result<(), Error>> {
-		async { Err(Error::refused("archive backend does not support local erasure")) }
-	}
-	/// Trusted owner erasure for exactly one recorder account. Preserve every
-	/// other owner's records, shared blob custody, and the global revision.
+	/// Trusted owner erasure for exactly one recorder account. Archive facets
+	/// have no wire erasure verb. Preserve every other owner's records, shared
+	/// blob custody, and the global revision.
 	fn clear_source(
 		&mut self,
 		_source: &rooms_application::text::DocumentText,
@@ -127,12 +124,8 @@ struct State<P: Platform> {
 struct Pending<P: Platform> {
 	request: Operation<P>,
 	authority: Authority,
-	reply: Reply,
+	reply: Resolver,
 	_permit: Permit,
-}
-enum Reply {
-	Remote(Resolver),
-	Clear(oneshot::Sender<Result<(), Error>>),
 }
 /// One admission's share of a count-and-bytes budget, returned on drop. The
 /// marker keeps the request budget and the capture budget apart: a permit
@@ -192,27 +185,6 @@ impl<P: Platform> Archive<P> {
 			hosting: Default::default(),
 		});
 		(Self(state.clone()), Worker::new(state, rx, finished, backend))
-	}
-	/// Serialize local erasure after admitted writes. Cancelling this observation
-	/// leaves the worker owning the erasure. There is no remote clear authority.
-	pub async fn clear(&self) -> Result<(), Error> {
-		let request = Operation::Clear;
-		let permit = self.0.reserve(&request)?;
-		let slot = self
-			.0
-			.requests
-			.try_reserve()
-			.map_err(|_| Error::closed("archive worker unavailable"))?;
-		let (reply, result) = oneshot::channel();
-		slot.send(Pending {
-			request,
-			authority: Authority::Ordinary,
-			reply: Reply::Clear(reply),
-			_permit: permit,
-		});
-		result
-			.await
-			.map_err(|_| Error::closed("archive worker retired before erasure completed"))?
 	}
 	pub fn receiver(&self) -> Receiver<P> {
 		Receiver(Rc::downgrade(&self.0))

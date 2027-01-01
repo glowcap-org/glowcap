@@ -199,6 +199,18 @@ Deno.test("a start waiting out the room's delay is not sent to a conversation th
 	await session.typing.close();
 });
 
+Deno.test("closing does not wait out the room's delay", async () => {
+	const clock = new FakeClock();
+	const { session, sent } = sender([
+		new RoomsError("rate-limited", "retry-after-ms=60000; scope=room-transient; owner=directory"),
+	], clock);
+	const start = session.typing.set("room", "seat", true);
+	await settle();
+	await session.typing.close();
+	await start;
+	assertEquals([sent, clock.next], [[true], null], "the wait ended and its timer is gone");
+});
+
 Deno.test("nothing on its way reaches a conversation that is gone", async () => {
 	const clock = new FakeClock();
 	const sent: boolean[] = [];

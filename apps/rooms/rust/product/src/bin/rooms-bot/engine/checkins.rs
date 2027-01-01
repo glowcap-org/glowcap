@@ -6,8 +6,7 @@ use crate::{
 	gate::Charge,
 	ledger::Scheduled,
 	reminders::{self, Admission, CheckIn},
-	rooms::Scope,
-	rooms::{Base, RoomsErrorKind},
+	rooms::RoomsErrorKind,
 };
 
 pub(super) async fn accept<R: Rooms>(state: &mut Loop<'_, R>, check: CheckIn) -> Result<(), Error> {
@@ -58,10 +57,6 @@ pub(super) async fn accept<R: Rooms>(state: &mut Loop<'_, R>, check: CheckIn) ->
 	Ok(())
 }
 
-pub(super) async fn base<R: Rooms>(env: &Core<'_, R>, scope: &Scope) -> Result<Option<Base>, RoomsError> {
-	deliver::within(READ_DEADLINE, env.rooms.scoped_base(scope)).await
-}
-
 /// A transient outage must not turn a scheduled task into a failure message
 /// to whichever membership happens to occupy its old conversation.
 pub(super) async fn before_thinking<R: Rooms>(
@@ -76,7 +71,7 @@ pub(super) async fn before_thinking<R: Rooms>(
 		let current = tokio::select! {
 			biased;
 			()=stopping(stop)=>return Ok(Some(Step::Stopped)),
-			checked=base(env,&scope)=>checked,
+			checked=deliver::scoped_base(env,&scope)=>checked,
 		};
 		match current {
 			Ok(Some(_)) => return Ok(None),

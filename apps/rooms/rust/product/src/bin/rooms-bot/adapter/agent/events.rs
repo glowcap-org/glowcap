@@ -4,7 +4,10 @@
 use super::super::plug::{Event, Plug, Stop};
 use super::{Agent, Held, Stage, Turned};
 use crate::harness::{
-	acp::rpc::{self, Refusal},
+	acp::{
+		bounds::runs,
+		rpc::{self, Refusal},
+	},
 	lines::str_at,
 };
 use serde_json::{Value, json};
@@ -156,14 +159,12 @@ impl<P: Plug> Agent<P> {
 	/// Work is under way while it runs or waits on the client, and ends when
 	/// it is idle.
 	fn state(&mut self, update: Value, turned: &mut Turned) {
-		if let Stage::Open { working, .. } = &mut self.stage {
-			match str_at(&update, "/state") {
-				Some("running" | "requires_action") => *working = true,
-				Some("idle") => {
-					*working = false;
-					self.origins.idle();
-				}
-				_ => {}
+		if let Stage::Open { working, .. } = &mut self.stage
+			&& let Some(running) = runs(Some(&update))
+		{
+			*working = running;
+			if !running {
+				self.origins.idle();
 			}
 		}
 		self.update(update, turned);

@@ -3,7 +3,7 @@
 //! from the witnessed seat itself, and the result lands only in that row.
 use super::{
 	custody::{self, FieldKey},
-	workspace::{Id, PublicEntry, Room},
+	workspace::{Id, PublicEntry, Room, entrance},
 };
 use crate::fields::Text;
 use serde::{Deserialize, Serialize};
@@ -54,12 +54,7 @@ impl Witness {
 	}
 	/// The entrance coordinate, when the row has exactly one.
 	pub fn entrance(&self) -> Option<custody::Coordinate> {
-		match (self.access, self.accepted, self.public_entry.as_ref()) {
-			(Some(key), None, None) => Some(custody::Coordinate::new(custody::Role::RoomAccess, key)),
-			(None, Some(key), None) => Some(custody::Coordinate::new(custody::Role::AcceptedAccess, key)),
-			(None, None, Some(entry)) => Some(custody::Coordinate::new(custody::Role::DirectoryAccess, entry.access)),
-			_ => None,
-		}
+		entrance(self.access, self.accepted, self.public_entry.as_ref())
 	}
 	pub fn seat_coordinate(&self) -> custody::Coordinate {
 		custody::Coordinate::new(custody::Role::RoomSeat, self.seat)

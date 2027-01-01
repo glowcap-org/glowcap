@@ -193,6 +193,7 @@ Deno.test("every list tells a row it holds from a new one by what names the row"
 		manager: null,
 		bridged,
 		members: 0,
+		expiresIn: null,
 	});
 	const room = (id: string): OperatorRoomRow => ({
 		id,

@@ -3,7 +3,7 @@ use super::{
 	socket::{Delivery, Pump, WriteError, WriteReceipt, Writer},
 };
 use rooms_application::server::irc::{
-	protocol::{LineReader, Message},
+	protocol::{LineReader, Message, hear_line},
 	registration::{self, Registration, Role, SaslPlain},
 };
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -195,7 +195,10 @@ impl Worker {
 				framing.end().map_err(|e| e.to_string())?;
 				return Err("IRC server ended the connection".into());
 			}
-			for message in framing.feed(&bytes[..length]).map_err(|e| e.to_string())? {
+			for line in framing.feed(&bytes[..length]).map_err(|e| e.to_string())? {
+				// tolerant: anybody in a channel can make a server pass on a line
+				// that reads as nothing. It costs that one line, not the connection.
+				let Ok(message) = hear_line(&line) else { continue };
 				let step = self.registration.observe(&message);
 				let control = !step.send.is_empty() || message.is("PING");
 				for bytes in step.send {
@@ -223,7 +226,47 @@ impl Worker {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use tokio::{io::AsyncReadExt, net::TcpListener};
+	use tokio::{
+		io::{AsyncReadExt, AsyncWriteExt},
+		net::TcpListener,
+	};
+
+	#[tokio::test]
+	async fn a_line_nobody_can_read_costs_itself_and_not_the_connection() {
+		rooms_testing::local_set::run(async {
+			let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+			let endpoint = Endpoint::new("127.0.0.1", listener.local_addr().unwrap().port(), false).unwrap();
+			let (_connection, worker, mut events) = Connection::open(
+				endpoint,
+				None,
+				Role::Feed,
+				"waiting",
+				"test identity",
+				None,
+				Duration::ZERO,
+			)
+			.unwrap();
+			let task = tokio::task::spawn_local(worker.run());
+			let (mut socket, _) = listener.accept().await.unwrap();
+			socket
+				.write_all(b":s 001 waiting :hi\r\n\r\n:a\xe9 PRIVMSG #c :lost\r\n:ada PRIVMSG #c :caf\xe9\r\n")
+				.await
+				.unwrap();
+			let heard = async {
+				loop {
+					match events.next().await {
+						Some(Event::Message(message)) if message.is("PRIVMSG") => break message,
+						Some(_) => {}
+						None => panic!("the connection ended"),
+					}
+				}
+			};
+			let message = tokio::time::timeout(Duration::from_secs(5), heard).await.unwrap();
+			assert_eq!(message.param(1), Some("caf\u{fffd}"));
+			task.abort();
+		})
+		.await;
+	}
 
 	#[tokio::test(start_paused = true)]
 	async fn registration_deadlines_retire_both_roles_and_close_the_socket() {

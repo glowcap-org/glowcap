@@ -1,10 +1,13 @@
 //! Project the complete Rooms vocabulary without a second dependency authority.
 use glowcap::{
 	Result,
-	loam::{KindRule, Policy},
+	loam::{KindRule, MAX_DELEGATION_DEPTH, Policy},
 };
 use rooms_application::content::permissions::{IDENTITY, Permission};
 use rooms_application::content::session;
+
+// The page refuses a count by the declared limit, and Loam by its own.
+const _: () = assert!(session::MAX_SHARING_DEPTH == MAX_DELEGATION_DEPTH);
 
 /// A single identity always uses the full domain's stable bit ordering.
 /// The registered session kind supports its declared interface. Other resource

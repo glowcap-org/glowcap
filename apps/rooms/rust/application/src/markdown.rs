@@ -16,6 +16,10 @@ const DOCUMENT_VERSION: u8 = 1;
 pub const MAX_SOURCE_BYTES: usize = 8_192;
 pub const MAX_NODES: usize = 4_096;
 pub const MAX_DEPTH: usize = 64;
+/// Bytes of link definitions one document may repeat. A definition is written
+/// once and copied into every reference to it, so the source limit alone would
+/// let one line grow to megabytes.
+const MAX_REPEATED_BYTES: usize = 8 * MAX_SOURCE_BYTES;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -142,6 +146,7 @@ struct Projection<'a> {
 	source: &'a str,
 	definitions: BTreeMap<String, Definition>,
 	nodes: usize,
+	repeated: usize,
 }
 
 impl Document {
@@ -162,6 +167,7 @@ impl Document {
 			source,
 			definitions: definitions(&ast),
 			nodes: 0,
+			repeated: 0,
 		};
 		match projection.children_of(&ast, 0) {
 			Ok(blocks) => Self {
@@ -248,10 +254,29 @@ impl Projection<'_> {
 		(self.nodes <= MAX_NODES).then_some(()).ok_or(())
 	}
 
+	/// The definition a reference names, charged for the copy it takes.
+	fn defined(&mut self, identifier: &str) -> Result<Option<Definition>, ()> {
+		let Some(definition) = self.definitions.get(identifier) else {
+			return Ok(None);
+		};
+		self.repeated += definition.destination.len() + definition.title.as_ref().map_or(0, String::len);
+		if self.repeated > MAX_REPEATED_BYTES {
+			return Err(());
+		}
+		Ok(Some(definition.clone()))
+	}
+
 	fn children(&mut self, children: &[mdast::Node], depth: usize) -> Result<Vec<Node>, ()> {
 		let mut out = Vec::new();
+		if depth >= MAX_DEPTH && !children.is_empty() {
+			return Err(());
+		}
 		for child in children {
-			if let Some(node) = self.node(child, depth + 1)? {
+			// Words stand beside their siblings, so a spoiler can close past a
+			// mention, a line break, or other formatting.
+			if let mdast::Node::Text(words) = child {
+				out.extend(extensions(&words.value, &mut self.nodes)?);
+			} else if let Some(node) = self.node(child, depth + 1)? {
 				out.push(node);
 			}
 		}
@@ -307,7 +332,7 @@ impl Projection<'_> {
 			mdast::Node::Delete(value) => self.parent(&value.children, depth, |children| Node::Delete { children }),
 			mdast::Node::Link(value) => self.link(&value.url, value.title.clone(), &value.children, depth),
 			mdast::Node::LinkReference(value) => {
-				if let Some(definition) = self.definitions.get(&value.identifier).cloned() {
+				if let Some(definition) = self.defined(&value.identifier)? {
 					self.link(&definition.destination, definition.title, &value.children, depth)
 				} else {
 					self.parent(&value.children, depth, |children| Node::Group { children })
@@ -315,10 +340,9 @@ impl Projection<'_> {
 			}
 			mdast::Node::Image(value) => self.image(&value.url, value.title.clone(), value.alt.clone()),
 			mdast::Node::ImageReference(value) => {
-				let (destination, title) = self.definitions.get(&value.identifier).map_or_else(
-					|| (String::new(), None),
-					|item| (item.destination.clone(), item.title.clone()),
-				);
+				let (destination, title) = self
+					.defined(&value.identifier)?
+					.map_or_else(|| (String::new(), None), |item| (item.destination, item.title));
 				self.image(&destination, title, value.alt.clone())
 			}
 			mdast::Node::InlineCode(value) => self.leaf(Node::InlineCode {

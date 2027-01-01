@@ -10,6 +10,7 @@
 import { canTryNow, described, handleOf } from "../../../../../web/ui/session/access/held_control.ts";
 import { cardOffers } from "../../../../../web/ui/session/access/access_card.ts";
 import { liveEdit } from "../../../../../web/ui/session/access/edit_state.ts";
+import { madeControl } from "../../../../../web/ui/session/access/share_state.ts";
 import { assert, assertEquals } from "../../../../support/assert.ts";
 import { settle, until, within } from "../../../../support/wait.ts";
 import { editSaid } from "../../../../support/attached_link.ts";
@@ -23,7 +24,7 @@ import { reach } from "../../../../support/share_standings.ts";
 
 /** The name of the handle the share's new access holds now. */
 const madeHandleName = (f: Page) => {
-	const made = f.management.issued;
+	const made = madeControl(f.management.issue);
 	return Reflect.get((made == null ? null : handleOf(made)) ?? {}, "name");
 };
 
@@ -106,7 +107,7 @@ Deno.test("an edit prepared through a made share's unsaved access moves with it 
 	await f.management.prepare(heldMade(f), { kind: "label", label: "renamed" }, "1");
 	await relink(f);
 	await settle();
-	const made = f.management.issued;
+	const made = madeControl(f.management.issue);
 	assertEquals(madeHandleName(f), "made control 2");
 	assertEquals(
 		Reflect.get((made == null ? null : liveEdit(made))?.request ?? {}, "name"),
@@ -156,7 +157,7 @@ const endings: [string, "committed" | "uncertain", "gone" | "revoked", LocalRefu
 for (const [name, outcome, source, key] of endings) {
 	Deno.test(`${name} ends on its own card and says so`, async () => {
 		const f = await reach(outcome === "committed" ? "made" : "uncertain");
-		const made = f.management.issued;
+		const made = madeControl(f.management.issue);
 		f.plan.sources.push(source === "gone" ? lostForGood : revoked(f));
 		await relink(f);
 		await settle();
@@ -182,7 +183,7 @@ Deno.test("a share whose new access loses its own connection holds it unreached 
 	await relink(f);
 	await settle();
 	assertEquals(f.plan.replays, 1, "the share to be asked for again");
-	assertEquals(f.management.issued?.state.kind, "unreached", "its row says it is unreached");
+	assertEquals(madeControl(f.management.issue)?.state.kind, "unreached", "its row says it is unreached");
 	await settle();
 	assertEquals([f.reports, f.session.link?.live, f.links()], [[], true, 2], "the page dials no second time");
 	await closedClean(f);
@@ -213,7 +214,7 @@ Deno.test("a share whose new access fails after a newer link took over says noth
 	reading.release.resolve();
 	await until(
 		() => {
-			const made = f.management.issued;
+			const made = madeControl(f.management.issue);
 			return f.plan.replays === 2 && made != null && handleOf(made) != null;
 		},
 		"the third link to hold the share",
@@ -237,7 +238,7 @@ Deno.test("a save pressed while the link moves waits for the move, and saves the
 	await until(() => f.ledger.freed("request 1"), "the share to move");
 	answer.resolve({ status: "committed" });
 	assertEquals(await saving, null, "the save goes through");
-	assert(f.management.issued === made && handleOf(made) != null, "the share holds the same access again");
+	assert(madeControl(f.management.issue) === made && handleOf(made) != null, "the share holds the same access again");
 	assertEquals(made.storage.kind, "saved", "and saves it");
 	assert(f.ledger.freed("save 2"), "the save's request is freed");
 	await f.management.goOnIssue();
@@ -268,7 +269,7 @@ Deno.test("a card opened on a share's new access before the link moved edits, sa
 	const made = heldMade(f);
 	await relink(f);
 	await settle();
-	assert(f.management.issued === made, "the card holds the access the share holds");
+	assert(madeControl(f.management.issue) === made, "the card holds the access the share holds");
 	assertEquals(madeHandleName(f), "made control 2");
 	await f.management.prepare(made, { kind: "label", label: "renamed" }, "1");
 	assertEquals(editSaid(await f.management.submit(made)), "committed");
@@ -289,7 +290,7 @@ Deno.test("a share's new access removed once saved stays removed when the link m
 	await relink(f);
 	await settle();
 	assertEquals(f.plan.replays, 1, "the share to be asked for again");
-	assertEquals([f.management.issued, f.management.held.length, f.reports], [null, 1, []]);
+	assertEquals([madeControl(f.management.issue), f.management.held.length, f.reports], [null, 1, []]);
 	assert(f.ledger.freed("made control 2"), "the access it answers with is let go");
 	await f.management.goOnIssue();
 	assertEquals(shownLink(f), "the access link", "its link is still shown");
@@ -301,11 +302,11 @@ Deno.test("a share's new access removed once saved stays removed when the link m
 /** Try now on the share's new access asks the share for it again, after
  * which the access saves and the card closes. */
 async function tryNowAndClose(f: Page) {
-	const made = f.management.issued;
+	const made = madeControl(f.management.issue);
 	assert(made != null && made.state.kind !== "reached", "the new access is held unreached");
 	assert(canTryNow(made), "its row offers Try now");
 	await f.management.reachAgain(made);
-	const again = f.management.issued;
+	const again = madeControl(f.management.issue);
 	assert(again === made && handleOf(again) != null, "Try now holds the same access again");
 	assertEquals([f.plan.replays, madeHandleName(f)], [1, "made control 2"]);
 	await f.management.save(again);

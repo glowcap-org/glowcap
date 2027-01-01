@@ -12,6 +12,7 @@
 
 import { lineNotShowable, lineRoom } from "../../web/ui/content/text.ts";
 import {
+	MAX_AWAY,
 	MAX_DIRECTORY_DISCOVERY_ROWS,
 	MAX_LINE,
 	MAX_NICK,
@@ -153,6 +154,19 @@ Deno.test("a room states its subject in the same tail", () => {
 		undefined,
 		"somebody joined under a name longer than one may be",
 	);
+	assertEquals(readPresence(["room", "", "away", "ada", "lunch"]), { kind: "away", name: "ada", reason: "lunch" });
+	assertEquals(readPresence(["room", "", "typing", "ada", true]), { kind: "typing", name: "ada", on: true });
+	for (
+		const refused of [
+			["room", "", "away", "ada", "n".repeat(MAX_AWAY + 1)],
+			["room", "", "away", "n".repeat(MAX_NICK + 1), "lunch"],
+			["bo", "", "away", "ada", "lunch"],
+			["room", "", "typing", "n".repeat(MAX_NICK + 1), true],
+			["bo", "", "typing", "ada", true],
+		]
+	) {
+		assertEquals(readPresence(refused), undefined, "an away or typing notice was read past its bounds");
+	}
 	assertEquals(readSubject(["alice", "hi", "roster", "bob"]), undefined, "nor does a roster");
 	// A subject that is not text is a room saying something malformed, which
 	// reads as having said nothing rather than as a subject of "undefined".

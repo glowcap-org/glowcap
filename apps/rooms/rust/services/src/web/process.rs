@@ -164,7 +164,7 @@ impl Temporary {
 	pub fn plan() -> Result<PathBuf, String> {
 		let mut entropy = [0u8; 16];
 		rooms_platform::entropy::fill(&mut entropy).map_err(|e| e.to_string())?;
-		let name: String = entropy.iter().map(|b| format!("{b:02x}")).collect();
+		let name: String = rooms_application::fields::lower_hex(&entropy);
 		Ok(std::env::temp_dir().join(format!("glowcap-rooms-{name}")))
 	}
 	pub async fn create(path: PathBuf) -> Result<(PathBuf, Self), String> {

@@ -73,6 +73,25 @@ pub(super) fn selected_history(call: &mut Call<'_>, input: Invocation<'_>, local
 	};
 	archive_reader(call, &target, files)
 }
+pub(super) fn handles(verb: &str) -> bool {
+	matches!(
+		verb,
+		"archive-reader"
+			| "history-reader"
+			| "bridge-form-reader"
+			| "room-members-reader"
+			| "room-author-reader"
+			| "file-reader"
+			| "custody-recipe"
+			| "direct-route"
+			| "export-configuration"
+			| "archive-issuer-reader"
+			| "operations-reader"
+			| "trace-snapshot"
+			| ARRIVES_BESIDE
+			| "room-identity-reader"
+	)
+}
 pub(super) fn requirement(input: Invocation<'_>) -> Result<Requirement> {
 	if input.verb == ARRIVES_BESIDE {
 		rooms::admits(input)?;
@@ -285,10 +304,7 @@ pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argum
 			.get(selected)
 			.ok_or_else(|| refuse("exact recipe custody is absent"))?;
 		let location = records::location(&field);
-		let page = input
-			.graph
-			.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-			.ok_or_else(|| refuse("invalid recipe page"))?;
+		let page = location.retained(input, "invalid recipe page")?;
 		return Ok(call
 			.page_saved_uri(page, location.field)?
 			.map_or(Argument::Void, |uri| Argument::String(uri.into())));

@@ -1,27 +1,41 @@
 use rooms_services::server::{self, Config, Error, Ready};
-use std::{cell::Cell, rc::Rc};
+use std::{
+	cell::{Cell, OnceCell},
+	path::PathBuf,
+	rc::Rc,
+};
+
+/// How far the start got, for the words a failure is reported in.
+#[derive(Default)]
+struct Started {
+	/// Where this run keeps its documents, once its options say.
+	state: OnceCell<PathBuf>,
+	ready: Cell<bool>,
+}
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-	let ready = Rc::new(Cell::new(false));
-	let result = tokio::task::LocalSet::new().run_until(start(ready.clone())).await;
+	let started = Rc::new(Started::default());
+	let result = tokio::task::LocalSet::new().run_until(start(started.clone())).await;
 	if let Err(error) = result {
-		let context = if ready.get() {
+		let context = if started.ready.get() {
 			"rooms server"
 		} else {
 			"rooms: could not start"
 		};
 		eprintln!("{context}: {error}");
 		if let Error::Operations(_) = error
-			&& let Ok(state) = std::env::var("GLOWCAP_ROOMS_STATE")
+			&& let Some(state) = started.state.get()
 		{
 			eprintln!(
-				"rooms: {state}/operations.json holds operator-managed listener and IRC bridge choices. Repair it, or move it aside to start without those saved choices."
+				"rooms: {} holds operator-managed listener and IRC bridge choices. Repair it, or move it aside to start without those saved choices.",
+				state.join("operations.json").display()
 			);
 		}
 		std::process::exit(1);
 	}
 }
-async fn start(started: Rc<Cell<bool>>) -> Result<(), Error> {
+async fn start(started: Rc<Started>) -> Result<(), Error> {
 	let args = std::env::args_os()
 		.skip(1)
 		.map(|s| {
@@ -33,6 +47,9 @@ async fn start(started: Rc<Cell<bool>>) -> Result<(), Error> {
 		print!("{}", server::HELP);
 		return Ok(());
 	};
+	if let Some(state) = &config.state {
+		started.state.get_or_init(|| state.clone());
+	}
 	let signal = |kind| {
 		tokio::signal::unix::signal(kind)
 			.map_err(|source| Error::Refused(format!("installing a signal handler failed: {source}").into()))
@@ -63,7 +80,7 @@ async fn start(started: Rc<Cell<bool>>) -> Result<(), Error> {
 		config,
 		stop,
 		|ready: &Ready| -> Result<(), Error> {
-			started.set(true);
+			started.ready.set(true);
 			let location = ready.location.as_str();
 			let show_links = rooms_services::announce::startup_links_visible();
 			let token = rooms_platform::serving::announce_token(location, announced_host);

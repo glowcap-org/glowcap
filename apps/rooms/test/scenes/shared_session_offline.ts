@@ -287,6 +287,13 @@ export async function proveHeldAccessOffline(
 	await held.waitFor({ timeout: 30_000 }).catch(async () =>
 		fail(`the held control has no row: view=${await view()}`)
 	);
+	// The card's form loads the first time it opens, so it opens once while there
+	// is a network to load it over.
+	const card = page.locator(".session-grant-edit-modal");
+	await held.getByRole("button", { name: accessText.manage, exact: true }).click();
+	await card.locator("form, .group").first().waitFor({ timeout: 30_000 });
+	await card.getByRole("button", { name: "Close", exact: true }).click();
+	await card.waitFor({ state: "hidden" });
 	await context.setOffline(true);
 	wire.cut();
 	try {
@@ -295,7 +302,6 @@ export async function proveHeldAccessOffline(
 		}).catch(async () => fail(`a page holding a control did not say it was offline: view=${await view()}`));
 		// Opening the card reads what the access made, through the control.
 		await held.getByRole("button", { name: accessText.manage, exact: true }).click();
-		const card = page.locator(".session-grant-edit-modal");
 		await card.waitFor({ timeout: 10_000 });
 		await tryNow.waitFor({ timeout: 30_000 }).catch(async () =>
 			fail(`a held control whose connection went with the network was not shown unreached: view=${await view()}`)

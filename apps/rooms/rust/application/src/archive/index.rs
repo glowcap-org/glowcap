@@ -163,7 +163,7 @@ impl Index {
 			.retain(|_, entry| &entry.record.coordinates().source != source);
 		self.contexts.clear_source(source);
 	}
-	pub fn snapshot(&self) -> impl ExactSizeIterator<Item = &Arc<Entry>> {
+	pub fn snapshot(&self) -> impl DoubleEndedIterator<Item = &Arc<Entry>> + ExactSizeIterator {
 		self.entries.values()
 	}
 	pub fn line(&self, address: &super::blobs::Address) -> Option<&Record> {
@@ -214,12 +214,7 @@ impl Index {
 			None => None,
 		};
 		let retired = match retired {
-			Some(revision) => {
-				let entry = self.entries.remove(&revision).ok_or(Error::Revision)?;
-				self.contexts.remove(&entry);
-				self.keys.remove(entry.record.as_ref() as &dyn Identity);
-				Some(entry.record.clone())
-			}
+			Some(revision) => Some(self.remove(revision).ok_or(Error::Revision)?),
 			None => None,
 		};
 		let record = Arc::new(record);
@@ -229,6 +224,22 @@ impl Index {
 		self.entries.insert(revision, entry);
 		self.revision = revision;
 		Ok(retired)
+	}
+	fn remove(&mut self, revision: u64) -> Option<Arc<Record>> {
+		let entry = self.entries.remove(&revision)?;
+		self.contexts.remove(&entry);
+		self.keys.remove(entry.record.as_ref() as &dyn Identity);
+		Some(entry.record.clone())
+	}
+	/// Let the least recently revised records go until `kept` remain.
+	pub fn keep_newest(&mut self, kept: usize) -> Vec<Arc<Record>> {
+		let oldest: Vec<u64> = (self.entries.keys().copied())
+			.take(self.len().saturating_sub(kept))
+			.collect();
+		oldest
+			.into_iter()
+			.filter_map(|revision| self.remove(revision))
+			.collect()
 	}
 	/// Failed restore leaves the current account untouched. Gaps are expected
 	/// after replacement and eviction. Duplicates and reordered revisions refuse.

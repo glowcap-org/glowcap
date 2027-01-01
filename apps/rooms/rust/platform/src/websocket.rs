@@ -185,6 +185,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WsBytes<S> {
 						"WebSocket peer stopped answering",
 					)));
 				}
+				// The next pulse runs whether or not this ping fits, so a peer
+				// that stopped reading still meets the idle bound.
+				liveness
+					.pulse
+					.as_mut()
+					.reset(tokio::time::Instant::now() + liveness.idle / 2);
 				match Pin::new(&mut this.ws).poll_ready(cx) {
 					Poll::Pending => {}
 					Poll::Ready(Err(error)) => return Poll::Ready(Err(io::Error::other(error))),
@@ -192,12 +198,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WsBytes<S> {
 						Pin::new(&mut this.ws)
 							.start_send(Message::Ping(bytes::Bytes::new()))
 							.map_err(io::Error::other)?;
-						liveness
-							.pulse
-							.as_mut()
-							.reset(tokio::time::Instant::now() + liveness.idle / 2);
 					}
 				}
+				// Poll the pulse again, which arms it to wake this read.
+				continue;
 			}
 			// Reading control frames may queue a protocol reply. Flush it even
 			// when the application has no outbound bytes of its own.
@@ -214,9 +218,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> AsyncRead for WsBytes<S> {
 				this.remaining -= take;
 				buf.put_slice(&this.pending[this.at..this.at + take]);
 				this.at += take;
-				return Poll::Ready(Ok(()));
-			}
-			if this.ended {
 				return Poll::Ready(Ok(()));
 			}
 			match Pin::new(&mut this.ws).poll_next(cx) {

@@ -19,6 +19,7 @@ fn a_recorded_managed_room_does_not_open_under_another_name_or_policy() {
 			},
 			fresh(10),
 			&world.authority,
+			0,
 		)
 	};
 	for (name, policy) in [("Salon", RoomPolicy::Open), ("Parlor", RoomPolicy::Private)] {
@@ -51,6 +52,7 @@ fn a_listed_managed_room_opens_again_under_its_own_key() {
 			},
 			fresh(10),
 			&world.authority,
+			0,
 		)
 	};
 	let recorded = open(&mut world, ID).expect("the record's own key opens it");

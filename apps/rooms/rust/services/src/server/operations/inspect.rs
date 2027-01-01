@@ -44,6 +44,7 @@ pub(super) fn snapshot(shared: &Shared) -> Result<Argument, String> {
 	let journal = state.journal.borrow();
 	let view = View {
 		rooms: &state.rooms,
+		now: state.now(),
 		directory: &state.policy,
 		authority: &state.authority,
 		sessions,

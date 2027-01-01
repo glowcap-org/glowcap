@@ -1,6 +1,6 @@
 //! One browser display budget and Blob materializer for live and archived
 //! readers. Chunks cross Wasm once. The URL owns its charge until retirement.
-use crate::session::{Environment, Result, observation::call};
+use crate::session::{Environment, Result, callback::call};
 use rooms_application::files::{
 	CHUNK_BYTES,
 	receiving::{Charge, blob_type},

@@ -13,7 +13,6 @@ use rooms_application::{
 		index::Page,
 	},
 	files::CHUNK_BYTES,
-	text::DocumentText,
 };
 use rooms_runtime::archive::{Backend, BlobAccess, Source};
 use sha2::{Digest, Sha256};
@@ -189,22 +188,7 @@ impl Archive {
 	pub async fn put_files<S: Source>(&mut self, record: Record, sources: &[S]) -> Result<u64, Error> {
 		self.settle().await?;
 		let files = stage(&record, sources).await?;
-		self.commit(record, None, files)
-			.await?
-			.ok_or(Error::Invalid("unrestricted archive file write was not admitted"))
-	}
-	pub async fn put_retained_files<S: Source>(
-		&mut self,
-		record: Record,
-		sources: &[S],
-		epoch: DocumentText,
-	) -> Result<Option<u64>, Error> {
-		self.settle().await?;
-		if !super::metadata::valid(&epoch) {
-			return Err(Error::Invalid("invalid archive retention epoch"));
-		}
-		let files = stage(&record, sources).await?;
-		self.commit(record, Some(epoch), files).await
+		self.commit(record, files).await
 	}
 	pub async fn blob_reader(&mut self, facet: Facet, digest: String) -> Result<Reader, Error> {
 		self.settle().await?;
@@ -232,8 +216,11 @@ impl Backend for Archive {
 	async fn read(&mut self, filter: &Filter, after: u64, limit: usize) -> Result<Page, rooms_runtime::Error> {
 		Ok(self.read(filter, after, limit).await?)
 	}
-	async fn clear(&mut self) -> Result<(), rooms_runtime::Error> {
-		Ok(self.clear().await?)
+	async fn clear_source(
+		&mut self,
+		source: &rooms_application::text::DocumentText,
+	) -> Result<(), rooms_runtime::Error> {
+		Ok(self.clear_source(source.clone()).await?)
 	}
 	async fn put_files<S: Source>(&mut self, record: Record, sources: &[S]) -> Result<u64, rooms_runtime::Error> {
 		Ok(self.put_files(record, sources).await?)

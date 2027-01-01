@@ -82,18 +82,7 @@ impl Dispatch {
 				)
 			}
 			Selection::Direct(id) => {
-				let direct = intent
-					.conversations
-					.as_slice()
-					.iter()
-					.find_map(|row| match row {
-						workspace::Conversation::Direct(row) if row.id.text().as_str() == Some(id) && !row.closed => {
-							Some(row)
-						}
-						_ => None,
-					})
-					.ok_or(Refusal)?;
-				let key = direct.access.ok_or(Refusal)?;
+				let key = Self::direct(intent, id)?.access.ok_or(Refusal)?;
 				(custody::Role::DirectAccess, key.slot(), key.generation())
 			}
 			Selection::Publication(id, expected) => {
@@ -251,7 +240,15 @@ impl Dispatch {
 					}
 					(custody::Role::RoomInbox, key.retag())
 				}
-				ArgumentTarget::Room(key) => (custody::Role::RoomAccess, key.retag()),
+				ArgumentTarget::PeeredRoom { directory, entrance } => {
+					if !intent.conversations.as_slice().iter().any(|row| {
+						matches!(row, workspace::Conversation::Room(row)
+						if row.directory.text().as_str() == Some(directory.as_str()) && row.access == Some(*entrance))
+					}) {
+						return Err(Refusal);
+					}
+					(custody::Role::RoomAccess, entrance.retag())
+				}
 			};
 			targets.push(custody::Coordinate { role, key });
 		}

@@ -48,6 +48,21 @@ export function useFileDrop(takes: boolean, thread?: string) {
 	};
 }
 
+/** The files a paste is for. Copied words win over a picture of them, which a
+ * spreadsheet puts beside its cells. A file manager's words are only the names
+ * or paths of the files it copied. */
+export function pastedFiles(copied: DataTransfer): File[] {
+	const files = [...copied.files];
+	const words = copied.getData("text/plain").split(/\r?\n/).filter((line) => line.trim() !== "");
+	return words.every((line) => files.some(({ name }) => named(line, name))) ? files : [];
+}
+
+/** Whether `line` is a file's name, or a path or address that ends in it. */
+function named(line: string, name: string): boolean {
+	const last = line.trim().split(/[\\/]/).pop();
+	return last === name || last === encodeURIComponent(name);
+}
+
 /** Put files on the draft, whichever way they arrived: the picker, a paste,
  * or a drop. This is the one admission for all three, so a conversation
  * that has no way to carry a file answers them all the same way: the attach

@@ -16,8 +16,16 @@ use rooms_testing::scratch::Scratch;
 
 mod giving;
 
+/// The part of an operation's name that says who issued it. No bot issued these.
+const TAG: &str = "-0000000000000000000000000000000000000000000000000000000000000000";
+
 fn operation(index: usize) -> String {
-	format!("{index:032x}")
+	format!("{index:032x}{TAG}")
+}
+
+/// The index `operation` was given, with whatever follows its name.
+fn short(name: &str) -> String {
+	name.trim_start_matches('0').replacen(TAG, "", 1)
 }
 
 fn open_to(peer: &str, conversation: &str) -> Open {
@@ -66,7 +74,6 @@ fn notes(store: &Store) -> (Vec<String>, Vec<String>) {
 		.map(|entry| entry.unwrap().file_name().into_string().unwrap())
 		.collect();
 	names.sort();
-	let short = |name: &str| name.trim_start_matches('0').to_owned();
 	let live = names
 		.iter()
 		.filter_map(|name| name.strip_suffix(LIVE))
@@ -86,8 +93,7 @@ fn giving(store: &Store) -> Vec<String> {
 		.unwrap()
 		.filter_map(|entry| {
 			let name = entry.unwrap().file_name().into_string().unwrap();
-			name.strip_suffix(GIVING)
-				.map(|name| name.trim_start_matches('0').to_owned())
+			name.strip_suffix(GIVING).map(short)
 		})
 		.collect();
 	names.sort();
@@ -311,15 +317,7 @@ fn a_notes_place_follows_the_sessions_answer_and_keeps_its_other_state() {
 	let files = || {
 		let mut names: Vec<_> = std::fs::read_dir(root.join(OPENS.directory))
 			.unwrap()
-			.map(|entry| {
-				entry
-					.unwrap()
-					.file_name()
-					.into_string()
-					.unwrap()
-					.trim_start_matches('0')
-					.to_owned()
-			})
+			.map(|entry| short(&entry.unwrap().file_name().into_string().unwrap()))
 			.collect();
 		names.sort();
 		names

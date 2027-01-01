@@ -218,8 +218,6 @@
 /* The one progress ring, wherever a control waits. page.css owns its side. */
 .icon-button[data-busy]::after,
 .button[data-busy]::before,
-.link-preview-card.loading::before,
-.live-card[data-form="waiting"]::before,
 .live-progress-mark[data-progress="working"]::after,
 .room-progress::after,
 .filter-wait,

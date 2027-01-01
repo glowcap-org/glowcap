@@ -144,7 +144,7 @@ export function finishCoveredReload(toFront = false): void {
  * setting landed, so the page must reload even when its session's teardown
  * refuses: reporting that refusal as the move's failure would leave a stopped
  * session behind the button, and every retry would meet "This workspace is
- * closed". The pagehide handler in `app/start/session.ts` retries the close as the page
+ * closed". `endWithPage` in `app/start/watch_tab.ts` retries the close as the page
  * goes. */
 export async function finishCommittedMove(close: () => Promise<void>, toFront = false): Promise<void> {
 	try {

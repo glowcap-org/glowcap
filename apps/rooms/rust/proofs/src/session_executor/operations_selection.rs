@@ -13,9 +13,60 @@ fn fresh<K>(slot: u64) -> custody::FieldKey<K> {
 	custody::FieldKey::new(NonZeroU64::new(slot).unwrap(), NonZeroU64::new(1).unwrap())
 }
 
-pub(super) async fn run(owner: &managed::Session<Platform>, host: &Host, source: &Ref) {
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[tokio::test]
+async fn a_prepared_operations_selection_keeps_intervening_edits_and_its_custody() {
+	run().await;
+}
+
+pub(super) async fn run() {
+	tokio::task::LocalSet::new()
+		.run_until(async {
+			environment::within(10_000, async {
+				let database = Database::new("operations-selection");
+				let schemas = managed::schemas();
+				let mut store = database
+					.open(true, &schemas, managed::production_limits().unwrap())
+					.await;
+				let policy = rooms_glowcap::policy::descriptor().unwrap();
+				let resource = environment::create(
+					&store,
+					&policy,
+					schemas[0],
+					&managed::initial_payload(rooms_application::content::session::workspace::Connection::Relay)
+						.unwrap(),
+					1,
+				)
+				.await;
+				let host = Host::from_seed([120; 32]).unwrap();
+				let owner = managed::Session::new(
+					host.clone(),
+					Platform::default(),
+					std::num::NonZeroUsize::new(16384).unwrap(),
+				);
+				let mut attachment = store.attach(&host, vec![owner.registration()]).unwrap();
+				let (root, root_control) = environment::restore(&attachment, resource).await;
+				owner.bind(root.clone(), root_control).unwrap();
+				owner.initialize().await.unwrap();
+				environment::start_live(&attachment, None, 32).await;
+				replace(&owner, &host, &root).await;
+				owner.close().await.unwrap();
+				attachment.close().await.unwrap();
+				host.close(PendingWork::Cancel).await.unwrap();
+				drop(owner);
+				environment::close(&mut store).await;
+				drop(store);
+				database.remove();
+			})
+			.await
+			.expect("operations selection makes bounded progress");
+		})
+		.await;
+}
+
+async fn replace(owner: &managed::Session<Platform>, host: &Host, source: &Ref) {
 	// A local capability isolates workspace admission from a third exporter's
-	// handoff routes; the surrounding bundle trace owns foreign recipe lookup.
+	// handoff routes.
 	let target = source;
 	let workspace = Workspace::local(host.clone(), Platform::default(), source.clone());
 	let initial = workspace.snapshot().await.unwrap();

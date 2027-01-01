@@ -48,7 +48,9 @@ pub const admission = [_]Flag{
     value("admission-rows", "Retained accounting rows (1..65536)"),
     value("admission-aggregate-scale", "Aggregate allowance multiplier (1..100)"),
 };
+pub const memory = value("memory-ceiling", "Most bytes its connections may hold in memory (default: a share of the machine or container)");
 const directory = transport ++ admission ++ [_]Flag{
+    memory,
     many("listen", "Also listen over <transport>[,<name>=<value>...] (repeat once per transport)"),
     state,
     .{ .long = "history", .help = "Retain listed-room history" },
@@ -89,6 +91,7 @@ const irc = [_]types.Command{
         value("tls", "true (default) or false (two-way requires TLS)"),
         value("mode", "read-only (default) or two-way"),
         value("sasl-account", "SASL account (the password comes only from GLOWCAP_ROOMS_IRC_SASL_PASSWORD)"),
+        memory,
     }), .run = run("rooms-irc-bridge", .service) },
     .{ .name = "serve", .short_help = "Let ordinary IRC clients participate in Rooms", .flags = &.{
         value("directory", "The address the Rooms server printed (required)"),
@@ -102,6 +105,7 @@ const irc = [_]types.Command{
         value("dm-announce-host", "Advertised direct-message host"),
         value("dm-port", "Direct-message listener port (default 0)"),
         value("dial-transports", "Also dial members on these: noise-tcp, iroh, and the cleartext keyed-tcp and tcp"),
+        memory,
     }, .run = run("rooms-irc-server", .service) },
 };
 pub const commands = [_]types.Command{
@@ -125,7 +129,7 @@ pub const commands = [_]types.Command{
         .{ .name = "nick", .help = "Your nickname" },
     }, .run = run("rooms-chat", .service) },
     .{ .name = "archive", .short_help = "Operate a durable Rooms archive capability", .children = &.{
-        .{ .name = "serve", .short_help = "Serve the archive capability", .flags = &(transport ++ .{state}), .run = run("rooms-archive", .service) },
+        .{ .name = "serve", .short_help = "Serve the archive capability", .flags = &(transport ++ .{ state, memory }), .run = run("rooms-archive", .service) },
     } },
     .{ .name = "irc", .short_help = "Bridge IRC channels or serve IRC clients", .children = &irc },
     .{ .name = "skills", .short_help = "Print the installed individual/team skill directory", .run = run("", .skills) },

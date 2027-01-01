@@ -70,14 +70,7 @@ pub(super) fn run() {
 	};
 	let encoded = records::encode(&record).unwrap();
 	assert!(!encoded.provenance.is_empty());
-	let decoded = records::decode(
-		custody::ResourceBinding { resource: 41 },
-		&encoded.workspace.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		encoded.custody.iter().map(restored).collect(),
-		&encoded.provenance.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		Vec::new(),
-	)
-	.unwrap();
+	let decoded = Graph::of(&encoded).decode(41, restored).unwrap();
 	assert!(decoded.bridges.as_slice() == [witness]);
 	let exported = serde_json::to_string(&record.intent).unwrap();
 	assert!(!exported.contains("original-form"));

@@ -28,7 +28,6 @@ pub(in crate::harness::acp) fn setup() -> Setup {
 		model: None,
 		effort: None,
 		permission: crate::harness::Permission::Full,
-		answer_receipts: false,
 		check_in: false,
 	}
 }

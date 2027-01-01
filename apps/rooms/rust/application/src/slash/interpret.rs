@@ -92,9 +92,6 @@ fn refused(why: impl Into<String>) -> Plan {
 fn effect(op: EffectOp, text: DocumentText) -> Plan {
 	Plan::Effect { op, text, extra: None }
 }
-/// A leading `ocapn://` word is the subject's link, and the words after it
-/// describe it. Any other text is a description alone. This is the grammar
-/// `Subject::typed` reads, kept here in UTF-16 so a browser's text survives.
 fn subject_refusal(invalid: crate::room::subject::Invalid) -> String {
 	use crate::room::subject::{Invalid, MAX_DESCRIPTION, MAX_LINK};
 	match invalid {

@@ -41,7 +41,7 @@ impl<D: Deadline + 'static> Command<D> {
 	/// Admit once and keep its actual completion, including during shutdown.
 	/// This neither polls a receipt nor replays an unknown upstream effect.
 	pub fn start_submission(&self) -> Submission {
-		if let Some(sources) = &self._sources {
+		if let Some(sources) = &self.sources {
 			sources.delivery_started();
 		}
 		let pending = self.caller.wait(&self.source, self.method, &self.arguments);

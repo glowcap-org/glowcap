@@ -5,8 +5,8 @@
 //! Giving back runs the receipt rule (`engine/deliver/receipt.rs`), and only
 //! the session's refusal leaves a note unsettled.
 use super::{
-	Looked,
-	note::{Name, Notes, State},
+	Looked, OPENS,
+	note::{Name, State},
 };
 use crate::{
 	engine::receipt::{self, Given, Receipt, Running},
@@ -99,7 +99,6 @@ pub struct Waiting {
 /// The note one look decides: its directory, its operation, and how its log
 /// lines begin.
 pub(super) struct Subject<'a> {
-	pub(super) notes: Notes,
 	pub(super) operation: &'a str,
 	pub(super) said: String,
 }
@@ -148,7 +147,7 @@ pub(super) fn decide(
 					"a fault made the removal fail",
 				)));
 			}
-			subject.notes.remove(store.root(), &Name::serving(operation, state))?;
+			OPENS.remove(store.root(), &Name::serving(operation, state))?;
 		}
 		Verdict::Later(why) => {
 			looked.pending = true;
@@ -163,7 +162,6 @@ pub(super) fn decide(
 			give_up(
 				store,
 				looked,
-				subject.notes,
 				operation,
 				state,
 				&format!(
@@ -182,12 +180,11 @@ pub(super) fn decide(
 pub(super) fn give_up(
 	store: &Store,
 	looked: &mut Looked,
-	notes: Notes,
 	operation: &str,
 	state: State,
 	line: &str,
 ) -> Result<(), Error> {
-	if notes.restate(store.root(), operation, state, State::Unsettled)? {
+	if OPENS.restate(store.root(), operation, state, State::Unsettled)? {
 		store.log(line);
 		looked.unsettled_now += 1;
 	}
@@ -209,10 +206,7 @@ pub(super) async fn serving<R: Rooms>(
 ) -> Result<(), Error> {
 	match verdict {
 		Verdict::GiveUp { why, .. } => {
-			if subject
-				.notes
-				.restate(store.root(), subject.operation, State::Live, State::Giving)?
-			{
+			if OPENS.restate(store.root(), subject.operation, State::Live, State::Giving)? {
 				hand_back(rooms, store, looked, waiting, subject, receipt, Some(why)).await?;
 			}
 			Ok(())
@@ -226,15 +220,14 @@ pub(super) async fn serving<R: Rooms>(
 pub(super) fn unreadable(
 	store: &Store,
 	looked: &mut Looked,
-	notes: Notes,
 	operation: &str,
 	state: State,
 	error: &Error,
 ) -> Result<(), Error> {
 	let line = format!(
 		"{} {} ({error}), {LEFT_UNSETTLED}",
-		notes.label(operation),
+		OPENS.label(operation),
 		words::COULD_NOT_BE_READ
 	);
-	give_up(store, looked, notes, operation, state, &line)
+	give_up(store, looked, operation, state, &line)
 }

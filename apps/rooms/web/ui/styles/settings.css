@@ -483,14 +483,6 @@ html:has(.app.covered) {
 .option-rows .switch-row {
 	min-height: var(--control-h);
 }
-/* A count beside its name: wide enough for five digits, as tall as the
-   row's other controls. */
-.card-plane .option-number {
-	flex: none;
-	width: 6.5rem;
-	height: var(--control-h);
-	text-align: end;
-}
 /* A form spanning several sections keeps the body's section rhythm. */
 .session-issue-form,
 .session-grant-permissions {
@@ -510,16 +502,16 @@ html:has(.app.covered) {
 		grid-template-columns: repeat(2, minmax(0, 1fr));
 		row-gap: var(--gap-row);
 	}
-	.permission-groups > .permission-group,
-	.permission-groups > .permission-group > .choices {
+	.permission-groups > .question,
+	.permission-groups > .question > .choices {
 		display: grid;
 		grid-template-rows: subgrid;
 	}
-	.permission-groups > .permission-group {
+	.permission-groups > .question {
 		grid-row: span var(--rows, 4);
 		gap: var(--gap-row);
 	}
-	.permission-groups > .permission-group > .choices {
+	.permission-groups > .question > .choices {
 		grid-row: span var(--answers, 3);
 		gap: 0;
 	}

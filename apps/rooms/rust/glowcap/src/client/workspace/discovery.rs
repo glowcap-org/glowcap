@@ -134,19 +134,7 @@ impl<D: Deadline> DirectoryReader<D> {
 		Ok(directory::page(&crate::Value(&reply))?)
 	}
 	pub async fn advertised_location(&self) -> Result<String, Error> {
-		let reply = self.call(directory::creation::LOCATION, &[]).await?;
-		let Argument::String(location) = reply else {
-			return Err(directory::Error::Location.into());
-		};
-		if location.is_empty() || location.len() > 16384 {
-			return Err(directory::Error::Location.into());
-		}
-		// The directory protocol advertises a TCP designator to baseline
-		// callers and a full locator URI for other transports.
-		crate::routes::Address::directory(&location)
-			.map_err(Error::Binding)?
-			.ok_or(directory::Error::Location)?;
-		Ok(location)
+		crate::client::directory::location(self.call(directory::creation::LOCATION, &[]).await?)
 	}
 	pub async fn member_registration(&self, peer: &str) -> Result<directory::registration::Id, Error> {
 		if !rooms_application::room::inbox::valid_nick(peer) {

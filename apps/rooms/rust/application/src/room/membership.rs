@@ -2,7 +2,14 @@
 //! subscribe reply are independent. Both must finish before exposing a member.
 use super::{attachment::AttachmentArgument, policy::MembershipKind};
 
-pub use crate::protocol_data::{AWAY, LEAVE, SET_SUBJECT, SUBSCRIBE, TYPING};
+pub use crate::protocol_data::{AWAY, LEAVE, SET_SUBJECT, STEP_OUT, SUBSCRIBE, TYPING};
+
+/// Whether `verb` ends the seat it is sent to, whether its member gives the
+/// seat up or means to return to it.
+#[must_use]
+pub fn ends_seat(verb: &str) -> bool {
+	matches!(verb, LEAVE | STEP_OUT)
+}
 /// How long a member may pause mid-draft before their client says they
 /// stopped typing.
 pub const TYPING_IDLE_MS: u64 = 4_000;
@@ -130,3 +137,9 @@ impl<C> Membership<C> {
 
 /// Maximum UTF-16 length of a member's away reason across room adapters.
 pub const MAX_AWAY: usize = 120;
+
+/// Why `why` may not be an away reason, or none when it may.
+pub fn away_refusal(why: &str) -> Option<alloc::string::String> {
+	(why.encode_utf16().count() > MAX_AWAY)
+		.then(|| alloc::format!("an away reason may be at most {MAX_AWAY} characters"))
+}

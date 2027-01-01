@@ -294,7 +294,11 @@ async fn run_case(invalid: bool) {
 						.unwrap();
 				}
 				let mut intent = Case::kick().workspace(1);
-				intent.conversations = List::default();
+				let rooms_application::content::session::workspace::Conversation::Room(room) = &mut intent.conversations.as_mut_slice()[0] else {
+					panic!("the published room")
+				};
+				room.access = room.moderator.take();
+				room.reconnect = rooms_application::content::session::workspace::Reconnect::Manual;
 				intent.active = None;
 				intent.operations = List::new(vec![rooms_application::content::session::workspace::Operations { kind: rooms_application::session::operations::mutation::Kind::Peering, handle:coordinate(custody::Role::Operations,1), connection:None }]).unwrap();
 				owner.replace_workspace(&intent).await.unwrap();
@@ -326,6 +330,7 @@ async fn run_case(invalid: bool) {
 				intent.operations.as_mut_slice()[0].handle = coordinate(custody::Role::Operations,2);
 				intent.directories.as_mut_slice()[0].access =
 					custody::FieldKey::new(NonZeroU64::new(2).unwrap(), NonZeroU64::new(1).unwrap());
+				let published = std::mem::take(&mut intent.conversations);
 				owner.replace_workspace(&intent).await.unwrap();
 				mutate(
 					&host,
@@ -441,11 +446,12 @@ async fn run_case(invalid: bool) {
 					// Root-owned replay is independently inspectable after physical close.
 					intent.directories.as_mut_slice()[0].access = key();
 					intent.operations.as_mut_slice()[0].handle = coordinate(custody::Role::Operations,1);
-					owner.replace_workspace(&intent).await.unwrap();
+					intent.conversations = published;
 					owner
 						.import(coordinate(custody::Role::RoomAccess, 1), held[1].clone(), None)
 						.await
 						.unwrap();
+					owner.replace_workspace(&intent).await.unwrap();
 					let (root_args, root_canonical) = command(&host, &root, "root-publication", 1).await;
 					mutate(&host, &root, "command", &root_args).await.unwrap();
 					assert_eq!(

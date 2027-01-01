@@ -75,8 +75,8 @@ mod invocation_bounds;
 pub use invocation_bounds::{InvocationBounds, ValueBounds};
 mod staging_bounds;
 pub use policy::{
-	ControlPowers, IssuePolicy, KindRule, Operator, Policy, PolicyValue, Requirement, Scope, control_revision,
-	parse_control_revision,
+	ControlPowers, IssuePolicy, KindRule, MAX_DELEGATION_DEPTH, Operator, Policy, PolicyValue, Requirement, Scope,
+	control_revision, parse_control_revision,
 };
 pub use staging_bounds::StagingBounds;
 use std::cell::{Cell, RefCell};

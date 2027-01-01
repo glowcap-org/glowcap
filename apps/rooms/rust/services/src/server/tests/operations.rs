@@ -14,6 +14,7 @@ mod operator_close;
 mod operator_issue;
 mod peering;
 mod trace;
+mod vacancy;
 
 use super::{Running, runtime, start_with, tcp};
 use crate::server::Asked;

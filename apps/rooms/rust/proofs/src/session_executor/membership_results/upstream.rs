@@ -125,7 +125,7 @@ impl Content for Upstream {
 				Ok(Argument::Void)
 			}
 			"leave-count" => Ok((self.retirements.get() as i64).into()),
-			"leave" => {
+			"leave" | "stepOut" => {
 				assert_eq!(
 					input.payload,
 					if self.options == 7 { b"name" } else { b"seat" },
@@ -286,8 +286,8 @@ pub(in crate::session_executor) fn registration_with_retirement(
 			verb: verb.into(),
 			retry: Retry::ReadOnly,
 		})
-		.chain(core::iter::once(Method {
-			verb: "leave".into(),
+		.chain(["leave", "stepOut"].into_iter().map(|verb| Method {
+			verb: verb.into(),
 			retry: Retry::Idempotent,
 		}))
 		.chain(core::iter::once(Method {

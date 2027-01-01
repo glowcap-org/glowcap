@@ -2,7 +2,8 @@
 //! registrations, letting go of held inboxes and exchanges, closing
 //! sessions, removing rooms, and the resets that do those across a scope.
 use super::super::super::{
-	authority, irc,
+	authority::{self, forget::ROOM_REMOVED},
+	irc,
 	state::{Shared, State},
 };
 use super::super::document::Store;
@@ -16,7 +17,6 @@ use rooms_application::{
 };
 
 const MEMBERSHIP_ENDED: &str = "An operator ended this room membership.";
-pub(super) const ROOM_REMOVED: &str = "room-retired: An operator removed this room.";
 
 /// The refusal of an act whose target went before it.
 pub(super) fn gone(what: &str) -> String {
@@ -76,16 +76,9 @@ fn immediate(state: &mut State, act: Act) -> Result<(), String> {
 				Err(gone("that room generation is no longer present"))
 			}
 		}
-		Act::RemoveForeign(id) => {
-			if state.foreign.by_id(&id).is_none() {
-				return Err(gone("that room generation is no longer present"));
-			}
-			super::super::peering::forget(state, &id);
-			state.changed();
-			Ok(())
-		}
 		Act::EndMembership { room, membership } => {
-			let effects = state.rooms.end_membership(&room, membership, MEMBERSHIP_ENDED);
+			let now = state.now();
+			let effects = state.rooms.end_membership(&room, membership, MEMBERSHIP_ENDED, now);
 			state.apply_rooms(effects);
 			Ok(())
 		}
@@ -162,7 +155,8 @@ pub(super) fn remove_room(state: &mut State, id: &str) -> bool {
 	let Some(key) = state.rooms.room_by_entry(id).cloned() else {
 		return false;
 	};
-	let effects = state.rooms.retire_room(&key, ROOM_REMOVED);
+	let now = state.now();
+	let effects = state.rooms.retire_room(&key, ROOM_REMOVED, now);
 	state.apply_rooms(effects);
 	true
 }

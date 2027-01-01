@@ -242,6 +242,11 @@ impl IssuePolicy {
 	}
 }
 
+/// The deepest delegation a grant can allow, and the deepest a chain of grants
+/// can go. A grant given this depth never runs out before its chain does, so it
+/// is also how to share without a limit.
+pub const MAX_DELEGATION_DEPTH: u16 = ffi::GLOWCAP_LOAM_MAX_DELEGATION_DEPTH;
+
 /// What a share covers: the resource the endpoint names alone, or that
 /// resource and every descendant, including ones added later. The policy's
 /// kind rules decide which permissions each scope can carry.

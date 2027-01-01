@@ -9,6 +9,7 @@
 //! A start also removes the claim of a turn a killed serve left open.
 use super::captp::World;
 use super::captp_direct::turn;
+use super::operations::{bot_operation, operation};
 use super::rig::{Bot, eventually};
 use super::session_rig::{attach, free_places, host, run_within};
 use super::words;
@@ -162,7 +163,7 @@ fn a_first_start_removes_a_claim_and_serves() {
 	let held = world.rig.dir.join("turn-actions");
 	std::fs::create_dir_all(&held).unwrap();
 	let claim = json!({"turn": 9999, "what": {"say": {"to": "here"}}, "outcome": null}).to_string();
-	std::fs::write(held.join(format!("{:032x}.json", 1)), claim).unwrap();
+	std::fs::write(held.join(format!("{}.json", operation(1))), claim).unwrap();
 	let bot = world.serve_at(None);
 	assert_eq!(turn(&world, &[read()]), "exit=0");
 	eventually("the loop to remove the claim of a turn that is not running", || {
@@ -197,7 +198,7 @@ fn a_restart_removes_the_claim_of_a_turn_left_open_and_keeps_its_request() {
 		assert!(open.is_u64(), "no turn was left open: {ledger}");
 		let held = world.rig.dir.join("turn-actions");
 		std::fs::create_dir_all(&held).unwrap();
-		let operation = format!("{:032x}", 0x1a7e);
+		let operation = bot_operation(&world.rig, 1);
 		std::fs::write(
 			held.join(format!("{operation}.json")),
 			json!({"turn": open, "what": {"say": {"to": "here"}}, "outcome": null}).to_string(),

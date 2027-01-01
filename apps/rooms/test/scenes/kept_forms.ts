@@ -165,6 +165,21 @@ export async function keptForms(page: Page, show: (patch: Parameters<NoticesPage
 	if (await link.inputValue() !== "pasted-link") fail("staying in the room lost a pasted link");
 	if (await page.locator("#convcardLeaveStay").count() > 0) fail("the card asked about leaving again after staying");
 	await show({ leaveCard: false });
+	// Rooms goes back in by itself, and a link typed meanwhile stays in its field.
+	await show({ leaveCard: true });
+	await page.locator("#convcardCapabilitiesTab").click();
+	const wayIn = page.locator("#convcardRecoveryLink");
+	const pressed = (id: string) => page.evaluate((id) => document.getElementById(id)?.click(), id);
+	await pressed("roomLost");
+	await wayIn.fill("fresh-link").catch(waiting("a room out of reach offered no way back"));
+	await pressed("roomReturning");
+	await page.waitForTimeout(50);
+	if (await wayIn.inputValue().catch(() => null) !== "fresh-link") fail("a room coming back took a typed link");
+	await pressed("roomLost");
+	await wayIn.fill("");
+	await pressed("roomReturning");
+	await wayIn.waitFor({ state: "detached" }).catch(waiting("a room coming back asked for a link at once"));
+	await show({ leaveCard: false });
 	// The browser's Back can put another room on the card, which was not asked.
 	await show({ leaveCard: true });
 	await page.locator("#convcardLeaveStay").waitFor();

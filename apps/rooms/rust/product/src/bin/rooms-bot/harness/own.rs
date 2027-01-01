@@ -87,7 +87,7 @@ impl Own {
 		};
 		let mut args: Vec<OsString> = ["adapter", self.plug.name()].map(OsString::from).into();
 		args.extend(options.args());
-		let mut invocation = acp::thread(program, args, true, self.rooms.clone(), turn);
+		let mut invocation = acp::thread(program, args, self.rooms.clone(), turn);
 		invocation.prepare.push(Prepare::Dir(sessions));
 		invocation
 	}

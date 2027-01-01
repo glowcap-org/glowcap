@@ -2,6 +2,7 @@
 // they load is in `access_answers.ts`.
 import { accessAnswers } from "./access_answers.ts";
 import { sessionTryNow } from "./page.ts";
+import { MAX_SHARING_DEPTH } from "../generated/application_data.ts";
 import { accessLabelFits } from "../limits.ts";
 export const accessText = {
 	...accessAnswers,
@@ -13,7 +14,7 @@ export const accessText = {
 	"ownSaid": "Your own access",
 	"ownEditLead":
 		"Your own access to this session. Everything you share comes from it, so it can’t be paused or revoked.",
-	"advancedSaid": "Onward sharing and future changes",
+	"advancedSaid": "Sharing it further and changing it later",
 	"sharingLead":
 		"Give a person or device its own link to this session, allowing only what you choose. Pause or revoke it any time.",
 	"issuancePolicy": "Pause, revoke or rename it later from its card.",
@@ -92,10 +93,7 @@ export const accessText = {
 	"labelPlaceholder": "Like Sam’s laptop",
 	"issueActiveSaid": "Works as soon as it is created. Turn it off to create it paused.",
 	"issuePausedSaid": "Created paused. Turn it on from its card when you’re ready.",
-	"depth": "Onward sharing",
-	"depthRefused": "Onward sharing needs a whole number, 0 or more.",
-	"depthSaid":
-		"How many levels of further access can be created from it. At 0 its holder can’t create any, but anyone given the link can use it.",
+	"depth": "Sharing it further",
 	"powers": "Advanced",
 	"powersShare": "They can",
 	"pausePower": "Pause",
@@ -105,15 +103,10 @@ export const accessText = {
 	"delegateControl": "Pass management on",
 	"delegateControlSaid": "They can create narrower management links of their own.",
 	"editPolicy": "Changing its permissions later",
-	"editNoneSaid": "Its permissions stay as set.",
-	"issueAccess": "Creating access from it",
-	"issueNoneSaid": "No access can be created from it.",
+	"issueAccess": "Creating access from its card",
 	"ceilingNone": "Not allowed",
 	"ceilingWithin": "Within these permissions",
-	"ceilingWithinSaid": "You can remove and restore what’s set above.",
 	"ceilingAll": "Up to what you can grant",
-	"ceilingAllSaid": "You can widen it later, as far as your own access allows.",
-	"ceilingCustomSaid": "Choose the most it could ever allow.",
 	"create": "Create access",
 	"recoverIssue": "Check again",
 	"reviewIssuer": "Review and try again",
@@ -145,6 +138,30 @@ export const narrowerPending =
 	`Rooms couldn’t confirm the management link you asked for last, so its choices stay. ${accessText.prepareControl} asks for that same link, and ${accessText.giveUpControl} lets you choose again. If it was made, no one has seen it.`;
 export const issueLead = (label: string): string =>
 	`You’re sharing from “${label}”. Choose which permissions to pass on.`;
+/** The answers to how far whoever holds an access can share it. */
+export const sharingWords = {
+	none: [accessText.ceilingNone, "Whoever has the link can use it, but can’t create access for others."],
+	count: ["Limited", "At 1, they can create access for others. At 2, those people can too."],
+	unlimited: ["Unlimited", "Everyone they share with can share too. Nobody gets more than this access allows."],
+	box: "Levels",
+	fewer: "One level fewer",
+	more: "One level more",
+	refused: `Enter a whole number from 1 to ${MAX_SHARING_DEPTH}.`,
+} as const;
+/** What each answer to changing an access later allows its manager. */
+export const editWords = {
+	none: "Its permissions stay as set.",
+	within: "You can remove and restore what’s set above.",
+	all: "You can widen it later, as far as your own access allows.",
+	custom: "Choose the most it could ever allow.",
+} as const;
+/** What each answer to creating access from its card allows its manager. */
+export const issueWords = {
+	none: "You can’t create access from it yourself.",
+	within: "You can create access with what’s set above.",
+	all: "You can create access with anything you can grant.",
+	custom: "Choose the most that access could ever allow.",
+} as const;
 /** A row's short account of its access: the picker's names, side by side. */
 export const permissionLine = (names: readonly string[]): string =>
 	names.length === 0 ? "Allows nothing." : names.join(" · ");

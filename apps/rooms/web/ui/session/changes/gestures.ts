@@ -53,7 +53,6 @@ export const GESTURES = {
 	selectArchive: "setting",
 	takeRoomLink: "conversation",
 	ensureRoomLink: "conversation",
-	linkRoom: "conversation",
 	takeRoomModerator: "conversation",
 	takeRoomManager: "conversation",
 	recoverRoomManager: "conversation",

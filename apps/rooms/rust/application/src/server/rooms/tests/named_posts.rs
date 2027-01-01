@@ -86,8 +86,8 @@ fn only_the_lines_own_author_on_its_own_connection_is_answered() {
 fn a_proved_peer_is_answered_on_its_next_seat_and_an_unproved_one_is_not() {
 	let (mut world, entrance, [_, _, carol], line) = garden();
 	say(&mut world, &entrance.room, carol, 5, "from carol", "carol-op");
-	world.rooms.connection_closed(1);
-	world.rooms.connection_closed(5);
+	world.rooms.connection_closed(1, 0);
+	world.rooms.connection_closed(5, 0);
 	let alice = seat(&mut world, 2, &entrance, "Alice");
 	let carol = seat(&mut world, 6, &entrance, "Carol");
 	assert_eq!(

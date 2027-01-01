@@ -13,8 +13,9 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 /// Refuses an answer to a request that already settled.
 pub(in crate::engine) const SETTLED: &str = "The request was already settled.";
-/// Refuses an answer the request does not offer.
+/// Refuses an answer while the run has [`REPLIES`] of them left to read.
 pub(super) const REPLY_QUEUE_FULL: &str = "The agent has too many answers waiting. Try again.";
+/// Refuses an answer the request does not offer.
 pub(super) const NOT_OFFERED: &str = "The request does not offer that answer.";
 /// How many answers wait for the run to read them. A run reads each as it
 /// comes, and every waiting request takes one answer.

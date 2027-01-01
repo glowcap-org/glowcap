@@ -12,29 +12,28 @@
 // two things there are to do (save it, or leave) over a legibility gradient
 // rather than a surface, because the media behind it can be any colour. A
 // picture has two sizes, fitted and actual, and the stage scrolls the second
-// natively; `ViewerImage` says why there is no third.
+// natively; `ViewerImage` says why there is no third. The stage loads with the
+// first file opened.
 
-import { type CSSProperties, memo, useRef, useState } from "react";
+import { type CSSProperties, memo, type MouseEvent, useRef, useState } from "react";
 import { useAppActs } from "../../state/app_acts.ts";
 import { useSessionActs } from "../../session/acts.ts";
-import { CopyError } from "../../controls/Copy.tsx";
 import { IconButton } from "../../controls/IconButton.tsx";
 import { useRoomsState } from "../../state/use_state.ts";
 import { viewedAttachment } from "../../state/all.ts";
 import { kindOf, pictureOf, presentedKind } from "../../state/chat/media.ts";
 import { saveAs } from "../../content/download.ts";
 import { useHeldModal, useLast, useModalDialog } from "../../behavior/modal.ts";
-import { ViewerImage } from "./ViewerImage.tsx";
-import { fillIn, still } from "../../behavior/motion.ts";
-import {
-	fileDownload,
-	viewerActualSize,
-	viewerFit,
-	viewerNotDrawn,
-	viewerPreviewDeferred,
-	viewerTryAgain,
-} from "../../../../lib/text/page.ts";
+import { LatePart } from "../../controls/Loading.tsx";
+import { arriving, kept } from "../../behavior/lazy.ts";
+import { still } from "../../behavior/motion.ts";
+import { fileDownload, viewerActualSize, viewerFit } from "../../../../lib/text/page.ts";
 import { modalClose, viewerLoading } from "../../../../lib/text/controls.ts";
+
+const loadStage = kept(() => import("./ViewerStage.tsx"));
+
+const ViewerImage = arriving(loadStage, (module) => module.ViewerImage);
+const ViewerFile = arriving(loadStage, (module) => module.ViewerFile);
 
 export const Viewer = memo(function Viewer() {
 	const viewing = useRoomsState((state) => state.viewing);
@@ -79,6 +78,9 @@ export const Viewer = memo(function Viewer() {
 		setGutter(0);
 	}
 	if (!held || shown == null) return null;
+	const backdrop = (event: MouseEvent) => {
+		if (event.target === event.currentTarget) app.closeViewer();
+	};
 
 	return (
 		<dialog
@@ -130,83 +132,42 @@ export const Viewer = memo(function Viewer() {
 					onClick={() => app.closeViewer()}
 				/>
 			</div>
-			{picture !== undefined
-				? (
-					<ViewerImage
-						src={picture}
-						alt={shown.name}
-						dimensions={shown.picture}
-						actual={actual}
-						oversized={oversized}
-						onMeasure={setOversized}
-						onGutter={setGutter}
-						image={image}
-						zoomFrom={zoomFrom}
-						onToggle={toggleZoom}
-						onBackdrop={() => app.closeViewer()}
-					/>
-				)
-				: (
-					<div
-						className="viewer-stage"
-						onClick={(e) => {
-							if (e.target === e.currentTarget) app.closeViewer();
-						}}
-					>
-						{shown.url === undefined || shown.preview === "pending"
-							? shown.error === undefined
-								? <span className="viewer-wait" aria-label={viewerLoading} />
-								: (
-									<span className="viewer-failure" data-arrival="fade" role="alert">
-										{shown.error}
-										<span className="actions">
-											<CopyError text={shown.error} tone="inverse" size="normal" />
-											{shown.lost !== true && (
-												<IconButton
-													icon="retry"
-													label={viewerTryAgain(shown.name)}
-													variant="ghost"
-													tone="inverse"
-													onClick={() => acts.openFile(convKey, shown.id)}
-												/>
-											)}
-										</span>
-									</span>
-								)
-							: shown.preview === "deferred"
-							? (
-								<span className="viewer-failure" data-arrival="fade">
-									{viewerPreviewDeferred}
-									<IconButton
-										icon="retry"
-										label={viewerTryAgain(shown.name)}
-										variant="ghost"
-										tone="inverse"
-										onClick={() => {
-											downloadButton.current?.focus();
-											acts.openFile(convKey, shown.id);
-										}}
-									/>
-								</span>
-							)
-							: kind === "video"
-							? (
-								<video
-									src={shown.url}
-									controls
-									autoPlay
-									playsInline
-									onLoadedData={(event) => fillIn(event.currentTarget, .45)}
-								/>
-							)
-							: (
-								<span className="viewer-failure" data-arrival="fade" role="alert">
-									{viewerNotDrawn}
-									<CopyError text={viewerNotDrawn} tone="inverse" size="normal" />
-								</span>
-							)}
+			<LatePart
+				what={shown.name}
+				over={String(shown.id)}
+				wait={
+					<div className="viewer-stage" onClick={backdrop}>
+						<span className="viewer-wait" aria-label={viewerLoading} />
 					</div>
-				)}
+				}
+				broke={(card) => <div className="viewer-stage" onClick={backdrop}>{card}</div>}
+			>
+				{picture !== undefined
+					? (
+						<ViewerImage
+							src={picture}
+							alt={shown.name}
+							dimensions={shown.picture}
+							actual={actual}
+							oversized={oversized}
+							onMeasure={setOversized}
+							onGutter={setGutter}
+							image={image}
+							zoomFrom={zoomFrom}
+							onToggle={toggleZoom}
+							onBackdrop={() => app.closeViewer()}
+						/>
+					)
+					: (
+						<ViewerFile
+							file={shown}
+							kind={kind}
+							onBackdrop={backdrop}
+							onOpen={() => acts.openFile(convKey, shown.id)}
+							onDeferred={() => downloadButton.current?.focus()}
+						/>
+					)}
+			</LatePart>
 		</dialog>
 	);
 });

@@ -12,17 +12,18 @@ import { type DirView, saidSession, type SessionPhase } from "../state/rooms/dir
 import { type Invitation, peopleHere, type RoomConv } from "../state/chat/conversation.ts";
 import { type RoomWay, roomWay } from "../state/rooms/rooms.ts";
 import { useConversationMembers, useRoomPlace, useSessionPermission } from "../state/use_state.ts";
-import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
+import { invitationDeclineRefused, invitationTakeRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { onOperations } from "../state/operations/address.ts";
 import { dirCaptionSaid, dirStanding, type DirWhere, phaseWord, roomCalled } from "../content/text.ts";
 import { Icon } from "../controls/icons.tsx";
+import { type Leaving, useLeaveConversation, useLeaveDirectory } from "../rooms/leaving.ts";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";
 import { roomPreset } from "../../../lib/room/policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { RollingCount } from "../controls/RollingCount.tsx";
-import { type ActionRun, useAsyncAction } from "../behavior/async_action.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { Button } from "../controls/Button.tsx";
 import {
 	directoryLeaveLabel,
@@ -127,7 +128,7 @@ export function RowClose(
 		disabled?: boolean;
 		/** The row's own run of its leave. The row stays until the leave lands, so
 		 * the × draws it busy or refused and does not ask a second time. */
-		closing: ActionRun<[]>;
+		closing: Leaving;
 	},
 ) {
 	return (
@@ -147,7 +148,7 @@ export function RowClose(
 					// The second click of a double press on Stop can land here once that
 					// row has gone, and must not leave another.
 					if (e.detail > 1 && e.timeStamp - stoppedAt < DOUBLE_PRESS_MS) return;
-					void closing.run();
+					void closing.run(e.currentTarget);
 				}}
 			/>
 			{closing.why !== "" && <Said kind="failure" className="row-failure">{closing.why}</Said>}
@@ -175,7 +176,7 @@ const ROW_SAID: Record<Exclude<RoomWay, "away">, string> = {
  * The badge is unread, for the same reason: a head-count is somebody else's
  * activity, and nothing on this list should move or change because of it. */
 export function RoomRow(
-	{ conv, unread, here, where, home, phase, bridgedFrom, onPick, onLeave, onAbout }: {
+	{ conv, unread, here, where, home, phase, bridgedFrom, onPick, onAbout }: {
 		conv: RoomConv;
 		/** Where a bridged room's channel lives, or null for every other room:
 		 * a fact about the row, said in words and in its label. The bridge's own
@@ -194,16 +195,12 @@ export function RoomRow(
 		home: DirId | null;
 		phase: SessionPhase;
 		onPick: (conv: RoomConv) => void;
-		onLeave: (key: string) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const directory = where.name;
-	const leaving = useAsyncAction(
-		async () => await onLeave(conv.key),
-		useLateRefusal((why) => leaveRefused(roomCalled(conv.id, conv.held), why)),
-	);
+	const leaving = useLeaveConversation(conv);
 	const feedback = joinRefusalKeys(conv.dir, conv.id);
 	// A directory's wait holds the row it is said on. Another room's row stays
 	// open, and pressing it brings the wait there.
@@ -405,14 +402,13 @@ export function InviteRow(
  * here. While the directory has a standing to report, the line says that and
  * opens the directory, as the same line does on every other row. */
 export function EmptyDirRow(
-	{ dir, home, mark, here, onJoinOn, onLeave, onAbout }: {
+	{ dir, home, mark, here, onJoinOn, onAbout }: {
 		dir: DirView;
 		home: DirId | null;
 		mark: string | undefined;
 		/** Whether this directory is the one on the page. */
 		here: boolean;
 		onJoinOn: (dir: DirId) => void;
-		onLeave: (dir: DirId) => void | Promise<void>;
 		onAbout: (dir: DirId) => void;
 	},
 ) {
@@ -421,10 +417,7 @@ export function EmptyDirRow(
 	const phase = saidSession(dir);
 	const standing = dirStanding(phase);
 	const said = dirCaptionSaid(name, phase);
-	const leaving = useAsyncAction(
-		async () => await onLeave(dir.id),
-		useLateRefusal((why) => leaveRefused(name, why)),
-	);
+	const leaving = useLeaveDirectory(dir.id, name);
 	return (
 		<li className={classNames("dirrow", here && "here")} data-dir={mark}>
 			<button

@@ -17,3 +17,5 @@ export const SESSION_ATTACH_GROUP = "settings-session-attach";
 export const DIRECTORY_STANDING = "directory-standing";
 /** What the join card holds. */
 export const JOIN_FORM = "join-card";
+/** New access being created from one this browser holds. */
+export const SHARE_GROUP = "settings-session-issue";

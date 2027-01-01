@@ -20,6 +20,9 @@ use std::{
 
 const METADATA: &str = "rooms-bootstrap";
 const STORE: &str = "loam";
+/// A full file needs space for marks before the first deletion. Only
+/// recovery may request extra pages. SQLite can reuse those pages on
+/// later opens even when they exceed the requested foreground limit.
 const RECOVERY_RESERVE: usize = 8 * 1024 * 1024;
 const STARTUP_STEPS: usize = 4096;
 #[cfg(test)]
@@ -187,10 +190,6 @@ impl Prepared {
 			limits,
 		)?)
 	}
-	/// A file already at its full size has no space for marks before the
-	/// first deletion, so recovery alone requests extra pages. SQLite can reuse those pages on
-	/// later opens even when they exceed the requested foreground limit.
-	///
 	/// Returns the store and whether its records still await a collection. A
 	/// collection that fails is no reason to refuse the session: the store
 	/// answers for its own health when it reopens.

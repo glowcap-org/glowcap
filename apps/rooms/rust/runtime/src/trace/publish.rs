@@ -74,15 +74,22 @@ impl Inner {
 			ended,
 		}
 	}
+	/// The endpoint closed the socket. A refusal of the capability is final.
+	fn closed(&self, code: u16, reason: String) {
+		if code != REFUSED {
+			return;
+		}
+		let reason = if reason.is_empty() {
+			"the endpoint refused this capability".into()
+		} else {
+			reason
+		};
+		self.stopped.set(true);
+		self.refusal.borrow_mut().replace(Error::refused(reason));
+	}
 }
 impl Publisher {
-	pub fn start<T: Transport>(
-		transport: T,
-		scope: String,
-		swiss: String,
-		on_status: Rc<dyn Fn(bool)>,
-		on_refused: Rc<dyn Fn(String)>,
-	) -> Self {
+	pub fn start<T: Transport>(transport: T, scope: String, swiss: String, on_refused: Rc<dyn Fn(String)>) -> Self {
 		let (dirty, changes) = watch::channel(());
 		let (finished, ended) = watch::channel(None);
 		let inner = Rc::new(Inner::idle(dirty, ended));
@@ -100,16 +107,7 @@ impl Publisher {
 		};
 		tokio::task::spawn_local(async move {
 			finished.send_replace(Some(
-				run(
-					transport,
-					inner,
-					Door { target, swiss },
-					on_status,
-					on_refused,
-					changes,
-					&finished,
-				)
-				.await,
+				run(transport, inner, Door { target, swiss }, on_refused, changes, &finished).await,
 			));
 		});
 		publisher
@@ -227,7 +225,6 @@ async fn run<T: Transport>(
 	transport: T,
 	inner: Rc<Inner>,
 	door: Door,
-	on_status: Rc<dyn Fn(bool)>,
 	on_refused: Rc<dyn Fn(String)>,
 	mut changes: watch::Receiver<()>,
 	finished: &watch::Sender<Option<Result<(), Error>>>,
@@ -240,15 +237,13 @@ async fn run<T: Transport>(
 					failed = bounded(&transport, socket.send(door.swiss.clone())).await.is_err();
 				}
 				if !failed && !inner.stopped.get() {
-					failed = bounded(&transport, await_ready(&mut socket, &inner, &on_refused))
-						.await
-						.is_err();
+					failed = bounded(&transport, await_ready(&mut socket, &inner)).await.is_err();
 				}
 				let announced = if inner.stopped.get() || failed {
 					Vec::new()
 				} else {
 					let snapshot = announce(&inner);
-					set_connected(&inner, true, &on_status);
+					set_connected(&inner, true);
 					snapshot
 				};
 				for line in announced {
@@ -266,25 +261,14 @@ async fn run<T: Transport>(
 				while !failed && !inner.stopped.get() {
 					tokio::select! {
 						message = socket.next() => match message {
-							Ok(Input::Text(text)) => {
-								if ready(&text) {
-									set_connected(&inner, true, &on_status);
-								}
-							}
 							Ok(Input::Closed { code, reason }) => {
-								set_connected(&inner, false, &on_status);
-								if code == REFUSED {
-									let reason = if reason.is_empty() { "the endpoint refused this capability".into() } else { reason };
-									inner.stopped.set(true);
-									inner.refusal.borrow_mut().replace(Error::refused(reason.clone()));
-									on_refused(reason);
-									break;
-								}
+								set_connected(&inner, false);
+								inner.closed(code, reason);
 								break;
 							}
-							Ok(Input::Other) => {}
+							Ok(Input::Text(_) | Input::Other) => {}
 							Err(_) => {
-								set_connected(&inner, false, &on_status);
+								set_connected(&inner, false);
 								break;
 							}
 						},
@@ -296,7 +280,7 @@ async fn run<T: Transport>(
 						}
 					}
 				}
-				set_connected(&inner, false, &on_status);
+				set_connected(&inner, false);
 				// Do not open a replacement while physical retirement is unproven.
 				loop {
 					changes.borrow_and_update();
@@ -318,7 +302,7 @@ async fn run<T: Transport>(
 					}
 				}
 			}
-			Err(_) => set_connected(&inner, false, &on_status),
+			Err(_) => set_connected(&inner, false),
 		}
 		if inner.stopped.get() {
 			break;
@@ -377,7 +361,7 @@ fn announce(inner: &Inner) -> Vec<String> {
 	lines
 }
 
-async fn await_ready(socket: &mut impl Socket, inner: &Inner, on_refused: &Rc<dyn Fn(String)>) -> Result<(), Error> {
+async fn await_ready(socket: &mut impl Socket, inner: &Inner) -> Result<(), Error> {
 	let mut changes = inner.dirty.subscribe();
 	loop {
 		if inner.stopped.get() {
@@ -397,16 +381,7 @@ async fn await_ready(socket: &mut impl Socket, inner: &Inner, on_refused: &Rc<dy
 				return Ok(());
 			}
 			Input::Closed { code, reason } => {
-				if code == REFUSED {
-					let reason = if reason.is_empty() {
-						"the endpoint refused this capability".into()
-					} else {
-						reason
-					};
-					inner.stopped.set(true);
-					inner.refusal.borrow_mut().replace(Error::refused(reason.clone()));
-					on_refused(reason);
-				}
+				inner.closed(code, reason);
 				return Err(Error::closed("visualization endpoint closed before admission"));
 			}
 			_ => {}
@@ -425,7 +400,7 @@ fn ready(text: &str) -> bool {
 		&& value.get("kind") == Some(&serde_json::json!("trace.publish-ready"))
 }
 
-fn set_connected(inner: &Inner, connected: bool, on_status: &Rc<dyn Fn(bool)>) {
+fn set_connected(inner: &Inner, connected: bool) {
 	if inner.connected.get() == connected {
 		return;
 	}
@@ -434,7 +409,6 @@ fn set_connected(inner: &Inner, connected: bool, on_status: &Rc<dyn Fn(bool)>) {
 		inner.pending.borrow_mut().clear();
 		inner.pending_bytes.set(0);
 	}
-	on_status(connected);
 }
 
 /// The producer route. The capability is never part of it: `run` sends the

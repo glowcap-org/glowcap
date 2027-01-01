@@ -1,3 +1,5 @@
+// Writes the session's live lines into the store.
+
 import { applyTyping } from "./peer_typing.ts";
 import type { DirId } from "../../rust/directory_id.ts";
 import { invariant } from "../../../../lib/invariant.ts";
@@ -35,8 +37,6 @@ export interface PresentedLine<F extends FileDescription = FileDescription> {
 	number?: number;
 	attachments: F[];
 }
-// Writes the session's live lines into the store.
-
 import * as state from "../../state/all.ts";
 import { keptLinks } from "../../state/chat/conversation.ts";
 import { sameArchiveCoordinates } from "../../../../lib/archive/record.ts";

@@ -1,8 +1,8 @@
 // Keep the session row mounted while its opened record belongs to this conversation.
-import { Suspense, useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { Conv } from "../state/chat/conversation.ts";
 import { useRoomsState } from "../state/use_state.ts";
@@ -59,16 +59,14 @@ export function SessionRow(
 	if (!available && loaded !== conv.key) return null;
 	// Loading the chip list must leave an open record and its Escape handler mounted.
 	return (
-		<ErrorBoundary key={conv.key} part={liveSessionsPart}>
-			<Suspense fallback={null}>
-				<SessionChips
-					rows={rows}
-					standing={standing}
-					conversation={conv.key}
-					room={roomNameOf(conv)}
-					mobile={mobile}
-				/>
-			</Suspense>
-		</ErrorBoundary>
+		<LatePart key={conv.key} what={liveSessionsPart} wait={null}>
+			<SessionChips
+				rows={rows}
+				standing={standing}
+				conversation={conv.key}
+				room={roomNameOf(conv)}
+				mobile={mobile}
+			/>
+		</LatePart>
 	);
 }

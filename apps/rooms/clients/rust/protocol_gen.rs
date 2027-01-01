@@ -106,6 +106,7 @@ pub const MEMBER_REGISTRATION: &str = "memberRegistration";
 pub const SUBSCRIBE: &str = "subscribe";
 pub const POST: &str = "post";
 pub const LEAVE: &str = "leave";
+pub const STEP_OUT: &str = "stepOut";
 pub const TYPING: &str = "typing";
 pub const AWAY: &str = "away";
 pub const SET_PROFILE: &str = "setProfile";
@@ -122,6 +123,10 @@ pub const MEMBERSHIP_VERBS: &[Verb] = &[
 	},
 	Verb {
 		name: "leave",
+		replies: true,
+	},
+	Verb {
+		name: "stepOut",
 		replies: true,
 	},
 	Verb {

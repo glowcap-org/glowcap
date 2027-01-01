@@ -192,7 +192,12 @@ pub(super) async fn deliver_offer(
 		Some(session) => {
 			let mut args = vec![id.as_str().into(), sdp.into()];
 			args.extend(from.map(Argument::from));
-			Some(session.send(&target.1, SIG_OFFER, &args).await)
+			let exchange = std::time::Duration::from_millis(signal::TIMEOUT_MS);
+			match tokio::time::timeout(exchange, session.send(&target.1, SIG_OFFER, &args)).await {
+				Ok(sent) => Some(sent),
+				// The exchange has run out, and its expiry tells the originator.
+				Err(_) => return,
+			}
 		}
 		None => None,
 	};

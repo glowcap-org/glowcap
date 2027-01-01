@@ -1,7 +1,7 @@
 //! A room is selected under the home directory. An existing membership is
 //! authoritative only after the seat answers for that exact room.
 use super::*;
-use rooms_application::content::session::custody::{RoomInbox, RoomSeat};
+use rooms_application::content::session::custody::{self, FieldKey, RoomInbox, RoomSeat};
 use rooms_glowcap::client::{Error, workspace::Snapshot};
 use std::collections::BTreeMap;
 pub(super) async fn send(w: &Space, base: u64, name: &str, args: &[String]) -> Result<Command<HostPlatform>> {
@@ -43,12 +43,7 @@ async fn manage(root: &Path, w: &Space, desired: &Room, snap: Snapshot) -> Resul
 		if r.control.is_some() {
 			return Err("room management changed".into());
 		}
-		let op = snap
-			.intent
-			.operators
-			.as_slice()
-			.first()
-			.ok_or("manager recovery needs directory operator")?;
+		let op = first_operator(&snap.intent).ok_or("manager recovery needs directory operator")?;
 		let mut witness = json!(r);
 		witness.as_object_mut().ok_or("invalid room")?.retain(|k, v| {
 			!v.is_null()
@@ -228,9 +223,9 @@ pub(super) async fn observe(
 				.named_rooms(name)
 				.await?;
 			let tracked = creation::tracked(root, name)?;
-			if !tracked && let Some(op) = d_operator(&snap.intent) {
+			if !tracked && let Some(op) = first_operator(&snap.intent) {
 				let inventory = w
-					.operations_reader(op, None)
+					.operations_reader(Coordinate::new(Role::Operator, *op), None)
 					.await?
 					.operator_snapshot(name, &Default::default())
 					.await?;
@@ -477,12 +472,9 @@ pub(super) async fn join(rt: &Runtime, w: &Space, name: &str, target: &Target) -
 		.await?;
 	Ok(())
 }
-fn d_operator(intent: &Intent) -> Option<Coordinate> {
-	intent
-		.operators
-		.as_slice()
-		.first()
-		.map(|k| Coordinate::new(Role::Operator, *k))
+/// The operator access the deployment acts with, of those the session holds.
+fn first_operator(intent: &Intent) -> Option<&FieldKey<custody::Operator>> {
+	intent.operators.as_slice().first()
 }
 
 #[test]

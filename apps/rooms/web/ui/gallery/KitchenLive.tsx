@@ -53,7 +53,7 @@ import type { LiveCall, LiveKind, LiveUnder } from "../live/kind.ts";
 // The kinds as the opened view draws them, which hold the line's own drawing.
 import { terminalOpened as terminal } from "../live/terminal/opened.ts";
 import { transcriptOpened as kind } from "../live/transcript/opened.ts";
-import { LiveLinesBox } from "../live/LiveLinesBox.tsx";
+import { LiveLinesBox } from "../live/line_places.tsx";
 import { LiveLineView } from "../live/LiveLineView.tsx";
 import { KindMark, onlyWords, openedClass, openedHead } from "../live/OpenedCard.tsx";
 import { LiveOpenedView } from "../live/LiveOpenedView.tsx";

@@ -8,13 +8,12 @@
 // name to check. The directory's name is the door to that card, the way the
 // rail caption is. Standing and leave live here too, because a name you can
 // ask about is also a name you can stand in and a name you can give back.
-// The title's close mark asks to leave here, the same question this card
-// already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
+// A × that would lose something asks here (`rooms/leaving.ts`). `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import { memo, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, type SessionConv } from "../state/chat/conversation.ts";
 import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
@@ -34,8 +33,7 @@ import { convCalled } from "../content/text.ts";
 import { GoesWithPage, useCommitments } from "../behavior/commitment.tsx";
 import { convBodyPart } from "../../../lib/text/conversation.ts";
 import { arriving, kept, prefetch } from "../behavior/lazy.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { ModalCard } from "../controls/ModalCard.tsx";
 
 const loadConvBody = kept(() => import("./ConvBody.tsx"));
@@ -148,20 +146,18 @@ function ConvDialog(
 						onClose={requestClose}
 					/>
 					<GoesWithPage value>
-						<ErrorBoundary part={convBodyPart} over={conv.key}>
-							<Suspense fallback={<LoadingSurface what={convBodyPart} layout="pane" />}>
-								<ConvBody
-									conv={conv}
-									dir={dir}
-									directory={directory}
-									named={named}
-									asking={askedOf === conv.key}
-									setAsking={setAsking}
-									initialPane={layer.pane}
-									request={layer.request}
-								/>
-							</Suspense>
-						</ErrorBoundary>
+						<LatePart what={convBodyPart} over={conv.key}>
+							<ConvBody
+								conv={conv}
+								dir={dir}
+								directory={directory}
+								named={named}
+								asking={askedOf === conv.key}
+								setAsking={setAsking}
+								initialPane={layer.pane}
+								request={layer.request}
+							/>
+						</LatePart>
 					</GoesWithPage>
 				</div>
 			</ModalCard>

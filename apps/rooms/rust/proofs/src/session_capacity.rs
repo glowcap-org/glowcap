@@ -1,4 +1,5 @@
 //! Codec-valid session capacity witnesses, shared with storage consumers.
+use crate::record_graph::Graph;
 use rooms_application::{
 	content::session::{custody, records, workspace},
 	fields::{List, Text},
@@ -156,32 +157,13 @@ pub fn payload_bytes<C>(encoded: &records::Encoded<'_, References<C>, ()>) -> us
 			.map(|page| page.payload.len())
 			.sum::<usize>()
 }
-fn restored<C: Clone>(page: &records::Page<'_, References<C>>) -> records::RestoredPage<References<C>> {
-	records::RestoredPage {
-		payload: page.payload.clone(),
-		fields: page
-			.fields
-			.iter()
-			.map(|held| {
-				let coordinate = held.coordinate();
-				field(coordinate.role, coordinate.key.slot().get(), reference(held).clone())
-			})
-			.collect(),
-	}
-}
 fn round_trip<C: Clone>(encoded: &records::Encoded<'_, References<C>, ()>) -> workspace::Record<References<C>, ()> {
-	records::decode(
-		custody::ResourceBinding { resource: () },
-		&encoded.workspace.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		encoded.custody.iter().map(restored).collect(),
-		&encoded.provenance.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-		encoded
-			.effects
-			.iter()
-			.map(|pages| pages.iter().map(restored).collect())
-			.collect(),
-	)
-	.unwrap()
+	Graph::of(encoded)
+		.decode((), |held| {
+			let coordinate = held.coordinate();
+			field(coordinate.role, coordinate.key.slot().get(), reference(held).clone())
+		})
+		.unwrap()
 }
 pub fn run() {
 	let mut identity = 0usize;

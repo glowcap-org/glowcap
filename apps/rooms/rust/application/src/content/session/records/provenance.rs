@@ -109,7 +109,7 @@ mod tests {
 		let key = Key::new([3; 32], [4; 33]);
 		let mut custody = continuation::Custody::default();
 		custody
-			.insert(
+			.insert_if_new(
 				key.clone(),
 				peer(3),
 				route(10),
@@ -328,7 +328,7 @@ mod tests {
 		};
 		for index in 0..continuation::MAX_TURNS {
 			let key = Key::new([(index + 10) as u8; 32], grant);
-			let result = custody.insert(
+			let result = custody.insert_if_new(
 				key,
 				peer(3),
 				route(10),
@@ -339,7 +339,7 @@ mod tests {
 			assert_eq!(
 				result,
 				if index < continuation::MAX_TURNS - 1 {
-					Ok(())
+					Ok(true)
 				} else {
 					Err(Refusal::Capacity)
 				},
@@ -360,7 +360,7 @@ mod tests {
 		let mut custody = saved;
 		let fresh = Key::new([100; 32], grant);
 		custody
-			.insert(
+			.insert_if_new(
 				fresh.clone(),
 				peer(3),
 				route(10),

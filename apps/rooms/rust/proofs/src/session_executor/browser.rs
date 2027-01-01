@@ -42,7 +42,7 @@ const SCENARIOS: &[Scenario] = &[
 	scenario!(1, connection_results::run),
 	scenario!(1, direct_results::run),
 	scenario!(2, bundle_imports::run),
-	scenario!(2, operations_bundle::run),
+	scenario!(2, operations_selection::run),
 	scenario!(2, registration_results::realization),
 	scenario!(2, registration_results::run),
 	scenario!(2, source_lending::run),

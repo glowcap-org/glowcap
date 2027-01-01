@@ -3,7 +3,7 @@
 import type { AccessControls } from "../../web/ui/session/access/access.ts";
 import { rowOffers } from "../../web/ui/session/access/access_row.ts";
 import type { HeldControl } from "../../web/ui/session/access/held_control.ts";
-import { cardAction } from "../../web/ui/session/access/share_state.ts";
+import { cardAction, madeControl } from "../../web/ui/session/access/share_state.ts";
 import { closeFinishes } from "../../web/ui/session/access/access_card.ts";
 
 /** A gesture around a share, as the tables name it. */
@@ -35,7 +35,7 @@ export function offered(management: AccessControls): ShareGesture[] {
 	if (issue == null) return [];
 	const row = (control: HeldControl | null) => control == null ? null : rowOffers(management, control);
 	const source = row(issue.source);
-	const access = row(management.issued);
+	const access = row(madeControl(management.issue));
 	const card = cardAction(issue, issue.source);
 	const offers: ShareGesture[] = [];
 	const finishes = card.kind === "done" || card.kind === "review";

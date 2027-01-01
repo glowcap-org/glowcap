@@ -1,7 +1,7 @@
 //! One committed registration result binds its name, identity and exact custody.
 use crate::{
 	fields::{Text, lower_hex},
-	room::ArgumentView,
+	room::{ArgumentView, inbox::MAX_NICK},
 };
 use alloc::{format, string::String};
 
@@ -218,7 +218,7 @@ pub enum Kind {
 #[derive(Debug)]
 pub struct Event {
 	pub kind: Kind,
-	pub peer: Text<32, true>,
+	pub peer: Text<MAX_NICK, true>,
 	pub registration: Id,
 	pub opening: Option<Text<128, true>>,
 }
@@ -246,7 +246,7 @@ impl Events {
 	}
 }
 pub enum Notice {
-	Registered { nick: Text<32, true>, id: Id },
+	Registered { nick: Text<MAX_NICK, true>, id: Id },
 	Event(Event),
 }
 pub fn notice<A: ArgumentView>(verb: &str, at: impl Fn(usize) -> Option<A>) -> Result<Option<Notice>, Error> {
@@ -267,7 +267,7 @@ pub fn notice<A: ArgumentView>(verb: &str, at: impl Fn(usize) -> Option<A>) -> R
 				id: Id::parse(id.text().unwrap_or(""))?,
 			}));
 		}
-		Some("mintInboxFor") => Kind::MintInboxFor,
+		Some(crate::protocol_data::MINT_INBOX_FOR) => Kind::MintInboxFor,
 		Some(crate::protocol_data::DIRECT_REQUESTED) => Kind::DirectRequested,
 		_ => return Ok(None),
 	};
@@ -275,7 +275,7 @@ pub fn notice<A: ArgumentView>(verb: &str, at: impl Fn(usize) -> Option<A>) -> R
 	let Some(peer) = peer.text().filter(|s| !s.is_empty()) else {
 		return Ok(None);
 	};
-	if !Text::<32, true>::accepts_utf16(peer.encode_utf16()) {
+	if !Text::<MAX_NICK, true>::accepts_utf16(peer.encode_utf16()) {
 		return Err(Error::Peer);
 	}
 	let id = at(2).ok_or(Error::Id)?;

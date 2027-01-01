@@ -91,15 +91,12 @@ impl Key {
 }
 struct Staged {
 	key: Key,
-	token: u64,
 	previous: Option<Row>,
 }
 struct Owner {
 	document: Box<dyn Store>,
 	rows: Vec<Row>,
 	staged: Vec<Staged>,
-	unwitnessed: Vec<Key>,
-	next_token: u64,
 	storage_unknown: bool,
 }
 impl Owner {
@@ -124,12 +121,10 @@ impl BridgeSecrets {
 		owner.known()?;
 		let valid = |key: &Key| {
 			key.directory == *domain
-				&& key.scope.as_str().is_some_and(|scope| {
-					scope.len() == 16
-						&& scope
-							.bytes()
-							.all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-				})
+				&& key
+					.scope
+					.as_str()
+					.is_some_and(|scope| rooms_application::fields::is_lower_hex(scope, 16))
 		};
 		if owner.rows.iter().any(|row| !valid(&Key::of(row))) || owner.staged.iter().any(|row| !valid(&row.key)) {
 			return Err(Error::invalid(
@@ -150,14 +145,10 @@ impl BridgeSecrets {
 			None => (Vec::new(), Vec::new()),
 			Some(bytes) => decode(&bytes)?,
 		};
-		let next_token =
-			u64::try_from(staged.len()).map_err(|_| Error::exhausted("bridge secret staging token overflow"))?;
 		Ok(Self(Rc::new(tokio::sync::Mutex::new(Owner {
 			document,
 			rows,
 			staged,
-			unwitnessed: Vec::new(),
-			next_token,
 			storage_unknown: false,
 		}))))
 	}
@@ -170,7 +161,7 @@ impl BridgeSecrets {
 		scope: DocumentText,
 		answers: Answers,
 		revision: Option<DocumentText>,
-	) -> Result<u64, Error> {
+	) -> Result<(), Error> {
 		validate_key(&directory, &scope)?;
 		if answers.is_empty() != revision.is_none() {
 			return Err(Error::invalid("bridge secret revision does not match its answers"));
@@ -193,75 +184,17 @@ impl BridgeSecrets {
 		if let Some(row) = next {
 			owner.rows.push(row);
 		}
-		owner.next_token = owner
-			.next_token
-			.checked_add(1)
-			.ok_or_else(|| Error::exhausted("bridge secret staging token exhausted"))?;
-		let token = owner.next_token;
 		owner.staged.push(Staged {
 			key: key.clone(),
-			token,
 			previous: previous.clone(),
 		});
-		owner.unwitnessed.retain(|held| held != &key);
 		if let Err(error) = write(&mut owner).await {
 			remove(&mut owner.rows, &key);
 			if let Some(row) = previous {
 				owner.rows.push(row);
 			}
-			owner.staged.retain(|entry| entry.key != key || entry.token != token);
+			owner.staged.retain(|entry| entry.key != key);
 			return Err(error);
-		}
-		Ok(token)
-	}
-
-	pub async fn settle(&self, directory: &DocumentText, scope: &DocumentText, token: u64) -> Result<(), Error> {
-		let mut owner = self.0.lock().await;
-		owner.known()?;
-		let key = Key::new(directory, scope);
-		if let Some(index) = owner
-			.staged
-			.iter()
-			.position(|entry| entry.key == key && entry.token == token)
-		{
-			let staged = owner.staged.remove(index);
-			if let Err(error) = write(&mut owner).await {
-				owner.staged.push(staged);
-				return Err(error);
-			}
-			if owner.rows.iter().any(|row| Key::of(row) == key) && !owner.unwitnessed.contains(&key) {
-				owner.unwitnessed.push(key);
-			}
-		}
-		Ok(())
-	}
-
-	pub async fn discard(&self, directory: &DocumentText, scope: &DocumentText, token: u64) -> Result<(), Error> {
-		let mut owner = self.0.lock().await;
-		owner.known()?;
-		let key = Key::new(directory, scope);
-		let Some(index) = owner
-			.staged
-			.iter()
-			.position(|entry| entry.key == key && entry.token == token)
-		else {
-			return Ok(());
-		};
-		let staged = owner.staged.remove(index);
-		let current = remove(&mut owner.rows, &key);
-		if let Some(previous) = staged.previous.clone() {
-			owner.rows.push(previous);
-		}
-		if let Err(error) = write(&mut owner).await {
-			remove(&mut owner.rows, &key);
-			if let Some(row) = current {
-				owner.rows.push(row);
-			}
-			owner.staged.push(staged);
-			return Err(error);
-		}
-		if staged.previous.is_some() && !owner.unwitnessed.contains(&key) {
-			owner.unwitnessed.push(key);
 		}
 		Ok(())
 	}
@@ -297,7 +230,6 @@ impl BridgeSecrets {
 				Some(bytes) => decode(&bytes)?,
 				None => (Vec::new(), Vec::new()),
 			};
-			owner.next_token = owner.next_token.max(staged.len() as u64);
 			owner.rows = rows;
 			owner.staged = staged;
 			owner.storage_unknown = false;
@@ -338,7 +270,7 @@ impl BridgeSecrets {
 
 	/// Retire credentials against the committed authority owner's witnesses.
 	/// The caller supplies opaque owner/request keys, never display-name recovery.
-	/// Pending storage and newly settled rows preserve their existing journal fence.
+	/// A row still waiting for its workspace save stays.
 	pub async fn retain_witnesses(&self, witnesses: &[(DocumentText, DocumentText)]) -> Result<(), Error> {
 		let wanted: Vec<Key> = witnesses
 			.iter()
@@ -347,17 +279,15 @@ impl BridgeSecrets {
 		let mut owner = self.0.lock().await;
 		owner.known()?;
 		let staged: Vec<Key> = owner.staged.iter().map(|entry| entry.key.clone()).collect();
-		let unwitnessed = owner.unwitnessed.clone();
 		let mut dropped = Vec::new();
 		owner.rows.retain(|row| {
 			let key = Key::of(row);
-			let keep = wanted.contains(&key) || staged.contains(&key) || unwitnessed.contains(&key);
+			let keep = wanted.contains(&key) || staged.contains(&key);
 			if !keep {
 				dropped.push(row.clone());
 			}
 			keep
 		});
-		owner.unwitnessed.retain(|key| !wanted.contains(key));
 		if dropped.is_empty() {
 			return Ok(());
 		}
@@ -425,7 +355,7 @@ fn decode(bytes: &[u8]) -> Result<(Vec<Row>, Vec<Staged>), Error> {
 		));
 	}
 	let mut staged = Vec::with_capacity(values.len());
-	for (index, mut value) in values.into_iter().enumerate() {
+	for mut value in values {
 		let object = value
 			.as_object_mut()
 			.ok_or_else(|| malformed("bridge secret pending row is not an object"))?;
@@ -458,11 +388,7 @@ fn decode(bytes: &[u8]) -> Result<(Vec<Row>, Vec<Staged>), Error> {
 				"Rooms session bridge secrets contain duplicate pending scopes",
 			));
 		}
-		staged.push(Staged {
-			key,
-			token: u64::try_from(index + 1).map_err(|_| Error::exhausted("bridge secret pending token overflow"))?,
-			previous,
-		});
+		staged.push(Staged { key, previous });
 	}
 	Ok((rows, staged))
 }

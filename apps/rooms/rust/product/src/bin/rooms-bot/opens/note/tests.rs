@@ -8,7 +8,7 @@ use rooms_testing::scratch::Scratch;
 const NOTES: Notes = Notes::new("notes", "notes-count", |operation| operation.to_owned());
 
 fn operation(index: usize) -> String {
-	format!("{index:032x}")
+	format!("{index:032x}-{index:064x}")
 }
 
 fn mode(path: &Path) -> u32 {

@@ -8,16 +8,15 @@
 // Help control stays on screen and can sit pressed while this layer is the
 // one answering.
 
-import { memo, Suspense, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { useAppActs } from "../state/app_acts.ts";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
-import { DeferredSurface, LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { SettingsHead } from "../controls/SettingsHead.tsx";
 import { Button } from "../controls/Button.tsx";
 import { ModalForm } from "../controls/ModalCard.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import type { HelpTab } from "../state/store.ts";
 import {
@@ -105,11 +104,11 @@ function HelpDialog(
 										{helpKitchenBack}
 									</Button>
 								</div>
-								<ErrorBoundary part={helpPartsCatalog}>
-									<DeferredSurface what={helpPartsCatalog} layout="catalog" now>
+								<LatePart what={helpPartsCatalog} layout="catalog" now>
+									<div data-arrival="fade">
 										<KitchenSink />
-									</DeferredSurface>
-								</ErrorBoundary>
+									</div>
+								</LatePart>
 							</>
 						)
 						: (
@@ -118,11 +117,9 @@ function HelpDialog(
 								role="tabpanel"
 								aria-labelledby={shown.domId}
 							>
-								<ErrorBoundary part={shown.label}>
-									<Suspense fallback={<LoadingSurface what={shown.label} layout="pane" now />}>
-										<HelpPanel tab={pane} onSecret={() => setSink(true)} />
-									</Suspense>
-								</ErrorBoundary>
+								<LatePart what={shown.label} now>
+									<HelpPanel tab={pane} onSecret={() => setSink(true)} />
+								</LatePart>
 							</div>
 						)}
 				</div>

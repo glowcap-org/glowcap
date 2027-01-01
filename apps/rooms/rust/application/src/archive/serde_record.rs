@@ -170,14 +170,7 @@ impl Serialize for Record {
 					+ usize::from(number.is_some())
 			}
 		}))?;
-		map.serialize_entry(
-			"kind",
-			if self.kind() == Kind::Standing {
-				"standing"
-			} else {
-				"line"
-			},
-		)?;
+		map.serialize_entry("kind", self.kind().wire())?;
 		let c = self.coordinates();
 		map.serialize_entry("source", &c.source)?;
 		map.serialize_entry("generation", &c.generation)?;

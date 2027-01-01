@@ -1,6 +1,6 @@
 //! Per-tab private bootstrap persists through reload. IndexedDB commits metadata
 //! before the shared Store can commit a root or expose public custody.
-use super::{Database, Error, Operation};
+use super::{Database, Error, Operation, database::schema::META};
 use crate::platform::Platform;
 use glowcap::{
 	Host, Result,
@@ -13,7 +13,6 @@ use rooms_runtime::{
 use std::num::NonZeroUsize;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{IdbKeyRange, IdbTransactionMode};
-const META: &str = "archive-meta";
 const OWNER_PREFIX: &str = "session-owner:";
 pub(super) const SESSION_PREFIX: &str = "rooms-session-";
 pub(super) const PROFILE_LOCK: &str = "rooms-browser-data";

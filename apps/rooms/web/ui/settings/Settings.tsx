@@ -3,7 +3,7 @@
 // from explicitly saved bearer authority. While any operations capability is
 // live, the head also offers the Operations page that can use it.
 
-import { memo, Suspense, useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import { settingsHoldingsTab, settingsSessionTab } from "../../../lib/text/session_places.ts";
 import { connectionChoiceRefused, homeDirectoryRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../behavior/form_save.ts";
@@ -21,8 +21,7 @@ import { anyOpsHeld } from "../state/operations/capabilities.ts";
 import type { RoomsSettingsTab } from "../state/view/view_state.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { HomeChoosing } from "./Connection.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { useRequestReload } from "../behavior/request_reload.ts";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { settingsConnectionTab, settingsTitle } from "../../../lib/text/settings.ts";
@@ -207,13 +206,9 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="sessionTab"
 						>
-							<ErrorBoundary part={settingsSessionTab}>
-								<Suspense
-									fallback={<LoadingSurface what={settingsSessionTab} layout="pane" now />}
-								>
-									<SessionSettings />
-								</Suspense>
-							</ErrorBoundary>
+							<LatePart what={settingsSessionTab} now>
+								<SessionSettings />
+							</LatePart>
 						</div>
 					)}
 					{pane === "holdings" && (
@@ -222,13 +217,9 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="holdingsTab"
 						>
-							<ErrorBoundary part={settingsHoldingsTab}>
-								<Suspense
-									fallback={<LoadingSurface what={settingsHoldingsTab} layout="pane" now />}
-								>
-									<Holdings />
-								</Suspense>
-							</ErrorBoundary>
+							<LatePart what={settingsHoldingsTab} now>
+								<Holdings />
+							</LatePart>
 						</div>
 					)}
 					{pane === "connection" && (
@@ -237,27 +228,23 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="connectionTab"
 						>
-							<ErrorBoundary part={settingsConnectionTab}>
-								<Suspense
-									fallback={<LoadingSurface what={settingsConnectionTab} layout="pane" now />}
-								>
-									<ConnectionSettings
-										home={{ why: home.why, busy: homeBusy, choose: chooseHome }}
-										dm={{
-											chosen: dm,
-											saved: savedDm,
-											dirty,
-											busy: saveDm.busy,
-											why: saveDm.why,
-											choose: (next) => {
-												setDm(next);
-												saveDm.clear();
-											},
-											request: requestDmChange,
-										}}
-									/>
-								</Suspense>
-							</ErrorBoundary>
+							<LatePart what={settingsConnectionTab} now>
+								<ConnectionSettings
+									home={{ why: home.why, busy: homeBusy, choose: chooseHome }}
+									dm={{
+										chosen: dm,
+										saved: savedDm,
+										dirty,
+										busy: saveDm.busy,
+										why: saveDm.why,
+										choose: (next) => {
+											setDm(next);
+											saveDm.clear();
+										},
+										request: requestDmChange,
+									}}
+								/>
+							</LatePart>
 						</div>
 					)}
 				</div>

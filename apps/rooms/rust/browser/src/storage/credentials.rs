@@ -1,12 +1,10 @@
 //! Private credential bytes share IndexedDB's transaction owner and tab lease.
 //! A cancelled observer leaves the admitted operation here until readback.
-use super::{Database, Error, Operation, value};
+use super::{Database, Error, Operation, database::schema::META, value};
 use rooms_application::documents::{MAX_BRIDGE_SECRETS_BYTES, WriteFailure, bridge_secrets};
 use rooms_runtime::documents::{Completion, Document};
 use wasm_bindgen::JsCast;
 use web_sys::IdbTransactionMode;
-
-const META: &str = "archive-meta";
 
 pub(super) fn key(owner: &[u8; 16]) -> String {
 	format!("session-credentials:{}", rooms_application::fields::lower_hex(owner))

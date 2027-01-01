@@ -212,6 +212,13 @@ They paste it in **Session link**. You can manage the new access from
 its own row. If you share twice from the same row, both entries appear
 under **Created from this access** on the original row.
 
+**Sharing it further**, under **Advanced** on the new access card, says whether a
+program that has the link can create access for others. It starts at **Not
+allowed**. **Limited** takes a number of levels: 1 lets them share it, and 2 lets
+the people they share it with do the same. What they create never allows more than
+the access it came from, and revoking that access ends it too. **Creating access
+from its card** is about what its managers can create.
+
 To let someone else manage an entry, choose **Manage…** beside it. Under
 **Let someone else manage it**, select the permissions to pass on and
 choose **Create management link**. The recipient opens **Session access**

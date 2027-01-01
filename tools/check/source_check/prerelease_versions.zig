@@ -39,7 +39,7 @@ const browser_database_versions = [_]struct {
 }{
     .{
         .path = "apps/rooms/rust/browser/src/storage/database.rs",
-        .needle = "open_with_u32(\"rooms-history\", schema::VERSION)",
+        .needle = "open_with_u32(schema::NAME, schema::VERSION)",
     },
     .{
         .path = "apps/rooms/rust/browser/src/storage/database/schema.rs",
@@ -159,9 +159,9 @@ test "browser database version checks both declaration and opening call" {
         violations.deinit(gpa);
     }
     for ([_]struct { opening: []const u8, declaration: []const u8, count: usize }{
-        .{ .opening = "open_with_u32(\"rooms-history\", schema::VERSION)", .declaration = "pub const VERSION: u32 = 1;", .count = 0 },
+        .{ .opening = "open_with_u32(schema::NAME, schema::VERSION)", .declaration = "pub const VERSION: u32 = 1;", .count = 0 },
         .{ .opening = "open_with_u32(\"rooms-history\", 2)", .declaration = "pub const VERSION: u32 = 1;", .count = 1 },
-        .{ .opening = "open_with_u32(\"rooms-history\", schema::VERSION)", .declaration = "pub const VERSION: u32 = 2;", .count = 1 },
+        .{ .opening = "open_with_u32(schema::NAME, schema::VERSION)", .declaration = "pub const VERSION: u32 = 2;", .count = 1 },
     }) |fixture| {
         for (violations.items) |message| gpa.free(message);
         violations.clearRetainingCapacity();

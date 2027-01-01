@@ -51,6 +51,29 @@ pub(super) fn session_reach(link: &str) -> Option<SessionReach> {
 	}
 }
 
+/// One limit of the relay: what runs out, the setting that raises it, and
+/// what the browser is answered.
+struct Shortage {
+	what: &'static str,
+	variable: &'static str,
+	answer: &'static str,
+}
+const SESSIONS_FULL: Shortage = Shortage {
+	what: "relay sessions",
+	variable: "GLOWCAP_RELAY_MAX_SESSIONS",
+	answer: "rooms: relay capacity exceeded\n",
+};
+const IROH_FULL: Shortage = Shortage {
+	what: "iroh sessions",
+	variable: "GLOWCAP_RELAY_MAX_IROH_SESSIONS",
+	answer: "rooms: iroh relay capacity exceeded\n",
+};
+const IROH_RATE: Shortage = Shortage {
+	what: "iroh connections a minute",
+	variable: "GLOWCAP_RELAY_MAX_IROH_DIALS_PER_MINUTE",
+	answer: "rooms: iroh relay rate exceeded\n",
+};
+
 pub(super) struct Relay {
 	admission: Rc<super::admission::Admission>,
 	slots: Arc<Semaphore>,
@@ -66,6 +89,7 @@ pub(super) struct Relay {
 	stop: watch::Receiver<bool>,
 	report: super::Report,
 	refusals: RefCell<super::notice::Repeats>,
+	fullness: RefCell<super::notice::Repeats>,
 }
 impl Relay {
 	/// The request's `Origin`, when it names a page origin the operator listed,
@@ -107,6 +131,18 @@ impl Relay {
 			});
 		}
 		false
+	}
+	/// Turn a browser away for `limit`. A browser cannot say why its socket
+	/// closed, so the operator is told, with the setting that lets more in.
+	fn full(&self, limit: Shortage) -> super::http::Reply {
+		if let Some(times) = self.fullness.borrow_mut().observe(limit.what) {
+			(self.report)(super::Notice::RelayFull {
+				what: limit.what,
+				variable: limit.variable,
+				times,
+			});
+		}
+		refusal(StatusCode::SERVICE_UNAVAILABLE, limit.answer)
 	}
 	#[cfg(test)]
 	pub fn new(
@@ -160,6 +196,7 @@ impl Relay {
 			stop,
 			report,
 			refusals: RefCell::default(),
+			fullness: RefCell::default(),
 		})
 	}
 	pub fn upgrade(&self, mut request: Request<Incoming>, target: &str, rendezvous: bool) -> super::http::Reply {
@@ -185,12 +222,12 @@ impl Relay {
 		};
 		let slot = match self.slots.clone().try_acquire_owned() {
 			Ok(slot) => slot,
-			Err(_) => return refusal(StatusCode::SERVICE_UNAVAILABLE, "rooms: relay capacity exceeded\n"),
+			Err(_) => return self.full(SESSIONS_FULL),
 		};
 		let iroh_slot = if matches!(target, Target::Iroh(_)) {
 			let slot = match self.iroh.clone().try_acquire_owned() {
 				Ok(slot) => slot,
-				Err(_) => return refusal(StatusCode::SERVICE_UNAVAILABLE, "rooms: iroh relay capacity exceeded\n"),
+				Err(_) => return self.full(IROH_FULL),
 			};
 			let (tokens, at) = self.starts.get();
 			let now = Instant::now();
@@ -198,7 +235,7 @@ impl Relay {
 				.min(self.limits.iroh as f64);
 			self.starts.set((tokens, now));
 			if tokens < 1.0 {
-				return refusal(StatusCode::SERVICE_UNAVAILABLE, "rooms: iroh relay rate exceeded\n");
+				return self.full(IROH_RATE);
 			}
 			Some(slot)
 		} else {
@@ -244,7 +281,7 @@ impl Relay {
 		}
 		let slot = match self.slots.clone().try_acquire_owned() {
 			Ok(slot) => slot,
-			Err(_) => return refusal(StatusCode::SERVICE_UNAVAILABLE, "rooms: relay capacity exceeded\n"),
+			Err(_) => return self.full(SESSIONS_FULL),
 		};
 		let queue = match self.jobs.try_reserve() {
 			Ok(queue) => queue,
@@ -334,12 +371,7 @@ impl Relay {
 			let locator = glowcap::parse_locator(input).map_err(|_| invalid)?;
 			match locator.transport.as_str() {
 				glowcap::TRANSPORT_IROH => {
-					if locator.designator.len() != 64
-						|| !locator
-							.designator
-							.bytes()
-							.all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
-					{
+					if !super::rendezvous::designator(&locator.designator) {
 						return Err(invalid);
 					}
 					return Ok(Target::Iroh(locator));

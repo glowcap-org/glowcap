@@ -398,7 +398,8 @@ Deno.test("a page's reload loss hears the session it shows now, including one op
 			return () => void listeners.delete(listener);
 		},
 	};
-	store.noteReturn();
+	store.noteVisibility(false);
+	store.noteVisibility(true);
 	assertEquals([loss.loses(), listeners.size], [true, 1], "the session opened meanwhile is heard");
 	const before = heard;
 	for (const listener of [...listeners]) listener();

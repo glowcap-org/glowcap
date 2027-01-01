@@ -452,7 +452,6 @@ export function LateControls({ shown, store, direct, ask }: {
 				onOpen={nothing}
 				onSubmit={nothing}
 				onSelect={nothing}
-				onClose={ask}
 				onAbout={nothing}
 			/>
 		),

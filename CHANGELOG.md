@@ -19,6 +19,7 @@ Releases before 0.1.10 are in the
 - A session whose write is lost keeps reading to the end of its partner's stream, for up to the five seconds a close has, and ends with the abort its partner sent first. Before, the lost write closed it at once with `ConnectionLost`, so a partner the Host ended for memory while it was sending never learned why.
 - A Host's heap keeps a freed block for the next allocation of its size and keeps the pools its recent peak used. It gives those pools back as later frees go by and when a session ends, and `Heap.trim` gives them all back at once.
 - A Rooms page hosted elsewhere can [use a server behind a browser login](apps/rooms/web/deploy/README.md#a-relay-behind-a-browser-login). Update the server, list the page in `GLOWCAP_RELAY_ALLOW_ORIGINS` unless it is the published one, then sign in at the server’s address in the same browser. **Test** and the **Connection** tab now say why a server can’t be used, such as a sign-in, an error status or no answer, and link to it where that helps.
+- When you create access to a Rooms session, **Sharing it further** can now be **Unlimited**. A set number of levels goes up to 64, the most a session accepts.
 - A Loam endpoint that shares access can [withdraw the durable names it issued](docs/loam/access.md#deriving-and-recovering-a-shared-facet) with `retire-names`. The access and its control stay with whoever holds them.
 - The blocking `inproc` pipe holds 64 KiB and makes its writer wait for the reader past that, as a socket's send buffer does, and a write to a pipe whose reader closed fails. Before, it took every byte written however far behind its reader was.
 - A byte-fed Zig `Host` made with `Host.initLimited` allocates under one memory limit. From the soft limit it holds each frame that starts work, refusing its feed with `error.OutOfMemory`, and it fails the work that would pass the hard limit. A partner's releases and abort are still served, in room above the hard limit, and so is a release that arrives in pieces. An answer to a call the Host made is read up to the hard limit. A frame a session is gathering alone is read as started work when whole if the Host refused nothing at a time the session fed or resumed it, once its copy and a reply as large as a frame fit under the hard limit with the gathered bytes freed. `Host.setMemoryLimit` sets the limit from one number or removes it, and `Host.setMemoryLimits` sets each limit for an embedder that sizes the room itself.
@@ -96,6 +97,8 @@ Releases before 0.1.10 are in the
 ### Changed
 
 - When `glowcap_driver_adopt_external` returns `GLOWCAP_OK`, read `OPENED` or `OPEN_FAILED` for the returned operation ID. This now includes setup failures after the provider handed over the connection. The driver closes an unusable connection, so do not submit it again. Zig callers of `HostRuntime.startAdoptExternal` receive the same failure through their observer.
+- **Breaking:** a room in Rooms is now [deleted with its messages, links and name](apps/rooms/limitations.md#keeping-a-room) when its last member leaves, or five minutes after the last one loses their connection. This includes public rooms and the lines `--history` keeps. The Operator page counts down to it. **Leave** says so first in a private room or one you manage. The upgrade applies this to rooms you already have, so open each room you want to keep within five minutes of starting the new server, and leave a shared session in any room that should outlast its visitors. Update the server before the page, the session service and any bots, because they end a seat with a new `stepOut` verb.
+- In Rooms, the × on a sidebar row, the × beside the title and `/leave` now do the same thing. They leave at once unless you would lose something, such as an unsent message, a private room, a manager link or a waiting invitation. Then they ask first. **Leave** on the card always asks. Closing the page or stopping a session no longer counts as leaving, and the room sees you as offline.
 - Rebuild Loam and its storage engine archives together. Their fingerprints now include the worker slot they share. Zig callers that inspect a slot can use `slot.active()` in place of `slot.active`.
 - Zig embedders can register a pinned Peer with only one Node at a time. A second registration returns `error.PeerAlreadyRegistered`. Use `Node.removePeer` in place of `Peer.detachNodeServices` to release a registration. For a Host session, use `Host.releaseSession`. Request a visit through `Peer.requestVisit` in place of `NodeServices.queueVisit`.
 - Rebuild stream providers and bindings together. The `GlowcapStreamTransport` table has grown. TCP now ends writes after sending a memory abort and drains input within the original close deadline. Other providers can opt in with `finish_writes` or leave it null.
@@ -250,6 +253,7 @@ Releases before 0.1.10 are in the
 
 ### Removed
 
+- **Breaking:** a Rooms bot no longer settles actions and direct openings it recorded before 0.1.9, or continues a room thread it opened without a publication key. Run the bot on 0.1.9 until `bot status` shows no unsettled work before you upgrade. It starts a new thread in those rooms the next time it posts, and you can delete `legacy-action-ids.json` from its directory.
 - Zig transport adapters should call `ReadyQueue.ensureUnusedCapacity` in place of `ensureUnreservedCapacity`. It now leaves room for every reserved completion.
 - **Breaking (Zig):** the `driver.core.Host` verbs `beginSendNamed` and `beginTellNamed`, which took arguments without holding the capabilities inside them. `beginSendNamedValues` and `beginTellNamedValues` hold them until the chain ends, and `driver.Session` already used those. `driver.core.Served.drainEvents` is removed as well. Call `driveFed`, which serves the same events.
 - **Breaking (Rust):** replace `driver.add_provider(endpoint.transport_provider()?)?` and `endpoint.relinquish_to_provider().await?` with `endpoint.install(&driver).await?`. Installation consumes the iroh endpoint so only one driver can read its events.
@@ -257,6 +261,22 @@ Releases before 0.1.10 are in the
 
 ### Fixed
 
+- Publishing a Rooms room to linked servers through a shared session now takes only that room’s ordinary link. Before, a modified client holding a session link with **Operations** access could publish the room’s moderator link in its place.
+- The Rooms IRC server says each line of a message as its own IRC message, or sends a notice when it has more than 64 lines. Before, a line break disconnected the IRC clients in the room. In a bridged room, where you post to an IRC network yourself, Rooms asks you to remove the line breaks. An IRC line in an encoding other than UTF-8 shows a replacement character for what can’t be read, where it dropped the bridge or a member’s connection before.
+- Rooms session links, link previews and call setup work with a server at an IPv6 address. A web server that listens on both IPv4 and IPv6 recognizes an IPv4 proxy listed in `--http-trusted-proxies`. Before, every visitor behind it shared one connection allowance.
+- A browser or session that stops answering no longer holds up a Rooms server, which now waits ten seconds for each answer. Its web server also drops a relayed connection whose peer stops reading. Before, one with data still waiting to go out could stay open for good.
+- A Rooms spoiler that holds a line break or ends in a mention now hides its words. Before, it showed them.
+- Revoking a Rooms member ends the direct connections they were setting up. A direct connection that fails to set up is tried again, and so is setting up incoming direct calls through a directory.
+- A Rooms session can close after a direct conversation was refused or asked for twice. Before, it kept waiting. Importing one can be tried again after it fails, and dismissing two offers of shared history quickly removes both.
+- The Rooms message box keeps the words you paste from a spreadsheet. Before, it attached only a picture of the cells. When you cannot write, it shows its whole reason, with its buttons at the bottom right.
+- A Rooms web server lets 48 browsers in over iroh at once instead of 16. Its log, and the directory’s, now say when a [connection limit](apps/rooms/limitations.md#connections-to-one-server) is reached.
+- A Rooms message that repeats one long link many times no longer grows to megabytes when the page draws it. Past a limit, it shows as the text that was sent.
+- One other program failing to close its connection no longer stops the Rooms IRC server or the IRC bridge, and two channels bridged at the same moment can no longer pass the limit on bridged channels. The bridge now says when an IRC server uses a casemapping it cannot support, since nobody could link to it.
+- In the Rooms sidebar, pressing Enter to accept a Japanese, Chinese or Korean word no longer submits the unfinished name. A room link you are typing to get back into a room stays in its field while Rooms retries by itself.
+- A Rooms bot shows a subagent's step as finished when the subagent ends in work the agent began by itself. A bot whose access is paused waits longer between tries at a due reminder, where it tried every second before.
+- `rooms web` hands a shared session the Tor address it manages. Before, the session could not open onion directories unless `GLOWCAP_ONION_SOCKS` was also set in its environment.
+- An iroh listener opened from the Rooms Listeners page now uses discovery by default, as the one a server starts with does. Set `GLOWCAP_ROOMS_REACHABILITY=direct` for a self-contained run on one host.
+- A Rooms session or bot whose message archive reaches its size limit now drops its oldest messages to make room. Before, it stopped recording new ones.
 - Zig applications that drain `Host.nextAction()` before waiting for input now let the other peer release answers after the last call. If the Host runs out of memory partway through a batch, the next drain can still send the frames already queued.
 - TypeScript sessions preserve the original write error on later calls. A `tell()` that already queued its message can finish before the write fails. Use `serve()` or `close()` to observe that failure.
 - A Loam worker rejects a result sent to the wrong attachment even if the two stores issued identical tickets. A second attachment can no longer start work during recovery.
@@ -267,6 +287,8 @@ Releases before 0.1.10 are in the
 - The in-process and external transports keep a descriptor available when they refuse a dial or accept. The completion resident rejects a duplicate or oversized dial request ID with `error.InvalidOptions` and leaves any active dial alone. If cancellation fails and the backend drops the pending connect, shutdown reports the cause instead of waiting for a completion that cannot arrive.
 - When two people open the same new room at the same moment in Rooms, both now end up in it. Before, one of them could be left on the form and told that the room may already have been made.
 - Rooms refuses a manager or moderator link that does not lead to the server the room is on. Before, a member could make a link on their own server that passed for the room's. A link you saved earlier is not checked again, so paste a fresh one from the room's owner if you doubt where it came from.
+- When you lose one Rooms room, files you had not opened in your other rooms and direct messages stay readable. Before, they were marked as lost too. A picture someone takes back while you have it open now closes.
+- A Rooms bot answering in a thread can post in another room or send a file by direct message. Before, those posts carried the thread and were refused.
 - An idle Rooms bot no longer writes its status file to disk every few seconds. It writes the file when something in it changes.
 - A Rooms server gives a session key to the member who proves it. Before, a connection that proved nothing could claim another member's key first. That member was then refused as **That address isn't yours.** and direct connections meant for them went to the other connection. Restart the server to get this.
 - An invitation to a bridged IRC room ends when the member who made it leaves. In every room, an invitation that already let someone in no longer counts toward the 64 a room can hold.
@@ -601,12 +623,11 @@ Releases before 0.1.10 are in the
 - Destroying a Host fails every listener and call still waiting on an unsettled vow. Before, one whose send was still queued on a promise heard nothing.
 - A relay connection over `wss://` delivers a message larger than 2,048 bytes that arrives in one TLS record. Before, the reader got the first 2,048 bytes and waited for the rest until its deadline. A relay connection that failed while a read or write was still in flight could also stop the process, and now reports the failure.
 - A set that names one export or import twice, once as an object and once as a promise, is refused as a duplicate. A peer could send one and have it accepted as two members, on Cap'n Proto for either side's exports and on Syrup for its own.
-- A Rooms bot applies a setting you change just as its idle agent process is closing. It waits for that process to end and starts the session again, where it could answer `The agent could not start again. Send it a message.` before.
+- A Rooms bot applies a setting that you or a member changes just as its idle agent process is closing. It waits for that process to end and starts the session again. Before, it could answer that the agent could not start again or did not confirm the change.
 - A Rooms session asks a room or a directory again on its own, for up to a minute, when the answer to its join was lost. Before, the room showed **Retry joining** until someone pressed it. The press still asks at once. A join the room refused, such as one to a room that is no longer open, still waits for the press.
 - A Rooms command or agent control whose answer was lost after it went through is no longer offered again. Before, the command's text came back to the message box and the control read as refused.
-- `/edit` in Rooms keeps the words typed for it when the edit does not go through. Before, they were cleared.
+- `/edit` in Rooms keeps the words typed for it when the edit does not go through. Before, they were cleared. `/shrug` addresses the people the message box is set to address, as typed text does.
 - A Rooms message being sent no longer marks its own conversation unread.
-- `/shrug` in a Rooms room addresses the people the message box is set to address, as typed text does.
 - The Rooms list of unfinished changes names a subject change, a request to leave, a settings change, and a request to an agent. It shows a long message's whole words when the page no longer shows the message.
 - A Rooms room whose invitation was already used offers one way back in. When its directory lists the name as open to join, **Rejoin by name** joins that room. Otherwise the card takes a new link. Before, **Rejoin by name** was offered and did nothing.
 - A viewer who may not reconnect a Rooms direct conversation is no longer told to choose **Reconnect**.
@@ -616,12 +637,9 @@ Releases before 0.1.10 are in the
 - A room whose standing or profile change ended with an unknown outcome stopped taking later changes, and enough such rooms refused new posts. The change is now sent again once the room answers, with a growing gap while the room keeps stalling.
 - A room join, directory registration, or direct conversation whose outcome was unknown stayed on **Joining…** or connecting forever. It now says so and waits for **Retry joining**, **Retry connection**, or **Reconnect**.
 - A room invitation that was already used or has ended said the room was not open, or left its card restoring. It now says so and takes a new invitation or link.
-- A setting a member changes in a Rooms bot's session while the agent's idle process closes starts the agent again and makes the change, where the change did nothing and the bot answered `The agent did not confirm whether the setting changed.`
-- On a phone, the Rooms header stays in place while the room list is open.
+- On a phone, the Rooms header and the page behind an open sheet or the room list stay put, and the lines of a conversation and of an agent's steps glide to their places while a reply arrives. On any screen, a change that moves part of a conversation a long way takes longer, and everything that moves with it keeps the same pace.
 - The animated background on the site and in Rooms rests behind a modal dialog and takes no pointer input through it.
-- On a phone, the lines of a conversation and of an agent's steps glide to their places while a reply arrives, and the page behind an open sheet or the room list stays put.
 - Turning a phone keeps the line you were reading when the turn switches between the phone and wide layouts.
-- On any screen, a change that moves part of a conversation a long way takes longer, and everything that moves with it keeps the same pace.
 - Text in an opened step that fits its box no longer shows a fading edge.
 
 ## [0.1.10] - 2026-12-11

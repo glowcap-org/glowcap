@@ -35,8 +35,8 @@ Visual rules:
 - What a reader waited for arrives where its placeholder stood. A card opens once, at the press, and its content fades
   in and grows it from the size it had. Mark such an element with `data-arrival`, and leave it off what was ready at
   once.
-- A long refusal shows two lines where it appeared, and **More** opens the rest there. A long notice opens on its own
-  card. Every error has a control that copies its words, and its words can be selected.
+- A long refusal shows two lines where it appeared, and **More** opens the rest there. The message box
+  grows to show its reason whole instead. A long notice opens on its own card. Every error has a control that copies its words, and its words can be selected.
 - Monospace is for things a person could type: addresses, commands, code, keys, and the clock. It renders larger than
   the sans-serif text, so beside it monospace steps down one size.
 
@@ -255,8 +255,7 @@ brings them back (`reveal`, and `onShow` on the tab's `SurfaceScope`), so the re
 act pressed on one tab, such as sharing the session, keeps that tab. A
 menu under a card stays closed, since it would open over that card. So does one that a narrow page has no room to draw.
 
-Confirming **Leave** asks the same about the forms on the page being left. The sidebar's own way to leave opens the card
-first when there is something to ask about.
+Confirming **Leave** asks the same about the forms on the page being left.
 
 **Discard changes** drops the words before the move is tried, so a move that is then refused, such as a `/join` or an
 invitation, does not bring them back. While a confirmed **Leave** waits for a save, Back stays on the page, and **Stay** on the card withdraws the
@@ -525,8 +524,12 @@ The band over the field says so. Sending, **Escape** and the band's close button
 the draft all the while and never hears the edit or command, so what comes back is what the session keeps by then
 (`test/ui/session/lines/composer/interrupted.ts`).
 
-Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
-(`state/chat/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
+The × on a sidebar row and the one beside the title do the same thing (`rooms/leaving.ts`), and so does `/leave`. They
+leave at once, unless that loses something the reader could not get back: a line not sent, picked files or a draft, a
+room that would be deleted, the way into a private room, or a manager or moderator link. Then the card opens and says
+which. `state/chat/leaving.ts` holds that list. **Leave** on the card always asks.
+
+One closed from another tab, or replaced when its peer registers again, raises a notice for what
 this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
 first over the same work (`state/view/build_reload.ts`), an upload, an unsaved form or a refused join
 the reader would have to fill in again.

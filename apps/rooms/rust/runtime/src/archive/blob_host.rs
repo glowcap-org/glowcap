@@ -25,7 +25,7 @@ impl<P: Platform> Receiver<P> {
 		slot.send(Pending {
 			request,
 			authority: authority.clone(),
-			reply: Reply::Remote(reply),
+			reply,
 			_permit: permit,
 		});
 		Ok(Argument::Void)

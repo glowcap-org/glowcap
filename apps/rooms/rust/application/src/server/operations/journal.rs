@@ -24,9 +24,8 @@ pub struct Journal {
 }
 
 impl Journal {
-	/// Record one failure. Answers whether the ring changed shape, which is
-	/// when an operator watching the inventory should be told.
-	pub fn note(&mut self, source: &str, reason: &str) -> bool {
+	/// Record one failure.
+	pub fn note(&mut self, source: &str, reason: &str) {
 		let source = bounded(source, MAX_SOURCE_BYTES);
 		let reason = bounded(reason, MAX_REASON_BYTES);
 		if let Some(newest) = self.entries.front_mut()
@@ -34,7 +33,7 @@ impl Journal {
 			&& newest.reason == reason
 		{
 			newest.count += 1;
-			return true;
+			return;
 		}
 		self.noted += 1;
 		self.entries.push_front(Entry {
@@ -44,7 +43,6 @@ impl Journal {
 			count: 1,
 		});
 		self.entries.truncate(KEPT);
-		true
 	}
 	/// Newest first.
 	pub fn rows(&self) -> impl Iterator<Item = &Entry> {
@@ -88,8 +86,8 @@ mod tests {
 	#[test]
 	fn a_repeated_failure_counts_and_the_ring_stays_bounded() {
 		let mut journal = Journal::default();
-		assert!(journal.note("notify", "closed"));
-		assert!(journal.note("notify", "closed"));
+		journal.note("notify", "closed");
+		journal.note("notify", "closed");
 		assert_eq!(journal.rows().next().unwrap().count, 2);
 		for n in 0..60 {
 			journal.note("other", &alloc::format!("{n}"));

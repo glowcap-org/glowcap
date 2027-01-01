@@ -29,7 +29,6 @@ const TURNING_PARTS: readonly (readonly [selector: string, mark: string])[] = [
 	["#kitchenBusyButton", "::before"],
 	["#kitchenBusyIcon", "::after"],
 	[".working-action .button", "::before"],
-	[".link-preview-card.loading", "::before"],
 	[".dot.reconnecting", ""],
 	[".viewer-wait", ""],
 ];

@@ -161,7 +161,6 @@ async fn scenario() {
 		.unwrap();
 	assert_eq!(done.get(), 1);
 	assert!(peer.send(&reply, "candidate", &["late".into()]).await.is_err());
-	assert!(directory.signaling().take_signaling_failure().is_none());
 
 	let timed = directory.signaling().signaling_exchange("peer").unwrap();
 	timed.offer(&offer).unwrap();

@@ -41,7 +41,7 @@ Deno.test("a line's links travel as the row's sixteenth value and a row without 
 	const unlinked = archiveRecordRow({ ...linked, links: [] });
 	assertEquals(unlinked.length, 15);
 	assertEquals(parseArchiveRecord(unlinked), { ...linked, links: [] });
-	assertEquals(parseArchiveRecord(row.slice(0, 14)), { ...linked, links: [], previewUrls: [] });
+	assertEquals(refused(row.slice(0, 14)), "an archive line row has the wrong shape");
 });
 
 Deno.test("a line row's links are refused unless they are one to four pairs of text", () => {
@@ -75,7 +75,7 @@ Deno.test("a withdrawn line carries no links", () => {
 });
 
 // The Rust archive contract proof reads the same rows as this parser.
-Deno.test("the two archive bindings accept the same legacy, linked, and filed wire rows", async () => {
+Deno.test("the two archive bindings accept the same plain, linked, and filed wire rows", async () => {
 	const fixture = JSON.parse(
 		await Deno.readTextFile(new URL("../../rust/proofs/fixtures/archive.json", import.meta.url)),
 	) as { records: readonly { input: readonly unknown[]; output: readonly unknown[]; valid: boolean }[] };
@@ -89,7 +89,7 @@ Deno.test("the two archive bindings accept the same legacy, linked, and filed wi
 	for (const { input, valid } of fixture.records) {
 		assertEquals(refused(convert(input)) === "", valid, JSON.stringify(input));
 	}
-	for (const [id, fields] of [["line", 14], ["line-links", 16], ["line-number", 17], ["line-thread", 17]] as const) {
+	for (const [id, fields] of [["line", 15], ["line-links", 16], ["line-number", 17], ["line-thread", 17]] as const) {
 		const record = fixture.records.find(({ input, valid }) => valid && input[3] === id && input.length === fields);
 		if (record === undefined) throw new Error(`the shared archive fixture lacks ${id}`);
 		const output = archiveRecordRow(parseArchiveRecord(convert(record.input)));

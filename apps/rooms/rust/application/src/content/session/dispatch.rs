@@ -33,7 +33,12 @@ enum ArgumentTarget {
 	Inbox(custody::FieldKey<custody::RoomInbox>),
 	DirectoryInbox(custody::FieldKey<custody::DirectoryInbox>),
 	DirectInbox(custody::FieldKey<custody::DirectInbox>),
-	Room(custody::FieldKey<custody::RoomAccess>),
+	/// The entrance of a room this directory holds. A moderator key names the
+	/// same role, and publishing it would hand moderation to every peer.
+	PeeredRoom {
+		directory: String,
+		entrance: custody::FieldKey<custody::RoomAccess>,
+	},
 	SelectedRoom(String),
 	Revocation {
 		room: String,
@@ -167,10 +172,13 @@ impl Dispatch {
 					acknowledgment(crate::directory::registration::OFFER_INBOX, Vec::new()),
 				)
 			}
-			(Route::Workspace(Command::PublishPeeredRoom), [_directory, name, room, publisher])
+			(Route::Workspace(Command::PublishPeeredRoom), [directory, name, room, publisher])
 				if crate::fields::Text::<32, true>::accepts_utf16(name.encode_utf16()) =>
 			{
-				argument = Some(ArgumentTarget::Room(serde_json::from_str(room).map_err(|_| Refusal)?));
+				argument = Some(ArgumentTarget::PeeredRoom {
+					directory: directory.clone(),
+					entrance: serde_json::from_str(room).map_err(|_| Refusal)?,
+				});
 				(
 					Selection::Operations(
 						custody::Coordinate::decode(publisher).map_err(|_| Refusal)?,

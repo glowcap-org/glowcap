@@ -67,10 +67,6 @@ fn terms() {
 	let saved = session::Terms::new(&[ObserveWorkspace, InteractWorkspace, History, ReadFile]).unwrap();
 	let observer = saved.apply(session::Preset::Observer).unwrap();
 	assert_eq!(observer.permissions(), &[History, ReadFile, ObserveWorkspace]);
-	assert_eq!(
-		session::Group::Participation.matching(&observer),
-		Some(session::Preset::Observer)
-	);
 	let admin = observer.apply(session::Preset::Administrator).unwrap();
 	assert!(
 		!admin.permissions().contains(&InteractWorkspace),
@@ -86,10 +82,6 @@ fn terms() {
 		admin
 	);
 	assert_eq!(
-		session::Group::Custody.matching(&admin),
-		Some(session::Preset::Administrator)
-	);
-	assert_eq!(
 		saved.permissions(),
 		&[History, ReadFile, ObserveWorkspace, InteractWorkspace]
 	);
@@ -99,8 +91,6 @@ fn terms() {
 		"a preset cannot add Observe implicitly"
 	);
 	assert!(empty.permissions().is_empty());
-	let custom = session::Terms::new(&[ObserveWorkspace, ManageCustody]).unwrap();
-	assert_eq!(session::Group::Custody.matching(&custom), None);
 	let mut fields = alloc_fields();
 	fields.sort_unstable();
 	fields.dedup();
@@ -161,8 +151,6 @@ fn alloc_fields() -> Vec<u64> {
 }
 
 fn mappings() {
-	use requirements::{Conditional, Target};
-	assert_eq!(Conditional::ImportsAuthority.workspace(), &[ManageCustody]);
 	for route in command::Command::ALL
 		.iter()
 		.copied()
@@ -175,23 +163,18 @@ fn mappings() {
 			Route::Result(c) => serde_json::to_value(c).unwrap(),
 			Route::Effect(c) => serde_json::to_value(c).unwrap(),
 		};
-		if route == Route::Result(command::results::Command::LinkRoom) {
-			assert_eq!(Route::parse(name.as_str().unwrap()), None);
-			assert_eq!(requirements::command(route), None);
-			continue;
-		}
 		assert_eq!(Route::parse(name.as_str().unwrap()), Some(route));
-		let requirement = requirements::command(route).unwrap();
+		let requirement = requirements::command(route);
 		match route {
 			Route::Workspace(command::Command::ClearWorkspace) => {
-				assert_eq!(requirement.workspace, &[ReplaceWorkspace, ManageCustody]);
+				assert_eq!(requirement, &[ReplaceWorkspace, ManageCustody]);
 			}
 			Route::Workspace(command::Command::SetRoomProfile) => {
-				assert_eq!(requirement.workspace, &[ReplaceWorkspace]);
+				assert_eq!(requirement, &[ReplaceWorkspace]);
 			}
-			_ => assert!(requirement.workspace.contains(&InteractWorkspace)),
+			_ => assert!(requirement.contains(&InteractWorkspace)),
 		}
-		assert!(requirement.workspace.iter().all(|p| session::SUPPORTED.contains(p)));
+		assert!(requirement.iter().all(|p| session::SUPPORTED.contains(p)));
 	}
 	use rooms_application::room::profile::MemberKind;
 	for (kind, needed) in [
@@ -214,39 +197,12 @@ fn mappings() {
 		command::Command::DropRoomManager,
 	] {
 		assert_eq!(
-			requirements::command(Route::Workspace(command)).unwrap().workspace,
+			requirements::command(Route::Workspace(command)),
 			&[InteractWorkspace, ManageCustody]
 		);
 	}
-	for command in [
-		command::Command::LeaveDirectory,
-		command::Command::LeaveConversation,
-		command::Command::CloseDirect,
-	] {
-		assert!(
-			requirements::command(Route::Workspace(command))
-				.unwrap()
-				.targets
-				.is_empty(),
-			"local release cannot require working upstream authority"
-		);
-	}
 	assert_eq!(
-		requirements::command(Route::Effect(Effect::KickRoomMember))
-			.unwrap()
-			.targets,
-		&[Target::RoomModeration]
-	);
-	assert_eq!(
-		requirements::command(Route::Effect(Effect::RevokeManagedRoomAuthority))
-			.unwrap()
-			.targets,
-		&[Target::RoomRevoke]
-	);
-	assert_eq!(
-		requirements::command(Route::Effect(Effect::Operations))
-			.unwrap()
-			.workspace,
+		requirements::command(Route::Effect(Effect::Operations)),
 		&[InteractWorkspace, UseOperations]
 	);
 }

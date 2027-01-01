@@ -69,7 +69,7 @@ export async function runTouchScene(
 			await tab.locator("#opsNav a.here").filter({ hasText: name }).waitFor();
 			await tab.locator(".ops-main .ops-section, .ops-main .well").first().waitFor();
 			// The page is measured with its lists, never with their placeholders.
-			await tab.locator(".ops-main .ops-loading-line").first().waitFor({ state: "detached" });
+			await tab.locator(".ops-main .loading-line").first().waitFor({ state: "detached" });
 			await waitForFiniteAnimations(tab);
 			await measure(name);
 			// The operator's lists again, with rows ticked and the question asked.

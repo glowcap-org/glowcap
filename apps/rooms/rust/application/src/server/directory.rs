@@ -192,17 +192,6 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		}
 		effects
 	}
-	pub fn offer_inbox(
-		&mut self,
-		connection: C,
-		for_nick: &str,
-		for_id: &str,
-		opening: &str,
-		offered: R,
-	) -> Result<Effects<C, R>, Refusal> {
-		let offer = self.prepare_inbox(connection, for_nick, for_id, opening)?;
-		self.complete_inbox(offer, offered)
-	}
 	pub fn prepare_inbox(&self, connection: C, peer: &str, id: &str, opening: &str) -> Result<InboxOffer<C>, Refusal> {
 		self.registry.prepare_inbox(connection, peer, id, opening)
 	}
@@ -274,6 +263,10 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 			.holder_of(nick)
 			.is_some_and(|holder| holder != connection && !same_claimant(holder, connection))
 	}
+	/// Whether `voucher` would be redeemed for `nick`, spending nothing.
+	pub fn honors_voucher(&self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
+		self.registry.honors(nick, voucher)
+	}
 	/// Spend one voucher for `nick`, true exactly once per minted voucher.
 	pub fn redeem_voucher(&mut self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
 		self.registry.redeem(nick, voucher)
@@ -288,7 +281,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		rooms: impl Iterator<Item = crate::directory::RoomInfo>,
 	) -> Result<(discovery::Snapshot, Option<Release<C, R>>), Refusal> {
 		let replaced = self.watchers.push(connection, observer, shape)?;
-		let snapshot = discovery::snapshot(&self.registry, rooms, shape);
+		let snapshot = discovery::snapshot(&self.registry, rooms);
 		Ok((snapshot, replaced.map(|capability| Release { connection, capability })))
 	}
 	/// Cancel exactly this connection's observer. A delayed cancellation of a
@@ -303,12 +296,8 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 	}
 	/// The baseline `watch` answers: the listed rooms the server hosts and
 	/// the members registered here, under one row ceiling.
-	pub fn snapshot(
-		&self,
-		shape: Shape,
-		rooms: impl Iterator<Item = crate::directory::RoomInfo>,
-	) -> discovery::Snapshot {
-		discovery::snapshot(&self.registry, rooms, shape)
+	pub fn snapshot(&self, rooms: impl Iterator<Item = crate::directory::RoomInfo>) -> discovery::Snapshot {
+		discovery::snapshot(&self.registry, rooms)
 	}
 	/// Every watcher, with the shape each asked for.
 	pub fn watchers(&self) -> impl Iterator<Item = (C, &R, Shape)> {
@@ -323,15 +312,12 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		self.exchanges.faces()
 	}
 	/// An operator revokes one registration: it goes the way its connection
-	/// leaving would take it, and the exchanges aimed at it are dropped.
+	/// leaving would take it. A name nobody holds has nothing to revoke.
 	pub fn revoke_registration(&mut self, nick: &str) -> Effects<C, R> {
-		let mut effects = Effects::default();
-		let withdrawn = self.registry.withdraw_nick(nick);
-		for dropped in self.exchanges.drop_targeting(&withdrawn.withdrawn_keys) {
-			effects.dropped.push(dropped);
+		match self.registry.member_registration(nick) {
+			Ok(id) => self.retire_registration(&id),
+			Err(_) => Effects::default(),
 		}
-		effects.extend(withdrawn.effects);
-		effects
 	}
 	pub fn release_offered(&mut self, nick: &str, peer: &str) -> Option<Vec<Release<C, R>>> {
 		self.registry.release_offered(nick, peer)
@@ -344,16 +330,30 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		self.exchanges
 			.drop(id, Some("an operator released this signaling exchange".into()))
 	}
-	/// A watcher whose delivery failed is dropped only once its connection is
-	/// known to be gone. The adapter decides that and calls `connection_closed`.
 	pub fn offer_signaling(&mut self, connection: C, inbox: R) -> Result<Option<Release<C, R>>, Refusal> {
 		self.registry.offer_signaling(connection, inbox)
+	}
+	/// Resolve recipient work from the proved registration, before mutation.
+	pub fn signaling_recipient(&self, connection: C, designator: &str) -> Result<C, Refusal> {
+		self.signaling_target(connection, designator)
+			.map(|(_, (target, _))| target)
 	}
 	/// Start an exchange toward the member registered at `designator`. The
 	/// exchange id is minted here. The adapter delivers `offer` to the target
 	/// and, once that delivery is accepted, tells the originator `accepted`.
-	/// Resolve recipient work from the proved registration, before mutation.
-	pub fn signaling_recipient(&self, connection: C, designator: &str) -> Result<C, Refusal> {
+	pub fn signal_offer(
+		&mut self,
+		connection: C,
+		designator: &str,
+		reply: R,
+		now: u64,
+	) -> Result<signaling::Offered<C, R>, Refusal> {
+		let (target_key, target) = self.signaling_target(connection, designator)?;
+		let from = self.registry.host_key_of(connection).map(Into::into);
+		Ok(self.exchanges.offer((connection, from), reply, target_key, target, now))
+	}
+	/// The inbox `designator` offered, for a caller that holds a name here.
+	fn signaling_target(&self, connection: C, designator: &str) -> Result<(String, (C, R)), Refusal> {
 		if self.registry.nick_of(connection).is_none() {
 			return Err(Refusal::coded(
 				FailureCode::NotRegistered,
@@ -362,28 +362,7 @@ impl<C: Copy + Ord, R: Clone> Directory<C, R> {
 		}
 		self.registry
 			.signaling_target(designator)
-			.map(|(_, (target, _))| target)
 			.ok_or_else(|| Refusal::coded(FailureCode::PeerOffline, "no signaling inbox for that designator"))
-	}
-	pub fn signal_offer(
-		&mut self,
-		connection: C,
-		designator: &str,
-		reply: R,
-		now: u64,
-	) -> Result<signaling::Offered<C, R>, Refusal> {
-		if self.registry.nick_of(connection).is_none() {
-			return Err(Refusal::coded(
-				FailureCode::NotRegistered,
-				"signalOffer needs a registered name",
-			));
-		}
-		let (target_key, target) = self
-			.registry
-			.signaling_target(designator)
-			.ok_or_else(|| Refusal::coded(FailureCode::PeerOffline, "no signaling inbox for that designator"))?;
-		let from = self.registry.host_key_of(connection).map(Into::into);
-		Ok(self.exchanges.offer((connection, from), reply, target_key, target, now))
 	}
 	pub fn signal_answer(&self, connection: C, id: &str) -> Result<Option<Route<C, R>>, Refusal> {
 		self.exchanges

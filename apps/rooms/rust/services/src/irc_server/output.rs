@@ -1,6 +1,9 @@
 use crate::irc::{WriteReceipt, socket::Writer};
 use rooms_application::server::irc::{clients, protocol};
 use std::{cell::RefCell, rc::Rc};
+/// The most IRC lines one Rooms message is said in.
+const CHAT_LINES: usize = 64;
+
 #[derive(Clone)]
 pub(super) struct Output {
 	pub writer: Writer,
@@ -67,25 +70,43 @@ impl Output {
 			.await
 			.map_err(|e| e.reason)
 	}
-	pub fn chat_bytes(&self, from: &str, text: &str, target: &str) -> Result<Vec<u8>, String> {
-		let projected = self.project(from)?;
-		match protocol::encode_message(
-			"PRIVMSG",
-			&[target, text],
-			Some(&clients::member_prefix(&projected, &self.server)),
-		) {
-			Ok(bytes) => Ok(bytes),
-			Err(protocol::Error::TooLong) => self.notice_bytes(&format!(
-				"A {}-byte message from {from} could not fit one IRC line",
-				text.len()
-			)),
-			Err(error) => Err(error.to_string()),
+	/// Say the server took this client out of `channel`, and why.
+	pub async fn removed(&self, channel: &str, reason: &str) -> Result<(), String> {
+		let bytes =
+			clients::explanation("KICK", &[channel, &self.nick], &self.server, reason).map_err(|e| e.to_string())?;
+		self.enqueue(bytes)?.wait().await.map_err(|e| e.reason)
+	}
+	/// What one Rooms message says on IRC. Nothing a member writes ends the
+	/// client: a line IRC cannot carry becomes a notice that says so, and so
+	/// does a message of more than `CHAT_LINES` lines.
+	pub fn chat_frames(&self, from: &str, text: &str, target: &str) -> Result<Vec<Vec<u8>>, String> {
+		let lines = clients::chat_lines(text);
+		if lines.len() > CHAT_LINES {
+			let notice = format!("A {}-line message from {from} is too long for IRC", lines.len());
+			return Ok(vec![self.notice_bytes(&notice)?]);
 		}
+		let prefix = clients::member_prefix(&self.project(from)?, &self.server);
+		lines
+			.into_iter()
+			.map(
+				|line| match protocol::encode_message("PRIVMSG", &[target, line], Some(&prefix)) {
+					Ok(bytes) => Ok(bytes),
+					Err(protocol::Error::TooLong) => self.notice_bytes(&format!(
+						"A {}-byte message from {from} could not fit one IRC line",
+						line.len()
+					)),
+					Err(protocol::Error::ForbiddenByte) => {
+						self.notice_bytes(&format!("A message from {from} holds a character IRC cannot carry"))
+					}
+					Err(error) => Err(error.to_string()),
+				},
+			)
+			.collect()
 	}
 	pub async fn chat(&self, from: &str, text: &str, target: &str) -> Result<(), String> {
-		self.enqueue(self.chat_bytes(from, text, target)?)?
-			.wait()
-			.await
-			.map_err(|e| e.reason)
+		for frame in self.chat_frames(from, text, target)? {
+			self.enqueue(frame)?.wait().await.map_err(|e| e.reason)?;
+		}
+		Ok(())
 	}
 }

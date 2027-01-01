@@ -27,6 +27,7 @@ import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import type { State } from "../state/store.ts";
 import { IconButton } from "../controls/IconButton.tsx";
+import { LoadingRows } from "../controls/Loading.tsx";
 import { PresenceAvatar } from "../controls/Avatar.tsx";
 import {
 	memberAbout,
@@ -239,9 +240,8 @@ function MembersPane(
 	}, [conv?.key, roster, shown]);
 	const paused = useSessionPaused();
 	// Before the first join there is no room to have a roster, so the pane says
-	// what would fill it rather than reporting a wait that is not happening. Once
-	// there is a room, this line already says when the list is empty, so no
-	// placeholder row under it says the same thing a second time.
+	// what would fill it rather than reporting a wait that is not happening. A
+	// room with nobody listed yet has its list on the way, in the list's place.
 	const watching = conv == null ? 0 : watchingHere(conv);
 	const summary = !conv
 		// A paused link is answered with no session, so it has no room and never
@@ -249,14 +249,20 @@ function MembersPane(
 		// that is closed to them, and the invitation reads as an explanation.
 		? paused ? nothingWhilePaused : rosterJoinARoom
 		: roster.rows.length + watching === 0
-		? away ? rosterDirectoryAway : rosterWaiting
+		? away ? rosterDirectoryAway : null
 		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
 		<aside className="members" id="memberPane" aria-label={membersTitle}>
 			<div className="members-body">
 				<h2 className="overline">{membersTitle}</h2>
-				<p id="presenceSummary" className={!conv && !paused ? "guidance" : undefined} ref={copy}>{summary}</p>
+				{summary == null
+					? <LoadingRows said={rosterWaiting} />
+					: (
+						<p id="presenceSummary" className={!conv && !paused ? "guidance" : undefined} ref={copy}>
+							{summary}
+						</p>
+					)}
 				<ul id="members" ref={list}>
 					{conv &&
 						roster.rows.map(([name, standing]) => (

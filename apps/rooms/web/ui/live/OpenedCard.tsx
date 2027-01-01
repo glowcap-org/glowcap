@@ -52,9 +52,9 @@ export function OpenedWaiting() {
 	return (
 		<div className="live-opened-waiting" role="status">
 			<span className="live-opened-waiting-said">{liveLoading}</span>
-			<span className="ops-loading-line" aria-hidden="true" />
-			<span className="ops-loading-line" aria-hidden="true" />
-			<span className="ops-loading-line short-line" aria-hidden="true" />
+			<span className="loading-line" aria-hidden="true" />
+			<span className="loading-line" aria-hidden="true" />
+			<span className="loading-line short-line" aria-hidden="true" />
 		</div>
 	);
 }

@@ -203,7 +203,11 @@ defines these forms.
 | `mutate` for `pause`, `resume`, `revoke` | Mutation sequence, verb, expected revision |
 | `mutate` for `attenuate-control` | Sequence, `"attenuate-control"`, management selection |
 
-Zig checks depth, limits, policy identity, and powers. A label holds at most
+Zig checks depth, limits, policy identity, and powers. A depth of
+`GLOWCAP_LOAM_MAX_DELEGATION_DEPTH`, which Rust exposes as
+`loam::MAX_DELEGATION_DEPTH`, shares without a limit of its own.
+
+A label holds at most
 <!-- value ../../src/loam/access/core/grant_label.zig max_bytes -->120<!-- /value --> UTF-8 bytes and grants nothing. Issuing needs a control with an issue limit
 whose chain back to the owner has no revoked grant. It works even while use is
 paused, narrowed, or unable to delegate. The child's use keeps every

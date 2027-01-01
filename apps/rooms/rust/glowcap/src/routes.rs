@@ -69,7 +69,7 @@ impl Address {
 }
 /// A Rooms v1.0 capability the text names, or `None` for text that is not one.
 /// A link with no swiss number names an address, not a capability.
-fn capability_link(value: &str) -> Result<Option<glowcap::SturdyRef>> {
+pub(crate) fn capability_link(value: &str) -> Result<Option<glowcap::SturdyRef>> {
 	Ok(input(glowcap::parse_sturdyref(value, CaptpVersion::V1_0))?.filter(|link| !link.swissnum.is_empty()))
 }
 // Only a typed grammar refusal is ordinary invalid input. Resource and ABI

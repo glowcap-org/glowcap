@@ -9,13 +9,6 @@ use rooms_application::archive::{self, ConversationKind, Filter, Kind, Record, b
 use rooms_application::room::BuildArguments;
 use std::sync::Arc;
 use wasm_bindgen::{JsCast, JsValue};
-fn kind(record: &Record) -> &'static str {
-	if record.kind() == Kind::Line {
-		"line"
-	} else {
-		"standing"
-	}
-}
 fn json(value: impl serde::Serialize) -> Result<JsValue, Error> {
 	serde_json::to_string(&value)
 		.map(JsValue::from)
@@ -26,7 +19,7 @@ pub(super) fn key(record: &Record) -> Result<JsValue, Error> {
 	json((
 		&c.source,
 		&c.generation,
-		kind(record),
+		record.kind().wire(),
 		record.conversation_kind().map(ConversationKind::wire).unwrap_or(""),
 		record.directory(),
 		record.conversation(),
@@ -37,7 +30,7 @@ pub(super) fn key(record: &Record) -> Result<JsValue, Error> {
 // compound context/revision index and updates it atomically with every put/delete.
 pub(super) fn context(record: &Record) -> Result<JsValue, Error> {
 	json((
-		kind(record),
+		record.kind().wire(),
 		record.conversation_kind().map(ConversationKind::wire).unwrap_or(""),
 		record.directory(),
 		record.conversation(),
@@ -54,7 +47,7 @@ pub(super) fn selected_context(filter: &Filter) -> Result<Option<JsValue>, Error
 	) else {
 		return Ok(None);
 	};
-	json(("line", kind.wire(), directory, conversation_id)).map(Some)
+	json((Kind::Line.wire(), kind.wire(), directory, conversation_id)).map(Some)
 }
 pub(super) fn coordinates(record: &Record) -> Result<JsValue, Error> {
 	let c = record.coordinates();
@@ -63,7 +56,7 @@ pub(super) fn coordinates(record: &Record) -> Result<JsValue, Error> {
 			&c.source,
 			&c.generation,
 			&c.id,
-			"line",
+			Kind::Line.wire(),
 			k.wire(),
 			record.directory(),
 			record.conversation(),
@@ -72,7 +65,7 @@ pub(super) fn coordinates(record: &Record) -> Result<JsValue, Error> {
 			&c.source,
 			&c.generation,
 			&c.id,
-			"standing",
+			Kind::Standing.wire(),
 			record.directory(),
 			record.conversation(),
 		)),
@@ -96,7 +89,7 @@ pub(in crate::storage) fn address_coordinates(address: &Address) -> Result<JsVal
 		&c.source,
 		&c.generation,
 		&c.id,
-		"line",
+		Kind::Line.wire(),
 		address.conversation_kind().wire(),
 		address.directory(),
 		address.conversation(),

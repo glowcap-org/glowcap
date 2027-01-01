@@ -178,7 +178,7 @@ async fn open_or_reuse(live: &Live, turn: &Turn, ask: &Ask) -> Result<(String, V
 	Ok((conversation, opened, scope))
 }
 
-fn held(
+pub(super) fn held(
 	live: &Live,
 	snapshot: &rooms_services::session::attached::Snapshot,
 	id: &str,

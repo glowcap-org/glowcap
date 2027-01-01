@@ -6,12 +6,20 @@
 import "../../support/match_media.ts";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { accessText as text } from "../../../lib/text/access.ts";
+import { accessText as text, editWords } from "../../../lib/text/access.ts";
 import {
 	ROOMS_PERMISSIONS,
 	type RoomsPermission,
 	SESSION_CONTENT,
 } from "../../../lib/generated/session_content_data.ts";
+import {
+	Allowance,
+	type AllowanceAnswer,
+	allowanceFits,
+	allowanceOf,
+	answerAllowing,
+	NO_ALLOWANCE,
+} from "../../../web/ui/controls/Allowance.tsx";
 import { Choice, Choices } from "../../../web/ui/controls/Choices.tsx";
 import { CeilingQuestion, NO_CEILING } from "../../../web/ui/settings/CeilingQuestion.tsx";
 import { PermissionFields, permissionSummary } from "../../../web/ui/settings/PermissionFields.tsx";
@@ -94,7 +102,7 @@ Deno.test("the ceiling question chooses the answer it holds, and closes every li
 		[
 			...radioGroups(render(createElement(CeilingQuestion, {
 				label: "Manage",
-				noneSaid: "nothing",
+				words: { none: "", within: "", all: "", custom: "" },
 				answer: { ...NO_CEILING, mode: "within" },
 				permissions: everyPermission,
 				available,
@@ -113,6 +121,37 @@ Deno.test("the ceiling question chooses the answer it holds, and closes every li
 	assertEquals(open?.every((radio) => !radio.disabled), true);
 	const closed = ask(undefined);
 	assertEquals(closed?.map((radio) => radio.disabled), [false, true, true, true]);
+});
+
+Deno.test("an allowance answers none, a count or no limit, and only a count opens its box", () => {
+	const markup = (answer: AllowanceAnswer) =>
+		render(createElement(Allowance, {
+			id: "guests",
+			label: "Guests",
+			words: {
+				none: ["None", ""],
+				count: ["Some", ""],
+				unlimited: ["Unlimited", ""],
+				box: "Guests",
+				fewer: "Fewer",
+				more: "More",
+				refused: "refused",
+			},
+			answer,
+			max: 9,
+			onChange: ignore,
+		}));
+	for (const [allowed, name] of [[0, "None"], [3, "Some"], [null, "Unlimited"]] as const) {
+		const answer = answerAllowing(allowed);
+		assertEquals(allowanceOf(answer), allowed);
+		assertEquals(chosen(radioGroups(markup(answer)).get("guestsLabel")), [name]);
+		assertEquals(markup(answer).includes('id="guests"'), allowed === 3);
+	}
+	for (const [count, fits] of [[1, true], [9, true], [10, false], [0, false], [1.5, false], [NaN, false]] as const) {
+		assertEquals(allowanceFits({ mode: "count", count }, 9), fits, `a count of ${count}`);
+	}
+	// Another answer keeps what was typed, and a count it does not use cannot refuse it.
+	assertEquals(allowanceFits({ ...NO_ALLOWANCE, count: NaN }, 9), true);
 });
 
 Deno.test("each permission group chooses the preset its permissions match, and custom when they match none", () => {
@@ -204,7 +243,7 @@ Deno.test("a mark beyond the ceiling stays barred while its form sends, and an a
 Deno.test("a ceiling row that cannot be passed on stays barred while its form sends", () => {
 	const drawn = marks(render(createElement(CeilingQuestion, {
 		label: "Manage",
-		noneSaid: "nothing",
+		words: editWords,
 		answer: NO_CEILING,
 		permissions: everyPermission,
 		available: undefined,

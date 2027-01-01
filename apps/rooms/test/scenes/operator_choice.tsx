@@ -32,6 +32,7 @@ const stewardship = (name: string, joined: boolean, version: string): Stewardshi
 	managerLink: null,
 	bridged: false,
 	members: joined ? 1 : 0,
+	expiresAt: null,
 });
 
 function Rooms({ state }: { state: RoomsOperatorState }) {

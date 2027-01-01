@@ -13,9 +13,12 @@ pub(super) mod trace;
 
 use super::{error::Error, state::Shared};
 use glowcap::Argument;
-use rooms_application::server::operations::{BOOT_CAPABILITIES, BootCapability, Kind, SWISS_HEX_LEN, is_swiss};
+use rooms_application::{
+	documents::WriteFailure,
+	server::operations::{BOOT_CAPABILITIES, BootCapability, Kind, SWISS_HEX_LEN, is_swiss},
+};
 use rooms_platform::storage;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Which boot capabilities an operator asked for: a set over
 /// `BOOT_CAPABILITIES`, indexed by `Kind`, so `parse`, `mint`, and every
@@ -114,7 +117,7 @@ fn fresh_swiss() -> Result<String, Error> {
 	Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
-fn persistent_swiss(path: &PathBuf, file: &str) -> Result<String, Error> {
+fn persistent_swiss(path: &Path, file: &str) -> Result<String, Error> {
 	if let Some(bytes) = storage::read(path, 256)? {
 		let text = std::str::from_utf8(&bytes)
 			.map_err(|_| Error::refused(format!("{file} state is not a complete swiss number")))?
@@ -129,9 +132,10 @@ fn persistent_swiss(path: &PathBuf, file: &str) -> Result<String, Error> {
 		.ok_or_else(|| Error::refused("the state directory has no parent"))?;
 	std::fs::create_dir_all(directory)?;
 	let swiss = fresh_swiss()?;
-	let staged = directory.join(format!(".{file}.staged"));
-	std::fs::write(&staged, format!("{swiss}\n"))?;
-	std::fs::rename(&staged, path)?;
+	let line = format!("{swiss}\n");
+	storage::atomic::replace_at(directory, file, [line.as_bytes()]).map_err(|failure| match failure {
+		WriteFailure::Unchanged(error) | WriteFailure::Indeterminate(error) => Error::from(error),
+	})?;
 	Ok(swiss)
 }
 

@@ -4,6 +4,7 @@
 use super::captp::{World, action};
 use super::captp_direct::{output, turn};
 use super::captp_notes::kept_note;
+use super::operations::operation;
 use super::rig::eventually;
 use super::session_rig::{free_places, run_within};
 use super::words;
@@ -50,15 +51,15 @@ fn the_list_leaves_an_open_to_its_note() {
 		let (issuer, grants, terms) = world.issuer().await;
 		let issued = grants.issue("the bot", &terms).await.unwrap();
 		let note = kept_note(&world, &issued.link);
-		let operation = note.trim_end_matches(".json").to_owned();
+		let opening = note.trim_end_matches(".json").to_owned();
 		let bot = world.serve_at(Some("settle-pending@*"));
 		// The second list starts only after the first has finished, so both
 		// ran while the note held the open.
-		listed_once_more(&world, &format!("{:032x}", 0x1157));
-		listed_once_more(&world, &format!("{:032x}", 0x1158));
+		listed_once_more(&world, &operation(1));
+		listed_once_more(&world, &operation(2));
 		let log = world.rig.log();
 		assert!(
-			!log.contains(&words::action(&operation)),
+			!log.contains(&words::action(&opening)),
 			"the list settled an open its note owns: {log}"
 		);
 		assert!(
@@ -75,7 +76,7 @@ fn the_list_leaves_an_open_to_its_note() {
 		});
 		world.stopped(bot);
 		assert!(
-			!world.rig.log().contains(&words::action(&operation)),
+			!world.rig.log().contains(&words::action(&opening)),
 			"the list settled the open as an action"
 		);
 		let room = world.fixture.room_id(0);

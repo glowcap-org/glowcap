@@ -11,7 +11,7 @@
 use super::{
 	Env, acts,
 	deliver::within,
-	feed::{ENDED, HOSTING_DEADLINE, SETTLED, Slot},
+	feed::{ENDED, HOSTING_DEADLINE, SETTLED},
 	shown_threads::Asked,
 };
 use crate::{
@@ -19,9 +19,9 @@ use crate::{
 	error::Error,
 	fault::{self, Fail},
 	record::STOP,
-	reminders::now,
 	rooms::{Called, Rooms},
 	runner::AnswerDelivery,
+	stamp,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
 use rooms_application::live::transcript;
@@ -92,14 +92,9 @@ fn take_turn<R: Rooms>(
 	env: &Env<'_, R>,
 	called: &Called,
 ) -> Result<Option<oneshot::Receiver<AnswerDelivery>>, &'static str> {
-	let feeds = env.feeds.borrow();
-	let feed = feeds.values().find_map(|slot| match slot {
-		Slot::Feed(feed) if feed.feeds(called.handle) => Some(feed),
-		_ => None,
-	});
 	// A turn or a command that ended has closed its object, so a call that
 	// names it crossed that close.
-	let feed = feed.ok_or(ENDED)?;
+	let feed = env.feed_of(called.handle).ok_or(ENDED)?;
 	let call = &called.call;
 	if call.control != STOP {
 		let reply = transcript::Reply::called(call.verb.as_str(), &call.body).ok_or(NO_SUCH_CALL)?;
@@ -126,7 +121,7 @@ fn take_turn<R: Rooms>(
 				.log(&format!("turn {}: the stop could not be saved: {error}", turn.0));
 			NOT_STOPPED
 		})?;
-		match background::stop_turn(env.store.root(), turn, now()) {
+		match background::stop_turn(env.store.root(), turn, stamp::seconds()) {
 			Ok(()) => Ok(()),
 			Err(error) => {
 				let owed = if saved {

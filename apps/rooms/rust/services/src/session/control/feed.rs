@@ -5,16 +5,15 @@ use super::{failure::Failure, worker};
 use crate::session::{Event, Local};
 use serde_json::json;
 use std::cell::{Cell, RefCell};
-pub(super) type Application = Local;
 pub(super) struct Feed {
-	pub app: Application,
+	pub app: Local,
 	pub inbox: worker::Worker,
 	pub invitations: super::invitations::Invitations,
 	pub failure: RefCell<Option<Failure>>,
 	pub cursor: Cell<u64>,
 }
 impl Feed {
-	pub fn new(app: Application, inbox: worker::Worker, invitations: super::invitations::Invitations) -> Self {
+	pub fn new(app: Local, inbox: worker::Worker, invitations: super::invitations::Invitations) -> Self {
 		Self {
 			app,
 			inbox,

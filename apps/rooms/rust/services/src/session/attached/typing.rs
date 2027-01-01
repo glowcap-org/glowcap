@@ -1,6 +1,5 @@
 //! The typing sender an attached view can reuse for the same seat or route.
 use super::{Deadline, Error, Tasks, View};
-use glowcap::Ref;
 use rooms_application::content::session::{custody, workspace};
 use rooms_glowcap::client::workspace::Typing;
 
@@ -63,38 +62,5 @@ impl<D: Deadline + Tasks + Clone + 'static> View<D> {
 			self.typing.replace(Some(kept));
 		}
 		shown
-	}
-}
-
-impl<D: Deadline + Tasks + Clone + 'static> View<D> {
-	/// Select the exact room seat the workspace holds for this watch.
-	pub async fn thread_publication_seat(&self, conversation: &str) -> Result<custody::Coordinate, Error> {
-		let now = self.snapshot().await?;
-		now.intent
-			.conversations
-			.as_slice()
-			.iter()
-			.find_map(|row| match row {
-				workspace::Conversation::Room(row) if row.id.text().as_str() == Some(conversation) => row.seat,
-				_ => None,
-			})
-			.map(|seat| custody::Coordinate::new(custody::Role::RoomSeat, seat))
-			.ok_or_else(|| Error::Input(format!("{conversation} holds no room seat for a thread publication")))
-	}
-
-	/// Publish through the selected seat, rechecking its identity and access.
-	pub async fn publish_thread(
-		&self,
-		conversation: &str,
-		target: custody::Coordinate,
-		key: &rooms_application::room::threads::PublicationKey,
-		link: &rooms_application::room::links::LineLink,
-		lifetime: &Ref,
-	) -> Result<(), Error> {
-		let publisher = match self.workspace.thread_publisher(conversation, target).await {
-			Ok(publisher) => publisher,
-			Err(error) => return Err(self.failure(error).await),
-		};
-		self.settled(publisher.set(key, link, lifetime).await).await
 	}
 }

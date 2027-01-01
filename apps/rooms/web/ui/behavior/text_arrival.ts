@@ -1,4 +1,4 @@
-import { type ReactNode, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
 import { fillIn } from "./motion.ts";
 
 /** Fade changed copy in place. Read the painted sentence so a link inside it
@@ -25,4 +25,20 @@ export function useTextArrival<T extends HTMLElement>(content: ReactNode, reveal
 		previous.current = null;
 	}, []);
 	return node;
+}
+
+/** Where the part is drawn, filled in each time `said` changes after it is
+ * first drawn. A change that comes while the one before is still being filled
+ * in only takes its place, so changes that come quickly do not flicker. */
+export function useFilledIn<E extends Element>(said: unknown, opacity = 0): RefObject<E | null> {
+	const drawn = useRef<E>(null);
+	const shown = useRef(said);
+	useLayoutEffect(() => {
+		const changed = shown.current !== said;
+		shown.current = said;
+		if (changed && drawn.current != null && drawn.current.getAnimations().length === 0) {
+			fillIn(drawn.current, opacity);
+		}
+	}, [said, opacity]);
+	return drawn;
 }

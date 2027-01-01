@@ -17,7 +17,7 @@ import type { OperatorActivity } from "./operations/operator_activity.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { LineAct } from "../../../lib/room/thread_line.ts";
 import type { RoomAuthorityKind, RoomPolicy } from "../../../lib/room/policy.ts";
-import type { DmConv, ViewerDirection } from "../state/chat/conversation.ts";
+import type { ViewerDirection } from "../state/chat/conversation.ts";
 import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import type { DmMode } from "../server/dm_transport.ts";
 import type { RoomDestination } from "../state/joining/joining.ts";
@@ -59,16 +59,12 @@ interface DirectoryActs {
 	acceptInvite(id: string): Promise<string>;
 	/** Put an invitation away. Answers the refusal, or the empty string. */
 	declineInvite(id: string): Promise<string>;
-	leaveRoom(key: string): Promise<void>;
 	leaveDirectory(dir: DirId): Promise<void>;
 	/** Open a held conversation from a control that says its own refusal. */
 	openConv(key: string): Promise<void>;
 	/** Open a held conversation. Settles to whether the page shows it, which it
 	 * can while the session refuses to keep the choice. */
 	showConv(key: string): Promise<boolean>;
-	closeDm(conv: DmConv): Promise<void>;
-	/** Leave the open conversation. Answers the refusal, or the empty string. */
-	endConv(): Promise<string>;
 	releaseNick(dir: DirId): Promise<string>;
 	/** Go by a name in a directory this session holds. Settles once the
 	 * directory has registered it, to the refusal or the empty string. */
@@ -137,6 +133,9 @@ export interface ConversationActs {
 }
 
 export interface RoomActs {
+	/** Leave a room or close a direct message. Answers the refusal, or the
+	 * empty string. */
+	leaveConversation(key: string): Promise<string>;
 	/** The canonical member names accepted for future messages in this room. */
 	setRoomAudience(key: string, names: readonly string[]): Promise<readonly string[]>;
 	/** The declared bridge form for a room, or null when its bridge declares

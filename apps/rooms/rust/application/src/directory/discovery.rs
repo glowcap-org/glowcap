@@ -2,7 +2,8 @@
 use super::*;
 use crate::{
 	fields::{Nullable, SafeInteger, Text},
-	room::policy::MembershipKind,
+	room::{inbox::MAX_NICK, policy::MembershipKind},
+	server::document::MAX_ROOM,
 };
 use alloc::{collections::BTreeSet, string::String, vec::Vec};
 
@@ -21,7 +22,7 @@ fn room<A: Argument>(length: usize, at: impl Fn(usize) -> Option<A>) -> Option<R
 	if length != 2 && length != 7 {
 		return None;
 	}
-	let name: Text<32, true> = text(at(0)?)?;
+	let name: Text<MAX_ROOM, true> = text(at(0)?)?;
 	let raw_count = at(1)?;
 	let count = if raw_count.is_null() {
 		Nullable::Null
@@ -39,19 +40,8 @@ fn room<A: Argument>(length: usize, at: impl Fn(usize) -> Option<A>) -> Option<R
 			offers: Nullable::Value(MembershipKind::Participant),
 		}
 	} else {
-		let kind = match at(3)?.text()? {
-			"local" => PublicationKind::Local,
-			"foreign" => PublicationKind::Foreign,
-			"bridge" => PublicationKind::Bridge,
-			_ => return None,
-		};
-		let proof = match at(5)?.text()? {
-			"local" => OriginProof::Local,
-			"authenticated" => OriginProof::Authenticated,
-			"session" => OriginProof::Session,
-			"bridge" => OriginProof::Bridge,
-			_ => return None,
-		};
+		let kind = PublicationKind::parse(at(3)?.text()?)?;
+		let proof = OriginProof::parse(at(5)?.text()?)?;
 		let raw_offers = at(6)?;
 		let offers = if raw_offers.is_null() {
 			Nullable::Null
@@ -105,12 +95,7 @@ impl Cursor {
 			return None;
 		}
 		let (kind, key) = text.split_once(':')?;
-		let kind = match kind {
-			"local" => PublicationKind::Local,
-			"foreign" => PublicationKind::Foreign,
-			"bridge" => PublicationKind::Bridge,
-			_ => return None,
-		};
+		let kind = PublicationKind::parse(kind)?;
 		(!key.is_empty()).then(|| Self { kind, key: key.into() })
 	}
 	/// The text a page carries the cursor as.
@@ -211,7 +196,7 @@ pub fn snapshot<A: Argument>(raw: &A) -> Result<Snapshot, Error> {
 		if row.list_len() != Some(2) {
 			return Err(Error::Snapshot);
 		}
-		let name: Text<32, true> = text(row.at(0).ok_or(Error::Snapshot)?).ok_or(Error::Snapshot)?;
+		let name: Text<MAX_NICK, true> = text(row.at(0).ok_or(Error::Snapshot)?).ok_or(Error::Snapshot)?;
 		let id: Text<36, true> = text(row.at(1).ok_or(Error::Snapshot)?).ok_or(Error::Snapshot)?;
 		if !registration_id(id.text()) || !names.insert(name.text().lowercase()) || !ids.insert(id.text().clone()) {
 			return Err(Error::Snapshot);

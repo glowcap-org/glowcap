@@ -174,16 +174,6 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 			signaling: row.signaling.is_some(),
 		})
 	}
-	/// Take the registration under `nick` out, the way its connection
-	/// leaving would.
-	pub fn withdraw_nick(&mut self, nick: &str) -> Withdrawn<C, R> {
-		let mut withdrawn = Withdrawn {
-			effects: Effects::default(),
-			withdrawn_keys: Vec::new(),
-		};
-		self.withdraw(&fold(nick), &mut withdrawn);
-		withdrawn
-	}
 	/// Let go of the inbox `nick` offered the peer registered as `peer`.
 	pub fn release_offered(&mut self, nick: &str, peer: &str) -> Option<Vec<super::Release<C, R>>> {
 		let key = fold(nick);
@@ -221,6 +211,12 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 	/// The connection registered under `nick`, if any.
 	pub fn holder_of(&self, nick: &str) -> Option<C> {
 		self.rows.get(&fold(nick)).map(|row| row.connection)
+	}
+	/// Whether `voucher` would be redeemed for `nick`, spending nothing.
+	pub fn honors(&self, nick: &str, voucher: &[u8; NAME_VOUCHER_BYTES]) -> bool {
+		self.rows
+			.get(&fold(nick))
+			.is_some_and(|row| row.vouchers.contains(voucher))
 	}
 	/// Spend one voucher for `nick`: true exactly once per minted voucher,
 	/// and only while the registration that minted it stands.
@@ -292,32 +288,8 @@ impl<C: Copy + Ord, R: Clone> Registry<C, R> {
 		for held in stale {
 			self.withdraw(&held, &mut withdrawn);
 		}
-		if held_by_another {
-			// Spend the voucher at the commit boundary; the check above proved it.
-			let Some(voucher) = request.voucher else {
-				return Err(Refusal::coded(
-					FailureCode::NickTaken,
-					format!("the reconnect proof for \"{}\" is no longer current", request.nick),
-				));
-			};
-			if !self
-				.rows
-				.get_mut(&key)
-				.is_some_and(|holder| holder.vouchers.remove(&voucher))
-			{
-				return Err(Refusal::coded(
-					FailureCode::NickTaken,
-					format!("the reconnect proof for \"{}\" is no longer current", request.nick),
-				));
-			}
-		}
-		if self.rows.contains_key(&key) {
-			self.withdraw(&key, &mut withdrawn);
-		}
-		if let Some(held) = self.by_connection.remove(&connection) {
-			// A connection holds one name at a time: a nick change re-registers.
-			self.withdraw(&held, &mut withdrawn);
-		}
+		// Withdrawing the holder's row spends the voucher that admitted a claimant.
+		self.withdraw(&key, &mut withdrawn);
 		let row = Registration {
 			nick: request.nick.clone(),
 			id: id.clone(),

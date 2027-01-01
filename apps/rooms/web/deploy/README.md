@@ -214,7 +214,8 @@ its machine or container has. The server takes a quarter, the session service
 service makes senders wait and refuses new connections until memory comes
 back, and it keeps running. A service whose share is too small for one message
 refuses to start. A system that does not report its memory
-gets no limit.
+gets no limit. If you run a service with the `glowcap` command,
+`--memory-ceiling=<bytes>` sets its limit yourself.
 
 ## Upgrade
 

@@ -41,16 +41,10 @@ impl Request {
 			})
 	}
 }
+/// The entrance a bridge form is sent through. A public entry carries none.
 pub fn selection(room: &workspace::Room) -> Option<custody::Coordinate> {
-	let (role, slot, generation) = match (room.access, room.accepted) {
-		(Some(key), None) => (custody::Role::RoomAccess, key.slot(), key.generation()),
-		(None, Some(key)) => (custody::Role::AcceptedAccess, key.slot(), key.generation()),
-		_ => return None,
-	};
-	Some(custody::Coordinate {
-		role,
-		key: custody::FieldKey::new(slot, generation),
-	})
+	room.entrance()
+		.filter(|entrance| entrance.role != custody::Role::DirectoryAccess)
 }
 
 /// A declaration, action and public answers identify the submitted form. Scope

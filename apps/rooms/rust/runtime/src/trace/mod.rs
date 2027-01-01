@@ -161,11 +161,10 @@ impl<T: Transport> Trace<T> {
 						if changes.invalidated() || *stopping.borrow() != 0 {
 							continue;
 						}
-						let publisher =
-							Publisher::start(physical.clone(), scope.clone(), swiss.clone(), Rc::new(|_| {}), {
-								let report = report.clone();
-								Rc::new(move |reason| report(&reason))
-							});
+						let publisher = Publisher::start(physical.clone(), scope.clone(), swiss.clone(), {
+							let report = report.clone();
+							Rc::new(move |reason| report(&reason))
+						});
 						owned.failure.borrow_mut().take();
 						let recorder = publisher.clone();
 						let installed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

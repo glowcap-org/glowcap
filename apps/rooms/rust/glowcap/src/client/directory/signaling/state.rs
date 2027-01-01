@@ -76,15 +76,10 @@ pub(crate) struct Registry(Rc<RefCell<Entries>>);
 #[derive(Default)]
 struct Entries {
 	live: Vec<Entry>,
-	failure: Option<CleanupFailure>,
 }
 struct Entry {
 	designator: policy::Id,
 	state: std::rc::Weak<RefCell<State>>,
-}
-pub struct CleanupFailure {
-	pub first: Error,
-	pub count: usize,
 }
 impl Registry {
 	pub(super) fn same(&self, other: &Self) -> bool {
@@ -114,17 +109,6 @@ impl Registry {
 		if entries.live.is_empty() {
 			entries.live = Vec::new();
 		}
-	}
-	pub(super) fn failed(&self, error: Error) {
-		let mut entries = self.0.borrow_mut();
-		if let Some(failure) = &mut entries.failure {
-			failure.count = failure.count.saturating_add(1);
-		} else {
-			entries.failure = Some(CleanupFailure { first: error, count: 1 });
-		}
-	}
-	pub(super) fn take_failure(&self) -> Option<CleanupFailure> {
-		self.0.borrow_mut().failure.take()
 	}
 }
 

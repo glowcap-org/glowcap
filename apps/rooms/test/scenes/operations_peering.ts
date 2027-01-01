@@ -9,7 +9,7 @@ import type { Page } from "playwright";
 import { removeCapability, savedCapabilityNames, takeCapability } from "./capability_set.ts";
 import { alreadyInRoom } from "../../lib/text/attached.ts";
 import { fail } from "../support/fail.ts";
-import { reachDirectoryOnCard } from "./harness.ts";
+import { confirmRoomDeletion, reachDirectoryOnCard } from "./harness.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
 
 async function joinForeignRoom(tab: Page, foreignLocator: string): Promise<void> {
@@ -64,6 +64,7 @@ async function leaveRoom(tab: Page, name: string): Promise<void> {
 	await tab.waitForSelector("#opsPage", { state: "detached" });
 	await room.hover();
 	await room.locator(".room-leave").click();
+	await confirmRoomDeletion(tab, name);
 	await room.waitFor({ state: "detached", timeout: 15_000 })
 		.catch(() => fail(`the peering scene could not leave ${name}`));
 }
@@ -95,7 +96,8 @@ async function openHeldRoom(tab: Page): Promise<void> {
 	if (await namedRoomRow(tab, "annex-here").count() !== 0) fail("one room took two conversations");
 }
 
-/** Once the session has left the room, the listing is a way in of its own. */
+/** The session is alone in the room and manages it, so leaving deletes it, and
+ * the listing makes it again. */
 async function joinListing(tab: Page): Promise<void> {
 	await leaveRoom(tab, "annex");
 	await openListing(tab);

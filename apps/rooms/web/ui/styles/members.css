@@ -63,6 +63,10 @@
 	font-size: var(--type-ui);
 	color: var(--ink-soft);
 }
+.members-body > .loading-rows {
+	margin-top: var(--gap-row);
+	padding: 0 var(--row-pad);
+}
 #members {
 	margin: 8px 0 0;
 	padding: 0;

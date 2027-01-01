@@ -255,11 +255,7 @@ impl Profile {
 		if !(1..=100).contains(&scale) {
 			return None;
 		}
-		let mut profile = Self::default();
-		for rate in &mut profile.rates {
-			*rate = rate.scaled(scale)?;
-		}
-		Some(profile)
+		Self::default().multiplied(scale)
 	}
 	pub const fn rate(&self, class: Class) -> Rate {
 		self.rates[class as usize]

@@ -59,7 +59,6 @@ mod membership_standing;
 mod membership_supervision;
 mod observation;
 mod opening;
-mod operations_bundle;
 mod operations_selection;
 mod presence;
 mod publication_results;

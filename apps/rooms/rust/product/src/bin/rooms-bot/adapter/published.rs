@@ -386,7 +386,7 @@ impl Published {
 				if let Some(error) = update.get_mut("error") {
 					self.classify(error);
 				}
-				self.state(str_at(&update, "/state"));
+				self.state(Some(&update));
 				Out::events([Event::State(update)])
 			}
 			Some("config_option_update") if update.get("configOptions").is_some() => {
@@ -425,17 +425,14 @@ impl Published {
 			&& self.root(str_at(params, "/sessionId"))
 			&& str_at(params, "/update/sessionUpdate") == Some("state_update")
 		{
-			self.state(str_at(params, "/update/state"));
+			self.state(params.get("update"));
 		}
 	}
 
-	/// Note the adapter's `state`: work is under way while it runs or waits
-	/// for an answer, and ends at `idle`.
-	fn state(&mut self, state: Option<&str>) {
-		match state {
-			Some("running" | "requires_action") => self.working = true,
-			Some("idle") => self.working = false,
-			_ => {}
+	/// Note whether the session's own work runs, when `report` says.
+	fn state(&mut self, report: Option<&Value>) {
+		if let Some(running) = runs(report) {
+			self.working = running;
 		}
 	}
 

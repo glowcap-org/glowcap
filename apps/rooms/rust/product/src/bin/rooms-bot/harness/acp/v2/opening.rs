@@ -34,7 +34,7 @@ impl Client {
 		if self.shared_audiences() && !work_origins::offered(&initialized) {
 			return self.fail(FailureKind::UnsupportedSessionScope, work_origins::NEEDED.into(), out);
 		}
-		self.answer_receipts = self.setup.answer_receipts && answer_delivery::offered(&initialized);
+		self.answer_receipts = answer_delivery::offered(&initialized);
 		let mut params = match self.setup.opening(offers) {
 			Ok(params) => params,
 			Err((kind, detail)) => return self.fail(kind, detail, out),

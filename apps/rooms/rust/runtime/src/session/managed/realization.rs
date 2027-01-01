@@ -164,31 +164,10 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		mut receive: impl FnMut(&[glowcap::Argument]) -> core::result::Result<(), String> + 'static,
 	) -> Result<super::Inbox<P>> {
 		if matches!(selected, workspace::InboxSelection::Direct { .. }) {
-			return Err(Error::invalid("direct callbacks require the direct inbox receiver"));
+			return Err(Error::invalid("the session supervises its own direct callbacks"));
 		}
 		self.open_inbox(selected, move |_, args, _, _| {
 			receive(args).map(|()| glowcap::Argument::Void)
-		})
-		.await
-	}
-	/// Retain the delivering connection and raw capability occurrences across
-	/// original-source admission. The receiver returns the actual posted-line
-	/// result. Cancellation breaks the outstanding answer before actor retirement.
-	pub async fn direct_inbox(
-		&self,
-		selected: workspace::InboxSelection,
-		mut receive: impl FnMut(
-			&str,
-			&[glowcap::Argument],
-			Option<glowcap::Session>,
-		) -> core::result::Result<glowcap::Argument, String>
-		+ 'static,
-	) -> Result<super::Inbox<P>> {
-		if !matches!(selected, workspace::InboxSelection::Direct { .. }) {
-			return Err(Error::invalid("direct inbox requires an exact direct selection"));
-		}
-		self.open_inbox(selected, move |verb, args, delivering, _| {
-			receive(verb, args, delivering)
 		})
 		.await
 	}

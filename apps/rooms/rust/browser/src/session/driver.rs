@@ -237,7 +237,7 @@ impl Driver {
 		}
 		let mut ended = self.0.ended.clone();
 		wasm_bindgen_futures::future_to_promise(async move {
-			super::connections::settled(&mut ended)
+			super::retirement::settled(&mut ended)
 				.await
 				.map(|()| JsValue::UNDEFINED)
 				.map_err(|error| js_error(&error))
@@ -353,7 +353,6 @@ async fn run(
 		}
 		return cleanup::combine(failure, close);
 	}
-	cleanup::retain(&mut failure, close);
 	cleanup::retain(&mut failure, drain(&mut serving).await);
 	failure
 }

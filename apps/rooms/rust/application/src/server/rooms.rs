@@ -14,6 +14,7 @@
 //! origin as `advance`. Timer delivery reclaims quiet uploads. Event time also
 //! checks expiry and dates each new or renewed reservation when no timer fired.
 pub mod author_presence;
+mod dropped;
 mod entrance;
 mod files;
 mod lines;
@@ -26,9 +27,10 @@ mod publications;
 mod receipts;
 mod seating;
 mod state;
+mod vacancy;
 pub(crate) use state::roster_count;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 pub mod wire;
 
 pub use super::{Refusal, Release};
@@ -38,6 +40,7 @@ pub use publications::ThreadPublication;
 pub use receipts::{Delivery, Differs};
 pub use seating::Subscribed;
 pub use state::{InvitationKey, LineKey, MembershipKey, RoomKey, UploadKey};
+pub use vacancy::seat_held_ms;
 
 /// The identity and display of a live room, without who is in it or activity.
 pub struct RoomFace<'a> {
@@ -125,6 +128,8 @@ pub struct Refused<R> {
 /// Every live room on one server.
 pub struct Rooms<C, R> {
 	rooms: BTreeMap<RoomKey, Room<C, R>>,
+	/// The rooms nobody is in, and what each waits for.
+	vacant: vacancy::Vacancies<C>,
 	/// Listed rooms by folded public name. A managed room listed under a
 	/// public name stands here too, under its managed key.
 	public: BTreeMap<String, RoomKey>,
@@ -160,6 +165,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	pub fn numbered(history: Option<history::Index>, limits: FileLimits, numbering: LineNumbers) -> Self {
 		Self {
 			rooms: BTreeMap::new(),
+			vacant: Default::default(),
 			public: BTreeMap::new(),
 			by_entry: BTreeMap::new(),
 			per_owner: BTreeMap::new(),
@@ -175,13 +181,16 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			next: 0,
 		}
 	}
-	/// A new durable authority prunes marks for publications it can no
-	/// longer reopen and tells live rooms which counters can go dormant.
-	pub fn numbering_authority(&mut self, authority: &super::links::Authority) {
+	/// Follow a new durable authority. Marks for publications it can no longer
+	/// reopen are pruned, each live room learns what the authority holds of it,
+	/// and the empty rooms that wait are matched to it.
+	pub fn follow_authority(&mut self, authority: &super::links::Authority, now: u64) {
 		self.numbering.retain_publications(authority);
 		for room in self.rooms.values_mut() {
 			room.retain_numbering = numbering::publication(&room.key, authority);
+			room.owned = authority.owned_name(room.key.durable_name()).is_some();
 		}
+		self.hold_empty(authority, now);
 	}
 
 	/// Admit nobody under this room key until the room's history is erased.
@@ -260,10 +269,6 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			uploads: self.uploads.values().filter(|upload| upload.room == room.key).count(),
 		})
 	}
-	/// A public room's live entry by its publication id.
-	pub fn public_entry(&self, entry_id: &str) -> Option<&RoomKey> {
-		self.by_entry.get(entry_id)
-	}
 	/// Any live room by the exact id of its generation, listed or not.
 	pub fn room_by_entry(&self, entry_id: &str) -> Option<&RoomKey> {
 		self.rooms
@@ -273,7 +278,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 	}
 	/// An operator ends one exact membership: the member hears why, and the
 	/// leave follows.
-	pub fn end_membership(&mut self, key: &RoomKey, membership: MembershipKey, why: &str) -> Effects<C, R> {
+	pub fn end_membership(&mut self, key: &RoomKey, membership: MembershipKey, why: &str, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some((connection, inbox)) = self
 			.rooms
@@ -284,12 +289,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			return effects;
 		};
 		effects.tell(connection, inbox, Notice::Ended(why.into()));
-		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended));
+		effects.extend(self.leave_member(key, membership, None, seating::Departure::Ended(now)));
 		effects
 	}
 	/// An operator removes one exact room generation: every member hears
-	/// why, the room goes, and a listed one is announced closed.
-	pub fn retire_room(&mut self, key: &RoomKey, why: &str) -> Effects<C, R> {
+	/// why, the room goes, and a listed one is announced closed. It waits for
+	/// them as it does for a dropped connection.
+	pub fn retire_room(&mut self, key: &RoomKey, why: &str, now: u64) -> Effects<C, R> {
 		let mut effects = Effects::default();
 		let Some(room) = self.rooms.get(key) else {
 			return effects;
@@ -299,6 +305,7 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		for member in &room.members {
 			effects.tell(member.connection, member.inbox.clone(), Notice::Ended(why.into()));
 		}
+		self.hold_seats(key, now);
 		effects.extend(self.forget_room(key));
 		if listed {
 			effects.events.push(crate::directory::Event::Room {
@@ -308,14 +315,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		}
 		effects
 	}
-	/// Forget the lines kept for a room whose name is being freed, so the
-	/// next room under that name starts empty. The key is what history files
-	/// the room under, whether or not the room is live.
-	pub fn forget_history(&mut self, key: &RoomKey) {
+	/// Delete a room whose name is being freed: anyone in it hears why, and
+	/// its kept lines go, so the next room under that name starts empty. The
+	/// key is what history files the room under, whether or not it is live.
+	pub fn erase_room(&mut self, key: &RoomKey, why: &str, now: u64) -> Effects<C, R> {
+		let effects = self.retire_room(key, why, now);
+		self.stop_waiting(key);
 		self.numbering.room_live(key);
 		if let Some(history) = &mut self.history {
 			history.forget_room(key.as_str());
 		}
+		effects
 	}
 	/// Whether history keeps anything under `key`, live room or not. A factory
 	/// reset leaves kept lines that no authority row names, and Forget reaches
@@ -336,9 +346,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.and_then(|room| room.member_of(connection))
 			.and_then(|member| member.nick.as_deref())
 	}
-	/// The live listed room under a public name.
-	pub fn public_key_of(&self, name: &str) -> Option<RoomKey> {
-		self.public.get(&state::folded(name)).cloned()
+	/// Who `connection` is shown as in the rooms it holds a seat in.
+	pub fn shown_as(&self, connection: C) -> Option<&str> {
+		(self.rooms.values()).find_map(|room| room.member_of(connection)?.nick.as_deref())
 	}
 	/// The live listed room a public name belongs to, entered or not. `open`
 	/// refuses the name from the moment the room opens, so a lookup by name
@@ -351,16 +361,17 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		self.public.contains_key(&state::folded(name))
 	}
 	/// Whether listing a room as `name` meets another room this server answers
-	/// for: a live listed room, a managed room's recorded name, or a durable
-	/// room link. `own` is a managed room's recovery key, whose own name and
-	/// live room never collide with it.
-	pub fn listed_name_taken(&self, name: &str, own: Option<&str>, authority: &super::links::Authority) -> bool {
-		let own_key = own.map(RoomKey::managed);
+	/// for: a live listed room, an empty one whose members may still return,
+	/// a managed room's recorded name, or a durable room link. `own` is the
+	/// room asking, which never meets itself.
+	pub fn listed_name_taken(&self, name: &str, own: Option<&RoomKey>, authority: &super::links::Authority) -> bool {
+		let public = RoomKey::public(name);
 		let live = self
 			.public
 			.get(&state::folded(name))
-			.is_some_and(|key| Some(key) != own_key.as_ref());
-		live || authority.public_name_taken(name, own)
+			.is_some_and(|key| Some(key) != own);
+		let waiting = Some(&public) != own && self.vacant.until(&public).is_some();
+		live || waiting || authority.public_name_taken(name, own.map(RoomKey::durable_name))
 	}
 	/// A fresh registration id for a public-room generation, drawn by the
 	/// adapter. The policy checks it names nothing live.

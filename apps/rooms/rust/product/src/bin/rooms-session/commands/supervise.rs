@@ -141,80 +141,72 @@ pub async fn start(options: &Options) -> Result<Value, Failure> {
 	})
 	.await
 	.map_err(Failure::uncertain)??;
-	// A connect probe does not send a mutating request or reinterpret errors.
-	match tokio::net::UnixStream::connect(options.state.join("control.sock")).await {
-		Ok(_) => {
-			request(&options.state, json!({"verb":"status"})).await?;
+	// The lease stands, so the answer above still holds: no other start ran
+	// since, and a session that ended meanwhile is reported, not replaced.
+	if running {
+		request(&options.state, json!({"verb":"status"})).await?;
+	} else {
+		let executable = std::env::current_exe()?;
+		let log = std::fs::OpenOptions::new()
+			.create(true)
+			.append(true)
+			.open(options.state.join("control.log"))?;
+		let mut launch = Command::new(executable);
+		launch
+			.arg(format!("--state={}", options.state.display()))
+			.arg("--local-control");
+		for (key, value) in settings {
+			launch.arg(format!("--{key}={value}"));
 		}
-		Err(error)
-			if matches!(
-				error.kind(),
-				std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused
-			) =>
-		{
-			let executable = std::env::current_exe()?;
-			let log = std::fs::OpenOptions::new()
-				.create(true)
-				.append(true)
-				.open(options.state.join("control.log"))?;
-			let mut launch = Command::new(executable);
-			launch
-				.arg(format!("--state={}", options.state.display()))
-				.arg("--local-control");
-			for (key, value) in settings {
-				launch.arg(format!("--{key}={value}"));
-			}
-			launch
-				.env(rooms_services::announce::PRIVATE_STARTUP, "1")
-				.stdin(Stdio::null())
-				.stdout(log.try_clone()?)
-				.stderr(log)
-				.current_dir(&options.state);
-			launch.as_std_mut().process_group(0);
-			let logged = log_length(&options.state)?;
-			let mut child = launch.spawn()?;
-			let started = async {
-				let mut deadline = Some(tokio::time::Instant::now() + Duration::from_secs(30));
-				loop {
-					if let Some(status) = child.try_wait()? {
-						return Err(exited(status));
-					}
-					if tokio::net::UnixStream::connect(options.state.join("control.sock"))
-						.await
-						.is_ok()
-					{
-						request(&options.state, json!({"verb":"status"})).await?;
-						return Ok(());
-					}
-					if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
-						// A session collecting its stored records is starting, however
-						// long that takes. Ending it here would discard the collection.
-						if collecting(&options.state, logged)? {
-							eprintln!("rooms session: still {}", Notice::COLLECTING);
-							deadline = None;
-							continue;
-						}
-						return Err(Failure::new(
-							"timeout",
-							Retry::AfterStateChange,
-							"startup timed out; inspect control.log",
-						));
-					}
-					tokio::time::sleep(Duration::from_millis(50)).await;
+		launch
+			.env(rooms_services::announce::PRIVATE_STARTUP, "1")
+			.stdin(Stdio::null())
+			.stdout(log.try_clone()?)
+			.stderr(log)
+			.current_dir(&options.state);
+		launch.as_std_mut().process_group(0);
+		let logged = log_length(&options.state)?;
+		let mut child = launch.spawn()?;
+		let started = async {
+			let mut deadline = Some(tokio::time::Instant::now() + Duration::from_secs(30));
+			loop {
+				if let Some(status) = child.try_wait()? {
+					return Err(exited(status));
 				}
-			}
-			.await;
-			if let Err(error) = started {
-				if child.try_wait()?.is_none() {
-					child
-						.kill()
-						.await
-						.map_err(|cleanup| Failure::uncertain(format!("{error}; cleanup: {cleanup}")))?;
+				if tokio::net::UnixStream::connect(options.state.join("control.sock"))
+					.await
+					.is_ok()
+				{
+					request(&options.state, json!({"verb":"status"})).await?;
+					return Ok(());
 				}
-				return Err(error);
+				if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline) {
+					// A session collecting its stored records is starting, however
+					// long that takes. Ending it here would discard the collection.
+					if collecting(&options.state, logged)? {
+						eprintln!("rooms session: still {}", Notice::COLLECTING);
+						deadline = None;
+						continue;
+					}
+					return Err(Failure::new(
+						"timeout",
+						Retry::AfterStateChange,
+						"startup timed out; inspect control.log",
+					));
+				}
+				tokio::time::sleep(Duration::from_millis(50)).await;
 			}
 		}
-		Err(error) => return Err(error.into()),
+		.await;
+		if let Err(error) = started {
+			if child.try_wait()?.is_none() {
+				child
+					.kill()
+					.await
+					.map_err(|cleanup| Failure::uncertain(format!("{error}; cleanup: {cleanup}")))?;
+			}
+			return Err(error);
+		}
 	}
 	drop(lease);
 	if !options.values("room").is_empty() {

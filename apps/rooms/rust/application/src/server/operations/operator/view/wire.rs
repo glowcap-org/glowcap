@@ -48,11 +48,7 @@ fn revision(value: &impl ListArgument) -> Result<Revision, Refusal> {
 	)
 }
 fn visibility(value: &impl ListArgument) -> Result<Visibility, Refusal> {
-	match value.text() {
-		Some("listed") => Ok(Visibility::Listed),
-		Some("private") => Ok(Visibility::Private),
-		_ => Err(Refusal::Kind),
-	}
+	value.text().and_then(Visibility::parse).ok_or(Refusal::Kind)
 }
 pub(crate) fn list<A: ListArgument, T, const N: usize>(
 	value: &A,
@@ -66,7 +62,17 @@ pub(crate) fn list<A: ListArgument, T, const N: usize>(
 	List::new(out).ok_or(Refusal::Budget)
 }
 pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refusal> {
-	let [name, label, visible, version, steward, manager, bridged, members] = tuple(value)?;
+	let [
+		name,
+		label,
+		visible,
+		version,
+		steward,
+		manager,
+		bridged,
+		members,
+		expires_in,
+	] = tuple(value)?;
 	let row = Stewardship {
 		name: text(&name)?,
 		label: text(&label)?,
@@ -84,6 +90,7 @@ pub fn read_stewardship<A: ListArgument>(value: &A) -> Result<Stewardship, Refus
 		},
 		bridged: boolean(&bridged)?,
 		members: number(&members)?,
+		expires_in: nullable(&expires_in, || number(&expires_in))?,
 	};
 	row.validate()?;
 	Ok(row)
@@ -97,14 +104,7 @@ fn room<A: ListArgument>(value: &A) -> Result<Room, Refusal> {
 	}
 	Ok(Room {
 		id: text(&id)?,
-		kind: match kind.text() {
-			Some("local") => RoomKind::Local,
-			Some("private") => RoomKind::Private,
-			Some("peered") => RoomKind::Peered,
-			Some("pending-peered") => RoomKind::PendingPeered,
-			Some("irc") => RoomKind::Irc,
-			_ => return Err(Refusal::Kind),
-		},
+		kind: kind.text().and_then(RoomKind::parse).ok_or(Refusal::Kind)?,
 		name: text(&name)?,
 		origin: text(&origin)?,
 		proof: match proof.text() {

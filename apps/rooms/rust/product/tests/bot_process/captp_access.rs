@@ -2,6 +2,7 @@
 //! A start without them is refused and changes nothing it stored.
 //! A revoked stored link names the command that replaces it.
 use super::captp::World;
+use super::operations::operation;
 use super::session_rig::{assert_same_secret, run_within};
 use super::words;
 use serde_json::json;
@@ -128,7 +129,7 @@ fn a_first_start_that_finds_an_earlier_links_open_notes_is_refused() {
 			"conversation": "c",
 			"turn": 9999,
 		});
-		let note = opens.join(format!("{:032x}.json", 7));
+		let note = opens.join(format!("{}.json", operation(7)));
 		std::fs::write(&note, body.to_string()).unwrap();
 		let mut first = world.rig.serve_refused(&issued.link, false);
 		assert!(!first.wait().success(), "a first start adopted an earlier link's note");

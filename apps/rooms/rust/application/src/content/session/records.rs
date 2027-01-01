@@ -12,7 +12,7 @@ use super::{
 	workspace::Intent,
 };
 use alloc::vec::Vec;
-pub use effects::{decode_effect, encode_effect};
+pub use effects::encode_effect;
 pub use graph::{GraphPage, Reading, decode_graph, decode_reading};
 pub use provenance::{Private, decode as decode_provenance};
 pub use reservations::check_reservations;
@@ -91,13 +91,6 @@ pub struct Page<'a, R: References> {
 	/// Ordered fields borrow the original custody through shared save preparation.
 	pub fields: Vec<Retained<'a, R>>,
 }
-/// Hosting restores exact strong fields before providing this input. The codec
-/// checks role, slot, generation and count. It never looks up a publication.
-pub struct RestoredPage<R: References> {
-	pub payload: Vec<u8>,
-	pub fields: Vec<RetainedField<R>>,
-}
-
 /// One complete candidate. The hosting owner stages these pages, their strong
 /// fields and the resource binding in one transaction before publishing success.
 pub struct Encoded<'a, R: References, C> {
@@ -172,59 +165,6 @@ fn encode_with<'a, R: References, C>(
 	)?;
 	Ok(output)
 }
-pub fn decode<R: References, C>(
-	binding: custody::ResourceBinding<C>,
-	workspace: &[&[u8]],
-	custody: Vec<RestoredPage<R>>,
-	provenance: &[&[u8]],
-	effects: Vec<Vec<RestoredPage<R>>>,
-) -> Result<super::workspace::Record<R, C>, Error> {
-	if effects.len() > custody::MAX_EFFECTS {
-		return Err(Error::Capacity);
-	}
-	let sizes: Vec<_> = workspace
-		.iter()
-		.map(|page| (WORKSPACE.id, page.len()))
-		.chain(custody.iter().map(|page| (CUSTODY.id, page.payload.len())))
-		.chain(provenance.iter().map(|page| (PROVENANCE.id, page.len())))
-		.chain(effects.iter().flatten().map(|page| (EFFECT.id, page.payload.len())))
-		.collect();
-	check_budget(
-		workspace
-			.iter()
-			.copied()
-			.chain(custody.iter().map(|p| p.payload.as_slice()))
-			.chain(provenance.iter().copied())
-			.chain(effects.iter().flatten().map(|p| p.payload.as_slice())),
-	)?;
-	let effects = effects.into_iter().map(decode_effect).collect::<Result<Vec<_>, _>>()?;
-	for (index, receipt) in effects.iter().enumerate() {
-		if effects[..index]
-			.iter()
-			.any(|prior| prior.operation == receipt.operation)
-		{
-			return Err(Error::Format);
-		}
-	}
-	let private = self::provenance::decode(provenance)?;
-	let (intent, fence) = decode_workspace(workspace)?;
-	let record = super::workspace::Record {
-		binding,
-		intent,
-		fence,
-		custody: decode_custody(custody)?,
-		outgoing: private.outgoing,
-		bridges: private.bridges,
-		continuations: private.continuations,
-		effects: crate::fields::List::new(effects).ok_or(Error::Capacity)?,
-	};
-	record.intent.validate(&record.custody).map_err(|_| Error::Fields)?;
-	check_outgoing(&record.outgoing, &record.custody)?;
-	self::provenance::check_bridges(&record.bridges, &record.custody)?;
-	reservations::check_sizes(&record, sizes)?;
-	Ok(record)
-}
-
 type Origins = provenance::Origins;
 pub(super) fn check_outgoing<R: References>(origins: &Origins, held: &Custody<R>) -> Result<(), Error> {
 	for (at, origin) in origins.as_slice().iter().enumerate() {
@@ -268,7 +208,7 @@ struct Fields {
 	coordinates: crate::fields::List<Coordinate, FIELDS_PER_PAGE>,
 }
 
-pub fn encode_custody<R: References>(custody: &Custody<R>) -> Result<Vec<Page<'_, R>>, Error> {
+fn encode_custody<R: References>(custody: &Custody<R>) -> Result<Vec<Page<'_, R>>, Error> {
 	let mut fields = custody.fields().peekable();
 	let mut output = Vec::new();
 	// The empty table still has a versioned payload.
@@ -293,24 +233,6 @@ pub fn encode_custody<R: References>(custody: &Custody<R>) -> Result<Vec<Page<'_
 		}
 	}
 	Ok(output)
-}
-pub fn decode_custody<R: References>(pages: Vec<RestoredPage<R>>) -> Result<Custody<R>, Error> {
-	if pages.is_empty() || pages.len() > MAX_PAGES {
-		return Err(Error::Capacity);
-	}
-	let mut custody = Custody::default();
-	let mut bytes = 0usize;
-	for (at, page) in pages.into_iter().enumerate() {
-		bytes = bytes.checked_add(page.payload.len()).ok_or(Error::Capacity)?;
-		if bytes > custody::MAX_AUTHORITY_BYTES {
-			return Err(Error::Capacity);
-		}
-		let mut fields = page.fields.into_iter();
-		restore_custody(&mut custody, &page.payload, fields.len(), at == 0, |_, _| {
-			fields.next().ok_or(Error::Fields)
-		})?;
-	}
-	Ok(custody)
 }
 /// Decode coordinates at their owner, then ask hosting for each exact field.
 /// The resolver cannot turn payload bytes into authority or change its role.

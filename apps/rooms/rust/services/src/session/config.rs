@@ -17,6 +17,8 @@ pub struct Config {
 	/// The advertised public route for the same relay registry. Dial it through
 	/// `relay_url`. Unrelated peer routes are followed normally.
 	pub relay_alias_url: Option<String>,
+	/// The running Tor endpoint this peer dials onion directories through.
+	pub onion_socks: Option<String>,
 	/// Deployment transport composition, independent of persisted capabilities.
 	pub dial_transports: Vec<Dial>,
 	/// The ICE servers a WebRTC dial gathers candidates through.
@@ -133,6 +135,9 @@ impl Config {
 			readiness_file: value("readiness-file").filter(|s| !s.is_empty()).map(Into::into),
 			relay_url: value("relay-url"),
 			relay_alias_url: value("relay-alias-url"),
+			onion_socks: env("GLOWCAP_ONION_SOCKS")
+				.map(|s| s.trim().to_owned())
+				.filter(|s| !s.is_empty()),
 			dial_transports,
 			ice_servers,
 		}))

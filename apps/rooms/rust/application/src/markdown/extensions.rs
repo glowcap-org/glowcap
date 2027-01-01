@@ -94,8 +94,12 @@ fn plain_extensions(text: &str, out: &mut Vec<Node>, count: &mut usize) -> Resul
 				}
 				end += candidate.len_utf8();
 			}
-			while end > start && span(text, ..end)?.ends_with('-') {
-				end -= 1;
+			// A name can hold these, but at its end they close what is around it.
+			while let Some(name) = span(text, start..end)?
+				.strip_suffix('-')
+				.or_else(|| text.get(start..end)?.strip_suffix("||"))
+			{
+				end = start + name.len();
 			}
 			if end > start {
 				push_text(span(text, plain..cursor)?, out, count)?;

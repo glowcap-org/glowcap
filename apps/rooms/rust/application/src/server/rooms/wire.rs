@@ -57,10 +57,7 @@ pub trait Encoder: DataEncoder {
 	fn blob(&mut self, blob: &Blob) -> Result<Self::Value, Self::Error>;
 }
 
-/// The arguments one notice carries: the display line first, its tag and
-/// structured fields after. A line copies its sender and text once each,
-/// straight from the shared body into the wire value. The room notices
-/// render their sentence through `Notice::said`.
+/// The method of an inbox that takes `notice`.
 pub fn verb(notice: &Notice) -> &'static str {
 	match notice {
 		Notice::Receipt { .. } => crate::room::receipt::TAG,
@@ -69,6 +66,10 @@ pub fn verb(notice: &Notice) -> &'static str {
 	}
 }
 
+/// The arguments one notice carries: the display line first, its tag and
+/// structured fields after. A line copies its sender and text once each,
+/// straight from the shared body into the wire value. The room notices
+/// render their sentence through `Notice::said`.
 pub fn arguments<E: Encoder>(notice: &Notice, e: &mut E) -> Result<Vec<E::Value>, E::Error> {
 	let mut out = Vec::new();
 	match notice {

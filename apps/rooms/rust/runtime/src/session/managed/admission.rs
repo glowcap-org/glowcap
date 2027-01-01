@@ -30,7 +30,7 @@ pub(super) fn admitted_effect(selector: &str) -> bool {
 /// are authorized separately and finish work that was already admitted.
 pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 	match verb {
-		"command" | "sendFiles" | "refileLine" | "submit-bridge" => None,
+		verb if admitted_effect(verb) => None,
 		"join-listed-room" => Some(Class::Join),
 		"release" | "release-effect" | "forget-bridge" | rooms_application::direct::standing::WITHDRAW => {
 			Some(Class::Cleanup)
@@ -48,8 +48,8 @@ pub(super) fn invocation_class(verb: &str) -> Option<Class> {
 		| "record-inbox"
 		| super::recovery_access::GRANT
 		| "observe-direct-connection"
-		| "observe-archive-connection" => None,
-		"continue-workspace" => None,
+		| "observe-archive-connection"
+		| "continue-workspace" => None,
 		_ => Some(Class::Read),
 	}
 }
@@ -204,9 +204,7 @@ fn command_class(route: Route) -> Option<Class> {
 			| Effect::Operations => None,
 		},
 		Route::Result(command) => match command {
-			results::Command::OpenManagedRoom | results::Command::EnsureRoomLink | results::Command::LinkRoom => {
-				Some(Class::Create)
-			}
+			results::Command::OpenManagedRoom | results::Command::EnsureRoomLink => Some(Class::Create),
 			results::Command::TakeRoomLink
 			| results::Command::TakeRoomModerator
 			| results::Command::TakeRoomManager => Some(Class::Read),

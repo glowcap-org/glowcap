@@ -8,8 +8,13 @@ use super::{
 	state::{State, Work},
 };
 use glowcap::{Argument, current_session};
-use rooms_application::{failure::FailureCode, server::Refusal};
-use std::future::Future;
+use rooms_application::{failure::FailureCode, room::authority::REQUEST_TIMEOUT_MS, server::Refusal};
+use std::{future::Future, time::Duration};
+
+/// How long a deferred answer waits on a peer. It ends before the caller's own
+/// wait, so the caller reads which side was silent.
+const PEER_ANSWER_MS: u64 = 10_000;
+const _: () = assert!(PEER_ANSWER_MS < REQUEST_TIMEOUT_MS);
 
 /// A bounded queue is full: the caller retries rather than the server
 /// growing a queue on its word. The code tells the other side that the work
@@ -28,6 +33,17 @@ pub(super) fn work_busy() -> String {
 /// break names one, so the caller's page still reads which failure it was.
 pub(super) fn relayed_refusal(error: glowcap::Error) -> String {
 	rooms_runtime::Error::from(error).into_refusal()
+}
+
+/// What a peer answers to `asked`, or a refusal when it stays silent. Every
+/// waiting task holds one of the server's shared seats, so a peer that never
+/// answers cannot keep one. Dropping `asked` drops only the wait: what was
+/// sent stays sent.
+pub(super) async fn from_peer<T>(asked: impl Future<Output = Result<T, glowcap::Error>>) -> Result<T, String> {
+	match tokio::time::timeout(Duration::from_millis(PEER_ANSWER_MS), asked).await {
+		Ok(answered) => answered.map_err(relayed_refusal),
+		Err(_) => Err(FailureCode::PeerUnreachable.line("the peer did not answer before the deadline")),
+	}
 }
 
 /// Defer the current turn and settle it with `work`'s outcome, in the seat
@@ -95,5 +111,15 @@ mod tests {
 			assert_eq!(failure.code, FailureCode::AdmissionBusy);
 			assert!(failure.refused_before_dispatch());
 		}
+	}
+
+	/// A peer that never answers gives its seat back.
+	#[tokio::test(start_paused = true)]
+	async fn a_silent_peer_is_waited_on_only_so_long() {
+		let reason = super::from_peer(std::future::pending::<Result<(), glowcap::Error>>())
+			.await
+			.expect_err("nobody answered");
+		let failure = Failure::parse(&reason).expect("a coded refusal");
+		assert_eq!(failure.code, FailureCode::PeerUnreachable);
 	}
 }

@@ -56,8 +56,8 @@ pub struct Bridge<C, R> {
 	pub room: Room<C, R>,
 	pub status: FeedStatus,
 	pub problem: String,
-	/// Parted: every later verb on a retained room capability is refused.
-	pub stopped: bool,
+	/// Its intent is not kept yet, so nobody can see or enter the room.
+	pub pending: bool,
 }
 
 /// One member's identity on one network, shared by every channel of it.
@@ -146,12 +146,12 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	}
 	/// The bridge whose room is called `name`, live.
 	pub fn by_room_name(&self, name: &str) -> Option<(&str, &Bridge<C, R>)> {
-		self.named_bridge(name).filter(|(_, bridge)| !bridge.stopped)
+		self.named_bridge(name).filter(|(_, bridge)| !bridge.pending)
 	}
 	pub fn by_publication(&self, id: &str) -> Option<(&str, &Bridge<C, R>)> {
 		self.bridges
 			.iter()
-			.find(|(_, bridge)| !bridge.stopped && bridge.room.publication_id() == id)
+			.find(|(_, bridge)| !bridge.pending && bridge.room.publication_id() == id)
 			.map(|(key, bridge)| (key.as_str(), bridge))
 	}
 	/// Pending publication retains its name until it stands or is removed.
@@ -170,7 +170,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 		};
 		self.bridges
 			.range::<str, _>((from, core::ops::Bound::Unbounded))
-			.filter(|(_, bridge)| !bridge.stopped)
+			.filter(|(_, bridge)| !bridge.pending)
 			.map(|(key, bridge)| (key.as_str(), bridge.room.info()))
 	}
 	/// Retain one network. A second claim on the same name must agree with
@@ -232,8 +232,9 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 				owner.choice.network
 			)));
 		}
-		let live = self.bridges.values().filter(|bridge| !bridge.stopped).count();
-		if live >= MAX_BRIDGED_ROOMS {
+		// A bridge still being kept holds its place, or two joins at once could
+		// both take the last one.
+		if self.bridges.len() >= MAX_BRIDGED_ROOMS {
 			return Err(Refusal {
 				code: Some(FailureCode::TooManyRooms),
 				detail: format!("this directory already bridges {MAX_BRIDGED_ROOMS} channels"),
@@ -261,7 +262,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 				room,
 				status: FeedStatus::Connecting,
 				problem: String::new(),
-				stopped: true,
+				pending: true,
 			},
 		);
 		Ok(name)
@@ -269,7 +270,7 @@ impl<C: Copy + Ord, R: Clone> Gateway<C, R> {
 	/// The bridge stands: its intent is kept and its authority published.
 	pub fn started(&mut self, key: &str) {
 		if let Some(bridge) = self.bridges.get_mut(key) {
-			bridge.stopped = false;
+			bridge.pending = false;
 			// Committing the first channel starts connection work. Snapshots
 			// must expose that pending state before the socket worker is polled.
 			if let Some(network) = self

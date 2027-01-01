@@ -16,6 +16,14 @@ struct Snapshot {
 	owner: DocumentText,
 	witnesses: Vec<Witness>,
 }
+impl Snapshot {
+	async fn read(writer: &super::executor::Writer) -> Result<Self> {
+		let raw = writer.idempotent("bridge-witnesses", &[]).await?;
+		raw.as_str()
+			.and_then(|text| serde_json::from_str(text).ok())
+			.ok_or_else(|| glowcap::loam::refusal("invalid private bridge witnesses"))
+	}
+}
 /// At most 64 scalar recovery witnesses (under 8 KiB), rather than 64 form
 /// declarations. One temporary spine and encoded reply cross the private Host
 /// call. Neither capability restoration nor a serde Value tree is needed.
@@ -53,12 +61,7 @@ impl<P: Tasks + Deadline + Clone + 'static> Session<P> {
 		if self.state.credentials.borrow().is_some() {
 			return Err(crate::Error::busy("bridge credentials are already owned"));
 		}
-		let raw = self.state.writer.idempotent("bridge-witnesses", &[]).await?;
-		let snapshot: Snapshot = serde_json::from_str(
-			raw.as_str()
-				.ok_or_else(|| glowcap::loam::refusal("invalid private bridge witnesses"))?,
-		)
-		.map_err(|_| glowcap::loam::refusal("invalid private bridge witnesses"))?;
+		let snapshot = Snapshot::read(&self.state.writer).await?;
 		let credentials = credentials::Credentials::open(snapshot.owner, document).await?;
 		credentials.recover(&snapshot.witnesses).await?;
 		if self.state.credentials.borrow().is_some() {

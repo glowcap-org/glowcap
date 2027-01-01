@@ -88,6 +88,7 @@ pub const member_registration = "memberRegistration";
 pub const subscribe = "subscribe";
 pub const post = "post";
 pub const leave = "leave";
+pub const step_out = "stepOut";
 pub const typing = "typing";
 pub const away = "away";
 pub const set_profile = "setProfile";
@@ -100,6 +101,7 @@ pub const membership_ended = "membershipEnded";
 pub const membership_verbs = [_]Verb{
     .{ .name = "post", .replies = true },
     .{ .name = "leave", .replies = true },
+    .{ .name = "stepOut", .replies = true },
     .{ .name = "typing", .replies = false },
     .{ .name = "away", .replies = true },
     .{ .name = "setProfile", .replies = true },

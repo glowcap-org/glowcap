@@ -126,8 +126,8 @@ pub async fn run(
 						Ok(session)=> match context.inboxes.attaching(session) {
 							Ok(None) => {},
 							Ok(Some(session)) if partners.len()<serving::CONNECTION_LIMIT => {partners.spawn_local(serving::serve_partner(session));},
-							Ok(Some(session)) => { if let Err(error) = session.close(PendingWork::Cancel).await { break Err(error.to_string()); } },
-							Err(error) => break Err(error),
+							Ok(Some(session)) => { if let Err(error) = session.close(PendingWork::Cancel).await { report(Notice::InboxEnded(error.to_string())); } },
+							Err(error) => report(Notice::InboxEnded(error)),
 						},
 						Err(error) if serving::accept_ended(&error) => break Err(error.to_string()),
 						Err(error) => refused(&report, &mut direct_retry, "public inbox", &error),
@@ -135,8 +135,8 @@ pub async fn run(
 					accepted = context.inboxes.accept_private(), if private_retry.ready() => match accepted {
 						Ok(session) => match context.inboxes.attaching(session) {
 							Ok(None) => {},
-							Ok(Some(session)) => { if let Err(error) = session.close(PendingWork::Cancel).await { break Err(error.to_string()); } },
-							Err(error) => break Err(error),
+							Ok(Some(session)) => { if let Err(error) = session.close(PendingWork::Cancel).await { report(Notice::InboxEnded(error.to_string())); } },
+							Err(error) => report(Notice::InboxEnded(error)),
 						},
 						Err(error) if serving::accept_ended(&error) => break Err(error.to_string()),
 						Err(error) => refused(&report, &mut private_retry, "local inbox", &error),

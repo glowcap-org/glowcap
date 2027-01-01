@@ -228,7 +228,7 @@ impl Minted {
 	}
 }
 
-/// Log why `heard` is not taken, or what became of the call it came to.
+/// Log why an act in `conversation` did nothing.
 pub fn log<R: Rooms>(env: &Env<'_, R>, conversation: &ConversationId, outcome: Result<(), &str>) {
 	if let Err(reason) = outcome {
 		env.store

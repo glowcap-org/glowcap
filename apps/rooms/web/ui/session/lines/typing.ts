@@ -39,6 +39,8 @@ export class SessionTyping {
 	/** The open sender, over the current link. */
 	#sender: { id: string; selected: string; handle: RoomsManagedTyping; stamp: Stamp } | null = null;
 	#running: Promise<void> | null = null;
+	/** Ends the rate-limit wait now. */
+	#wake: (() => void) | null = null;
 	#stopped = false;
 	#failed: string | null = null;
 	constructor(link: LinkPort, clock: AfterClock) {
@@ -168,7 +170,7 @@ export class SessionTyping {
 					if (!this.#lineOut.has(desired.id) && this.#asked.get(desired.id) === desired) {
 						this.#desired.set(desired.id, desired);
 					}
-					if (this.#desired.size > 0) await new Promise<void>((resume) => this.#clock.after(delay, resume));
+					if (this.#desired.size > 0) await this.#wait(delay);
 					continue;
 				}
 				this.#failed = refusedKey(desired.id, desired.selected);
@@ -177,8 +179,18 @@ export class SessionTyping {
 		}
 		if (failure != null) throw failure;
 	}
+	#wait(ms: number): Promise<void> {
+		return new Promise((resume) => {
+			const cancel = this.#clock.after(ms, resume);
+			this.#wake = () => {
+				cancel();
+				resume();
+			};
+		});
+	}
 	stop(): void {
 		this.#stopped = true;
+		this.#wake?.();
 		this.#desired.clear();
 		this.#asked.clear();
 	}

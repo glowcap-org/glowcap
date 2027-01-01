@@ -12,7 +12,7 @@ mod request;
 mod worker;
 pub use accesses::rights;
 pub use failure::{CONFLICT, Failure};
-use feed::{Application, Feed};
+use feed::Feed;
 use futures_util::future::Either;
 use rooms_application::content::session::workspace::Conversation;
 use rooms_application::{content::session::custody, failure::Retry};
@@ -29,6 +29,10 @@ use worker::Read;
 const MAX_TICK_WAIT_SECS: u64 = 30;
 
 pub type Report = Rc<dyn Fn(Failure)>;
+
+/// The longest request line a session reads, its newline included.
+pub const MAX_REQUEST_BYTES: usize = 1024 * 1024;
+
 pub struct Control {
 	listener: UnixListener,
 	path: PathBuf,
@@ -90,7 +94,7 @@ impl RequestBody {
 	}
 }
 
-async fn snapshot(app: &Application) -> Result<Value, Failure> {
+async fn snapshot(app: &super::Local) -> Result<Value, Failure> {
 	let s = app.workspace.snapshot().await.map_err(peer_failure)?;
 	Ok(json!({"ok": true, "revision": s.revision.to_string(), "workspace": s.intent}))
 }
@@ -385,7 +389,7 @@ impl Control {
 			RequestBody::AccessShare { id } => accesses::share(app, &id).await,
 			RequestBody::Command { id, base, name, args } => {
 				let status = self.commands.submit(&app.workspace, &id, base, &name, &args).await?;
-				Ok(json!({"ok": true, "operation": id, "status":format!("{status:?}").to_lowercase()}))
+				Ok(json!({"ok": true, "operation": id, "status":status.wire()}))
 			}
 		}
 	}
@@ -403,7 +407,7 @@ impl Control {
 			}
 			let end = available.iter().position(|b| *b == b'\n');
 			let count = end.map_or(available.len(), |i| i + 1);
-			if bytes.len() + count > 1024 * 1024 {
+			if bytes.len() + count > MAX_REQUEST_BYTES {
 				return Err(Failure::exhausted("control request exceeds 1 MiB"));
 			}
 			bytes.extend_from_slice(&available[..count]);

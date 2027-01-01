@@ -142,15 +142,18 @@ fn row(value: &impl Serialize, max: usize) -> Result<Vec<u8>, Error> {
 	}
 	Ok(bytes)
 }
-pub fn snapshot(index: &Index, max_bytes: usize) -> Result<Snapshot, Error> {
-	let header = row(
+fn header(index: &Index, max_bytes: usize) -> Result<Vec<u8>, Error> {
+	row(
 		&Header {
 			archive: FORMAT.into(),
 			version: SafeInteger::literal(1),
 			revision: SafeInteger::new(index.revision()).ok_or(Error::Revision)?,
 		},
 		max_bytes,
-	)?;
+	)
+}
+pub fn snapshot(index: &Index, max_bytes: usize) -> Result<Snapshot, Error> {
+	let header = header(index, max_bytes)?;
 	let mut result = Snapshot {
 		bytes: header.len(),
 		chunks: Vec::with_capacity(index.len() + 1),
@@ -162,6 +165,32 @@ pub fn snapshot(index: &Index, max_bytes: usize) -> Result<Snapshot, Error> {
 		result.chunks.push(bytes);
 	}
 	Ok(result)
+}
+/// The snapshot of an archive whose file is full, and the records `index` let
+/// go to make it. It holds the newest records that fit seven eighths of
+/// `max_bytes`, so the lines after it append rather than each rewriting the
+/// file. The newest record stays while it fits at all.
+pub fn slide(index: &mut Index, max_bytes: usize) -> Result<(Snapshot, Vec<Arc<Record>>), Error> {
+	let header = header(index, max_bytes)?;
+	let room = max_bytes - max_bytes / 8;
+	let mut bytes = header.len();
+	let mut chunks = Vec::new();
+	for entry in index.snapshot().rev() {
+		let row = revision(entry.revision, &entry.record, max_bytes)?;
+		let limit = if chunks.is_empty() { max_bytes } else { room };
+		if bytes + row.len() > limit {
+			break;
+		}
+		bytes += row.len();
+		chunks.push(row);
+	}
+	if chunks.is_empty() && !index.is_empty() {
+		return Err(Error::Capacity);
+	}
+	let retired = index.keep_newest(chunks.len());
+	chunks.push(header);
+	chunks.reverse();
+	Ok((Snapshot { chunks, bytes }, retired))
 }
 pub fn revision(revision: u64, record: &Record, max_bytes: usize) -> Result<Vec<u8>, Error> {
 	if SafeInteger::<true>::new(revision).is_none() {

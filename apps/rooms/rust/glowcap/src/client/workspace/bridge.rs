@@ -77,7 +77,7 @@ impl<D: Deadline> Workspace<D> {
 			operation: operation.clone(),
 			canonical: canonical.clone(),
 			arguments: vec![operation.into(), canonical.into(), private.into()],
-			_sources: None,
+			sources: None,
 		})
 	}
 	/// This facade exposes only the form declaration. Submission is an effect

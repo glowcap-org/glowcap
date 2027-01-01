@@ -77,11 +77,12 @@ impl Ledger {
 		Asked::Lines { lines }
 	}
 
-	/// A missing, stale, or misnamed turn can never fall through to an interactive helper.
 	#[cfg(test)]
 	pub fn scheduled_turn_in(root: &Path, id: TurnId, conversation: &str) -> Result<Option<Scope>, Error> {
 		Ok(Self::turn_scopes_in(root, id, conversation)?.0)
 	}
+	/// The scopes of turn `id`, read from the ledger on disk. A missing, stale,
+	/// or misnamed turn can never fall through to an interactive helper.
 	pub fn turn_scopes_in(
 		root: &Path,
 		id: TurnId,

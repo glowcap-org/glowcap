@@ -27,6 +27,7 @@ MEMBER_REGISTRATION = "memberRegistration"
 SUBSCRIBE = "subscribe"
 POST = "post"
 LEAVE = "leave"
+STEP_OUT = "stepOut"
 TYPING = "typing"
 AWAY = "away"
 SET_PROFILE = "setProfile"
@@ -39,6 +40,7 @@ MEMBERSHIP_ENDED = "membershipEnded"
 MEMBERSHIP_VERBS = (
     ("post", True),
     ("leave", True),
+    ("stepOut", True),
     ("typing", False),
     ("away", True),
     ("setProfile", True),

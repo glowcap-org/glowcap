@@ -1,4 +1,4 @@
-//! Current IndexedDB rows, atomic replacements, and stale recorders.
+//! Current IndexedDB rows, atomic replacements, and erasure.
 use rooms_application::{
 	archive::{Access, Attachment, Body, ConversationKind, Coordinates, Facet, Filter, LineState, Record, blobs},
 	files::{CHUNK_BYTES, FileDescription},
@@ -185,27 +185,13 @@ pub async fn rooms_browser_storage_records() {
 		count += page.records.len();
 	}
 	assert_eq!(count, 3);
-	let old = db.retention_epoch(&mut platform).await.unwrap();
-	db.set_retention_epoch("fenced".into(), true).await.unwrap();
+	archive.clear_source("browser".into()).await.unwrap();
 	assert!(access.read(reader, 0, 1).await.is_err());
-	assert_eq!(
-		sibling
-			.put_retained(line("stale", "refused".into(), vec![]), old)
-			.await
-			.unwrap(),
-		None
-	);
 	let empty = archive.read(&all, 0, 128).await.unwrap();
 	assert!(empty.records.is_empty());
 	assert_eq!(empty.next, a.max(b));
 	assert_eq!(db.source(&mut platform).await.unwrap(), source);
-	assert!(
-		archive
-			.put_retained(line("kept", exact.clone(), vec![]), "fenced".into())
-			.await
-			.unwrap()
-			.is_some()
-	);
+	archive.put(line("kept", exact.clone(), vec![])).await.unwrap();
 	let carried = carrying("abandoned");
 	let mut abandoned = Box::pin(archive.put(carried.clone()));
 	assert!(

@@ -136,7 +136,8 @@ fn installed_chat_switches_preserves_refused_membership_and_observes_shutdown() 
 		first.until("alice: second-message");
 		first.send("/leave");
 		first.until("* left");
-		first.send("/enter general");
+		// The last one out took the room with them, so it is opened again.
+		first.send("/open general");
 		first.until("(in \"general\"");
 		first.send(&"x".repeat(8193));
 		first.until("typed line exceeds");

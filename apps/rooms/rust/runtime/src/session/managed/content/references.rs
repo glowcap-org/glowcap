@@ -72,7 +72,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 				direct_thread::references(input, &self.owner(input.verb)?.writer.root()?, &metadata)?
 			}
 			"record-inbox" => {
-				recording::authorize(input, &self.owner(input.verb)?.writer.root()?)?;
+				super::super::retained::authorize(input, &self.owner(input.verb)?.writer.root()?)?;
 				let record = &metadata;
 				inbox::references(recording::callback(input)?, record)?
 			}
@@ -88,20 +88,7 @@ impl<P: Tasks + Deadline + Clone + 'static> SessionContent<P> {
 			"check-discovery" => discovery::admission_references(input, &metadata)?,
 			"sendFiles" | "refileLine" => uploads::references(input, &metadata)?,
 			"submit-bridge" | "bridge-reapplication" => bridge::references(input, &metadata)?,
-			"archive-reader"
-			| "history-reader"
-			| "bridge-form-reader"
-			| "room-members-reader"
-			| "room-author-reader"
-			| "workspace-history-reader"
-			| "custody-recipe"
-			| "direct-route"
-			| "export-configuration"
-			| "archive-issuer-reader"
-			| "operations-reader"
-			| "trace-snapshot"
-			| reads::ARRIVES_BESIDE
-			| "room-identity-reader" => reads::references(input, &metadata)?,
+			verb if verb == "workspace-history-reader" || reads::handles(verb) => reads::references(input, &metadata)?,
 			"observe-archive-connection" => archive_connection::references(&metadata)?,
 			"observe-direct-connection" => connection::references(input, &metadata)?,
 			"check-inbox" => inbox::references(input, &metadata)?,

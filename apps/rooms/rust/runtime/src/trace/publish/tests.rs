@@ -97,7 +97,6 @@ async fn publisher_joins_close_and_preserves_failure_after_open_or_setup_failure
 				"ws://localhost/trace".into(),
 				"synthetic".into(),
 				Rc::new(|_| {}),
-				Rc::new(|_| {}),
 			);
 			opening.wait_for(|opened| *opened).await.unwrap();
 			let closing = publisher.clone();
@@ -178,8 +177,7 @@ fn a_disconnected_publisher_queues_no_decoded_message_and_retains_opens_and_meta
 	let replay = announce(&inner);
 	assert_eq!(replay.len(), 2, "a decoded message adds nothing to the replay");
 	assert!(replay[0].contains("ocapn.session-opened"));
-	let unheard: Rc<dyn Fn(bool)> = Rc::new(|_| {});
-	set_connected(&inner, true, &unheard);
+	set_connected(&inner, true);
 	assert_eq!(
 		announce(&inner),
 		replay,

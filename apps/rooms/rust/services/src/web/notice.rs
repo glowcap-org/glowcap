@@ -22,6 +22,12 @@ pub enum Notice {
 		admitting: Option<String>,
 		times: u32,
 	},
+	/// The relay turned a browser away because `what` had none free.
+	RelayFull {
+		what: &'static str,
+		variable: &'static str,
+		times: u32,
+	},
 	ShutdownConnectionEnded(String),
 	AttachedDirectory(String),
 	DirectoryExited(String),
@@ -71,6 +77,16 @@ impl fmt::Display for Notice {
 						"refused a Rooms page from {origin:?}, which is not an origin the option takes"
 					)?,
 				}
+				if *times > 1 {
+					write!(f, " ({times} times in a row)")?;
+				}
+				Ok(())
+			}
+			Self::RelayFull { what, variable, times } => {
+				write!(
+					f,
+					"turned a browser away: the relay is at its limit of {what}. Raise {variable} to let more in"
+				)?;
 				if *times > 1 {
 					write!(f, " ({times} times in a row)")?;
 				}

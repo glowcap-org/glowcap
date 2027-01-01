@@ -5,7 +5,7 @@ use super::*;
 pub(super) type Dir = Directory<u32, &'static str>;
 pub(super) type Live = Rooms<u32, &'static str>;
 
-pub(super) fn authority() -> Authority {
+pub(in crate::server) fn authority() -> Authority {
 	Authority::read(&Document::fresh([1; 32], [2; 32])).unwrap()
 }
 pub(super) fn id(n: u32) -> Id {
@@ -53,7 +53,7 @@ impl World {
 	}
 	pub(super) fn open(&mut self, c: u32, name: &str, policy: RoomPolicy) -> Entrance {
 		self.rooms
-			.open(c, open(name, policy), fresh(c * 10), &self.authority)
+			.open(c, open(name, policy), fresh(c * 10), &self.authority, 0)
 			.unwrap()
 			.entrance
 	}

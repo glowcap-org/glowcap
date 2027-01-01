@@ -3,11 +3,10 @@
 // reaches through a server the page has none of. The lead says why it is open
 // and what saving leads to, and the form is the one the card holds in place.
 
-import { type ReactNode, Suspense } from "react";
+import { type ReactNode } from "react";
 import { arriving } from "../behavior/lazy.ts";
 import { loadServerChoice } from "./loads.ts";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { LoadingSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { SERVER_ADDRESS_GROUP } from "../behavior/change_groups.ts";
@@ -35,18 +34,16 @@ export function ServerDialog(
 	return (
 		<Submodal title={title} titleId={titleId} open={open} onClose={close}>
 			<p className="lead guidance">{lead}</p>
-			<ErrorBoundary part={title}>
-				<Suspense fallback={<LoadingSurface what={title} layout="pane" />}>
-					<ServerChoice
-						framed
-						group={group}
-						saveLabel={saveLabel}
-						onSaved={onSaved}
-						requestSave={requestSave}
-					/>
-					{children}
-				</Suspense>
-			</ErrorBoundary>
+			<LatePart what={title}>
+				<ServerChoice
+					framed
+					group={group}
+					saveLabel={saveLabel}
+					onSaved={onSaved}
+					requestSave={requestSave}
+				/>
+				{children}
+			</LatePart>
 		</Submodal>
 	);
 }

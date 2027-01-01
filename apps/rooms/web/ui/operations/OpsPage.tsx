@@ -50,8 +50,7 @@ import {
 	panesHeld,
 } from "../state/operations/panes.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
-import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { DeferredSurface } from "../controls/Loading.tsx";
+import { LatePart } from "../controls/Loading.tsx";
 
 const loadTracePane = kept(() => import("./Trace.tsx"));
 const loadPeeringPane = kept(() => import("./Peering.tsx"));
@@ -91,15 +90,13 @@ function HeldPane(
 	}, [id]);
 	return (
 		<div id={panelId} className="card-plane">
-			<ErrorBoundary part={opsPanePart(paneForCap(id).label)}>
-				{!ready && unread
-					? <OpsUnread cap={id} what={what} />
-					: (
-						<DeferredSurface what={what} layout="pane" waiting={!ready}>
-							{children}
-						</DeferredSurface>
-					)}
-			</ErrorBoundary>
+			{!ready && unread
+				? <OpsUnread cap={id} what={what} />
+				: (
+					<LatePart what={what} part={opsPanePart(paneForCap(id).label)} waiting={!ready}>
+						<div data-arrival="fade">{children}</div>
+					</LatePart>
+				)}
 		</div>
 	);
 }

@@ -260,7 +260,7 @@ export function MenuLayer(
 	// the whole document outside itself inert, and inert is not a paint rule: a
 	// menu sent to the end of the document from inside a modal is drawn exactly
 	// where it belongs, on top, and takes no press at all. `Toast` learned this
-	// first and answers it the same way. */
+	// first and answers it the same way.
 	return createPortal(
 		<div
 			className={className === undefined ? "menu-layer" : `menu-layer ${className}`}

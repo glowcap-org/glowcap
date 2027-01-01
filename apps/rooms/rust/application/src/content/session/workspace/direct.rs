@@ -147,7 +147,7 @@ pub fn direct_reach<'a>(
 
 /// Whether `row` was introduced from the directory row `directory` to the
 /// peer that holds `registration`, under any contact that directory held.
-pub fn introduced_to(row: &Direct, directory: &str, registration: &str) -> bool {
+fn introduced_to(row: &Direct, directory: &str, registration: &str) -> bool {
 	Reaching::of(row).is_some_and(|row| row.reaches(directory, registration))
 }
 

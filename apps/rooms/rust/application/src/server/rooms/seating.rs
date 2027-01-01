@@ -7,13 +7,9 @@ use super::{
 	state::Member,
 };
 use crate::{
-	directory::{Event, RoomChange, creation::RecoveryKey},
+	directory::{Event, RoomChange},
 	failure::FailureCode,
-	room::{
-		carries::Carries,
-		inbox::requested_nick,
-		policy::{MembershipKind, RoomPolicy},
-	},
+	room::{carries::Carries, inbox::requested_nick, policy::MembershipKind},
 	server::{directory::Directory, links::Authority},
 };
 use alloc::{format, string::String};
@@ -75,16 +71,10 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			let Some(fresh) = fresh else {
 				return Err(refuse(Refusal::plain("a durable room needs a fresh identity")));
 			};
-			let managed = authority.managed_room(durable);
-			let opaque = RecoveryKey::accepts(durable);
-			let (name, policy) = match managed {
-				Some(managed) => (managed.name.clone(), managed.policy),
-				None if opaque => (String::new(), RoomPolicy::Private),
-				None => (durable.into(), RoomPolicy::Open),
-			};
+			let (name, policy) = authority.recorded(durable);
 			let subject = authority.subject(durable).cloned().unwrap_or_default();
 			let room = match self.make_room(
-				&name,
+				name,
 				entrance.room.clone(),
 				policy,
 				connection,
@@ -153,18 +143,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			.filter(|member| member.nick.as_deref() != nick)
 			.and_then(|member| member.nick.clone());
 		let previous = previous.map(|member| (member.key, member.connection));
+		// The voucher that lets this claim past another holder of the name.
+		let mut spends = None;
 		if let Some(nick) = nick {
-			// A voucher is spent only where a holder stands in the way, and once.
-			let mut entitlement: Option<bool> = None;
-			let mut entitled = |directory: &mut Directory<C, R>| -> bool {
-				*entitlement
-					.get_or_insert_with(|| voucher.is_some_and(|voucher| directory.redeem_voucher(nick, &voucher)))
-			};
-			if let Some((_, holder)) = previous
-				&& holder != connection
-				&& !same_claimant(holder, connection)
-				&& !entitled(directory)
-			{
+			let honored = voucher.filter(|voucher| directory.honors_voucher(nick, voucher));
+			let taken = previous.is_some_and(|(_, holder)| !same_claimant(holder, connection));
+			if taken && honored.is_none() {
 				return Err(refuse(Refusal::coded(
 					FailureCode::NickTaken,
 					format!("name \"{nick}\" is already claimed"),
@@ -173,12 +157,14 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			// The room is not the only holder of a name: someone who left this
 			// room but stayed connected still answers to theirs for direct
 			// messages, so granting it here would put one name on two people.
-			if directory.registered_by_another(connection, nick, same_claimant) && !entitled(directory) {
+			let registered = directory.registered_by_another(connection, nick, same_claimant);
+			if registered && honored.is_none() {
 				return Err(refuse(Refusal::coded(
 					FailureCode::NickTaken,
 					format!("name \"{nick}\" is held for direct messages by a member who is still connected"),
 				)));
 			}
+			spends = honored.filter(|_| taken || registered).map(|voucher| (nick, voucher));
 		}
 		let already = room
 			.member_of(connection)
@@ -201,6 +187,9 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 			Ok(files) => files,
 			Err(error) => return Err(refuse(Refusal::plain(error))),
 		};
+		if let Some((nick, voucher)) = spends {
+			directory.redeem_voucher(nick, &voucher);
+		}
 		let admitted = match &entrance.gate {
 			Gate::Invitation(key) => Some(*key),
 			_ => None,
@@ -238,9 +227,13 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		if let Some((key, _)) = already {
 			effects.extend(self.leave_member(&entrance.room, key, None, Departure::Continued));
 		}
+		self.occupy(&entrance.room);
 		let Some(room) = self.rooms.get_mut(&entrance.room) else {
 			return Err(refuse(closed()));
 		};
+		// Whoever returns is not also offline, whether under another spelling or
+		// under the name their connection stepped out of.
+		let returned = room.dropped.take_back(connection, nick, already.is_none());
 		room.members.push(Member {
 			key,
 			author,
@@ -267,8 +260,8 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 		} else {
 			self.broadcast(&entrance.room, &mut effects, Notice::Watching(watching), None);
 		}
-		if let Some(nick) = nick {
-			self.returning_name(&entrance.room, nick, &mut effects);
+		for old in returned {
+			self.broadcast(&entrance.room, &mut effects, Notice::Forgotten(old), None);
 		}
 		let left = already
 			.and_then(|(_, old)| old)
@@ -377,10 +370,12 @@ impl<C: Copy + Ord, R: Clone> Rooms<C, R> {
 pub(super) enum Departure {
 	/// A real leave: announced, and the room closes if it emptied.
 	Left,
-	/// The connection ended. Authority is released. A display name stays offline.
-	Disconnected,
-	/// A departure with the room's word said first to the member.
-	Ended,
+	/// The connection ended at this time. Authority is released, the seat is
+	/// held, and the name stays, shown as offline.
+	Disconnected(u64),
+	/// A departure at this time with the room's word said first to the member.
+	/// The seat is held too, because the member did not give it up.
+	Ended(u64),
 	/// The same connection continuing one membership under a new seat.
 	Continued,
 	/// Another connection of the same peer took the name. The replaced seat goes

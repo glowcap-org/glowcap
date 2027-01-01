@@ -217,16 +217,8 @@ impl Room {
 		self.files = None;
 		self.inbox = None;
 	}
-	/// The one coordinate through which this row is entered: its link, its
-	/// accepted visit, or its public entry. A row with no entrance or several
-	/// has none.
 	pub fn entrance(&self) -> Option<custody::Coordinate> {
-		match (self.access, self.accepted, self.public_entry.as_ref()) {
-			(Some(key), None, None) => Some(custody::Coordinate::new(custody::Role::RoomAccess, key)),
-			(None, Some(key), None) => Some(custody::Coordinate::new(custody::Role::AcceptedAccess, key)),
-			(None, None, Some(entry)) => Some(custody::Coordinate::new(custody::Role::DirectoryAccess, entry.access)),
-			_ => None,
-		}
+		entrance(self.access, self.accepted, self.public_entry.as_ref())
 	}
 	/// The coordinate a link command targets: the held manager link when the
 	/// row has one, otherwise its entrance.
@@ -315,6 +307,21 @@ pub struct WayIn {
 #[serde(deny_unknown_fields)]
 pub struct PublicEntry {
 	pub access: FieldKey<custody::DirectoryAccess>,
+}
+
+/// The one coordinate through which a room is entered: its link, its accepted
+/// visit, or its public entry. A room with no entrance or several has none.
+pub(in crate::content::session) fn entrance(
+	access: Option<FieldKey<custody::RoomAccess>>,
+	accepted: Option<FieldKey<custody::AcceptedAccess>>,
+	public_entry: Option<&PublicEntry>,
+) -> Option<custody::Coordinate> {
+	match (access, accepted, public_entry) {
+		(Some(key), None, None) => Some(custody::Coordinate::new(custody::Role::RoomAccess, key)),
+		(None, Some(key), None) => Some(custody::Coordinate::new(custody::Role::AcceptedAccess, key)),
+		(None, None, Some(entry)) => Some(custody::Coordinate::new(custody::Role::DirectoryAccess, entry.access)),
+		_ => None,
+	}
 }
 
 /// A display identity selects an already held line actor in this conversation.

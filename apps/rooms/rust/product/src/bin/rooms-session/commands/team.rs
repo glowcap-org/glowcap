@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 const ROSTER_LOCK: &str = "roster.lock";
+const MAX_ROSTER_BYTES: usize = 16 * 1024;
 
 pub async fn run(options: &Options) -> Result<Value, Failure> {
 	match options.verb.as_str() {
@@ -19,7 +20,7 @@ pub async fn run(options: &Options) -> Result<Value, Failure> {
 			let (bytes, _lease) = tokio::task::spawn_blocking(move || {
 				// A saved roster is immutable. Read it before taking the stop lease so
 				// asking about an unknown team never creates its state directory.
-				let bytes = rooms_platform::storage::read(&root.join("roster.json"), 16384)
+				let bytes = rooms_platform::storage::read(&root.join("roster.json"), MAX_ROSTER_BYTES)
 					.map_err(|e| Failure::new("storage", Retry::AfterStateChange, e))?
 					.ok_or_else(|| Failure::invalid("no roster in this directory"))?;
 				let lease = stopping.then(|| Directory::open(root, ROSTER_LOCK)).transpose()?;
@@ -99,12 +100,12 @@ async fn start(options: &Options) -> Result<Value, Failure> {
 	let root = options.state.clone();
 	let roster = json!({"lead":lead,"members":nicks,"rooms":options.values("room"),"locator":options.get("locator")});
 	let encoded = serde_json::to_vec(&roster)?;
-	if encoded.len() > 16384 {
+	if encoded.len() > MAX_ROSTER_BYTES {
 		return Err(Failure::exhausted("roster exceeds its byte budget"));
 	}
 	let lease = tokio::task::spawn_blocking(move || {
 		let lease = Directory::open(root, ROSTER_LOCK)?;
-		let old = rooms_platform::storage::read(&lease.path().join("roster.json"), 16384)
+		let old = rooms_platform::storage::read(&lease.path().join("roster.json"), MAX_ROSTER_BYTES)
 			.map_err(|e| Failure::new("storage", Retry::AfterStateChange, e))?;
 		if let Some(old) = old {
 			if serde_json::from_slice::<Value>(&old)? != serde_json::from_slice::<Value>(&encoded)? {

@@ -83,38 +83,31 @@ async fn a_late_open_is_recognized_after_a_start_removed_its_note() {
 		let store = Store::open(&scratch.join("bot")).unwrap();
 		crate::identity::seed(&store).unwrap();
 		let mut snapshot = Ledger::start(&store, Cursor::start()).unwrap();
-		let legacy = format!("{:032x}", 17);
-		let new = crate::identity::new_action(store.root()).unwrap();
-		for (peer, id) in [("ann", &legacy), ("bob", &new)] {
-			let open = opens::Open {
-				base: Base(1),
-				introduction: rooms_services::session::attached::Introduction {
-					directory: "d".into(),
-					peer: peer.into(),
-					registration: peer.into(),
-				},
-				conversation: ConversationId::new("c"),
-				turn: TurnId(1),
-			};
-			opens::note(store.root(), id, &open).unwrap();
-		}
-		std::fs::write(session.join("holder-answers"), "nobody\nnobody\n").unwrap();
+		let operation = crate::identity::new_action(store.root()).unwrap();
+		let open = opens::Open {
+			base: Base(1),
+			introduction: rooms_services::session::attached::Introduction {
+				directory: "d".into(),
+				peer: "ann".into(),
+				registration: "ann".into(),
+			},
+			conversation: ConversationId::new("c"),
+			turn: TurnId(1),
+		};
+		opens::note(store.root(), &operation, &open).unwrap();
+		std::fs::write(session.join("holder-answers"), "nobody\n").unwrap();
 		let (_stop, shutdown) = tokio::sync::watch::channel(false);
 		let placed = ask(&rooms, &store, &snapshot, LinkStage::Stored, Paused::Leave, &shutdown)
 			.await
 			.unwrap()
 			.unwrap();
-		assert!(
-			!store.root().join("legacy-action-ids.json").exists(),
-			"asking alone migrated notes"
-		);
 		placed.place(&store, &mut snapshot).unwrap();
 		assert!(opens::unplaced(store.root()).unwrap().is_empty());
 		drop(store);
 		let store = Store::open(&scratch.join("bot")).unwrap();
 		let ledger = Ledger::load(&store).unwrap().unwrap();
-		std::fs::write(session.join("held-actions"), format!("{legacy}\n{new}\n")).unwrap();
-		std::fs::write(session.join("action-answers"), "kept\nkept\n").unwrap();
+		std::fs::write(session.join("held-actions"), format!("{operation}\n")).unwrap();
+		std::fs::write(session.join("action-answers"), "kept\n").unwrap();
 		if replacing {
 			action::last(&rooms, &store, &ledger).await.unwrap();
 		} else {

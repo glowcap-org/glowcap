@@ -1,5 +1,6 @@
 //! A link the session refuses, against a real session, is stored nowhere.
 use super::captp::World;
+use super::operations::operation;
 use super::session_rig::{assert_same_secret, run_within};
 use serde_json::json;
 use std::time::Duration;
@@ -29,7 +30,7 @@ fn a_link_the_session_refuses_is_never_stored_and_the_stored_link_keeps_serving(
 		// decides nothing about. A refusal that stored nothing changes nothing.
 		let opens = world.rig.dir.join("opens");
 		std::fs::create_dir_all(&opens).unwrap();
-		let note = opens.join(format!("{:032x}.json", 7));
+		let note = opens.join(format!("{}.json", operation(7)));
 		let body = json!({
 			"base": 3,
 			"introduction": {"directory": "d", "peer": "ann", "registration": "r"},

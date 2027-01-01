@@ -7,6 +7,7 @@
 // read.
 
 import { directoryName } from "../state/rooms/directory_name.ts";
+import { readerGrant, readerGrants } from "../state/rooms/reader_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
 import { useState } from "react";
 import { pressRefused } from "../../../lib/text/controls.ts";
@@ -54,10 +55,8 @@ export function Foot(
 	const rooms = useSessionActs();
 	const standing = useRoomsState((state) => state.standing);
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());
-	// Every directory that has granted a name, in the order this tab opened
-	// them; the page's own directory answers first while it has granted one.
-	const grants = [...dirs.values()].filter((held) => held.saidNick !== "");
-	const named = grants.find((held) => held.id === home) ?? grants[0];
+	const grants = readerGrants(dirs);
+	const named = readerGrant(grants, home);
 	if (named == null) return null;
 	const primary = named.saidNick;
 	const session = saidSession(named);

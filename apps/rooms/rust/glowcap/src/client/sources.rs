@@ -40,11 +40,6 @@ struct Job {
 struct State<D: Tasks> {
 	pool: RefCell<policy::Sources<Source>>,
 	jobs: RefCell<Vec<(Rc<Job>, D::Task)>>,
-	failure: RefCell<Option<Failure>>,
-}
-pub struct Failure {
-	pub first: glowcap::Error,
-	pub count: usize,
 }
 pub struct Sources<D: Tasks> {
 	state: Rc<State<D>>,
@@ -62,16 +57,12 @@ impl<D: Deadline + Tasks + Clone + 'static> Sources<D> {
 			state: Rc::new(State {
 				pool: RefCell::new(Default::default()),
 				jobs: RefCell::new(Vec::new()),
-				failure: RefCell::new(None),
 			}),
 			platform,
 		}
 	}
 	pub fn usage(&self) -> policy::Usage {
 		self.state.pool.borrow_mut().usage()
-	}
-	pub fn take_failure(&self) -> Option<Failure> {
-		self.state.failure.borrow_mut().take()
 	}
 	/// Keep exact one-pass sources until the application observes ingestion
 	/// settlement. A receipt admission acknowledgement does not end this lease.

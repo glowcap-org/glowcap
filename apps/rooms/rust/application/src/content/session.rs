@@ -27,6 +27,10 @@ pub const KIND: u64 = 1;
 /// process refuses a longer one, and the page asks the same rule before it
 /// sends one.
 pub const MAX_ACCESS_LABEL_BYTES: usize = 120;
+/// The most levels an issued access can be shared onward, which the page asks
+/// before it sends a count. It is Loam's own limit, and `rooms_glowcap::policy`
+/// holds the two equal.
+pub const MAX_SHARING_DEPTH: u16 = 64;
 /// Whether `label` is short enough for an issued access to carry.
 pub fn access_label_fits(label: &str) -> bool {
 	label.len() <= MAX_ACCESS_LABEL_BYTES
@@ -106,15 +110,6 @@ impl Group {
 			Self::Participation => "Taking part",
 			Self::Custody => "Running the workspace",
 		}
-	}
-	pub fn matching(self, terms: &Terms) -> Option<Preset> {
-		Preset::ALL.iter().copied().find(|p| {
-			p.group() == self
-				&& self
-					.fields()
-					.iter()
-					.all(|field| terms.permissions().contains(field) == p.values().contains(field))
-		})
 	}
 }
 

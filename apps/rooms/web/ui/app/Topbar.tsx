@@ -31,9 +31,10 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../state/chat/conversation.ts";
+import { awayOf, awayWords, type Conv, type DmConv, peopleHere, type SessionConv } from "../state/chat/conversation.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
+import { type Leaving, useLeaveConversation, useLeaveDirectory } from "../rooms/leaving.ts";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";
 import { roomPreset } from "../../../lib/room/policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
@@ -94,6 +95,35 @@ function OpsPlace({ held }: { held: boolean }) {
 	const page = useArrived(loadOpsPage);
 	if (page == null) return held && <span className="ops-nav" />;
 	return <page.OpsPlace />;
+}
+
+/** Leaving a named room is calm and reversible, so the mark wears the quiet
+ * ink. Danger is kept for the one leave that cannot be walked back: a private
+ * room, which the label already warns about in the same condition. */
+function LeaveMark({ said, oneWay, leaving }: { said: string; oneWay?: boolean; leaving: Leaving }) {
+	return (
+		<IconButton
+			id="leaveBtn"
+			className="leave-x"
+			icon="close"
+			label={said}
+			size="small"
+			variant="ghost"
+			tone={oneWay ? "danger" : "neutral"}
+			busy={leaving.busy}
+			onClick={(event) => void leaving.run(event.currentTarget)}
+		/>
+	);
+}
+
+function LeaveConversation({ conv, said }: { conv: SessionConv; said: string }) {
+	return (
+		<LeaveMark said={said} oneWay={conv.type === "room" && conv.held} leaving={useLeaveConversation(conv, false)} />
+	);
+}
+
+function LeaveDirectory({ dir, name, said }: { dir: DirId; name: string; said: string }) {
+	return <LeaveMark said={said} leaving={useLeaveDirectory(dir, name, false)} />;
 }
 
 function TopbarPane(
@@ -234,28 +264,9 @@ function TopbarPane(
 								<span id="roomName">{title.name}</span>
 							</button>
 						)}
-					<IconButton
-						id="leaveBtn"
-						className="leave-x"
-						icon="close"
-						label={title.said}
-						size="small"
-						variant="ghost"
-						// Leaving a named room is calm and reversible, so the mark wears
-						// the quiet ink. Danger is kept for the one leave that cannot be
-						// walked back: a private room, which the label already warns
-						// about in the same condition. The mark asks first in every
-						// conversation's own card; the question wears the danger colour.
-						tone={heldRoom ? "danger" : "neutral"}
-						hidden={conv === null || !canInteract}
-						onClick={(event) => {
-							if (conv == null) return;
-							openModalFrom(event.currentTarget, () => {
-								if (conv.type === "directory") app.aboutDirectory(conv.dir, true);
-								else app.aboutConversation("about", true);
-							});
-						}}
-					/>
+					{conv !== null && canInteract && (conv.type === "directory"
+						? <LeaveDirectory key={conv.key} dir={conv.dir} name={title.name} said={title.said} />
+						: <LeaveConversation key={conv.key} conv={conv} said={title.said} />)}
 				</span>
 			</h1>
 			<span

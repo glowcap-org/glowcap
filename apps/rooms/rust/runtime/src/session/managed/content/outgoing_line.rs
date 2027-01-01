@@ -45,10 +45,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let record = records::metadata(input)?;
 	let source = source(input, &record)?;
-	let page = input
-		.graph
-		.and_then(|pages| pages.get(source.page.checked_sub(1)?))
-		.ok_or_else(|| refuse("invalid outgoing source page"))?;
+	let page = source.retained(input, "invalid outgoing source page")?;
 	if call.page_reference(page, source.field)? != call.source()? {
 		return Err(refuse("original outgoing source capability required"));
 	}

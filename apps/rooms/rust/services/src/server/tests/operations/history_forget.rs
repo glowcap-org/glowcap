@@ -17,16 +17,16 @@ use rooms_glowcap::client::{
 use rooms_platform::HostPlatform;
 use std::path::Path;
 
-struct Peer {
-	running: Running,
-	runtime: glowcap::Runtime,
-	session: Session,
-	client: Client<HostPlatform>,
-	directory: Directory<HostPlatform>,
+pub(super) struct Peer {
+	pub(super) running: Running,
+	pub(super) runtime: glowcap::Runtime,
+	pub(super) session: Session,
+	pub(super) client: Client<HostPlatform>,
+	pub(super) directory: Directory<HostPlatform>,
 }
 
 impl Peer {
-	async fn start(path: &Path, history: bool) -> Self {
+	pub(super) async fn start(path: &Path, history: bool) -> Self {
 		let mut config = config(
 			path.into(),
 			tcp(),
@@ -49,7 +49,7 @@ impl Peer {
 		}
 	}
 
-	async fn seat(&self, room: glowcap::Ref) -> (Room<HostPlatform>, Messages) {
+	pub(super) async fn seat(&self, room: glowcap::Ref) -> (Room<HostPlatform>, Messages) {
 		let (room, mut messages) = Room::subscribe(self.client.clone(), room, "Ada", SubscribeOptions::default())
 			.await
 			.unwrap();
@@ -58,7 +58,7 @@ impl Peer {
 		(room, messages)
 	}
 
-	async fn make(&self, name: &str, key: &RecoveryKey) -> (Room<HostPlatform>, Messages) {
+	pub(super) async fn make(&self, name: &str, key: &RecoveryKey) -> (Room<HostPlatform>, Messages) {
 		let opened = self.directory.open_managed(name, RoomPolicy::Open, key).await.unwrap();
 		self.seat(opened.room).await
 	}
@@ -85,7 +85,7 @@ impl Peer {
 			.unwrap();
 	}
 
-	async fn stop(self) {
+	pub(super) async fn stop(self) {
 		self.session.close(PendingWork::Cancel).await.unwrap();
 		self.running.stop.send(()).unwrap();
 		self.running.task.await.unwrap().unwrap();
@@ -93,11 +93,11 @@ impl Peer {
 	}
 }
 
-fn read_document(path: &Path) -> Document {
+pub(super) fn read_document(path: &Path) -> Document {
 	Document::decode(&std::fs::read_to_string(path.join("rooms.json")).unwrap()).unwrap()
 }
 
-fn room_history(root: &Path, key: &RecoveryKey) -> std::path::PathBuf {
+pub(super) fn room_history(root: &Path, key: &RecoveryKey) -> std::path::PathBuf {
 	root.join("history").join(file_name(key.as_str()))
 }
 
@@ -344,7 +344,9 @@ async fn forgetting_a_name_leaves_a_room_that_only_wears_it() {
 
 		let peer = Peer::start(&root, true).await;
 		let key = RecoveryKey::from_entropy([61; 16]);
-		let (live, _messages) = peer.make("Meadow", &key).await;
+		// A private room may share the name of a public one that waits.
+		let opened = (peer.directory.open_managed("Meadow", RoomPolicy::Private, &key).await).unwrap();
+		let (live, _messages) = peer.seat(opened.room).await;
 		assert!(live.say("a live line").await.unwrap().is_some());
 		peer.forget("Meadow").await;
 		assert_eq!(live.history().await.unwrap().len(), 1, "the keyed room keeps its lines");

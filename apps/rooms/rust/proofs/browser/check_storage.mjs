@@ -56,6 +56,7 @@ export async function checkStorage(page) {
 				12n,
 				"present",
 				[["seeded.bin", "application/octet-stream", 65539n, 0n, 0n, digest]],
+				[],
 			],
 		});
 		tx.objectStore("archive-blobs").put({
@@ -135,6 +136,7 @@ export async function checkStorage(page) {
 					BigInt(i + 1),
 					"present",
 					i === 0 ? [["old.bin", "application/octet-stream", 65539n, 0n, 0n, digest]] : [],
+					[],
 				],
 			});
 		}

@@ -155,14 +155,19 @@ impl Client {
 		match state {
 			"idle" if open.busy => {
 				// A dropped turn has already ended.
-				let ours = open.joined_work() && !open.dropped;
+				let dropped = open.dropped;
+				let ours = open.joined_work() && !dropped;
 				open.ended();
 				// Taken either way, so work no prompt of this run joined
 				// leaves nothing in the next answer.
 				let answer = self.work.answer();
 				let closed = self.work.ended();
-				if ours {
+				// A subagent's step shows whoever began the work, so it ends here
+				// either way.
+				if !dropped {
 					out.signals.extend(closed);
+				}
+				if ours {
 					match stopped(update) {
 						None => out.signals.push(Signal::Final(answer)),
 						Some((kind, detail)) => return self.turn_failed(kind, detail, out),
@@ -263,9 +268,7 @@ impl Thread for Client {
 			"info": handshake::info(),
 			"capabilities": {"elicitation": {"form": {}}},
 		});
-		if self.setup.answer_receipts {
-			answer_delivery::offer(&mut params);
-		}
+		answer_delivery::offer(&mut params);
 		let (id, line) = self.requests.line("initialize", params);
 		self.stage = Stage::Starting(id);
 		vec![line]
@@ -343,7 +346,7 @@ impl Thread for Client {
 	}
 
 	fn provider_answer_receipts(&self) -> bool {
-		self.setup.answer_receipts
+		true
 	}
 
 	fn close(&mut self) -> Vec<String> {

@@ -9,7 +9,6 @@
 //! | `config.json` | the settings `serve` resolved |
 //! | `session.link` | the session link the bot attaches with, owner-only |
 //! | `peer.json` | the bot's CapTP identity and agent-action authentication key, owner-only |
-//! | `legacy-action-ids.json` | pre-upgrade operation IDs witnessed by local claims, direct-open notes, and reply records |
 //! | `turns.json` | the turn ledger and the durable cursor |
 //! | `availability/<conversation>.json` | rolling admission, replay decision, and outcome of the current refusal notice |
 //! | `sessions.json` | each harness's session per conversation |
@@ -31,6 +30,8 @@
 //! | `opens/<operation>.json` | a `--dm` open sent and not yet settled, whose file names are described in `opens` |
 //! | `opens-count/lock` | the lease that makes counting the notes in `opens/` and writing one a single step, and that each rename of a note holds |
 //! | `turn-actions/<operation>.json` | the claim of a running turn on an agent's action it sent and has not settled, described in `opens::action` |
+//! | `actions/<conversation>/` | the effects each turn has used of its action budget |
+//! | `background/commands.json` | the commands turns left running, atomically replaced beside their kept output |
 //! | `turn-actions-count/lock` | the lease that makes counting the claims in `turn-actions/` and writing one a single step |
 //! | `home/` | the agent's own place, shared by every conversation, with `memory/` holding its memories. The bot creates it and never changes it |
 //! | `lock` | the lease one running `serve` holds, whose file also shows the directory was served |
@@ -473,7 +474,7 @@ pub fn file_stem(conversation: &ConversationId) -> String {
 /// Whether `stem` has the form of a long id's digest stem.
 fn digest_form(stem: &str) -> bool {
 	stem.strip_prefix("h-")
-		.is_some_and(|hex| hex.len() == 32 && hex.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+		.is_some_and(|hex| rooms_application::fields::is_lower_hex(hex, 32))
 }
 
 /// A bot directory moved aside, with a plain file at its path until

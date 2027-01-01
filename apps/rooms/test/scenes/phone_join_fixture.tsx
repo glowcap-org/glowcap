@@ -136,9 +136,9 @@ const acts = {
 		state.switchTo(store, key);
 		return Promise.resolve(true);
 	},
-	leaveRoom: () => {
+	leaveConversation: () => {
 		phone.asked.push("left");
-		return Promise.resolve();
+		return Promise.resolve("");
 	},
 } as typeof f.acts;
 

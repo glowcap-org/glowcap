@@ -346,11 +346,60 @@ for (const refusal of ["refused", "told to wait"] as const) {
 	});
 }
 
+Deno.test("leaving asks only about what the reader could not get back", () => {
+	using f = fixture();
+	const { store } = f.tab;
+	const { dir, key } = f.first;
+	const lost = () => {
+		const losses = state.leavingLoses(store.get(), key);
+		assertEquals(state.leavingLosesOn(store.get(), dir), losses, "its directory loses the same with it");
+		const said = Object.entries(losses).flatMap(([what, goes]) => goes ? [what] : []);
+		assertEquals(state.leavingAsks(losses), said.length > 0);
+		return said;
+	};
+	const here = (...members: [nick: string, online: boolean][]) =>
+		store.set({
+			members: new Map([[key, new Map(members.map(([nick, online]) => [nick, { online, away: "" }]))]]),
+		});
+	const hold = (fields: { managerToken?: string; stewardToken?: string }) => {
+		const convs = new Map(store.get().convs);
+		const room = convs.get(key);
+		if (room?.type !== "room") throw new Error("the room is missing");
+		store.set({ convs: convs.set(key, { ...room, managerToken: undefined, stewardToken: undefined, ...fields }) });
+	};
+	here(["me", true]);
+	assertEquals(lost(), [], "anybody can make a public room again by its name");
+	hold({ managerToken: "manager" });
+	assertEquals(lost(), ["room"], "its manager loses the room");
+	here(["me", true], ["ada", true]);
+	assertEquals(lost(), ["authority"], "a room that goes on keeps nothing of theirs");
+	hold({ stewardToken: "moderator" });
+	assertEquals(lost(), ["authority"]);
+	hold({});
+	assertEquals(lost(), []);
+	state.setRoomPolicy(store, key, { visibility: "secret", entry: "invite-only", speaking: "moderated" });
+	assertEquals(lost(), ["entry"], "its name gets nobody back in");
+	here(["me", true], ["ada", false]);
+	assertEquals(lost(), ["room"], "somebody offline is not in the room");
+	state.setRoomMembership(store, key, { state: "joining" });
+	assertEquals(lost(), ["entry"], "a room they are not in is not theirs to end");
+});
+
+Deno.test("leaving a directory asks about an invitation not answered there", () => {
+	using f = fixture();
+	const { store } = f.tab;
+	const { dir } = f.first;
+	const asks = () => state.leavingAsks(state.leavingLosesOn(store.get(), dir));
+	assertEquals(asks(), false);
+	store.set({ invites: [{ id: "one", dir, label: "den", from: "ada" }] });
+	assertEquals(asks(), true);
+});
+
 Deno.test("leaving counts every draft, line and waiting message there, and a closing only what this page holds", () => {
 	using f = fixture();
 	const { store } = f.tab;
 	const key = f.first.key;
-	const drops = () => [state.leavingDrops(store.get(), key), state.holdsUnsentIn(store.get(), key)];
+	const drops = () => [state.leavingLoses(store.get(), key).unsent, state.holdsUnsentIn(store.get(), key)];
 	const line = state.chatItem(store, "ada", "caption", true);
 	assertEquals(drops(), [false, false]);
 	state.setDraft(store, "typed", key);

@@ -30,9 +30,9 @@ use crate::{
 	fault, identity,
 	ledger::TurnId,
 	record::{OPERATE, Record},
-	reminders::now,
 	rooms::Spot,
 	rooms::{Called, ConversationId, Does, Handle, LineLinks, Outcome, Outgoing, Rooms, SEND_DEADLINE},
+	stamp,
 	store::Store,
 };
 use futures_util::{StreamExt, stream::FuturesUnordered};
@@ -149,7 +149,7 @@ impl Started {
 /// Run every command the table asks for, until dropped.
 pub async fn run<R: Rooms>(env: &Env<'_, R>) -> Infallible {
 	let root = env.store.root();
-	if let Err(error) = background::recover(root, now()) {
+	if let Err(error) = background::recover(root, stamp::seconds()) {
 		env.store
 			.log(&format!("ending the background commands of an earlier start: {error}"));
 	}
@@ -223,7 +223,7 @@ async fn command<R: Rooms>(env: &Env<'_, R>, row: Row) {
 	// of the places a running command takes, so the end is written again
 	// until the table takes it.
 	let mut refused = false;
-	while let Err(error) = background::end(root, row.number, how.clone(), now()) {
+	while let Err(error) = background::end(root, row.number, how.clone(), stamp::seconds()) {
 		if !std::mem::replace(&mut refused, true) {
 			env.store.log(&format!(
 				"recording the end of background command {}, and trying again: {error}",

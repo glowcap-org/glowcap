@@ -37,7 +37,7 @@ export function OpensHead(
 	{ mark, label, title, now = null, opens }: {
 		mark: ReactNode;
 		label: string;
-		title: string;
+		title: ReactNode;
 		now?: LiveStep | null;
 		opens: ((opener: HTMLElement) => void) | null;
 	},

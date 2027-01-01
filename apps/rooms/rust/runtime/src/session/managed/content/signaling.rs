@@ -88,10 +88,7 @@ pub(super) fn references(input: Invocation<'_>, record: &MetadataRecord) -> Resu
 pub(super) fn invoke(call: &mut Call<'_>, input: Invocation<'_>) -> Result<Argument> {
 	let [source, target] = locations(&records::metadata(input)?, input)?;
 	let mut held = |location: records::Location| {
-		let page = input
-			.graph
-			.and_then(|pages| pages.get(location.page.checked_sub(1)?))
-			.ok_or_else(|| refuse("invalid signaling custody page"))?;
+		let page = location.retained(input, "invalid signaling custody page")?;
 		call.page_reference(page, location.field)
 	};
 	let source = held(source)?;

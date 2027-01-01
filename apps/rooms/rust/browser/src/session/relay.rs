@@ -133,7 +133,7 @@ impl Relay {
 	}
 	pub async fn close(&self) -> Result<()> {
 		self.stop.send_replace(true);
-		super::connections::settled(&mut self.ended.clone()).await
+		super::retirement::settled(&mut self.ended.clone()).await
 	}
 }
 impl Drop for Relay {

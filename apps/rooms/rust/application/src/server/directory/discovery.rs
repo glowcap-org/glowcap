@@ -13,7 +13,6 @@ use alloc::vec::Vec;
 pub(super) fn snapshot<C: Copy + Ord, R: Clone>(
 	registry: &Registry<C, R>,
 	rooms: impl Iterator<Item = crate::directory::RoomInfo>,
-	_shape: Shape,
 ) -> Snapshot {
 	let mut omitted = 0u64;
 	let mut listed = Vec::new();

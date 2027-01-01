@@ -45,6 +45,9 @@ impl<P: Tasks + Deadline + Clone + 'static> Worker<P> {
 						.await
 						.ok_or_else(|| Error::uncertain("direct connection retirement remains pending"))??;
 				}
+				if self.room_left().await {
+					retirement.give_up();
+				}
 				self.platform
 					.within(20_000, retirement.close())
 					.await

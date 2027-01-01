@@ -51,17 +51,17 @@ fn a_proved_peer_keeps_its_author_through_a_new_seat_and_nobody_else_takes_it() 
 	assert!(world.rooms.membership_author(&garden.room, first).is_err());
 
 	// A reload: the old connection ends, and the same peer takes a new seat.
-	world.rooms.connection_closed(2);
+	world.rooms.connection_closed(2, 0);
 	assert_eq!(seat(&mut world, 3, &garden, "Asker").0, asked);
 
 	// The nickname alone carries nothing to another peer or to no peer.
-	world.rooms.connection_closed(3);
+	world.rooms.connection_closed(3, 0);
 	let other = seat(&mut world, 4, &garden, "Asker").0;
 	assert_ne!(other, asked);
-	world.rooms.connection_closed(4);
+	world.rooms.connection_closed(4, 0);
 	let unproved = seat(&mut world, 5, &garden, "Asker").0;
 	assert!(unproved != asked && unproved != other);
-	world.rooms.connection_closed(5);
+	world.rooms.connection_closed(5, 0);
 	let again = seat(&mut world, 6, &garden, "Asker").0;
 	assert!(again != unproved && again != asked);
 

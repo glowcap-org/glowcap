@@ -205,8 +205,8 @@ function LogPane(
 							role="status"
 							aria-label={conversationLoadingEarlier}
 						>
-							<span className="history-loading-line shimmer" />
-							<span className="history-loading-line short shimmer" />
+							<span className="loading-line" />
+							<span className="loading-line short-line" />
 						</div>
 					)}
 					{blocks.map((block) =>

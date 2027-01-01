@@ -119,11 +119,8 @@ fn apply(state: &State, key: &str, mut effects: Effects<u64, Ref>) -> Result<(),
 			.apply(key, bridge.room.publication_id(), std::mem::take(&mut effects.relay))
 	};
 	for (connection, inbox, notice) in effects.tells {
-		if let Some(session) = state.session(connection) {
-			let args = rooms_application::server::irc::wire::arguments(
-				&notice,
-				&mut super::files::Minter::new(state, session),
-			);
+		if let Some(mut minter) = state.minter(connection) {
+			let args = rooms_application::server::irc::wire::arguments(&notice, &mut minter);
 			state.tell(connection, &inbox, rooms_application::room::inbox::NOTIFY, &args);
 		}
 	}

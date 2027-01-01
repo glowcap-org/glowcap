@@ -326,7 +326,7 @@ impl FileStore {
 		while self.usage.held_bytes > self.limits.held_bytes - size || self.usage.held_files >= self.limits.held_files {
 			#[expect(
 				clippy::expect_used,
-				reason = "`admit` reserved held capacity for every pending file, so pressure past the limit means something older is held"
+				reason = "`attach` refused any file an empty store cannot hold, so pressure past the limit means something older is held"
 			)]
 			self.expire(*self.held.front().expect("held global pressure"));
 		}

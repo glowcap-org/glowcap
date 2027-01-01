@@ -92,7 +92,6 @@ import { useCommitments } from "../behavior/commitment.tsx";
 import { landsHere } from "../rooms/lands_here.ts";
 import { Said } from "../controls/Said.tsx";
 import type { RoomConv } from "../state/chat/conversation.ts";
-import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
 import { roomIsListed } from "../../../lib/room/policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
@@ -153,10 +152,6 @@ export function RoomCapabilities(
 	const sharing = useSession().permits("shareCustody");
 	const roomLinkHeld = conv.linkToken != null && (!sharing || !roomLink.none);
 	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
-	// Rooms goes back into a room by itself, after its link is replaced for one,
-	// so the way back is offered once that has taken too long or cannot work.
-	const returning = !available && conv.membership.state === "joining";
-	const overdue = useProgress(returning, PRESENTATION.connection);
 
 	return (
 		<div className="group" role="group" aria-label={roomCapabilitiesTitle}>
@@ -346,7 +341,7 @@ export function RoomCapabilities(
 					onChange={changePolicy}
 				/>
 			)}
-			{!available && (!returning || overdue) && <RoomRecovery conv={conv} blocked={authorityWorking} />}
+			{!available && <RoomRecovery conv={conv} blocked={authorityWorking} />}
 			<h3 className="well-title overline" id="convcardRoomLinkTitle">{roomLinkTitle}</h3>
 			<div className="group well" role="group" aria-labelledby="convcardRoomLinkTitle">
 				{!roomLinkHeld

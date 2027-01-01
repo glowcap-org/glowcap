@@ -27,6 +27,7 @@ http-port
 http-public
 http-trusted-proxies
 listen
+memory-ceiling
 onion-control
 onion-forward
 onion-socks
@@ -43,6 +44,7 @@ session-bind
 session-checkpoint
 session-dial-transports
 session-ice-servers
+session-memory-ceiling
 session-onion-control
 session-onion-forward
 session-onion-socks
@@ -72,6 +74,7 @@ bind
 capabilities
 history
 listen
+memory-ceiling
 onion-control
 onion-forward
 onion-socks
@@ -96,6 +99,7 @@ bind
 checkpoint
 dial-transports
 ice-servers
+memory-ceiling
 onion-control
 onion-forward
 onion-socks
@@ -117,6 +121,7 @@ dm-announce-host
 dm-bind
 dm-port
 dm-transport
+memory-ceiling
 port
 server-name
 tls-cert
@@ -130,6 +135,7 @@ irc-host
 irc-nick
 irc-port
 irc-realname
+memory-ceiling
 mode
 network
 onion-control
@@ -146,6 +152,7 @@ transport
 [rooms-archive]
 announce-host
 bind
+memory-ceiling
 onion-control
 onion-forward
 onion-socks

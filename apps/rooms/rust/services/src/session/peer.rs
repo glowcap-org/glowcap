@@ -325,6 +325,7 @@ async fn assemble(
 		&config.dial_transports,
 		config.relay_url.clone(),
 		config.relay_alias_url.clone(),
+		config.onion_socks.clone(),
 		config.ice_servers.clone(),
 	)?;
 	// WebRTC signals through the peer's directories: a dial through the one

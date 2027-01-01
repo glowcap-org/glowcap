@@ -5,7 +5,7 @@ use crate::text::DocumentText;
 use alloc::{boxed::Box, vec::Vec};
 use core::fmt;
 pub use hex::Hex;
-pub use hex::lower_hex;
+pub use hex::{is_lower_hex, lower_hex};
 use serde::{
 	Deserialize, Deserializer, Serialize,
 	de::{Error, SeqAccess, Visitor},

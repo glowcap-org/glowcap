@@ -79,6 +79,7 @@ export const MEMBER_REGISTRATION = "memberRegistration";
 export const SUBSCRIBE = "subscribe";
 export const POST = "post";
 export const LEAVE = "leave";
+export const STEP_OUT = "stepOut";
 export const TYPING = "typing";
 export const AWAY = "away";
 export const SET_PROFILE = "setProfile";
@@ -91,6 +92,7 @@ export const MEMBERSHIP_ENDED = "membershipEnded";
 export const MEMBERSHIP_VERBS: readonly Verb[] = [
 	{ name: "post", replies: true },
 	{ name: "leave", replies: true },
+	{ name: "stepOut", replies: true },
 	{ name: "typing", replies: false },
 	{ name: "away", replies: true },
 	{ name: "setProfile", replies: true },

@@ -41,9 +41,11 @@ import type { AppActs } from "../../../../web/ui/state/app_acts.ts";
 import { unreachedAccess } from "../../../../lib/text/access_answers.ts";
 import { accessText as text } from "../../../../lib/text/access.ts";
 
-const { SessionGrantEditModal } = await import("../../../../web/ui/settings/SessionGrantEdit.tsx");
-const { SessionAccessModal } = await import("../../../../web/ui/settings/SessionAccess.tsx");
-const { SessionIssueModal } = await import("../../../../web/ui/settings/SessionIssue.tsx");
+const { loadGrantForm, SessionGrantEditModal } = await import("../../../../web/ui/settings/SessionGrantEdit.tsx");
+const { loadAccessList, SessionAccessModal } = await import("../../../../web/ui/settings/SessionAccess.tsx");
+const { loadIssueForm, SessionIssueModal } = await import("../../../../web/ui/settings/SessionIssue.tsx");
+// What each card holds is here, as it is once a reader has opened the card.
+await Promise.all([loadIssueForm(), loadGrantForm(), loadAccessList()]);
 const { SessionProvider } = await import("../../../../web/ui/session/context.tsx");
 const { AppActsProvider } = await import("../../../../web/ui/state/app_acts.ts");
 const { ModalProvider } = await import("../../../../web/ui/behavior/modal.ts");
@@ -487,7 +489,7 @@ Deno.test("a prepared share's card shows what it was prepared with, locked", () 
 	const html = rendered(management, createElement(SessionIssueModal, { control: source, open: true, onClose() {} }));
 	const field = (id: string) => html.match(new RegExp(`<input[^>]*id="${id}"[^>]*>`))?.[0] ?? "";
 	const label = field("sessionAccessLabel");
-	const depth = field("sessionDelegationDepth");
+	const depth = field("sessionSharingDepth");
 	assert(label.includes('value="kept label"') && label.includes("disabled"), `the kept label, locked: ${label}`);
 	assert(depth.includes('value="3"') && depth.includes("disabled"), `the kept depth, locked: ${depth}`);
 });

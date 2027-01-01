@@ -1,8 +1,11 @@
 //! The pacing of a delivery: the bounds on its tries, the waits between
 //! them, what each step does next, and the deadline on a call to the session.
-use super::{super::backoff::Backoff, receipt::Running};
+use super::{
+	super::{Core, backoff::Backoff},
+	receipt::Running,
+};
 use crate::{
-	rooms::{RoomsError, RoomsErrorKind},
+	rooms::{Base, READ_DEADLINE, Rooms, RoomsError, RoomsErrorKind, Scope},
 	words::UNANSWERED,
 };
 use std::{future::Future, time::Duration};
@@ -122,6 +125,14 @@ pub(in crate::engine) async fn within<T>(
 	call: impl Future<Output = Result<T, RoomsError>>,
 ) -> Result<T, RoomsError> {
 	timeout(limit, call).await.unwrap_or_else(|_| Err(late()))
+}
+
+/// The base of `scope`'s own conversation, read within the bound of a read.
+pub(in crate::engine) async fn scoped_base<R: Rooms>(
+	env: &Core<'_, R>,
+	scope: &Scope,
+) -> Result<Option<Base>, RoomsError> {
+	within(READ_DEADLINE, env.rooms.scoped_base(scope)).await
 }
 
 pub(super) fn late() -> RoomsError {

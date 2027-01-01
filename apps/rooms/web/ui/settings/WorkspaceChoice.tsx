@@ -5,20 +5,23 @@
 // neither asks first.
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../controls/Button.tsx";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { LatePart } from "../controls/Loading.tsx";
 import { useChangeGroup, useCommitments, useCommitSettling } from "../behavior/commitment.tsx";
 import { useSayLate } from "../behavior/late_refusal.ts";
 import { Submodal } from "../controls/Submodal.tsx";
-import { Said } from "../controls/Said.tsx";
 import { workspaceDeleteRefused } from "../../../lib/text/session_settings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
+import { savedWorkspaceOptions } from "../../../lib/text/saved_workspaces.ts";
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
-import { resumeWorkspace, savedWorkspacesHint, workspaceDeleteBlocked } from "../../../lib/text/workspaces.ts";
+import { savedWorkspacesHint } from "../../../lib/text/workspaces.ts";
 import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../session/workspace/workspace_choice.ts";
-import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../setup/WorkspaceChoices.tsx";
 import { useWorkspaceInventory } from "../session/workspace/saved_workspaces.ts";
 import { useRequestReload } from "../behavior/request_reload.ts";
+
+const loadChoiceForm = kept(() => import("./WorkspaceChoiceForm.tsx"));
+
+const WorkspaceChoiceForm = arriving(loadChoiceForm, (module) => module.WorkspaceChoiceForm);
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {
 	const requestReload = useRequestReload();
@@ -26,8 +29,6 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 	const here = pinnedWorkspace();
 	const [chosen, setChosen] = useState<string | null>(null);
 	const [deleting, setDeleting] = useState(false);
-	const focusSeparate = () => document.getElementById("workspaceChoiceSeparate")?.focus();
-	const focus = useWorkspaceChoiceFocus<HTMLDivElement>(focusSeparate, deleting);
 	const [blocked, setBlocked] = useState(false);
 	const [refused, setRefused] = useState("");
 	const waited = useRef(false);
@@ -68,12 +69,14 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 			onClose={() => commitments.request(onClose, { only: [group] })}
 		>
 			<p className="lead guidance">{savedWorkspacesHint}</p>
-			<div className="group well" {...focus}>
-				<WorkspaceChoices
-					labelledBy="workspaceChoiceTitle"
+			<LatePart what={savedWorkspaceTitle}>
+				<WorkspaceChoiceForm
 					options={options}
 					selected={selected}
-					disabled={deleting}
+					resumable={target != null && target.id !== here ? target.id : null}
+					deleting={deleting}
+					blocked={blocked}
+					refused={refused}
 					onSelect={(id) => {
 						setChosen(id);
 						setRefused("");
@@ -104,32 +107,9 @@ export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose
 						setBlocked(true);
 						settlement.finish();
 					}}
-					reportInRow={false}
-					focusAfterDelete={focusSeparate}
+					onOpen={choose}
 				/>
-				{blocked && <Said kind="warning">{workspaceDeleteBlocked}</Said>}
-				<Said kind="failure">{refused}</Said>
-				<div className="actions">
-					<Button
-						id="workspaceChoiceSeparate"
-						variant="quiet"
-						disabled={deleting}
-						onClick={() => choose(null)}
-					>
-						{separateWorkspace}
-					</Button>
-					<Button
-						id="workspaceChoiceResume"
-						variant="primary"
-						disabled={deleting || target == null || target.id === here}
-						onClick={() => {
-							if (target != null) choose(target.id);
-						}}
-					>
-						{resumeWorkspace}
-					</Button>
-				</div>
-			</div>
+			</LatePart>
 		</Submodal>
 	);
 }

@@ -90,6 +90,8 @@ fn link(value: &Argument) -> Result<String, Error> {
 	if text.encode_utf16().take(16 * 1024 + 1).count() > 16 * 1024 {
 		return Err(shares::Error::Limit.into());
 	}
-	glowcap::parse_sturdyref(text, glowcap::CaptpVersion::V1_0)?;
+	crate::routes::capability_link(text)
+		.map_err(Error::Binding)?
+		.ok_or(shares::Error::Invalid)?;
 	Ok(text.into())
 }

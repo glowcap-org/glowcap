@@ -70,8 +70,9 @@ pub(in crate::server) fn open(server: ServerState) -> (Handle, Writer) {
 	)
 }
 impl Handle {
-	pub fn holds_name(&self, name: &str) -> bool {
-		self.names.holds(name)
+	/// Whether a write still under way gives `name` to a room other than `own`.
+	pub fn claims_name(&self, name: &str, own: Option<&RoomKey>) -> bool {
+		self.names.claims(name, own)
 	}
 	pub fn stop(&self) {
 		self.stop.send_replace(true);
@@ -345,7 +346,8 @@ impl Writer {
 
 fn install_live_authority(state: &mut State, next: Option<Authority>) {
 	if let Some(next) = next {
-		state.rooms.numbering_authority(&next);
+		let now = state.now();
+		state.rooms.follow_authority(&next, now);
 		state.authority = next;
 	}
 }

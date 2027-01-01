@@ -128,9 +128,9 @@ pub(super) struct State {
 	connections: BTreeMap<u64, Connection>,
 	next: u64,
 	start: Instant,
-	/// Admission may create the first upload deadline while the serving loop
-	/// sleeps. Coalesced notifications make it reconsider that deadline.
-	pub upload_admitted: Rc<tokio::sync::Notify>,
+	/// A verb can move a deadline while the serving loop sleeps. Coalesced
+	/// notifications make it read them again.
+	pub deadlines: Rc<tokio::sync::Notify>,
 	/// The work queue. A verb reserves its seat here before it commits
 	/// anything that depends on the work happening.
 	pub work: mpsc::Sender<Work>,
@@ -149,11 +149,6 @@ pub(super) struct State {
 }
 
 impl State {
-	/// Live, durable and in-flight host names share the same exclusion
-	/// boundary for foreign and IRC publication.
-	pub fn rooms_name_taken(&self, name: &str) -> bool {
-		self.rooms.listed_name_taken(name, None, &self.authority) || self.authority_writer.holds_name(name)
-	}
 	#[allow(clippy::too_many_arguments)]
 	pub fn new(
 		host: Host,
@@ -187,7 +182,7 @@ impl State {
 			connections: BTreeMap::new(),
 			next: 0,
 			start: Instant::now(),
-			upload_admitted: Rc::new(tokio::sync::Notify::new()),
+			deadlines: Rc::new(tokio::sync::Notify::new()),
 			work,
 			history,
 			idle_history: None,
@@ -273,6 +268,11 @@ impl State {
 	pub fn session(&self, connection: u64) -> Option<&Session> {
 		self.connections.get(&connection).map(|held| &held.session)
 	}
+	/// What draws a notice for this connection, from the files it already holds.
+	pub(super) fn minter(&self, connection: u64) -> Option<super::files::Minter<'_>> {
+		let held = self.connections.get(&connection)?;
+		Some(super::files::Minter::connected(self, &held.session, &held.files))
+	}
 	pub fn file_capabilities(&self, session: &Session) -> Option<&super::files::Capabilities> {
 		self.connections
 			.values()
@@ -338,7 +338,7 @@ impl State {
 		self.introductions.closed(connection);
 		super::irc::departed(self, connection);
 		let effects = self.policy.connection_closed(connection);
-		let rooms = self.rooms.connection_closed(connection);
+		let rooms = self.rooms.connection_closed(connection, self.now());
 		self.forget_foreign_from(connection);
 		self.connections.remove(&connection);
 		self.operator.borrow_mut().closed(connection);
@@ -385,6 +385,7 @@ impl State {
 	/// and every held ask it passed is answered unless a hold is coalescing
 	/// the word.
 	pub fn changed(&self) {
+		self.deadlines.notify_one();
 		let woken = self.operator.borrow_mut().note();
 		wake(woken);
 	}
@@ -513,10 +514,9 @@ impl State {
 	/// word on the inbox that goes back a moment later.
 	pub fn apply_rooms(&self, effects: rooms::Effects<u64, Ref>) {
 		for tell in effects.tells {
-			let Some(session) = self.connections.get(&tell.connection) else {
+			let Some(mut encoder) = self.minter(tell.connection) else {
 				continue;
 			};
-			let mut encoder = super::files::Minter::connected(self, &session.session, &session.files);
 			let verb = rooms::wire::verb(&tell.notice);
 			match rooms::wire::arguments(&tell.notice, &mut encoder) {
 				Ok(args) => {
@@ -546,20 +546,14 @@ impl State {
 		let Some(held) = self.connections.get(&connection) else {
 			return;
 		};
-		let nick = self
-			.rooms
-			.live()
-			.flat_map(|room| room.members)
-			.filter(|member| member.connection == connection)
-			.find_map(|member| member.nick.map(String::from))
-			.or_else(|| {
-				self.irc
-					.core
-					.borrow()
-					.bridges()
-					.filter(|(_, bridge)| !bridge.stopped)
-					.find_map(|(_, bridge)| bridge.room.member_nick(connection).map(String::from))
-			});
+		let nick = self.rooms.shown_as(connection).map(String::from).or_else(|| {
+			self.irc
+				.core
+				.borrow()
+				.bridges()
+				.filter(|(_, bridge)| !bridge.pending)
+				.find_map(|(_, bridge)| bridge.room.member_nick(connection).map(String::from))
+		});
 		if *held.presence.borrow() == nick {
 			return;
 		}
@@ -634,7 +628,7 @@ impl State {
 pub(super) fn notice_args(notice: &MemberNotice) -> Vec<Argument> {
 	let (kind, nick, id) = match notice {
 		MemberNotice::Registered { nick, id } => (rooms_application::protocol_data::REGISTERED, nick, id),
-		MemberNotice::MintInboxFor { nick, id, .. } => ("mintInboxFor", nick, id),
+		MemberNotice::MintInboxFor { nick, id, .. } => (rooms_application::protocol_data::MINT_INBOX_FOR, nick, id),
 		MemberNotice::DirectRequested { nick, id } => (rooms_application::protocol_data::DIRECT_REQUESTED, nick, id),
 	};
 	let mut args = vec![kind.into(), nick.as_str().into(), id.as_str().into()];

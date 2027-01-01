@@ -4,7 +4,7 @@
 // everywhere, on one directory, or in one room. They fall through outward, so
 // the ordinary reader touches only the first, and the other two are there for
 // somebody who wants to be away in one place and not another. Which level
-// answers for a room is `store.standingFor`. This is the control, and it is the
+// answers for a room is `standingFor`. This is the control, and it is the
 // same control at all three because it is the same question.
 //
 // A level with nothing of its own to say shows what it follows rather than an

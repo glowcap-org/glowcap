@@ -453,7 +453,7 @@ def _membership_seat(answer) -> Ref:
 
 
 class Room:
-    """A membership in a chat room. Get one with :meth:`join`, iterate it for the
+    """A membership in a chat room. Get one with :meth:`subscribe`, iterate it for the
     lines the room sends, :meth:`say` to talk, and :meth:`leave` when done."""
 
     def __init__(self, session: Session) -> None:

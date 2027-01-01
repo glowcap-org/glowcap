@@ -403,10 +403,6 @@ and residency.
   - One graph replacement stages the candidate. Exact retries stage nothing.
   - `Import::into_arguments` moves capability/URI ownership into the existing
     writer call and allocates one coordinate serialization, with no scalar Vec.
-  - `Session::acquire_operations` prepares the bounded boot inventory before
-    fetching. Its URI strings move into Imports, temporary reference custody dies
-    on refusal, and the selection candidate commits with acquisition and
-    retirement.
 - **Rooms prepared management**: `client::access::Mutation` owns its exact
   control guard, caller and argument vector through resubmission. Policy and
   label encoding use the existing binding declaration owners. Lifecycle owns

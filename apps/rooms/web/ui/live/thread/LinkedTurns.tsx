@@ -3,6 +3,7 @@ import { useId } from "react";
 import { liveTurnLabel } from "../../../../lib/text/live_opened.ts";
 import { liveLoading } from "../../../../lib/text/live_parts.ts";
 import type { TurnPlace } from "../../../../lib/live/thread.ts";
+import { LoadingLine } from "../../controls/Loading.tsx";
 import type { Opened } from "../../session/following.ts";
 import type { LiveUnder } from "../kind.ts";
 import { OpenedMark, StatusMark } from "../Marks.tsx";
@@ -46,7 +47,7 @@ function Turn({ turn, under, publicWatch }: { turn: LinkedTurn; under: LiveUnder
 					? <StatusMark status={note == null ? "pending" : "failed"} />
 					: <OpenedMark word={reading.progress} stands={reading.stands} />}
 				label={liveTurnLabel}
-				title={reading?.title ?? note ?? liveLoading}
+				title={reading?.title ?? note ?? <LoadingLine said={liveLoading} />}
 				opens={(opener) => under.open(opened, opener, turn.place ?? null, publicWatch)}
 			/>
 		</li>

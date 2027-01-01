@@ -62,7 +62,7 @@ import {
 import { acquireTraceCapability, connectTraceViewer, vatTraceEnv } from "../../apps/rooms/test/trace/viewer.ts";
 import { nonEphemeralPort } from "../../bindings/ts/test/ports.ts";
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";
-import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
+import { confirmLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
 import { until as untilWithin } from "../../apps/rooms/test/support/wait.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
 
@@ -489,7 +489,7 @@ try {
 				.map((r) => r.session as string),
 		);
 	if (closed().has(vatSide)) fail("the direct conversation was already closed before the test");
-	await confirmTitleLeave(tab);
+	await confirmLeave(tab);
 	await until(
 		() => closed().has(vatSide) && closed().has(tabSide),
 		"both observations of the closed conversation to leave the live timeline",
@@ -542,7 +542,7 @@ try {
 	);
 	const reopenedId = reopened![0].session_id as string;
 	const reopenedSides = reopened!.map((record) => record.session as string);
-	await confirmTitleLeave(tab);
+	await confirmLeave(tab);
 	await until(
 		() => reopenedSides.every((session) => closed().has(session)),
 		"both observations of the reopened conversation to close",

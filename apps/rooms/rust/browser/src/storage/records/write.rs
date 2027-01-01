@@ -1,4 +1,4 @@
-use super::super::{Steps, blobs::Staged, metadata, value};
+use super::super::{Steps, blobs::Staged, value};
 use super::*;
 use rooms_application::archive::{
 	MAX_RECORDS,
@@ -30,15 +30,6 @@ impl Put {
 	fn take_record(&mut self) -> Result<Record, Error> {
 		self.record.take().ok_or(Error::Invalid("archive put has no record"))
 	}
-}
-pub(super) fn clear(database: &Database) -> Result<Operation<Put>, Error> {
-	Operation::start(
-		database,
-		&[RECORDS, BLOBS, META],
-		IdbTransactionMode::Readwrite,
-		Put::empty(),
-		metadata::clear,
-	)
 }
 /// One committed transaction removes this source's rows and blob addresses
 /// with exact shared byte accounting. The bounded cursor borrows each row only
@@ -97,15 +88,7 @@ pub(super) fn clear_source(database: &Database, source: DocumentText) -> Result<
 		},
 	)
 }
-pub(super) fn put(
-	database: &Database,
-	record: Record,
-	epoch: Option<DocumentText>,
-	files: Vec<Staged>,
-) -> Result<Operation<Put>, Error> {
-	if epoch.as_ref().is_some_and(|epoch| !metadata::valid(epoch)) {
-		return Err(Error::Invalid("invalid archive retention epoch"));
-	}
+pub(super) fn put(database: &Database, record: Record, files: Vec<Staged>) -> Result<Operation<Put>, Error> {
 	Operation::start(
 		database,
 		&[RECORDS, BLOBS, META],
@@ -115,22 +98,7 @@ pub(super) fn put(
 			files,
 			..Put::empty()
 		},
-		move |steps| {
-			if let Some(epoch) = epoch {
-				steps.request(steps.store(META)?.get(&"retention-epoch".into())?, move |steps, row| {
-					if row.is_undefined() {
-						steps
-							.store(META)?
-							.put(&metadata::row("retention-epoch", epoch.clone())?)?;
-					} else if metadata::identity(row, "retention-epoch")? != epoch {
-						return Ok(());
-					}
-					prepare(steps)
-				})
-			} else {
-				prepare(steps)
-			}
-		},
+		prepare,
 	)
 }
 fn prepare(steps: &Steps<Put>) -> Result<(), Error> {

@@ -6,10 +6,10 @@
 export const notOnADirectory = "You aren’t on a directory.";
 /** Why `/quit` could not give a directory back. */
 export const noDirectoryToGiveBack = "There is no directory to give back.";
-/** Why a leave that had to wait left nothing: the reader moved on, and `what`
- * holds something they have not sent. */
+/** Why a leave that had to wait left nothing: the reader moved on, and
+ * leaving `what` would lose something they have not been asked about. */
 export function leaveKeepsUnsent(what: string): string {
-	return `You’re still in ${what}, because something there hasn’t been sent. Leave again to choose what happens to it.`;
+	return `You’re still in ${what}, because leaving would lose something there. Leave again to choose what happens to it.`;
 }
 /** Why a room entry link was not a room entry link. */
 export const notARoomEntryLink = "This isn’t a room entry link. Ask someone in the room to share one.";

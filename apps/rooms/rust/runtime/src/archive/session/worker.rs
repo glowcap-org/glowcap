@@ -112,19 +112,7 @@ impl<B: Backend, P: Platform> Worker<B, P> {
 					let result = self.shared_page(&filter, after, limit).await.and_then(|page| {
 						rooms_glowcap::archive::page_row(&page, &filter, after, limit).map_err(Error::invalid_by)
 					});
-					let delivered = match result {
-						Ok(page) => {
-							report.completed += 1;
-							reply.fulfill(&page)
-						}
-						Err(error) => {
-							report.refused += 1;
-							reply.break_with(&error.into_refusal())
-						}
-					};
-					if delivered.is_err() {
-						report.lost_replies += 1;
-					}
+					resolve(&mut reply, result, &mut report);
 				}
 				Command::ClearSource(source, answer) => {
 					let result = async {

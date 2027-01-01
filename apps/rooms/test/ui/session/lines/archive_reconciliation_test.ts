@@ -246,7 +246,21 @@ Deno.test("archive hydration adopts content identity without replacing live file
 		}],
 	};
 	reconcileAttachedHistory(tab, conv.key, [record, waitingRecord], held);
-	files.markLost("the live connection ended");
+	const elsewhere = state.restoreDm(tab.store, dirId("directory"), "bob", "reg", "other", false);
+	if (elsewhere == null) throw new Error("the second conversation was not restored");
+	const unopened = files.hold({ ...attachment, name: "elsewhere.txt", mime: "text/plain" } as unknown as Attachment);
+	state.deliver(
+		tab.store,
+		elsewhere.key,
+		state.chatItem(tab.store, "bob", "elsewhere", false, undefined, [unopened], 3),
+	);
+	files.markLost(conv.key, "the live connection ended");
+	const untouched = state.historyOf(tab.store, elsewhere.key)[0];
+	assertEquals(
+		untouched?.kind === "chat" ? untouched.attachments?.[0]?.lost : true,
+		undefined,
+		"losing one conversation gave up a file in another",
+	);
 	const durable = state.historyOf(tab.store, conv.key)[1];
 	assertEquals(durable?.kind === "chat" ? durable.attachments?.[0]?.lost : true, undefined);
 	files.open(conv.key, waiting.id);
@@ -254,4 +268,5 @@ Deno.test("archive hydration adopts content identity without replacing live file
 	assertEquals(archivedFetches, 1, "the adopted view did not fetch from durable custody");
 	files.close();
 	state.forgetConv(tab.store, conv.key);
+	state.forgetConv(tab.store, elsewhere.key);
 });

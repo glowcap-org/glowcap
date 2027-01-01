@@ -9,7 +9,10 @@ use super::{Fault, Result, baseline, operation};
 use baseline::{Baseline, profile};
 pub(crate) use registration::{MAX_TARGET, Registration, validate_target};
 use rooms_platform::storage::LocalLock;
-use std::{fs::File, path::Path};
+use std::{
+	fs::{File, TryLockError},
+	path::Path,
+};
 
 /// A missing directory can be initialized. An existing entry must be
 /// a directory in its own right, including when its parent was just created.
@@ -21,13 +24,16 @@ fn directory(path: &Path) -> Result<()> {
 		Err(e) => Err(e.into()),
 	}
 }
+/// The lease an attempt took, or `busy` when another holder has it.
+fn leased<T>(attempt: std::result::Result<T, TryLockError>, busy: &'static str) -> Result<T> {
+	attempt.map_err(|error| match error {
+		TryLockError::WouldBlock => busy.into(),
+		TryLockError::Error(error) => error.into(),
+	})
+}
 pub(super) fn lock(root: &Path, maintenance: Option<&Path>) -> Result<(Option<LocalLock>, LocalLock)> {
 	fn acquire(path: &Path, busy: &'static str) -> Result<LocalLock> {
-		match LocalLock::try_acquire(File::open(path)?) {
-			Ok(guard) => Ok(guard),
-			Err(std::fs::TryLockError::WouldBlock) => Err(busy.into()),
-			Err(e) => Err(e.into()),
-		}
+		leased(LocalLock::try_acquire(File::open(path)?), busy)
 	}
 	let guard = maintenance
 		.map(|p| acquire(p, "Host maintenance in progress"))
@@ -69,12 +75,12 @@ impl<'a> Writer<'a> {
 	/// Registration and management never pass their lease to a subprocess.
 	/// Unlock explicitly on return, even if another thread just forked.
 	fn local(root: &'a Path) -> Result<Writer<'a, LocalLock>> {
-		let lease = LocalLock::try_acquire(Self::file(root)?).map_err(|_| Self::BUSY)?;
+		let lease = leased(LocalLock::try_acquire(Self::file(root)?), Self::BUSY)?;
 		Ok(Writer { root, lease })
 	}
 	pub fn acquire(root: &'a Path) -> Result<Self> {
 		let lease = Self::file(root)?;
-		lease.try_lock().map_err(|_| Self::BUSY)?;
+		leased(lease.try_lock(), Self::BUSY)?;
 		Ok(Self { root, lease })
 	}
 }

@@ -14,6 +14,7 @@ import type { Page } from "../../../support/held_access_page.ts";
 import { offeredAt, reach } from "../../../support/share_standings.ts";
 import { atEveryCall, parkAt, runWaiting, type Waiting, waitsAt } from "../../../support/share_waiting.ts";
 import { handleOf, type HeldControl } from "../../../../web/ui/session/access/held_control.ts";
+import { madeControl } from "../../../../web/ui/session/access/share_state.ts";
 
 /** What a page does through a held control outside a turn. */
 const calls: Record<string, (f: Page, control: HeldControl) => Promise<unknown>> = {
@@ -33,7 +34,7 @@ const narrower = {
 /** The controls the page holds around a share, and how the fakes name each. */
 const holders: Record<string, { control(f: Page): HeldControl | null; cut: "source" | "made" }> = {
 	"the source": { control: (f) => f.sourceRow(), cut: "source" },
-	"the new access": { control: (f) => f.management.issued, cut: "made" },
+	"the new access": { control: (f) => madeControl(f.management.issue), cut: "made" },
 };
 
 /** What runs while a gesture waits, and what it checks once every turn after

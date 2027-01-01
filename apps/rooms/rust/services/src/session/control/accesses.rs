@@ -12,8 +12,11 @@
 //! the session stopped in the middle of is finished by issuing again with the
 //! same id, label, rights, and allowed permissions. Every issued access keeps
 //! the row that can end it.
-use super::{Application, Failure, peer_failure};
-use crate::session::attached::{self, Error, Grant, GrantId, Lifecycle, State};
+use super::{Failure, peer_failure};
+use crate::session::{
+	Local,
+	attached::{self, Error, Grant, GrantId, Lifecycle, State},
+};
 use rooms_application::content::permissions::Permission;
 use rooms_application::content::session::{
 	Group, Preset, SUPPORTED, Terms,
@@ -75,7 +78,7 @@ fn allowable() -> impl Iterator<Item = Permission> {
 /// paused. A replay may recover a grant another holder already uses, so the
 /// session changes its lifecycle only after saving its control.
 pub(super) async fn issue(
-	app: &Application,
+	app: &Local,
 	id: &str,
 	label: &str,
 	rights_name: &str,
@@ -168,7 +171,7 @@ fn unfinished_issue(id: &str, error: Error) -> Failure {
 /// The place to issue row `id`'s access at. A new id commits a row holding a
 /// fresh place. A row whose issue did not finish keeps its place once the
 /// session has used it, and takes a fresh one otherwise.
-async fn reserve(app: &Application, id: &workspace::Id) -> Result<workspace::Place, Failure> {
+async fn reserve(app: &Local, id: &workspace::Id) -> Result<workspace::Place, Failure> {
 	for _ in 0..SAVE_ATTEMPTS {
 		let snapshot = app.workspace.snapshot().await.map_err(peer_failure)?;
 		let mut intent = snapshot.intent;
@@ -236,7 +239,7 @@ async fn reserve(app: &Application, id: &workspace::Id) -> Result<workspace::Pla
 /// without one is listed on its own, revoked, with a note that says so, until
 /// it is forgotten. A row whose issue did not finish is listed as
 /// `unfinished`. Every row says whether the session keeps its control.
-pub(super) async fn list(app: &Application) -> Result<Value, Failure> {
+pub(super) async fn list(app: &Local) -> Result<Value, Failure> {
 	let issued = attached::inventory(&app.management).await.map_err(failure)?;
 	let snapshot = app.workspace.snapshot().await.map_err(peer_failure)?;
 	let mut kept = Vec::new();
@@ -307,7 +310,7 @@ const REVOKED_NOTE: &str = "This access is revoked and its control is kept under
 	so a revoked access listed without an id may be this one. Forget this id to drop the row";
 
 /// Pause, resume, or revoke the access row `id` keeps the control of.
-pub(super) async fn change(app: &Application, id: &str, lifecycle: Lifecycle) -> Result<Value, Failure> {
+pub(super) async fn change(app: &Local, id: &str, lifecycle: Lifecycle) -> Result<Value, Failure> {
 	let control = kept(app, id).await?.control;
 	attached::change(&control, lifecycle).await.map_err(failure)?;
 	let now = attached::describe(&control).await.map_err(failure)?;
@@ -317,7 +320,7 @@ pub(super) async fn change(app: &Application, id: &str, lifecycle: Lifecycle) ->
 /// Slot and generation are local to one issuer. Require the issuing session's
 /// own record before checking the live grant. Revoke that same handle at the
 /// revision just described, even if another writer changes the workspace.
-pub(super) async fn revoke_entry(app: &Application, id: &str, entry: Entry) -> Result<Value, Failure> {
+pub(super) async fn revoke_entry(app: &Local, id: &str, entry: Entry) -> Result<Value, Failure> {
 	let Held { control, issued } = kept(app, id).await?;
 	let Entry { slot, generation } = entry;
 	let expected = GrantId { slot, generation };
@@ -348,7 +351,7 @@ pub(super) async fn revoke_entry(app: &Application, id: &str, entry: Entry) -> R
 /// access, the powers the control was issued with, and can neither change the
 /// access's rights nor issue under it. It works until the access is revoked,
 /// and it leaves the session only in this verb's reply.
-pub(super) async fn share(app: &Application, id: &str) -> Result<Value, Failure> {
+pub(super) async fn share(app: &Local, id: &str) -> Result<Value, Failure> {
 	let control = kept(app, id).await?.control;
 	if attached::describe(&control).await.map_err(failure)?.is_none() {
 		return Err(Failure::invalid(format!(
@@ -369,7 +372,7 @@ pub(super) async fn share(app: &Application, id: &str) -> Result<Value, Failure>
 /// would leave nothing that can end it. A row whose issue did not finish is
 /// dropped too. Another issuer can use the same place, so forgetting the
 /// row leaves the grant's lifecycle alone.
-pub(super) async fn forget(app: &Application, id: &str) -> Result<Value, Failure> {
+pub(super) async fn forget(app: &Local, id: &str) -> Result<Value, Failure> {
 	for _ in 0..SAVE_ATTEMPTS {
 		let snapshot = app.workspace.snapshot().await.map_err(peer_failure)?;
 		let Some(index) = snapshot
@@ -432,7 +435,7 @@ pub(super) async fn forget(app: &Application, id: &str) -> Result<Value, Failure
 /// Keep `control`, which manages the access `issued` names, in the row `id`
 /// reserved for it.
 async fn save(
-	app: &Application,
+	app: &Local,
 	id: &workspace::Id,
 	at: workspace::Place,
 	control: &Control<HostPlatform>,
@@ -493,7 +496,7 @@ struct Held {
 	issued: Option<GrantId>,
 }
 
-async fn kept(app: &Application, id: &str) -> Result<Held, Failure> {
+async fn kept(app: &Local, id: &str) -> Result<Held, Failure> {
 	let snapshot = app.workspace.snapshot().await.map_err(peer_failure)?;
 	let (key, issue) = snapshot
 		.intent
@@ -515,7 +518,7 @@ fn local_entry(issue: Option<Issue>, uri: Option<&str>) -> Option<GrantId> {
 	}
 }
 
-async fn restore(app: &Application, key: FieldKey<SessionControl>, issue: Option<Issue>) -> Result<Held, Failure> {
+async fn restore(app: &Local, key: FieldKey<SessionControl>, issue: Option<Issue>) -> Result<Held, Failure> {
 	let mut held = app
 		.custody
 		.restore_publication(&[Coordinate::new(Role::SessionControl, key)])
@@ -530,7 +533,7 @@ async fn restore(app: &Application, key: FieldKey<SessionControl>, issue: Option
 	})
 }
 
-fn local_control(app: &Application, reference: glowcap::Ref) -> Control<HostPlatform> {
+fn local_control(app: &Local, reference: glowcap::Ref) -> Control<HostPlatform> {
 	Control::local(app.host.clone(), HostPlatform, reference)
 }
 

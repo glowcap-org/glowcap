@@ -8,7 +8,7 @@
 ;; Everything above it reads like an app:
 ;;
 ;;   (define d (room-connect "127.0.0.1:9099"))
-;;   (define room (room-subscribe (directory-session d) (dir-enter d "general") "alice"))
+;;   (define room (room-subscribe d (dir-enter d "general") "alice"))
 ;;   (room-say room "hello")
 ;;   (for ([msg (in-room room)])
 ;;     (displayln (flattened (format "~a: ~a" (message-sender msg) (message-text msg)))))
@@ -38,7 +38,7 @@
          (struct-out room-info) (struct-out room-page)
          room-next/timeout
          room-subscribe room-say room-leave in-room room-next room-ended
-         (struct-out message) (struct-out presence))
+         (struct-out message) (struct-out presence) flattened)
 
 ;; Dial a transport-neutral rooms locator: an `ocapn://` URI goes over iroh, a
 ;; bare `host:port` over TCP. The room's wire is identical either way. Only how a
