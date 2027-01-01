@@ -9,10 +9,7 @@ use super::{
 use crate::{
 	fields::Text,
 	room::{ArgumentView, place::ThreadWord},
-	session::{
-		command::{Request, Route},
-		commands::{Command, results},
-	},
+	session::command::{Command, Request, Route, results},
 };
 use alloc::vec::Vec;
 pub use departure::{retire_authority, retire_membership, retire_publication, retire_room_control};

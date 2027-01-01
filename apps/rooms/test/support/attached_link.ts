@@ -76,7 +76,7 @@ export async function backedOff(session: { readonly link: AttachedLink | null },
  * Rust names the session unreachable and keeps the binding's words. */
 export const closed = (): Error => browserFailure(null, "session closing", "session-unreachable");
 /** A submit's outcome with `status`, as `submission` in
- * rust/browser/src/attached/managed/outcome.rs answers one with an error: its
+ * rust/browser/src/session/managed/outcome.rs answers one with an error: its
  * text as `reason`, beside its projection as `failure`. A binding status
  * leads the text, as the binding's error prints it. */
 export function failedOutcome(

@@ -105,10 +105,7 @@ mod tests {
 	use super::local;
 	use rooms_application::{
 		content::session::local as gestures,
-		session::{
-			command::{Effect, Request, Route},
-			commands::{Command, results},
-		},
+		session::command::{Command, Effect, Request, Route, results},
 	};
 
 	/// Every route's wire name, with the route it parses to.

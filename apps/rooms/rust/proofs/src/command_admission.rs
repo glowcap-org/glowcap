@@ -50,7 +50,7 @@ pub fn run() {
 		}
 	}
 	// Every workspace command in the dispatch catalog must be admitted.
-	for expected in rooms_application::session::commands::Command::ALL {
+	for expected in rooms_application::session::command::Command::ALL {
 		let value = serde_json::to_value(expected).unwrap();
 		let name = value.as_str().unwrap();
 		let args = [Arg::Text("op".into()), Arg::Integer(0), Arg::Text(name.into())];

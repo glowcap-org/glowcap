@@ -18,7 +18,7 @@ can admit its saved state and choose a controller before it owns a runtime.
 identity helpers use the same parsers as the process services. They validate
 routes without restoring any capability or installing a JavaScript ABI adapter.
 
-**A running application** (`attached/managed.rs`).
+**A running application** (`session/managed.rs`).
 `RoomsManagedApplication` owns the tab's IndexedDB workspace, continuously
 driven executor and Host. It exposes separate use and control handles, retained
 commands and atomic acquisitions. Local, published and remotely attached

@@ -1,10 +1,8 @@
 //! Borrowed admission and routing for the Rooms session `command` method.
 //! The managed runtime validates each command's own arguments.
+pub mod results;
 pub mod selection;
-use super::{
-	commands::{self, results},
-	state::{OperationId, SafeInteger},
-};
+use super::state::{OperationId, SafeInteger};
 use crate::room::ArgumentView;
 use alloc::string::String;
 use serde::{Deserialize, Serialize, Serializer, ser::SerializeSeq};
@@ -23,6 +21,44 @@ macro_rules! catalog {
 	};
 }
 pub(crate) use catalog;
+// What a workspace does with its own rows, with no result to return.
+catalog! { Command {
+	ClearWorkspace,
+	SetDraft,
+	Select,
+	AcceptInvitation,
+	DismissInvitation,
+	ReceiveRoomLinkInvitation,
+	SetStanding,
+	JoinDirectory,
+	LeaveDirectory,
+	SetDirectoryNick,
+	ChooseDirectoryNickname,
+	ChooseHomeDirectory,
+	JoinRoom,
+	StartDirect,
+	OpenDirect,
+	PublishPeeredRoom,
+	RevokePeeredRoom,
+	ReplaceOperationsCapabilities,
+	ReplaceOperationsBundle,
+	LeaveConversation,
+	CloseDirect,
+	SetDirectoryStanding,
+	SetRoomStanding,
+	SetRoomProfile,
+	DeclareBot,
+	SetRoomAudience,
+	SetEffectiveStanding,
+	DropRoomModerator,
+	DropRoomManager,
+	SubmitRoomBridgeForm,
+	SetIgnoredNames,
+	SetIgnoredName,
+	ChooseHistoryRetention,
+	ChooseConnection,
+	SelectArchive,
+} }
 catalog! { Effect {
 	EnterRoom,
 	OfferRoom,
@@ -49,7 +85,7 @@ catalog! { Effect {
 } }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Route {
-	Workspace(commands::Command),
+	Workspace(Command),
 	Result(results::Command),
 	Effect(Effect),
 }

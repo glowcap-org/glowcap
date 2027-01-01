@@ -12,6 +12,8 @@ pub mod entropy;
 pub mod serving;
 pub mod signaling;
 pub mod storage;
+#[cfg(test)]
+mod tests;
 pub mod tls;
 pub mod trace;
 pub mod websocket;

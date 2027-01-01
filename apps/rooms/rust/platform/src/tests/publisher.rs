@@ -97,7 +97,7 @@ async fn scenario() {
 	let one = publisher
 		.offerer(move |peer, id| {
 			assert_eq!(peer, "alice");
-			assert_eq!(id, &super::publisher_tests::id(1));
+			assert_eq!(id, &super::publisher::id(1));
 			let generation = count.get() + 1;
 			count.set(generation);
 			Ok(Box::new(move |_, _| Ok(Argument::Integer(generation))))

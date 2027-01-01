@@ -1,20 +1,12 @@
 //! Real shared binding execution under a browser-driven LocalSet. The byte
 //! channel is deterministic. Browser sockets are a separate integration seam.
-#[path = "browser_archive.rs"]
 mod browser_archive;
-#[path = "browser_channels.rs"]
 mod browser_channels;
-#[path = "browser_ice.rs"]
 mod browser_ice;
-#[path = "browser_memory.rs"]
 mod browser_memory;
-#[path = "browser_relay.rs"]
 mod browser_relay;
-#[path = "browser_signaling.rs"]
 mod browser_signaling;
-#[path = "browser_storage.rs"]
 mod browser_storage;
-#[path = "packet_channel.rs"]
 mod packet_channel;
 
 use glowcap::{Argument, Host, HostOptions, Locator, PendingWork, Session};

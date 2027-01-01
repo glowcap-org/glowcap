@@ -7,10 +7,7 @@ use crate::{
 		workspace::{Conversation, Intent},
 	},
 	fields::List,
-	session::{
-		command::Route,
-		commands::{Command, results},
-	},
+	session::command::{Command, Route, results},
 };
 use serde::{Deserialize, Serialize};
 

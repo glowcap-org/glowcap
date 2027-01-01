@@ -484,7 +484,7 @@ execution costs.
   and value for a DM sent from the session composer. The receiver bounds
   those two fields in `direct::MAX_ARGUMENTS`. The retained line keeps its
   place inline, and the sender's recording origin keeps one Boolean for edits.
-- **Browser file displays**: `attached::file_display::materialize` is the
+- **Browser file displays**: `session::file_display::materialize` is the
   single Blob/URL owner for managed incoming files and exact archive
   attachments. The Environment's receiver budget
   reserves logical size before the first read.

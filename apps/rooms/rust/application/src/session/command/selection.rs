@@ -1,10 +1,7 @@
 //! Automatic gestures fence their selected rows, not unrelated supervisor work.
 //! Configuration replacements retain a whole-intent fence. These are scalar views.
 //! Actual admission and retained authority remain in the managed owner.
-use crate::session::{
-	command::{Effect, Route},
-	commands::Command,
-};
+use crate::session::command::{Command, Effect, Route};
 use alloc::string::String;
 use serde::Deserialize;
 use serde_json::Value;
@@ -230,7 +227,7 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 			| Effect::WithdrawLine
 			| Effect::RevokeManagedRoomAuthority,
 		)
-		| Route::Result(crate::session::commands::results::Command::EnsureRoomLink) => {
+		| Route::Result(crate::session::command::results::Command::EnsureRoomLink) => {
 			same_conversation(before, after, args.first())
 		}
 		Route::Effect(Effect::IssueRoomModerator | Effect::UnregisterManagedRoom | Effect::SetManagedRoomPolicy) => {
@@ -239,7 +236,7 @@ pub fn unchanged(name: &str, args: &[String], before: &Value, after: &Value) -> 
 		Route::Workspace(JoinRoom) => same_row(before, after, "conversations", args.first()),
 		Route::Workspace(JoinDirectory | SetDirectoryNick | ChooseDirectoryNickname | SetDirectoryStanding)
 		| Route::Effect(Effect::EnterRoom)
-		| Route::Result(crate::session::commands::results::Command::OpenManagedRoom) => {
+		| Route::Result(crate::session::command::results::Command::OpenManagedRoom) => {
 			same_row_except(before, after, "directories", args.first(), &DIRECTORY_SUPERVISED)
 		}
 		Route::Workspace(AcceptInvitation | DismissInvitation) => same_row(before, after, "invitations", args.first()),

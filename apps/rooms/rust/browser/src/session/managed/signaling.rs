@@ -15,7 +15,7 @@ use std::{
 use tokio::{sync::watch, task::JoinSet};
 
 #[derive(Default)]
-pub(in crate::attached) struct Routes(RefCell<BTreeMap<String, Entry>>);
+pub(in crate::session) struct Routes(RefCell<BTreeMap<String, Entry>>);
 struct Entry {
 	authority: String,
 	route: Route<Platform>,

@@ -89,7 +89,7 @@ pub(super) fn seat(
 		let text = |at: usize| args.get(at).and_then(Argument::as_str);
 		if let Some(shape) = posting {
 			let trailing = shape == post::Shape::Plain && args.len() > 1;
-			let posted = super::receipts::Post {
+			let posted = super::posting::Post {
 				shared: &shared,
 				room: &room,
 				membership,

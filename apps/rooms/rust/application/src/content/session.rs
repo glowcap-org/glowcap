@@ -1,5 +1,6 @@
-//! Session schema declarations shared by metadata and contract proofs. Runtime
-//! adoption requires shared saved-reference and management operations first.
+//! What a managed workspace stores in Loam and what each command does to it:
+//! its schemas, permission requirements, presets, and typed result routing.
+//! `crate::session` holds the command names and how a request is admitted.
 pub mod bridge;
 pub mod continuing;
 pub mod custody;

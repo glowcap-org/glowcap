@@ -446,18 +446,18 @@ test "bans: WebRTC listener failures cannot fall back to console-only reporting"
     var t = try TestRun.init();
     defer t.deinit();
     const io = std.testing.io;
-    try t.tmp.dir.createDirPath(io, "apps/rooms/rust/browser/src/attached/managed");
+    try t.tmp.dir.createDirPath(io, "apps/rooms/rust/browser/src/session/managed");
     try t.tmp.dir.writeFile(io, .{
-        .sub_path = "apps/rooms/rust/browser/src/attached/managed/signaling.rs",
+        .sub_path = "apps/rooms/rust/browser/src/session/managed/signaling.rs",
         .data = "web_sys::console::error_1(&error.into());\n",
     });
     try t.tmp.dir.writeFile(io, .{
-        .sub_path = "apps/rooms/rust/browser/src/attached/managed/inbox.rs",
+        .sub_path = "apps/rooms/rust/browser/src/session/managed/inbox.rs",
         .data = "trouble.report(source, reason);\n",
     });
     try t.run(&rooms.browser_trouble_reporting);
     try t.expectMessages(&.{
-        "apps/rooms/rust/browser/src/attached/managed/signaling.rs: contains `web_sys::console::error_1` — WebRTC listener failures enter the page trouble journal through the application-owned reporter",
+        "apps/rooms/rust/browser/src/session/managed/signaling.rs: contains `web_sys::console::error_1` — WebRTC listener failures enter the page trouble journal through the application-owned reporter",
     });
 }
 

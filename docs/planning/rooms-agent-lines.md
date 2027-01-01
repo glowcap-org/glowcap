@@ -250,7 +250,7 @@ Each step is one commit with its own test, and none waits on another.
   hold in `following/asked.rs` and the verb's admission in
   `content/live.rs`. A view's client is `Follow` in
   `apps/rooms/rust/glowcap/src/client/workspace/live.rs`, and a page reaches
-  it through `apps/rooms/rust/browser/src/attached/managed/following.rs`.
+  it through `apps/rooms/rust/browser/src/session/managed/following.rs`.
   The proofs are
   `apps/rooms/rust/proofs/src/session_executor/live_following.rs` and
   `apps/rooms/rust/product/tests/session_process/live_following.rs`. A

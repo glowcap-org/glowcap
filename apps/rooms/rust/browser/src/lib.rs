@@ -5,7 +5,6 @@
 #![cfg(target_arch = "wasm32")]
 
 mod abort;
-mod attached;
 mod entry;
 mod failure;
 mod forms;
@@ -15,6 +14,7 @@ mod live;
 mod nickname;
 mod operations_bundle;
 mod server_http;
+mod session;
 mod slash;
 mod text;
 mod trace;
