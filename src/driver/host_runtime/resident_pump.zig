@@ -178,13 +178,7 @@ fn handleResidentEvent(
     }
     const key = resident_state.ConnectionKey{ .resident = resident_index, .conn = event.subject };
     const wire = self.resident_wires.get(key) orelse {
-        // CLOSED can predate the close request or outlive its result.
-        // Only a pending claim still owns a call into the resident.
-        if (event.events & er.ev_closed == 0 or !self.closing_claims.contains(key)) return 0;
-        const outcome = self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait);
-        if (outcome == .pending) return 0;
-        self.closing_claims.remove(key);
-        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
+        if (event.events & er.ev_closed != 0) self.closing_claims.complete(self, key);
         return 0;
     };
     if (wire.closed) {

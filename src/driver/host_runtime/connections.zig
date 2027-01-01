@@ -124,6 +124,103 @@ fn awaitResidentConnect(
     }
 }
 
+/// A close can outlive a failed adoption even if the allocator just refused
+/// the handshake. Store one identity inline. On overlap the table takes
+/// over all identities, so each close has exactly one place to look.
+pub const ClosingClaims = struct {
+    const Key = resident_state.ConnectionKey;
+    const Table = std.AutoHashMapUnmanaged(Key, void);
+
+    keys: union(enum) { empty, one: Key, many: Table } = .empty,
+    reserved: u32 = 0,
+
+    pub fn deinit(self: *ClosingClaims, allocator: std.mem.Allocator) void {
+        std.debug.assert(self.reserved == 0 and self.count() == 0);
+        if (self.keys == .many) self.keys.many.deinit(allocator);
+    }
+
+    pub fn count(self: *const ClosingClaims) usize {
+        return switch (self.keys) {
+            .empty => 0,
+            .one => 1,
+            .many => |*table| table.count(),
+        };
+    }
+
+    /// Include claims still inside provider callbacks. Leave any existing
+    /// key in place if promotion fails before the next provider call.
+    fn reserve(self: *ClosingClaims, allocator: std.mem.Allocator) !void {
+        if (self.keys == .many) {
+            try self.keys.many.ensureUnusedCapacity(allocator, self.reserved + 1);
+        } else if (self.keys == .one or self.reserved != 0) {
+            var table: Table = .empty;
+            try table.ensureTotalCapacity(allocator, 2);
+            if (self.keys == .one) table.putAssumeCapacity(self.keys.one, {});
+            self.keys = .{ .many = table };
+        }
+        self.reserved += 1;
+    }
+
+    fn release(self: *ClosingClaims) void {
+        std.debug.assert(self.reserved != 0);
+        self.reserved -= 1;
+    }
+
+    fn remember(self: *ClosingClaims, key: Key) void {
+        std.debug.assert(self.reserved != 0);
+        if (self.keys == .many) {
+            self.keys.many.putAssumeCapacity(key, {});
+        } else {
+            std.debug.assert(self.keys == .empty);
+            self.keys = .{ .one = key };
+        }
+    }
+
+    /// CLOSED can predate a request or outlive its result. Only a pending
+    /// close owns a call to the provider, which can still need more time.
+    pub fn complete(self: *ClosingClaims, host: *HostRuntime, key: Key) void {
+        switch (self.keys) {
+            .empty => return,
+            .one => |one| if (!std.meta.eql(one, key)) return,
+            .many => |*table| if (!table.contains(key)) return,
+        }
+        const resident = host.residents.items[key.resident].resident;
+        const outcome = resident.connCloseOutcome(key.conn, .no_wait);
+        if (outcome == .pending) return;
+        // The callback above can itself have promoted the inline key.
+        if (self.keys == .many) {
+            std.debug.assert(self.keys.many.remove(key));
+        } else {
+            self.keys = .empty;
+        }
+        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(host, outcome.failed);
+    }
+
+    /// Teardown cannot park. Leave unfinished no-wait closes with the provider.
+    pub fn drain(self: *ClosingClaims, host: *HostRuntime) void {
+        switch (self.keys) {
+            .empty => {},
+            .one => |key| {
+                self.keys = .empty;
+                finish(host, key);
+            },
+            .many => |*table| {
+                if (table.count() == 0) return;
+                var it = table.keyIterator();
+                while (it.next()) |key| finish(host, key.*);
+                table.clearRetainingCapacity();
+            },
+        }
+    }
+
+    fn finish(host: *HostRuntime, key: Key) void {
+        const resident = host.residents.items[key.resident].resident;
+        const outcome = resident.connAbortOutcome(key.conn, .no_wait) orelse
+            resident.connCloseOutcome(key.conn, .no_wait);
+        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(host, outcome.failed);
+    }
+};
+
 /// A successful adoption took the claim. For a refusal, keep only the
 /// resident identity until the provider has actually finished closing.
 pub fn retireClaim(self: *HostRuntime, index: usize, claim: *net.multiplexed_resident.ClaimedConnection) void {

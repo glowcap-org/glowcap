@@ -328,7 +328,7 @@ fn deinitImpl(self: *HostRuntime, cancel_core: bool) void {
     Internal.detachClosingListeners(self);
     // Reporting a ready failure may invoke an observer. Keep the session
     // and wire tables intact until that call returns.
-    @import("carrier.zig").releaseClosingClaims(self);
+    self.closing_claims.drain(self);
     for (self.pending_opens.items) |row| switch (row.stage) {
         .resident_dial => |*dial| {
             if (dial.attempt.deinit()) |failure| Internal.noteTerminalFailureChain(self, failure);

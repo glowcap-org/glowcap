@@ -183,7 +183,7 @@ pub const HostRuntime = struct {
     /// listener handle and observation independently.
     resident_listeners: std.AutoHashMapUnmanaged(ResidentListenerKey, ResidentListener) = .empty,
     /// Unadopted connections whose provider still owes a close result.
-    closing_claims: resident_state.ClosingClaims = .{},
+    closing_claims: runtime_connections.ClosingClaims = .{},
     /// Live resident connections routed by drained ready records.
     resident_wires: std.AutoHashMapUnmanaged(ResidentConnKey, *Wire) = .empty,
     /// The one buffer every resident wire reads into. A read feeds the core

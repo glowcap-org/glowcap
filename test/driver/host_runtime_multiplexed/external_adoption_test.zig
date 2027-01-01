@@ -126,14 +126,14 @@ test "external adoption reserves overlapping closes before taking a second claim
     const allocator = std.testing.allocator;
     var threaded = std.Io.Threaded.init(allocator, .{});
     defer threaded.deinit();
-    const Finish = enum { ready, shutdown };
-    for ([_]Finish{ .ready, .shutdown }) |finish| {
+    const Finish = enum { ready, shutdown_after_refusal, shutdown_after_retry };
+    for (std.enums.values(Finish)) |finish| {
         var failing = std.testing.FailingAllocator.init(allocator, .{});
         var first = ExternalAdoptionResident{ .wake = try net.wake_channel.WakeChannel.open(), .missing_key = true, .abortable = true };
         defer first.deinit();
         var second = ExternalAdoptionResident{ .wake = try net.wake_channel.WakeChannel.open(), .missing_key = true, .abortable = true };
         defer second.deinit();
-        {
+        active: {
             var observed = ObservedOpen{};
             var runtime = try driver.HostRuntime.init(failing.allocator(), threaded.io(), .{}, .ephemeral, observed.steppedOpts());
             defer runtime.deinit();
@@ -150,6 +150,7 @@ test "external adoption reserves overlapping closes before taking a second claim
             try std.testing.expectEqual(1, runtime.closing_claims.count());
 
             failing.fail_index = std.math.maxInt(usize);
+            if (finish == .shutdown_after_refusal) break :active;
             try runtime.startAdoptExternal("second", second.conn, .dialed, 2, observed.observer());
             try std.testing.expectEqual(2, runtime.closing_claims.count());
             if (finish == .ready) {
@@ -164,10 +165,44 @@ test "external adoption reserves overlapping closes before taking a second claim
                 }
             }
         }
-        const aborted = @intFromBool(finish == .shutdown);
-        try std.testing.expectEqual(aborted, first.abort_calls);
-        try std.testing.expectEqual(aborted, second.abort_calls);
+        try std.testing.expectEqual(@intFromBool(finish != .ready), first.abort_calls);
+        try std.testing.expectEqual(@intFromBool(finish == .shutdown_after_retry), second.abort_calls);
     }
+}
+
+test "external adoption keeps the outer close reservation when a callback starts a second claim" {
+    const Nested = struct {
+        fn reserve(ctx: *anyopaque) !void {
+            const observed: *ObservedOpen = @ptrCast(@alignCast(ctx));
+            const host: *driver.HostRuntime = @ptrCast(@alignCast(observed.hook_ctx.?));
+            try host.startAdoptExternal("inner", ExternalAdoptionResident.conn_id, .dialed, 2, observed.observer());
+            try std.testing.expectEqual(error.InvalidAddress, observed.failure.?);
+            return error.OutOfMemory;
+        }
+    };
+    const allocator = std.testing.allocator;
+    var threaded = std.Io.Threaded.init(allocator, .{});
+    defer threaded.deinit();
+    var outer = ExternalAdoptionResident{ .wake = try net.wake_channel.WakeChannel.open(), .abortable = true };
+    defer outer.deinit();
+    var inner = ExternalAdoptionResident{ .wake = try net.wake_channel.WakeChannel.open(), .abortable = true, .missing_key = true };
+    defer inner.deinit();
+    {
+        var observed = ObservedOpen{};
+        var options = observed.steppedOpts();
+        options.drive.stepped.close_observer.reserve = Nested.reserve;
+        var runtime = try driver.HostRuntime.init(allocator, threaded.io(), .{}, .ephemeral, options);
+        defer runtime.deinit();
+        observed.hook_ctx = &runtime;
+        _ = try runtime.addResident(.{ .symbol = "outer", .designator_scheme = .key }, outer.multiplexedResident());
+        _ = try runtime.addResident(.{ .symbol = "inner", .designator_scheme = .key }, inner.multiplexedResident());
+        try runtime.startAdoptExternal("outer", outer.conn, .dialed, 1, observed.observer());
+        try std.testing.expectEqual(error.OutOfMemory, observed.failure.?);
+        try std.testing.expectEqual(2, runtime.closing_claims.count());
+        try std.testing.expectEqual(0, observed.reservations);
+    }
+    try std.testing.expectEqual(1, outer.abort_calls);
+    try std.testing.expectEqual(1, inner.abort_calls);
 }
 
 test "external adoption keeps the setup error when closing the claim fails" {
