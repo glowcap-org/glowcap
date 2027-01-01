@@ -3,7 +3,7 @@
 
 import type { DirId } from "../../rust/directory_id.ts";
 import type { Conv } from "../chat/conversation.ts";
-import type { RoomMemberState } from "../../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../../lib/room/presence.ts";
 import type { DirView } from "../rooms/directory.ts";
 import { type NicknameAvailability, nicknameAvailability, type OwnNick } from "../../rust/application.ts";
 
@@ -37,7 +37,7 @@ export function joinNickAvailability(
 	ownNick: OwnNick | null,
 	registeredNames: Iterable<string> | null,
 	conversations: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
+	members: ReadonlyMap<string, RoomRoster>,
 ): NicknameAvailability {
 	if (nick === "" || target === null) return { kind: "unknown" };
 	const directoryNames = registeredNames === null ? null : [...registeredNames];

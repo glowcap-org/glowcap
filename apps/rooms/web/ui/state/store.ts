@@ -26,7 +26,7 @@ import type { DraftPreview } from "./chat/link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ArchiveShareView, ArchiveTargetView } from "./chat/archive_model.ts";
 import type { AttachmentView, Conv, Invitation, Item, Unread } from "./chat/conversation.ts";
-import type { RoomMemberState } from "../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../lib/room/presence.ts";
 import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
 import type { ListenerRow } from "../../../lib/operator/server_rows.ts";
 import type { DirView } from "./rooms/directory.ts";
@@ -115,7 +115,7 @@ export const NO_TYPERS: ReadonlySet<string> = new Set();
 
 /** Nobody is in the room yet. Shared so a missing roster and an empty one
  * compare equal by identity rather than allocating a map per read. */
-export const NO_MEMBERS: ReadonlyMap<string, RoomMemberState> = new Map();
+export const NO_MEMBERS: RoomRoster = new Map();
 
 /** The tabs of Help: what Rooms is, how to write a message, and the protocol
  * names for what the reader has been using. A control opens Help on one. */
@@ -215,7 +215,7 @@ export interface State {
 	 * there replaces the conversation on every join, leave, or away word. The
 	 * rail, the member column, and a direct line's away chip subscribe here. The
 	 * shell does not. Forgotten with the conversation. */
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
+	members: ReadonlyMap<string, RoomRoster>;
 	/** What was said in each conversation, keyed the way `convs` is.
 	 *
 	 * Not a field on the conversation: a line is not identity, and putting it

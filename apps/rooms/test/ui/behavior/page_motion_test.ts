@@ -2,6 +2,7 @@
 // from, which rows of a roster are arrivals, and how an opened view's record
 // takes the same moves.
 import { ownPost, planTravel, type TravelRow } from "../../../web/ui/message/log_travel.tsx";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { arrivals } from "../../../web/ui/state/chat/conversation.ts";
 import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../../../web/ui/behavior/motion.ts";
 import { PRESENTATION } from "../../../web/ui/behavior/presentation.ts";
@@ -137,13 +138,19 @@ Deno.test("a log that opens with rows nobody saw before leaves them where they a
 });
 
 Deno.test("a roster is filled in once, and after that whoever arrives rises", () => {
-	const nobody = { key: "room", names: new Set<string>() };
-	const two = { key: "room", names: new Set(["ada", "bo"]) };
-	assertEquals(arrivals({ key: "other", names: new Set(["ada"]) }, "room", ["ada", "bo"]), [], "a room just opened");
-	assertEquals(arrivals(nobody, "room", []), [], "a room that has not said who is in it");
-	assertEquals(arrivals(nobody, "room", ["ada", "bo"]), [], "a room saying who is in it for the first time");
-	assertEquals(arrivals(two, "room", ["ada", "bo", "cy"]), [2], "somebody arriving");
-	assertEquals(arrivals(two, "room", ["bo"]), [], "somebody leaving");
+	const rows = (...names: string[]) =>
+		names.map((name): [string, RoomMemberState] => [
+			name,
+			{ online: true, away: "" },
+		]);
+	const nobody = { key: "room", members: new Map(rows()) };
+	const two = { key: "room", members: new Map(rows("ada", "bo")) };
+	assertEquals(arrivals(null, "room", rows("ada")), [], "first render");
+	assertEquals(arrivals(two, "other", rows("cy")), [], "switching rooms");
+	assertEquals(arrivals(nobody, "room", []), []);
+	assertEquals(arrivals(nobody, "room", rows("ada", "bo")), "fill");
+	assertEquals(arrivals(two, "room", rows("cy", "bo", "dee", "ada")), [0, 2]);
+	assertEquals(arrivals(two, "room", rows("bo")), [], "somebody leaving");
 	assertEquals(arrivals(two, null, []), [], "no room");
 });
 

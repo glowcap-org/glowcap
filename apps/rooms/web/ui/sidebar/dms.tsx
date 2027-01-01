@@ -39,7 +39,7 @@ import { Icon } from "../controls/icons.tsx";
 import { dirCaptionSaid, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Unread } from "../state/chat/conversation.ts";
-import type { RoomMemberState } from "../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../lib/room/presence.ts";
 import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useLeaveConversation } from "../rooms/leaving.ts";
@@ -334,7 +334,7 @@ function DmRows(
 function dmNameOffers(
 	convs: ReadonlyMap<string, Conv>,
 	dirs: ReadonlyMap<DirId, DirView>,
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
+	members: ReadonlyMap<string, RoomRoster>,
 ): string[] {
 	const names = new Map<string, string>();
 	for (const conv of convs.values()) {
@@ -354,7 +354,7 @@ function dmNameOffers(
 let offeredFor: {
 	convs: ReadonlyMap<string, Conv>;
 	dirs: ReadonlyMap<DirId, DirView>;
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
+	members: ReadonlyMap<string, RoomRoster>;
 	names: string[];
 } | null = null;
 
@@ -363,7 +363,7 @@ let offeredFor: {
 function dmNameOffersFor(
 	convs: ReadonlyMap<string, Conv>,
 	dirs: ReadonlyMap<DirId, DirView>,
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
+	members: ReadonlyMap<string, RoomRoster>,
 ): string[] {
 	if (offeredFor?.convs !== convs || offeredFor.dirs !== dirs || offeredFor.members !== members) {
 		offeredFor = { convs, dirs, members, names: dmNameOffers(convs, dirs, members) };

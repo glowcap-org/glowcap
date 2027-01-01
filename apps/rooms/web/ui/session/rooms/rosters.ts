@@ -6,24 +6,28 @@
 // corrects itself in front of the reader. This owner keeps a roster to itself
 // while the page catches up and publishes it once the page has read the last
 // event that already happened.
-import { applyRoomPresence, type Presence, type RoomMemberState } from "../../../../lib/room/presence.ts";
+import {
+	applyRoomPresence,
+	type Presence,
+	type RoomMemberState,
+	type RoomRoster,
+} from "../../../../lib/room/presence.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import * as state from "../../state/all.ts";
 import type { RoomsStore } from "../../state/store.ts";
 
-type Roster = ReadonlyMap<string, RoomMemberState>;
 type ForgottenOffline = { readonly name: string; readonly otherNameLeft?: true };
 
 export class ActivityRosters {
 	readonly #store: RoomsStore;
-	#held = new Map<string, Roster>();
+	#held = new Map<string, RoomRoster>();
 	// The reducer replaces row objects on an offline notice. Keep evidence
 	// only for the rows this uninterrupted stream actually observed.
 	#observedOffline = new WeakSet<RoomMemberState>();
 	// A room silently removes the old spelling before a nickname comes
 	// online. A seated member taking that name also leaves under their
 	// previous nickname before joining under the new one.
-	#forgottenOffline = new WeakMap<Roster, ForgottenOffline>();
+	#forgottenOffline = new WeakMap<RoomRoster, ForgottenOffline>();
 	constructor(store: RoomsStore) {
 		this.#store = store;
 	}
@@ -61,7 +65,7 @@ export class ActivityRosters {
 			}
 		}
 		if (replayed) this.#held.set(key, roster);
-		else this.#publish(new Map([[key, roster]]));
+		else this.#publish([[key, roster]]);
 		return wasOffline;
 	}
 	/** Missing activity invalidates return evidence. Keep the roster visible
@@ -77,7 +81,7 @@ export class ActivityRosters {
 		const shown = this.#store.get().members.get(key);
 		return () => {
 			if (held != null) this.#held.set(key, held);
-			if (shown != null) this.#publish(new Map([[key, shown]]));
+			if (shown != null) this.#publish([[key, shown]]);
 		};
 	}
 	/** The membership that heard this room's roster ended. */
@@ -91,9 +95,9 @@ export class ActivityRosters {
 		this.#held = new Map();
 		this.#publish(held);
 	}
-	#publish(rosters: ReadonlyMap<string, Roster>): void {
+	#publish(rosters: Iterable<[string, RoomRoster]>): void {
 		const { members, convs } = this.#store.get();
-		let next: Map<string, Roster> | undefined;
+		let next: Map<string, RoomRoster> | undefined;
 		for (const [key, roster] of rosters) {
 			if (!convs.has(key) || members.get(key) === roster) continue;
 			next ??= new Map(members);

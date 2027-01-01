@@ -16,7 +16,7 @@ import {
 	type RosterShown,
 	watchingHere,
 } from "../state/chat/conversation.ts";
-import type { RoomMemberState } from "../../../lib/room/presence.ts";
+import type { RoomMemberState, RoomRoster } from "../../../lib/room/presence.ts";
 import { saidSession } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { arrive, fillIn } from "../behavior/motion.ts";
@@ -72,7 +72,7 @@ function memberKind(profile: RoomMemberState["profile"]): string {
  * the room. First is the one position that never moves. Nothing else about the
  * row changes: the list already says which one is yours, and a second mark
  * saying it again would be answering a question the position has answered. */
-export function rosterOf(members: ReadonlyMap<string, RoomMemberState>, you: string): Roster {
+export function rosterOf(members: RoomRoster, you: string): Roster {
 	const mine = (name: string) => Number(name === you);
 	const rows = [...members].sort((a, b) =>
 		mine(b[0]) - mine(a[0]) ||
@@ -223,36 +223,31 @@ function MembersPane(
 	const members = useConversationMembers(conv?.key ?? null);
 	const roster = useMemo(() => rosterOf(members, nick), [members, nick]);
 	const list = useRef<HTMLUListElement>(null);
-	const previous = useRef<RosterShown>({ key: null, names: new Set() });
+	const previous = useRef<RosterShown | null>(null);
 	useLayoutEffect(() => {
 		const key = conv?.key ?? null;
-		const names = roster.rows.map(([name]) => name);
-		const rise = arrivals(previous.current, key, names);
-		// The first of a room's members come all at once, in place of the wait for them.
-		const first = previous.current.key === key && previous.current.names.size === 0 && names.length > 0;
-		previous.current = { key, names: new Set(names) };
+		const was = previous.current;
+		previous.current = { key, members };
 		const rows = list.current;
-		if (!shown || rows == null) return;
-		if (first) fillIn(rows, .65);
+		if (!shown || rows == null || was?.members === members) return;
+		const rise = arrivals(was, key, roster.rows);
+		if (rise === "fill") {
+			fillIn(rows, .65);
+			return;
+		}
 		for (const at of rise) {
 			const row = rows.children[at];
 			if (row != null) arrive(row);
 		}
-	}, [conv?.key, roster, shown]);
+	}, [conv?.key, members, roster, shown]);
 	const paused = useSessionPaused();
-	// Before the first join there is no room to have a roster, so the pane says
-	// what would fill it rather than reporting a wait that is not happening. A
-	// room with nobody listed yet has its list on the way, in the list's place,
-	// unless the reader is out of it, when no list is coming.
 	const watching = conv == null ? 0 : watchingHere(conv);
-	const summary = !conv
-		// A paused link is answered with no session, so it has no room and never
-		// will while it is paused: telling this reader to join one names an act
-		// that is closed to them, and the invitation reads as an explanation.
-		? paused ? nothingWhilePaused : rosterJoinARoom
-		: roster.rows.length + watching === 0
-		? conv.membership.state === "unavailable" ? rosterNotIn : away ? rosterDirectoryAway : null
-		: rosterHere(roster.online + watching, roster.rows.length + watching, watching);
+	const known = roster.rows.length + watching;
+	let summary: string | null;
+	if (!conv) summary = paused ? nothingWhilePaused : rosterJoinARoom;
+	else if (known > 0) summary = rosterHere(roster.online + watching, known, watching);
+	else if (conv.membership.state === "unavailable") summary = rosterNotIn;
+	else summary = away ? rosterDirectoryAway : null;
 	const copy = useTextArrival<HTMLParagraphElement>(summary);
 	return (
 		<aside className="members" id="memberPane" aria-label={membersTitle}>

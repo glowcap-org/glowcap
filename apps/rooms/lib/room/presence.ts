@@ -91,6 +91,7 @@ const RoomMemberStateSchema = z.strictObject({
 });
 
 export type RoomMemberState = z.infer<typeof RoomMemberStateSchema>;
+export type RoomRoster = ReadonlyMap<string, RoomMemberState>;
 
 function setProfile(members: Map<string, RoomMemberState>, { name, memberKind, about }: ProfileEntry): void {
 	const member = members.get(name);
@@ -102,9 +103,9 @@ function setProfile(members: Map<string, RoomMemberState>, { name, memberKind, a
 }
 
 export function applyRoomPresence(
-	current: ReadonlyMap<string, RoomMemberState>,
+	current: RoomRoster,
 	event: Presence,
-): ReadonlyMap<string, RoomMemberState> {
+): RoomRoster {
 	if (event.kind === "typing") return current;
 	if (event.kind === "seat" && !current.get(event.name)?.online) return current;
 	if (event.kind === "join") {

@@ -1,7 +1,7 @@
 // Conversation, message, and invitation state for the Rooms presentation model.
 
 import type { DirId } from "../../rust/directory_id.ts";
-import type { RoomMemberState } from "../../../../lib/room/presence.ts";
+import type { RoomMemberState, RoomRoster } from "../../../../lib/room/presence.ts";
 import type { RoomCarries, RoomFacts } from "../../../../lib/room/message.ts";
 import type { RoomFeature } from "../../../../lib/protocol.ts";
 import type { RoomMembershipKind } from "../../../../lib/room/membership.ts";
@@ -182,7 +182,7 @@ interface ConvBase {
 	dir: DirId;
 }
 
-export function membersHere(members: ReadonlyMap<string, RoomMemberState>): number {
+export function membersHere(members: RoomRoster): number {
 	let here = 0;
 	for (const standing of members.values()) if (standing.online) here++;
 	return here;
@@ -195,24 +195,32 @@ export function watchingHere(room: RoomConv): number {
 }
 
 /** Everyone in `room`: the `members` its roster names, and those it only counts. */
-export function peopleHere(room: RoomConv, members: ReadonlyMap<string, RoomMemberState>): number {
+export function peopleHere(room: RoomConv, members: RoomRoster): number {
 	return membersHere(members) + watchingHere(room);
 }
 
-/** The roster a reader was last shown, and the room it was for. */
-export type RosterShown = { key: string | null; names: ReadonlySet<string> };
+/** The previous render already owns an immutable index of member names. */
+export type RosterShown = { key: string | null; members: RoomRoster };
 
-/** Which rows of a roster are new to a reader who is watching it, by where
- * they stand in `names`. Opening a room and receiving its first roster
- * both establish a baseline. After that, each new row is somebody who arrived. */
-export function arrivals(was: RosterShown, key: string | null, names: readonly string[]): number[] {
-	if (key == null || was.key !== key || was.names.size === 0) return [];
-	return names.flatMap((name, at) => was.names.has(name) ? [] : [at]);
+/** Opening a room establishes a baseline. Its first list fills in together.
+ * Later arrivals animate at their positions in the sorted list. */
+export function arrivals(
+	was: RosterShown | null,
+	key: string | null,
+	rows: readonly [string, RoomMemberState][],
+): "fill" | number[] {
+	if (key == null || was?.key !== key || rows.length === 0) return [];
+	if (was.members.size === 0) return "fill";
+	const added: number[] = [];
+	for (const [at, [name]] of rows.entries()) {
+		if (!was.members.has(name)) added.push(at);
+	}
+	return added;
 }
 
 export function awayByPeer(
 	convs: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
+	members: ReadonlyMap<string, RoomRoster>,
 ): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
 	const dirs = new Map<DirId, Map<string, string | null>>();
 	for (const conv of convs.values()) {
@@ -234,7 +242,7 @@ export function awayByPeer(
 
 let awayWordsFor: {
 	convs: ReadonlyMap<string, Conv>;
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
+	members: ReadonlyMap<string, RoomRoster>;
 	words: ReadonlyMap<DirId, ReadonlyMap<string, string | null>>;
 } | null = null;
 
@@ -244,7 +252,7 @@ let awayWordsFor: {
  * pays two comparisons when neither moved. */
 export function awayWords(
 	convs: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
+	members: ReadonlyMap<string, RoomRoster>,
 ): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
 	if (awayWordsFor == null || awayWordsFor.convs !== convs || awayWordsFor.members !== members) {
 		awayWordsFor = { convs, members, words: awayByPeer(convs, members) };
