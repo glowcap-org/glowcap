@@ -273,11 +273,11 @@ Each binding also has its own steps:
 Each suite step runs the binding's test program (`test/main` for Deno, Python, and Racket,
 `cargo test` for Rust) against the installed archives.
 
-When changing how Rust lends memory to C, run `zig build rust-miri`. The
-bindings CI job runs the same check. It reads arguments after their owner
-moves and reads a retained callback after the temporary tables are
-gone. Miri checks the Rust side under Stacked Borrows and Tree Borrows.
-The native tests cover the calls across the boundary.
+When changing how Rust lends memory to C, run `zig build rust-miri`.
+The tests read arguments after their owner moves and access a callback
+after its registration tables are gone. CI runs these tests under both
+of Miri’s borrowing models, Stacked Borrows and Tree Borrows.
+Run `zig build rust-test` to exercise the binding against the C library.
 
 The devcontainer includes the pinned nightly alongside stable Rust. For
 a host checkout, install the same version from the repository root.
