@@ -33,7 +33,7 @@ Paths in this table are relative to `apps/rooms/`.
 | Process | `rust/platform/src/storage/session.rs`, `rust/services/src/session/`, `rust/product/src/bin/rooms-session/` | SQLite bootstrap, stable independent use/control publications and typed local-control operations. |
 | Browser | `rust/browser/src/attached/managed/`, `rust/browser/src/storage/` | Per-workspace IndexedDB bootstrap, exact saved fields and retained Wasm handles. |
 | Clients | `rust/glowcap/src/client/workspace/`, `rust/glowcap/src/client/access/` | Local and remote workspace calls, retained requests and independent management. |
-| Page | `web/ui/session/managed/`, `web/ui/main.tsx` | Projection of requests and activity, drafts, navigation, history, files and explicit recovery. |
+| Page | `web/ui/session/managed/`, `web/ui/app/start/` | Projection of requests and activity, drafts, navigation, history, files and explicit recovery. |
 | Access editor | `web/ui/settings/` | Separately held controls, permission groups, revision-checked changes and descriptive inventory. |
 
 The [effect contract](session-effects.md) covers how a change is admitted,

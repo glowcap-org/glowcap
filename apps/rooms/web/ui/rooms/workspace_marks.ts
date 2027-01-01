@@ -2,7 +2,7 @@
 // marks it keeps about each. `workspace_choice.ts` owns the marks of the one
 // workspace a tab opens.
 import type { LocalRefusal } from "../../../lib/text/failure.ts";
-import { localArea, sessionArea } from "../page/page_storage.ts";
+import { localArea, sessionArea } from "../browser/storage.ts";
 import { DELETING, PREFIX, RESUME, STARTING, TAB, validId } from "./workspace_choice.ts";
 
 /** Startup and deletion marks keep private storage reachable even if the

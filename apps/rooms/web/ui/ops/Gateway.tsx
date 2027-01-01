@@ -33,7 +33,7 @@ import { BridgeFormView } from "../cards/BridgeFormView.tsx";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { useRoomsSession } from "../controller/session.ts";
 import { useRoomsState } from "../hooks.ts";
-import { roomAddress } from "../page/route_address.ts";
+import { roomAddress } from "../rooms/route_address.ts";
 import type { BridgeForm } from "../../../lib/bridge/form.ts";
 import type { BridgeGateway, GatewayConnection, GatewayLease } from "../../../lib/bridge/gateway.ts";
 import { standingParts } from "../rooms/standing_parts.ts";

@@ -6,10 +6,10 @@
 
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { sessionServerTitle } from "../../../lib/text/session.ts";
-import { reloadNow } from "../page/boot.ts";
+import { reloadNow } from "../browser/opening_screen.ts";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { pageBase } from "../page/page_base.ts";
-import { joinAddressHolds } from "../page/route_address.ts";
+import { pageBase } from "../browser/base_path.ts";
+import { joinAddressHolds } from "../rooms/route_address.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
 import { JOIN_FORM, SERVER_ASK_GROUP, SESSION_ATTACH_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";

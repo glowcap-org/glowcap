@@ -7,7 +7,7 @@
 
 import { useSyncExternalStore } from "react";
 import { Button } from "../controls/Button.tsx";
-import { reloadPage } from "../page/page_base.ts";
+import { reloadPage } from "../browser/base_path.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
 import type { LinkNotice } from "../session/managed/link/link.ts";

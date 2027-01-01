@@ -44,7 +44,7 @@ import {
 	type Remembered,
 	settle,
 	type Source,
-} from "../page/intent.ts";
+} from "../store/intent.ts";
 
 export const JOIN_DEFAULT_ROOM = "general";
 /** Shape of an address, used when this page's own address is not known yet. */

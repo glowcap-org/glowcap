@@ -6,7 +6,7 @@ import { createContext, useContext, useSyncExternalStore } from "react";
 import type { ServerInUse } from "../server/server_choice.ts";
 import type { RoomsControllerSelection } from "../../../lib/rooms_state.ts";
 import type { RoomPreset } from "../rooms/room_policy.ts";
-import type { Reach } from "../page/intent.ts";
+import type { Reach } from "../store/intent.ts";
 import type { HelpTab } from "../store/projection.ts";
 import type { AttachmentView } from "../rooms/conversation.ts";
 import type { DirId } from "../rooms/directory.ts";

@@ -7,7 +7,11 @@
 
 import { type ReactNode, useRef } from "react";
 import { AddButton, type AddField, NamePanel } from "./NamePanel.tsx";
-import { loadRowHeights, useArrived } from "../page/chunks.ts";
+import { kept, useArrived } from "../behavior/lazy.ts";
+
+/** How the sidebar's rows make room. The lists work without it, so it comes once
+ * they are drawn. */
+const loadRowHeights = kept(() => import("./row_heights.ts"));
 
 /** One section of the rail.
  *

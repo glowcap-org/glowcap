@@ -6,9 +6,13 @@
 import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
 import { convBodyPart } from "../../../lib/text/conversation.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { loadConvBody } from "../page/chunks.ts";
 import { CrashCard } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
+
+/** The conversation card's body, which loads inside its open dialog. */
+function loadConvBody(): Promise<typeof import("./ConvBody.tsx")> {
+	return import("./ConvBody.tsx");
+}
 
 /** The card's body component, as its chunk exports it. */
 type Body = Awaited<ReturnType<typeof loadConvBody>>["ConvBody"];

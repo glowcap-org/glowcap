@@ -303,7 +303,7 @@ function Recovery({ ask, changes }: { ask: () => Promise<void>; changes: readonl
 	return (
 		<ManagedSessionProvider value={session}>
 			<button type="button" id="recoveryOpen" onClick={() => setOpen(true)}>Unresolved changes</button>
-			<SessionRecoveryModal open={open} onClose={() => setOpen(false)} dismissWhenEmpty={false} />
+			<SessionRecoveryModal offered open={open} onClose={() => setOpen(false)} dismissWhenEmpty={false} />
 		</ManagedSessionProvider>
 	);
 }

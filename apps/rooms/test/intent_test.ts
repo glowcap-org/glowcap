@@ -25,7 +25,7 @@ import type { RoomConv } from "../web/ui/rooms/conversation.ts";
 
 const { initializeApplication } = await import("./support/application.ts");
 await initializeApplication();
-const intent = await import("../web/ui/page/intent.ts");
+const intent = await import("../web/ui/store/intent.ts");
 const joining = await import("../web/ui/rooms/joining.ts");
 const { policyForRoomPreset } = await import("../web/ui/rooms/room_policy.ts");
 const joinNick = await import("../web/ui/rooms/join_nick.ts");
@@ -40,14 +40,14 @@ const { implied, named, settle } = intent;
 const HOME = dirId("ocapn://home.iroh");
 const AWAY = "ocapn://elsewhere.iroh";
 const HOME_CONTEXT = joining.directoryDestinationContext({ id: HOME, address: HOME }, null, () => null);
-const NOTHING: import("../web/ui/page/intent.ts").Remembered = { room: "", address: "", nick: "" };
+const NOTHING: import("../web/ui/store/intent.ts").Remembered = { room: "", address: "", nick: "" };
 
 /** The card, answered. `edits` defaults to the act's own, which is the state
  * every act starts in. */
 function card(
-	act: Omit<import("../web/ui/page/intent.ts").Act, "seq"> & { seq?: number },
-	memory: Partial<import("../web/ui/page/intent.ts").Remembered> = {},
-	edits: Partial<import("../web/ui/page/intent.ts").Edits> = {},
+	act: Omit<import("../web/ui/store/intent.ts").Act, "seq"> & { seq?: number },
+	memory: Partial<import("../web/ui/store/intent.ts").Remembered> = {},
+	edits: Partial<import("../web/ui/store/intent.ts").Edits> = {},
 ) {
 	const seq = act.seq ?? 1;
 	return joining.joinAnswers(

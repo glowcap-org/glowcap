@@ -5,8 +5,8 @@
 // reaches. With no choice, it is the server that sent this page, under its
 // base.
 
-import { pageBase, servedByRooms } from "../page/page_base.ts";
-import { localArea, type PageStorage } from "../page/page_storage.ts";
+import { pageBase, servedByRooms } from "../browser/base_path.ts";
+import { localArea, type PageStorage } from "../browser/storage.ts";
 import type { LocalRefusal } from "../../../lib/text/failure.ts";
 
 export const SERVER_KEY = "rooms.server";

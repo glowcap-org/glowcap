@@ -8,7 +8,7 @@
 // The model itself is `intent.ts`, and what the card does
 // with it is `joining.ts`.
 
-import { current, type Reach } from "../page/intent.ts";
+import { current, type Reach } from "./intent.ts";
 import type { RoomPreset } from "../rooms/room_policy.ts";
 import {
 	JOIN_DEFAULT_ROOM,

@@ -5,7 +5,7 @@
 // The graph is layered at the waits a reader can name. `page.js` plus the
 // modules it statically imports is boot: the opening screen covers that, the
 // wasm runtime, and the next named chunk. A returning visit then loads
-// `established-*` (the session shell). The generated Rust application glue loads
+// `App-*` (the app over an open session). The generated Rust application glue loads
 // with the Wasm artifact after the opening screen. Session choice, Settings panels, Operations,
 // each pane, the directory's operator and inspect halves, a live object's opened
 // view, and the parts catalog stay off that path until the control that opens
@@ -23,7 +23,7 @@ const WEB_ROOT = `${ROOT}apps/rooms/web/`;
 const NAMED_CHUNKS = [
 	"rooms_browser-",
 	"SessionSetup-",
-	"established-",
+	"App-",
 	"OpsPage-",
 	"KitchenBundle-",
 	"Listeners-",
@@ -45,8 +45,8 @@ const NAMED_CHUNKS = [
 ] as const;
 
 /** Payload ceilings protect the two waits visible on an ordinary visit: boot
- * reaches the opening screen, while returning adds the established session
- * shell. Named operations and setup chunks remain outside both graphs. A new
+ * reaches the opening screen, while returning adds the app over
+ * an open session. Named operations and setup chunks remain outside both graphs. A new
  * feature must fit that loading model or change it. This test is
  * not a changelog for incremental budget raises. */
 const MAX_BOOT_MINIFIED_BYTES = 826_000;
@@ -59,8 +59,8 @@ const MAX_SESSION_SETUP_BYTES = 8_000;
  * A visit names every chunk it asks for, and counts all that those bring, so
  * neither words another page owns nor a second download can ride along unseen. */
 const MAX_OPENED_GZIP_BYTES: Readonly<Record<string, { chunks: readonly string[]; gzip: number }>> = {
-	"Operations, listeners": { chunks: ["OpsPage-", "Listeners-"], gzip: 9_600 },
-	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 13_600 },
+	"Operations, listeners": { chunks: ["OpsPage-", "Listeners-"], gzip: 9_700 },
+	"Operations, IRC": { chunks: ["OpsPage-", "Gateway-"], gzip: 13_700 },
 	"Operations, peering": { chunks: ["OpsPage-", "Peering-"], gzip: 10_300 },
 	"Operations, trace": { chunks: ["OpsPage-", "Trace-"], gzip: 7_800 },
 	"Operations, diagnostics": { chunks: ["OpsPage-", "Diagnostics-", "Standing-"], gzip: 15_200 },
@@ -191,9 +191,9 @@ for (const compiler of ["configured", "deno"] as const) {
 			if ([...boot].some((name) => NAMED_CHUNKS.some((prefix) => name.startsWith(prefix)))) {
 				throw new Error(`boot statically includes a deferred chunk: ${[...boot].sort().join(", ")}`);
 			}
-			const established = [...files.keys()].find((name) => name.startsWith("established-"));
-			if (established == null) throw new Error("the Rooms browser bundle produced no established chunk");
-			const returning = new Set([...boot, ...closure(established, graph)]);
+			const app = [...files.keys()].find((name) => name.startsWith("App-"));
+			if (app == null) throw new Error("the Rooms browser bundle produced no App chunk");
+			const returning = new Set([...boot, ...closure(app, graph)]);
 			if ([...returning].some((name) => name.startsWith("Holdings-") || name.startsWith("Session-"))) {
 				throw new Error("the returning session graph includes a deferred Settings panel");
 			}

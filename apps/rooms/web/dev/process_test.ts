@@ -210,7 +210,8 @@ Deno.test("rooms-dev serves source modules and finishes retirement across repeat
 		const main = await fetch(`http://127.0.0.1:${port}/main.tsx`);
 		assertEquals(main.status, 200);
 		const startup = await main.text();
-		assert(startup.includes("createRoot"), "Vite did not transform the Rooms React module");
+		assert(startup.includes("createScreen("), "Vite did not serve the page startup");
+		assert(!startup.includes("Promise<void>"), "Vite did not transform the page startup");
 		assert(
 			!startup.includes("import.meta.hot.accept"),
 			"page startup must reload instead of opening a second Host",

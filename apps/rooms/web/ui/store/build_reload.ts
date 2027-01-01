@@ -11,13 +11,13 @@
 // has saved, or what the session it shows says a reload drops (`ReloadLoss`).
 
 import { standingRefusedJoins } from "../rooms/admission_feedback.ts";
-import type { PageProjection, State } from "../store/projection.ts";
-import { layerOf } from "../store/layers.ts";
-import { heldHereAlone, sessionKeeps } from "../store/drafts.ts";
+import type { PageProjection, State } from "./projection.ts";
+import { layerOf } from "./layers.ts";
+import { heldHereAlone, sessionKeeps } from "./drafts.ts";
 import { holdsUnsentLine } from "../rooms/conversation.ts";
-import { draftConv, draftThread, getConv } from "../store/convs.ts";
+import { draftConv, draftThread, getConv } from "./convs.ts";
 import { watchConnections } from "../rooms/connection_watch.ts";
-import type { PageBuild } from "./served_build.ts";
+import type { PageBuild } from "../browser/served_build.ts";
 import type { UnsavedForms } from "../behavior/unsaved_forms.ts";
 
 const RECHECK_MS = 5_000;

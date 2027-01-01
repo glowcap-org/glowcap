@@ -22,14 +22,14 @@ pub const pins = [_]Pin{
     .{
         .what = "the browser key the website and the Rooms page keep the theme under",
         .literal = "\"glowcap-theme\"",
-        .owner = "apps/rooms/web/ui/page/view_preferences.ts",
+        .owner = "apps/rooms/web/ui/store/view_preferences.ts",
         .mirrors = &.{ "apps/rooms/web/ui/page.html", "site/layouts/templates/base.shtml" },
     },
     .{
         .what = "the mark an exported Rooms page carries",
         .literal = "name=\"rooms-host\"",
         .owner = "apps/rooms/rust/services/src/web/export.rs",
-        .mirrors = &.{"apps/rooms/web/ui/page/page_base.ts"},
+        .mirrors = &.{"apps/rooms/web/ui/browser/base_path.ts"},
     },
     .{
         .what = "the Rooms page the website publishes, the one a server admits by default",

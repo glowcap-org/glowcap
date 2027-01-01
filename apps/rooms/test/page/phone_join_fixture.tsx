@@ -8,7 +8,7 @@ import { RoomsError } from "../../lib/error_codes.ts";
 import { rememberJoinRefusal } from "../../web/ui/rooms/admission_feedback.ts";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
 import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import { Sidebar } from "../../web/ui/shell/Sidebar.tsx";
+import { Sidebar } from "../../web/ui/sidebar/Sidebar.tsx";
 import { JoinCard } from "../../web/ui/cards/JoinCard.tsx";
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";

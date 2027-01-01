@@ -454,7 +454,7 @@ summary:focus-visible,
    ends. The two overrides below keep a 150ms fade, because a fade is not
    travel.
 
-   The duration is a near-zero rather than `none` on purpose. `boot.ts` takes
+   The duration is a near-zero rather than `none` on purpose. `opening_screen.ts` takes
    the opening screen down on the fade's `transitionend`, `modal.ts` closes a
    dialog on one, and the toast stack retires a leaving notice on one. A
    transition with no duration never fires the event, so `transition: none`

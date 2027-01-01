@@ -1,8 +1,8 @@
 // A tab pins the workspace it has open. The choice on this browser survives
 // the tab and selects the next cold launch. Neither record contains access.
-import { coverForReload, finishCoveredReload } from "../page/boot.ts";
+import { coverForReload, finishCoveredReload } from "../browser/opening_screen.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
-import { localArea, type PageStorage, sessionArea } from "../page/page_storage.ts";
+import { localArea, type PageStorage, sessionArea } from "../browser/storage.ts";
 
 export const TAB = "rooms.managed-tab";
 export const RESUME = "rooms.resume-workspace";

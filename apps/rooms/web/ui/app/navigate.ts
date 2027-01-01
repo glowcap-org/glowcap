@@ -1,10 +1,9 @@
-// Imperative routing for the browser controller, without pulling the session
-// shell into the boot graph.
+// Moves between addresses, for code that runs before the routes have loaded.
 //
-// `main.tsx` builds the controller before a session exists. The address mirror
-// and the router live in the established chunk, which installs these functions
-// when it loads. Until then a navigate is a programming error: SessionSetup
-// never changes the address, it reloads.
+// `main.tsx` builds the browser controller before a session exists. The router
+// loads with the app, and `routes.tsx` installs these functions then. Until
+// then a navigate is a programming error: setup never changes the address, it
+// reloads.
 
 import { invariant } from "../../../lib/invariant.ts";
 

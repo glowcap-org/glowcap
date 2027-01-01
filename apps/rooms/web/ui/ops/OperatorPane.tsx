@@ -19,7 +19,8 @@ import { type ReactNode, Suspense, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
 import type { OperationsCapability } from "../application_data.ts";
 import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
-import { arriving, loadDeployment, loadDiagnosticsPane, loadOperatorBody, prefetch } from "../page/chunks.ts";
+import { arriving, kept, prefetch } from "../behavior/lazy.ts";
+import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { LoadingSurface } from "../controls/Loading.tsx";
 import { Section } from "./Section.tsx";
@@ -43,6 +44,8 @@ import {
 	opsUnread,
 	opsWorkBudgetsKept,
 } from "../../../lib/text/ops.ts";
+
+const loadDeployment = kept(() => import("./Deployment.tsx"));
 
 const OperatorBody = arriving(loadOperatorBody, (module) => module.OperatorBody);
 const DiagnosticsPane = arriving(loadDiagnosticsPane, (module) => module.DiagnosticsPane);

@@ -20,7 +20,7 @@ import type { ProbeOutcome } from "../server/server_probe.ts";
 import type { UseView } from "../session/managed/model.ts";
 import { permitted } from "../session/managed/permission.ts";
 import { DEFAULT_ROOMS_VIEW_STATE, type RoomsSettingsTab, type Theme } from "../../../lib/view_state.ts";
-import type { Act, Edits, Remembered } from "../page/intent.ts";
+import type { Act, Edits, Remembered } from "./intent.ts";
 import type { DraftPreview } from "../content/link_preview.ts";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { ArchiveShareView, ArchiveTargetView } from "../content/archive_model.ts";

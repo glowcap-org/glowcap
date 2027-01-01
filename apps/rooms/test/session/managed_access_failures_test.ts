@@ -253,7 +253,7 @@ for (
 		const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
 		const { IssueReply } = await import("../../web/ui/settings/SessionIssue.tsx");
 		const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
-		const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
+		const { createRoomsBrowserController } = await import("../../web/ui/app/browser_actions.ts");
 		const { RoomsPage } = await import("../../web/ui/page.ts");
 		const session = viewer({});
 		const browser = createRoomsBrowserController(

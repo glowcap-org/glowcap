@@ -179,7 +179,12 @@ export function SessionSettings() {
 					onGone={sharing.release}
 				/>
 			)}
-			<SessionRecoveryModal open={recoveryOpen} onClose={() => setRecoveryOpen(false)} dismissWhenEmpty={false} />
+			<SessionRecoveryModal
+				offered={canResolve && unfinished}
+				open={recoveryOpen}
+				onClose={() => setRecoveryOpen(false)}
+				dismissWhenEmpty={false}
+			/>
 			<SessionDataModal
 				open={dataOpen}
 				sharedSession={attached}

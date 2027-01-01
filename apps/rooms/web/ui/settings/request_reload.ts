@@ -1,6 +1,6 @@
 // Settings changes that reload the page can lose picked files and unpersisted drafts.
 import { type CommitmentSelection, useCommitments } from "../behavior/commitment.tsx";
-import { reloadLosesWork } from "../page/build_reload.ts";
+import { reloadLosesWork } from "../store/build_reload.ts";
 import { useRoomsProjection } from "../hooks.ts";
 import { useManagedSession } from "../session/managed/context.tsx";
 

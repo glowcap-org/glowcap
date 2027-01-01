@@ -1,8 +1,8 @@
 // The rows of the unfinished changes, each one retained operation named from
 // its original request, with the act that moves it on. Each change is its own,
 // so acting on the ticked ones is each row's act on every one of them at once,
-// and what one meets is said on its row. It loads inside the open card, which
-// keeps what outlives it: the acts still running and what became of them.
+// and what one meets is said on its row. The card (`SessionRecovery.tsx`) keeps
+// what outlives it: the acts still running and what became of them.
 import { useState } from "react";
 import { Button } from "../controls/Button.tsx";
 import { MovingRows } from "../controls/MovingRows.tsx";

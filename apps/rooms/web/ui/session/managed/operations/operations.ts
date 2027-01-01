@@ -14,7 +14,6 @@ import {
 	operatorRoomUnfinished,
 } from "../../../../../lib/text/operation_answers.ts";
 import type { OperatorCategory, OperatorFilter } from "../../../../../lib/operator_vocabulary.ts";
-import { loadOperatorReader } from "../../../page/chunks.ts";
 import type { OperatorInventoryScope, RoomsOperatorState } from "../../../ops/capabilities.ts";
 import type { Coordinate, WorkspaceSnapshot } from "../model.ts";
 import { ResultRecipe } from "../changes/result_recipe.ts";
@@ -33,6 +32,15 @@ import { createOperatorActivity } from "../../operator_activity.ts";
 import { operatorAnswers, type OperatorAsk } from "./operator_answers.ts";
 import { retireBatch } from "./operator_batch.ts";
 import { followOperatorLists } from "./operator_live.ts";
+
+/** What reads the operator's lists, which waits for a session that holds an
+ * operator link to read one. A download that did not arrive is refused in
+ * the page's words, and the next read asks for it again. */
+function loadOperatorReader(): Promise<typeof import("./operator_reader.ts")> {
+	return import("./operator_reader.ts").catch((cause: unknown) => {
+		throw new LocalRefusal("part-not-loaded", { cause });
+	});
+}
 
 /** Capabilities refreshed from the reader's generic snapshot, and the pane
  * each answer loads. Keyed exhaustively: a new snapshot capability without a

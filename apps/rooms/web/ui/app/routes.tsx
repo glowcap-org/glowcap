@@ -41,18 +41,18 @@ import { errorMessage } from "../../../lib/error_message.ts";
 import * as store from "../store.ts";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
-import { App } from "../shell/App.tsx";
+import { Layout } from "./Layout.tsx";
 import { OpsRoute } from "../ops/OpsRoute.tsx";
 import { useCommitments } from "../behavior/commitment.tsx";
-import { coveringReload, handOffNow, reloadNow } from "./boot.ts";
-import { installRouting } from "./routing_api.ts";
+import { coveringReload, handOffNow, reloadNow } from "../browser/opening_screen.ts";
+import { installRouting } from "./navigate.ts";
 import { Button } from "../controls/Button.tsx";
 import { Said } from "../controls/Said.tsx";
-import * as net from "./page_navigation.ts";
-import { dirAddress } from "./page_bootstrap.ts";
+import * as places from "./places.ts";
+import { dirAddress } from "../store/directory_address.ts";
 import { directoryId } from "../application.ts";
 import { useRoomsSession } from "../controller/session.ts";
-import { implied, named } from "./intent.ts";
+import { implied, named } from "../store/intent.ts";
 import { holdHistory } from "./history_hold.ts";
 import { useRoomsState } from "../hooks.ts";
 import type { DmConv } from "../rooms/conversation.ts";
@@ -66,9 +66,9 @@ import {
 	pageSearch,
 	roomAddress,
 	withPageSearch,
-} from "./route_address.ts";
+} from "../rooms/route_address.ts";
 import type { RoomsPageContext } from "../page.ts";
-import { pagePath, routerBasename } from "./page_base.ts";
+import { pagePath, routerBasename } from "../browser/base_path.ts";
 import { onOperations } from "../ops/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../../lib/text/page.ts";
 import { sameName } from "../../../lib/limits.ts";
@@ -258,7 +258,7 @@ function RoomRoute() {
 		if (dirParam !== "") {
 			const known = directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
-				if (!net.showRoom(routing(), session, known, name)) {
+				if (!places.showRoom(routing(), session, known, name)) {
 					replaceWith(
 						joinAddress({ room: name, directory: dirAddress(routing().projection.get().dirs, known) }),
 					);
@@ -274,7 +274,7 @@ function RoomRoute() {
 		// A room the page's own directory does not hold yet, with no name to
 		// enter it under, is the card asking for one: the room named, the
 		// directory implied.
-		if (!net.showRoom(routing(), session, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
+		if (!places.showRoom(routing(), session, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
 		arrival.mark();
 	}, [arrival, session, routed, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
 	return null;
@@ -348,7 +348,7 @@ function JoinRoute() {
 		// room or an address is a deep link, and each part it names is named
 		// outright: a link that says where is answered there whatever was used
 		// last, and one that says only which room leaves the where alone.
-		net.reachFor(routing(), {
+		places.reachFor(routing(), {
 			source: "link",
 			room: room === null ? undefined : named(room),
 			address: address !== null ? named(address) : directory !== null ? implied(directory) : undefined,
@@ -379,7 +379,7 @@ function DirectoryRoute() {
 		if (dirParam !== "") {
 			const known = directoryId(dirParam);
 			if (known !== null && routing().projection.get().dirs.has(known)) {
-				net.selectDirectory(routing(), known);
+				places.selectDirectory(routing(), known);
 			} else replaceWith(joinAddress({ address: dirParam }));
 			arrival.mark();
 			return;
@@ -394,7 +394,7 @@ function DirectoryRoute() {
 			}
 			return;
 		}
-		net.selectDirectory(routing(), home);
+		places.selectDirectory(routing(), home);
 		arrival.mark();
 	}, [arrival, routed, dirParam, homeDirectory, dirs]);
 	return null;
@@ -454,7 +454,7 @@ function Shell() {
 	});
 	return (
 		<>
-			<App />
+			<Layout />
 			<Outlet />
 		</>
 	);
@@ -511,8 +511,9 @@ const router = createBrowserRouter([
 					{ path: "dm/:nick", element: <DmRoute /> },
 					// The operations namespace: /ops lands on the held panes,
 					// /ops/<pane> stands on one, /ops/<pane>/<page> on a page
-					// under it, and a pane this tab does not hold is a gate asking for its capability. The shell stays
-					// up and App swaps the content cell, so these too are
+					// under it, and a pane this tab does not hold is a gate
+					// asking for its capability. The sidebar and top bar stay up
+					// and Layout swaps the content cell, so these too are
 					// navigation logic with nothing to draw.
 					{ path: "ops", element: <OpsRoute /> },
 					{ path: "ops/:pane", element: <OpsRoute /> },

@@ -50,7 +50,8 @@ import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { relayAway, type RelayReach } from "../store/projection.ts";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
-import { arriving, loadServerChoice } from "../page/chunks.ts";
+import { arriving } from "../behavior/lazy.ts";
+import { loadServerChoice } from "./loads.ts";
 import { ServerDialog } from "./ServerDialog.tsx";
 import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 

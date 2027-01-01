@@ -1,6 +1,6 @@
 // What a wait holds, and what leaves the composer beside a command or an edit.
 import { assert, assertEquals } from "../../assert.ts";
-import { reloadLosesWork } from "../../../web/ui/page/build_reload.ts";
+import { reloadLosesWork } from "../../../web/ui/store/build_reload.ts";
 import { fakeHandle } from "../../support/managed_link.ts";
 import { heldRoom, snapshot, viewer } from "../../support/managed_viewer.ts";
 import type { CommandPowers } from "../../../web/ui/commands/commands.ts";

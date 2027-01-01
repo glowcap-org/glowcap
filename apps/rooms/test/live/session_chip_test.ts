@@ -439,7 +439,7 @@ Deno.test("the sessions stand in the field's row beside its send, outside its fo
 	);
 	assert(
 		!composer.includes("live/SessionChips.tsx") &&
-			source("page/chunks.ts").includes('import("../live/SessionChips.tsx")'),
+			source("live/SessionRow.tsx").includes('import("./SessionChips.tsx")'),
 		"a conversation with no bot's turn loads none of the chips' code",
 	);
 	const row = rule(source("styles/live-thread.css"), ".live-sessions-row");
@@ -449,7 +449,7 @@ Deno.test("the sessions stand in the field's row beside its send, outside its fo
 	);
 	assert(!row.includes("overflow-x"), "and the row never scrolls sideways under the reader's thumb");
 	assert(
-		!source("shell/Topbar.tsx").includes("SessionChips"),
+		!source("app/Topbar.tsx").includes("SessionChips"),
 		"the header keeps the conversation's title, with no chip in its way",
 	);
 });
