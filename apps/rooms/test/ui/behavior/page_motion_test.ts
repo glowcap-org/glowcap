@@ -1,9 +1,5 @@
-// What a change to the page moves: where each row of a changed log starts
-// from, which rows of a roster are arrivals, and how an opened view's record
-// takes the same moves.
+// Motion of log rows and opened records.
 import { ownPost, planTravel, type TravelRow } from "../../../web/ui/message/log_travel.tsx";
-import type { RoomMemberState } from "../../../lib/room/presence.ts";
-import { arrivals } from "../../../web/ui/state/chat/conversation.ts";
 import { ARRIVAL, NEAR_MOVE, OPEN, pace, TRAVEL } from "../../../web/ui/behavior/motion.ts";
 import { PRESENTATION } from "../../../web/ui/behavior/presentation.ts";
 import { recordMoves } from "../../../web/ui/live/record_travel.ts";
@@ -135,23 +131,6 @@ Deno.test("a row moved farther than a screen is drawn where it is, and carries n
 Deno.test("a log that opens with rows nobody saw before leaves them where they are", () => {
 	const starts = planTravel([row(null, [100, 140]), row(null, [140, 180])], SCREEN);
 	assertEquals(starts, [{ by: 0, ...PLACED }, { by: 0, ...PLACED }]);
-});
-
-Deno.test("a roster is filled in once, and after that whoever arrives rises", () => {
-	const rows = (...names: string[]) =>
-		names.map((name): [string, RoomMemberState] => [
-			name,
-			{ online: true, away: "" },
-		]);
-	const nobody = { key: "room", members: new Map(rows()) };
-	const two = { key: "room", members: new Map(rows("ada", "bo")) };
-	assertEquals(arrivals(null, "room", rows("ada")), [], "first render");
-	assertEquals(arrivals(two, "other", rows("cy")), [], "switching rooms");
-	assertEquals(arrivals(nobody, "room", []), []);
-	assertEquals(arrivals(nobody, "room", rows("ada", "bo")), "fill");
-	assertEquals(arrivals(two, "room", rows("cy", "bo", "dee", "ada")), [0, 2]);
-	assertEquals(arrivals(two, "room", rows("bo")), [], "somebody leaving");
-	assertEquals(arrivals(two, null, []), [], "no room");
 });
 
 Deno.test("an opened record moves as the log does: its rows within it, and a card that grew lets its edge down", () => {

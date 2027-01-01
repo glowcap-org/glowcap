@@ -1,7 +1,7 @@
 // Conversation, message, and invitation state for the Rooms presentation model.
 
 import type { DirId } from "../../rust/directory_id.ts";
-import type { RoomMemberState, RoomRoster } from "../../../../lib/room/presence.ts";
+import type { RoomRoster } from "../../../../lib/room/presence.ts";
 import type { RoomCarries, RoomFacts } from "../../../../lib/room/message.ts";
 import type { RoomFeature } from "../../../../lib/protocol.ts";
 import type { RoomMembershipKind } from "../../../../lib/room/membership.ts";
@@ -197,25 +197,6 @@ export function watchingHere(room: RoomConv): number {
 /** Everyone in `room`: the `members` its roster names, and those it only counts. */
 export function peopleHere(room: RoomConv, members: RoomRoster): number {
 	return membersHere(members) + watchingHere(room);
-}
-
-/** The previous render already owns an immutable index of member names. */
-export type RosterShown = { key: string | null; members: RoomRoster };
-
-/** Opening a room establishes a baseline. Its first list fills in together.
- * Later arrivals animate at their positions in the sorted list. */
-export function arrivals(
-	was: RosterShown | null,
-	key: string | null,
-	rows: readonly [string, RoomMemberState][],
-): "fill" | number[] {
-	if (key == null || was?.key !== key || rows.length === 0) return [];
-	if (was.members.size === 0) return "fill";
-	const added: number[] = [];
-	for (const [at, [name]] of rows.entries()) {
-		if (!was.members.has(name)) added.push(at);
-	}
-	return added;
 }
 
 export function awayByPeer(

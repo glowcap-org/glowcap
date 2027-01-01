@@ -8,15 +8,9 @@ import { useLeavePage } from "../behavior/commitment.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
-import {
-	arrivals,
-	type BridgeFacts,
-	membersHere,
-	type RoomConv,
-	type RosterShown,
-	watchingHere,
-} from "../state/chat/conversation.ts";
-import type { RoomMemberState, RoomRoster } from "../../../lib/room/presence.ts";
+import { type BridgeFacts, type RoomConv, watchingHere } from "../state/chat/conversation.ts";
+import { arrivals, rosterOf, type RosterShown } from "./roster.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { saidSession } from "../state/rooms/directory.ts";
 import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { arrive, fillIn } from "../behavior/motion.ts";
@@ -46,40 +40,8 @@ import {
 	rosterWaiting,
 } from "../../../lib/text/conversation.ts";
 
-interface Roster {
-	/** Members: the reader first, then online, then alphabetical. */
-	rows: [string, RoomMemberState][];
-	online: number;
-}
-
-/** The page locale's ordering, built once. It is the comparison `localeCompare` makes with no
- * arguments. */
-const collator = new Intl.Collator();
-
-/** The word that says what kind of member a row is, beside what else is known
- * of them: the kind the member declares in this room. Every Rooms bot declares
- * itself a bot as it joins. A person, or a member who declares nothing, has
- * none. */
 function memberKind(profile: RoomMemberState["profile"]): string {
 	return profile?.kind && profile.kind !== "person" ? memberProfileLabels[profile.kind] : "";
-}
-
-/** The roster in the order it is read, with `you` the name this directory
- * granted this reader.
- *
- * A reader looking for themselves knows exactly one name in the list and has to
- * find it among the rest, which is a scan every time and a longer one the busier
- * the room. First is the one position that never moves. Nothing else about the
- * row changes: the list already says which one is yours, and a second mark
- * saying it again would be answering a question the position has answered. */
-export function rosterOf(members: RoomRoster, you: string): Roster {
-	const mine = (name: string) => Number(name === you);
-	const rows = [...members].sort((a, b) =>
-		mine(b[0]) - mine(a[0]) ||
-		Number(b[1].online) - Number(a[1].online) ||
-		collator.compare(a[0], b[0])
-	);
-	return { rows, online: membersHere(members) };
 }
 
 function MemberRowView(

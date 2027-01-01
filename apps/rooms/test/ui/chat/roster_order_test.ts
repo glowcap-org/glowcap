@@ -1,14 +1,7 @@
-// The roster reads you first, then who is here, then each group by name in the reader's own
-// collation. The collation is the runtime's default, so a name whose place depends on the locale
-// (an accented capital sorts after `z` in some Nordic ones) is checked pairwise against that same
-// collator. The fixed example uses only names whose order no locale contests.
-/// <reference lib="dom" />
-import "../../support/match_media.ts";
-import "../../support/browser_application.ts";
+// The member list and its arrival animations agree on each row’s position.
+import { arrivals, rosterOf } from "../../../web/ui/chat/roster.ts";
 import { assert, assertEquals } from "../../support/assert.ts";
 import type { RoomMemberState } from "../../../lib/room/presence.ts";
-
-const { rosterOf } = await import("../../../web/ui/chat/Members.tsx");
 
 function roster(names: readonly string[], offline: readonly string[] = []): Map<string, RoomMemberState> {
 	const members = new Map<string, RoomMemberState>();
@@ -60,4 +53,20 @@ Deno.test("the reader leads even when offline, and the order does not depend on 
 	const backward = rosterOf(roster([...names].reverse(), ["c"]), "c").rows.map(([name]) => name);
 	assertEquals(forward[0], "c");
 	assertEquals(forward, backward);
+});
+
+Deno.test("only new members in the same room animate, at their sorted positions", () => {
+	const empty = { key: "room", members: roster([]) };
+	const previous = { key: "room", members: roster(["ada", "bo"]) };
+	const { rows } = rosterOf(roster(["dee", "bo", "ada", "cy"], ["bo"]), "cy");
+	assertEquals(arrivals(null, "room", rows), [], "first render");
+	assertEquals(arrivals(previous, "other", rows), [], "switching rooms");
+	assertEquals(arrivals(empty, "room", []), []);
+	assertEquals(arrivals(empty, "room", rows), "fill");
+	assertEquals(arrivals(previous, "room", rows), [0, 2]);
+	const reordered = rosterOf(roster(["ada", "bo"], ["ada"]), "bo");
+	assertEquals(reordered.online, 1);
+	assertEquals(arrivals(previous, "room", reordered.rows), [], "presence and order changed");
+	assertEquals(arrivals(previous, "room", rosterOf(roster(["bo"]), "bo").rows), [], "departure");
+	assertEquals(arrivals(previous, null, []), [], "no room");
 });

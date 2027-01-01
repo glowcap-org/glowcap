@@ -141,10 +141,11 @@ claimed.
 The person an invitation admitted can join through it again from the same
 connection and keeps one place in the room.
 
-A room removed while the answer to its join is still unknown may keep
-showing its person as present. The session can only leave a place it was
-told it has, so that place ends when the session disconnects from the room's
-server.
+If you remove a room before the join reply arrives, others may still see
+you there. Your session needs the seat returned by the room to leave it.
+If the reply never arrives, you disappear from the live roster when the
+session disconnects from the room server. The usual
+[grace period](#keeping-a-room) still applies before an empty room is deleted.
 
 ## Retries
 

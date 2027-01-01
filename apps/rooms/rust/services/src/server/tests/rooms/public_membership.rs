@@ -18,6 +18,20 @@ async fn named(directory: &Directory<HostPlatform>, name: &str) -> Vec<rooms_app
 	rooms_application::directory::rooms(&rooms_glowcap::Value(&reply)).unwrap()
 }
 
+/// Each attempt provides a fresh inbox, including a retry on the same connection.
+async fn subscribe_reader(directory: &Directory<HostPlatform>, publication: &str) -> glowcap::Result<Ref> {
+	let session = directory.client().session();
+	let inbox = session.spawn(|_, _| Ok(Argument::Void)).unwrap();
+	let result = session
+		.send(
+			directory.reference(),
+			SUBSCRIBE_PUBLICATION,
+			&[publication.into(), "Reader".into(), inbox.into()],
+		)
+		.await?;
+	Ok(Ref::try_from(&result.as_list().unwrap()[0]).unwrap())
+}
+
 /// A public room holds its name from the moment it opens, before its opener
 /// enters, so whoever lost the race to open it finds it by that name and goes in.
 #[tokio::test]
@@ -143,17 +157,7 @@ async fn dormant() {
 		entry.offers,
 		rooms_application::fields::Nullable::Value(MembershipKind::Observer)
 	);
-	let inbox = client.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
-	let result = client
-		.session()
-		.send(
-			directory.reference(),
-			SUBSCRIBE_PUBLICATION,
-			&[publication.clone().into(), "Reader".into(), inbox.into()],
-		)
-		.await
-		.unwrap();
-	let seat = Ref::try_from(&result.as_list().unwrap()[0]).unwrap();
+	let seat = subscribe_reader(&directory, &publication).await.unwrap();
 	assert_eq!(
 		client
 			.session()
@@ -284,7 +288,7 @@ async fn journey() {
 		.to_owned();
 	// A fresh connection uses the original directory/publication witness; no
 	// accepted visit or room capability survives between these connections.
-	for _ in 0..2 {
+	for late in [false, true] {
 		let reader_runtime = runtime().await;
 		let reader = Client::new(
 			reader_runtime
@@ -294,19 +298,26 @@ async fn journey() {
 			HostPlatform,
 		);
 		let directory = Directory::fetch(reader.clone()).await.unwrap();
-		let inbox = reader.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
-		let result = reader
-			.session()
-			.send(
-				directory.reference(),
-				SUBSCRIBE_PUBLICATION,
-				&[publication.clone().into(), "Reader".into(), inbox.into()],
-			)
-			.await
-			.unwrap();
-		let seat = Ref::try_from(&result.as_list().unwrap()[0]).unwrap();
+		// Discard the first seat or delay its leave until after the retry.
+		// Count before disconnecting so cleanup cannot hide an extra seat.
+		let occupants = async || {
+			named(&directory, "Public recovery").await[0]
+				.count
+				.as_ref()
+				.unwrap()
+				.get()
+		};
+		let first = subscribe_reader(&directory, &publication).await.unwrap();
+		let delayed = late.then_some(first);
+		assert_eq!(occupants().await, 2);
+		let seat = subscribe_reader(&directory, &publication).await.unwrap();
+		assert_eq!(occupants().await, 2, "Alice and one Reader");
+		if let Some(old) = delayed {
+			reader.session().send(&old, "leave", &[]).await.unwrap();
+		}
 		reader.session().send(&seat, "membershipKind", &[]).await.unwrap();
 		reader.session().send(&seat, "leave", &[]).await.unwrap();
+		assert_eq!(occupants().await, 1, "only Alice remains");
 		closing_tolerated(reader_runtime.close(PendingWork::Cancel).await);
 	}
 	alice_room.leave().await.unwrap();
@@ -325,29 +336,12 @@ async fn journey() {
 		.unwrap()
 		.to_owned();
 	assert_ne!(publication, current);
-	let inbox = alice.session().spawn(|_, _| Ok(Argument::Void)).unwrap();
-	let old = alice
-		.session()
-		.send(
-			directory.reference(),
-			SUBSCRIBE_PUBLICATION,
-			&[publication.into(), "Reader".into(), inbox.clone().into()],
-		)
-		.await;
+	let old = subscribe_reader(&directory, &publication).await;
 	assert!(
 		old.is_err(),
 		"a replaced public generation must not be found by its display name"
 	);
-	let selected = alice
-		.session()
-		.send(
-			directory.reference(),
-			SUBSCRIBE_PUBLICATION,
-			&[current.into(), "Reader".into(), inbox.into()],
-		)
-		.await
-		.unwrap();
-	let seat = Ref::try_from(&selected.as_list().unwrap()[0]).unwrap();
+	let seat = subscribe_reader(&directory, &current).await.unwrap();
 	alice.session().send(&seat, "leave", &[]).await.unwrap();
 	// The raw subscription replaced this connection's previous membership.
 	assert!(replacement_room.say("retired seat").await.is_err());
