@@ -2,6 +2,8 @@
 use super::{Message, metadata::Presence};
 use alloc::{collections::VecDeque, string::String};
 
+/// Live messages waiting for a consumer. A client normally has one read
+/// pending, so this bounds an outage or a flood. It is not scrollback.
 pub const MAX_MESSAGES: usize = 256;
 pub const MAX_MESSAGE_BYTES: usize = 2 * 1024 * 1024;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

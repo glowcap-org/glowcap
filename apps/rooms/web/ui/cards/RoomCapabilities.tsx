@@ -93,7 +93,7 @@ import { Said } from "../controls/Said.tsx";
 import type { RoomConv } from "../state/chat/conversation.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { RoomRecovery } from "./RoomRecovery.tsx";
-import { roomIsListed } from "../state/rooms/room_policy.ts";
+import { roomIsListed } from "../../../lib/room/policy.ts";
 import { RoomAccessControl } from "./RoomAccess.tsx";
 import { useRoomCapabilityActs } from "./room_capability_acts.ts";
 

@@ -1,7 +1,7 @@
 // Configuration and archive selection are changes to the workspace, each checked
 // against the revision it was made on.
 // Exported display data carries no authority. Imports cannot restore it by ID.
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { WorkspaceActs } from "../acts.ts";
 import { type Coordinate, fieldKey, type WorkspaceIntent } from "../model.ts";
@@ -24,7 +24,7 @@ type Configuration = Pick<
 	| "useOwnedArchive"
 >;
 export function workspaceActs(
-	tab: RoomsTabParts,
+	tab: RoomsTab,
 	session: RoomsSession,
 	retryHistory: () => Promise<void>,
 ): Configuration {

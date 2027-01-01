@@ -3,12 +3,12 @@
 // asked for through that turn. Chips and acts read the session's state here.
 import { useMemo, useRef, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
+import { sameName } from "../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript, type Transcript } from "../../../lib/live/transcript.ts";
 import type { DisplayStamp, Followed, Wanted } from "../session/following.ts";
 import { useFollowed } from "../session/context.tsx";
 import { copyOf, unanswered } from "./followed.ts";
-import { sameName } from "../../../lib/limits.ts";
 import { noSubscription } from "../state/use_state.ts";
 import type { RoomsStore } from "../state/store.ts";
 

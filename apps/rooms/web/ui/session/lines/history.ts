@@ -1,11 +1,12 @@
 // One reader owns the selected archive. File sources retain that exact reader.
 // Changing selection never retargets an already displayed record.
+import type { Report } from "../../state/view/trouble.ts";
 import { LocalRefusal, refusalText } from "../../../../lib/text/failure.ts";
 import { conversationById } from "../conversation_lookup.ts";
 import { sessionNotices } from "../../../../lib/text/session_notices.ts";
 import type { RoomsManagedArchive } from "../../../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { directHistoryId } from "../../rust/application.ts";
-import type { RoomsTabParts } from "../tab.ts";
+import type { RoomsTab } from "../tab.ts";
 import type { RoomsSession } from "../session.ts";
 import type { AttachedSessionFiles, HeldFile } from "./attached_files.ts";
 import type { PresentedFile } from "./files.ts";
@@ -114,9 +115,9 @@ export class ArchiveSource {
 	}
 }
 export class SessionHistory {
-	readonly #tab: RoomsTabParts;
+	readonly #tab: RoomsTab;
 	readonly #session: RoomsSession;
-	readonly #report: (source: string, error: unknown) => void;
+	readonly #report: Report;
 	#files: AttachedSessionFiles<PresentedFile> | null = null;
 	#source: ArchiveSource | null = null;
 	#device: ArchiveSource | null = null;
@@ -134,9 +135,9 @@ export class SessionHistory {
 	#unavailable: string | null = null;
 	readonly #hydrated = new Map<string, string>();
 	constructor(
-		tab: RoomsTabParts,
+		tab: RoomsTab,
 		session: RoomsSession,
-		report: (source: string, error: unknown) => void,
+		report: Report,
 	) {
 		this.#tab = tab;
 		this.#session = session;

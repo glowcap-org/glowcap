@@ -3,7 +3,7 @@
 // is gone. A link quiet for too long is probed, and a send that finds it
 // replaced waits for the next live link through `available`. `SessionLink`
 // owns the handles, and supplies dial, probe and changed.
-import { CALL_BOUND_MS, REQUEST_TIMEOUT_MS } from "../../../../lib/limits.ts";
+import { CALL_BOUND_MS, REQUEST_TIMEOUT_MS } from "../../../../lib/application_data.ts";
 import { RoomsError, roomsErrorIn, SESSION_UNREACHABLE, structuredFailure } from "../../../../lib/error_codes.ts";
 import { ROOMS_FAILURES } from "../../../../lib/failure_data.ts";
 import { connectionLost } from "../../../../lib/text/failure.ts";

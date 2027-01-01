@@ -5,6 +5,7 @@ use super::{ArgumentView, DataEncoder, line::MAX_MESSAGE_FILES};
 use crate::files::{FileDescription, MAX_FILE_BYTES};
 use alloc::vec::Vec;
 
+/// How many arguments one file record spans in a message.
 pub const RECORD_SPAN: usize = 7;
 
 pub trait AttachmentArgument: ArgumentView {

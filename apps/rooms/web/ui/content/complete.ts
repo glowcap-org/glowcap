@@ -12,15 +12,17 @@
 // `/whois`, `/ignore` or `/unignore`. Written out in full, that argument is
 // the whole instruction, so its row hands Enter back to sending.
 
-import { commandGrants, type CommandHere, commandIn, held, hereOf } from "../state/commands/commands.ts";
+import { commandIn } from "../state/commands/commands.ts";
+import { commandGrants, held, hereOf } from "../state/commands/catalog.ts";
 import { MENTION_QUERY, ROOM_MENTIONS_OFFERED } from "./text.ts";
 import { EMOJI_TABLE } from "./emoji.ts";
-import type { Conv, Standing } from "../state/chat/conversation.ts";
+import type { Conv } from "../state/chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { memberProfileLabels } from "../../../lib/text/conversation.ts";
 import { liveRoomNames, type LiveRooms } from "../state/rooms/directory.ts";
 import { foreignName } from "../state/rooms/member_identity.ts";
 import { applicationModule } from "../rust/application.ts";
-import type { Command } from "../state/commands/types.ts";
+import type { Command, CommandHere } from "../state/commands/types.ts";
 import { MAX_ROOM_AUDIENCE } from "../../../lib/application_data.ts";
 
 /** A command as the composer lists it, a room's or an agent's. */
@@ -28,8 +30,8 @@ export type ListedCommand = Pick<Command, "name" | "summary" | "needsArgument">;
 
 /** Roster snapshots are immutable. Validate each online name once per snapshot
  * while composing a command that keeps a list of members. */
-const onlineNames = new WeakMap<ReadonlyMap<string, Standing>, readonly string[]>();
-function addressableMembers(members: ReadonlyMap<string, Standing>): readonly string[] {
+const onlineNames = new WeakMap<ReadonlyMap<string, RoomMemberState>, readonly string[]>();
+function addressableMembers(members: ReadonlyMap<string, RoomMemberState>): readonly string[] {
 	const cached = onlineNames.get(members);
 	if (cached) return cached;
 	const names: string[] = [];
@@ -84,7 +86,7 @@ export function nickSource(
 	draft: string,
 	reachable: Iterable<string>,
 	you: string,
-	members: ReadonlyMap<string, Standing>,
+	members: ReadonlyMap<string, RoomMemberState>,
 ): readonly string[] {
 	if (trigger?.kind !== "nick" || conv === null) return [];
 	if (targets === "room-members") {
@@ -229,7 +231,7 @@ export function completeCandidates(
 	sources: {
 		nicks: readonly string[];
 		/** Optional introductions published by members in this room. */
-		roomMembers?: ReadonlyMap<string, Standing>;
+		roomMembers?: ReadonlyMap<string, RoomMemberState>;
 		rooms: readonly string[];
 		grants?: ReadonlySet<string>;
 		here: CommandHere;
@@ -368,7 +370,7 @@ export function composerCandidates(
 	draft: string,
 	reachable: Iterable<string>,
 	you: string,
-	members: ReadonlyMap<string, Standing>,
+	members: ReadonlyMap<string, RoomMemberState>,
 	/** What a `#` or a room argument completes against: `roomSource`'s answer. */
 	rooms: readonly string[],
 	/** The commands of the agent this field writes to in its session, or null

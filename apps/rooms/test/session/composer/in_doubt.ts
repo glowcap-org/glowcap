@@ -7,7 +7,7 @@ import { RoomsError } from "../../../lib/error_codes.ts";
 import { commandRefused } from "../../../lib/text/conversation.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { TerminalObservationError } from "../../../web/ui/session/changes/operation.ts";
-import { rememberRefusal } from "../../../web/ui/state/joining/admission_feedback.ts";
+import { rememberRefusal } from "../../../web/ui/state/action_refusals.ts";
 import { hear } from "./ended.ts";
 import { type Fixture, fixture, limited, lines, losesWork, plan, posting, settled, state } from "./fixture.ts";
 

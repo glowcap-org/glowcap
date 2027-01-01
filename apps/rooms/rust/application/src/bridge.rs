@@ -13,13 +13,23 @@ pub use submission::Submission;
 pub const ASK: &str = "bridgeForm";
 pub const SUBMIT: &str = "submitBridgeForm";
 pub const MAX_JSON: usize = 16 * 1024;
+/// A form is a bridge's description of an interface, so every part of it is
+/// untrusted text with a bound. The bounds are what a real form needs and a
+/// little over. A bridge that needs more is asking for a different interface.
 pub const MAX_FIELDS: usize = 8;
 pub const MAX_ACTIONS: usize = 3;
+/// What a bridge may name as the reach of a form's answers: a room or a network
+/// name.
 pub const MAX_FORM_SCOPE: usize = 64;
 pub const MAX_FORM_TITLE: usize = 60;
 pub const MAX_FORM_SAID: usize = 240;
+/// A label sits on a control, so it is short. It has room for a verb and a
+/// service name, because a label cut short would drop the name of the service a
+/// person is about to leave.
 pub const MAX_FORM_LABEL: usize = 60;
 pub const MAX_FORM_HINT: usize = 120;
+/// Far above a nickname, because a value may be a token or a passphrase for
+/// somebody else's service.
 pub const MAX_FORM_VALUE: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq)]

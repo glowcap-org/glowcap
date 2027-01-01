@@ -18,7 +18,7 @@ import { createElement } from "react";
 import { RichText } from "../web/ui/message/RichText.tsx";
 import { assertEquals } from "./assert.ts";
 import { lineMentions, readRichText } from "../web/ui/content/markdown.ts";
-import { MAX_SCROLLBACK } from "../web/ui/rust/limits.ts";
+import { MAX_SCROLLBACK } from "../lib/limits.ts";
 import "./support/browser_application.ts";
 import { fail } from "./support/fail.ts";
 

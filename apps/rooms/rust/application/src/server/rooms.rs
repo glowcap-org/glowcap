@@ -87,6 +87,9 @@ use state::{Invitation, Line, Room, Upload};
 pub const MAX_ROOM_MEMBERS: usize = 256;
 /// Disconnected names retained for display in one live room generation.
 pub const MAX_ROOM_OFFLINE: usize = crate::protocol_data::MAX_ROOM_OFFLINE;
+/// Online and disconnected names in one room's roster. An explicit leave
+/// removes a name. At this ceiling a disconnected row gives way to a live member,
+/// and an online row is never evicted.
 pub const MAX_ROSTER_SEEN: usize = MAX_ROOM_MEMBERS + MAX_ROOM_OFFLINE;
 pub const MAX_ROOMS_PER_CREATOR: usize = 256;
 pub const MAX_ROOM_INVITATIONS: usize = 64;

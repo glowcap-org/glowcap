@@ -4,7 +4,7 @@
 import type { Argument, Behavior, Ref, Session } from "@glowcap/runtime";
 import { ask, type RequestSession } from "../../../lib/ask.ts";
 import type { Attachment, AttachmentSource } from "../../../lib/attachment.ts";
-import { BLOB_CHUNK, MAX_ATTACHMENT_BYTES, TRANSFER_STALL_MS } from "../../../lib/limits.ts";
+import { BLOB_CHUNK, MAX_ATTACHMENT_BYTES, TRANSFER_STALL_MS } from "../../../lib/application_data.ts";
 import { READ } from "../../../lib/protocol.ts";
 
 /** Answer bounded reads of one file. */

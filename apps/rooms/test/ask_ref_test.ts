@@ -8,7 +8,7 @@ import { Directory } from "../lib/directory.ts";
 import { DirectoryPeering, type DurableRoom } from "../lib/peering.ts";
 import { openManagedRoom } from "../lib/managed_room.ts";
 import { fetchBlob } from "./support/archive/files.ts";
-import { BLOB_CHUNK } from "../lib/limits.ts";
+import { BLOB_CHUNK } from "../lib/application_data.ts";
 import { assert, assertEquals } from "./assert.ts";
 
 function peer(answer: Argument | Promise<Argument>) {

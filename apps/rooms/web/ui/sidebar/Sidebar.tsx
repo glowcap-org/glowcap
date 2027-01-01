@@ -39,11 +39,12 @@ import {
 	submittedRoomDestination,
 } from "../state/joining/joining.ts";
 import { useJoinPlace } from "../rooms/join_form.tsx";
-import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../state/rooms/room_policy.ts";
+import { policyForRoomPreset } from "../state/rooms/room_policy.ts";
+import { type RoomPreset, roomPreset, standingOffered } from "../../../lib/room/policy.ts";
 import { CAUGHT_UP } from "../state/chat/conversation.ts";
 import { liveRoomNamed, liveRoomNames } from "../state/rooms/directory.ts";
 import { DirectMessages } from "./dms.tsx";
-import { JoinRefusal } from "./JoinRefusal.tsx";
+import { RefusedJoinRow } from "./RefusedJoinRow.tsx";
 import { YourRooms } from "./rooms.tsx";
 import { useRailSelectionMotion } from "./selection_motion.ts";
 import { ListFilter } from "../controls/ListFilter.tsx";
@@ -52,7 +53,7 @@ import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from ".
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { Wordmark } from "../controls/icons.tsx";
 import { SettingsButton } from "../controls/SettingsButton.tsx";
-import { MAX_ROOM } from "../rust/limits.ts";
+import { MAX_ROOM } from "../../../lib/application_data.ts";
 import { Foot } from "./Foot.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
@@ -423,7 +424,7 @@ function SidebarPane(
 									? app.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>
-						<JoinRefusal onCard={onCard} />
+						<RefusedJoinRow onCard={onCard} />
 					</RailSection>
 					<DirectMessages
 						roomPanel={roomField}

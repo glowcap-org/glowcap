@@ -9,7 +9,8 @@
 import { createElement, type FunctionComponent, use, useEffect, useSyncExternalStore } from "react";
 
 const failed = new Set<() => void>();
-const lost = new WeakSet<object>();
+/** How to forget the load each failure came from. */
+const lost = new WeakMap<object, () => void>();
 const waiting = new Set<() => void>();
 const landings = new Set<() => void>();
 let forgotten = 0;
@@ -29,6 +30,12 @@ export function forgetFailedLoads(): void {
  * broke while it drew. */
 export function lostLoad(cause: unknown): boolean {
 	return typeof cause === "object" && cause !== null && lost.has(cause);
+}
+
+/** Forget the one load `cause` came from, as the card that said it failed goes
+ * away. Whoever opens that part next asks for it afresh. */
+export function forgetLostLoad(cause: object): void {
+	lost.get(cause)?.();
 }
 
 /** A kept load, and what it brought once that is here. */
@@ -56,7 +63,7 @@ export function kept<T>(load: () => Promise<T>): Kept<T> {
 			for (const landed of landings) landed();
 			return value;
 		}, (cause: unknown) => {
-			if (typeof cause === "object" && cause !== null) lost.add(cause);
+			if (typeof cause === "object" && cause !== null) lost.set(cause, forget);
 			failed.add(forget);
 			throw cause;
 		});

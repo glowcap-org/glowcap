@@ -1,6 +1,6 @@
 // Custody intent owns possession. Loaded inventory is only a pane's last answer.
 import type { OpsHeld } from "../../state/operations/capabilities.ts";
-import type { OperationsCapability } from "../../rust/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import type { Committed } from "../changes/committed.ts";
 import type { Coordinate, WorkspaceIntent, WorkspaceSnapshot } from "../model.ts";
 

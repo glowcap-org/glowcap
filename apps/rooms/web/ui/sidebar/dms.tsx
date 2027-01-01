@@ -33,21 +33,14 @@ import { useSessionActs } from "../session/acts.ts";
 import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { NO_MEMBERS } from "../state/store.ts";
-import { MAX_NICK } from "../rust/limits.ts";
+import { MAX_NICK } from "../../../lib/application_data.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { dirCaptionSaid, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
-import {
-	awayOf,
-	awayWords,
-	CAUGHT_UP,
-	type Conv,
-	type DmConv,
-	type Standing,
-	type Unread,
-} from "../state/chat/conversation.ts";
+import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Unread } from "../state/chat/conversation.ts";
+import type { RoomMemberState } from "../../../lib/room/presence.ts";
 import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
 import { dmRow, type RailRow, unreadCount } from "./filter.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
@@ -348,7 +341,7 @@ function DmRows(
 function dmNameOffers(
 	convs: ReadonlyMap<string, Conv>,
 	dirs: ReadonlyMap<DirId, DirView>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
 ): string[] {
 	const names = new Map<string, string>();
 	for (const conv of convs.values()) {
@@ -368,7 +361,7 @@ function dmNameOffers(
 let offeredFor: {
 	convs: ReadonlyMap<string, Conv>;
 	dirs: ReadonlyMap<DirId, DirView>;
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>;
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>;
 	names: string[];
 } | null = null;
 
@@ -377,7 +370,7 @@ let offeredFor: {
 function dmNameOffersFor(
 	convs: ReadonlyMap<string, Conv>,
 	dirs: ReadonlyMap<DirId, DirView>,
-	members: ReadonlyMap<string, ReadonlyMap<string, Standing>>,
+	members: ReadonlyMap<string, ReadonlyMap<string, RoomMemberState>>,
 ): string[] {
 	if (offeredFor?.convs !== convs || offeredFor.dirs !== dirs || offeredFor.members !== members) {
 		offeredFor = { convs, dirs, members, names: dmNameOffers(convs, dirs, members) };

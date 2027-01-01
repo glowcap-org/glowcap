@@ -4,7 +4,7 @@ import { Ref, retainCleanupFailures, type Session } from "@glowcap/runtime";
 import { ask } from "./ask.ts";
 import { claimCapabilityWithin } from "./capability_cleanup.ts";
 import { parseRegistrationId } from "./directory_publications.ts";
-import { REQUEST_TIMEOUT_MS } from "./limits.ts";
+import { REQUEST_TIMEOUT_MS } from "./application_data.ts";
 import { releaseUnclaimedCapabilityArguments, throwAfterReleasingCapabilities } from "./argument_custody.ts";
 import { MEMBER_REGISTRATION, NOTIFY, OFFER_INBOX, REGISTER } from "./protocol.ts";
 

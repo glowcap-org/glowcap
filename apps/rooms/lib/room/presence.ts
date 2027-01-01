@@ -10,7 +10,7 @@ import {
 	MAX_ROSTER_SEEN,
 	MAX_SEAT_BADGE,
 	MAX_SEAT_SAID,
-} from "../limits.ts";
+} from "../application_data.ts";
 import type { SeatPhase } from "../protocol_irc.ts";
 import { boundedText, nonemptyText } from "../schema.ts";
 import * as z from "zod/mini";

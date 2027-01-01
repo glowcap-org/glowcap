@@ -15,8 +15,9 @@ import { NO_SERVER, RoomsError } from "../../lib/error_codes.ts";
 import { retryCountdown } from "../../lib/text/admission.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 const state = await import("../../web/ui/state/all.ts");
-const { activeRefusal, joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
-	"../../web/ui/state/joining/admission_feedback.ts"
+const { activeRefusal } = await import("../../web/ui/state/action_refusals.ts");
+const { joinRefusalKeys, rememberJoinRefusal, standingRefusedJoins } = await import(
+	"../../web/ui/state/joining/refused_joins.ts"
 );
 const { directoryDestinationContext, joinRefusalTarget, roomLinkDestination, submittedRoomDestination } = await import(
 	"../../web/ui/state/joining/joining.ts"
@@ -29,7 +30,7 @@ const { RoomRow } = await import("../../web/ui/sidebar/rows.tsx");
 const { supervisionReport } = await import("../../web/ui/session/supervision_report.ts");
 const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
 const { SessionActsProvider } = await import("../../web/ui/session/acts.ts");
-const { JoinRefusal } = await import("../../web/ui/sidebar/JoinRefusal.tsx");
+const { RefusedJoinRow } = await import("../../web/ui/sidebar/RefusedJoinRow.tsx");
 const LINK = "ocapn://127.0.0.1%3A1234.tcp/s/ZXhhY3Qtcm9vbQ";
 const ADA = { kind: "exact", name: "ada" } as const;
 const limited = (ms: number, scope = "join") =>
@@ -507,7 +508,7 @@ Deno.test("a refused join shows why and holds its retry through the wait", async
 				h(
 					AppActsProvider,
 					{ value: fakeHandle<AppActs>({}) },
-					h(SessionActsProvider, { value: f.acts }, h(JoinRefusal, { onCard: null })),
+					h(SessionActsProvider, { value: f.acts }, h(RefusedJoinRow, { onCard: null })),
 				),
 			),
 		);

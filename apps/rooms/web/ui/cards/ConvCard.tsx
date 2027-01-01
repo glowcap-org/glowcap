@@ -14,7 +14,7 @@
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, Suspense, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, type SessionConv } from "../state/chat/conversation.ts";
 import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
@@ -28,12 +28,18 @@ import type { LayerOf } from "../state/view/layers.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../state/rooms/room_policy.ts";
+import { roomPreset } from "../../../lib/room/policy.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { convCalled } from "../content/text.ts";
 import { GoesWithPage, useCommitments } from "../behavior/commitment.tsx";
-import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
+import { convBodyPart } from "../../../lib/text/conversation.ts";
+import { arriving, kept, prefetch } from "../behavior/lazy.ts";
+import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { LoadingSurface } from "../controls/Loading.tsx";
 import { ModalCard } from "../controls/ModalCard.tsx";
+
+const loadConvBody = kept(() => import("./ConvBody.tsx"));
+const ConvBody = arriving(loadConvBody, (module) => module.ConvBody);
 
 export const ConvCard = memo(function ConvCard() {
 	const { layer, open, retain, held, onExited } = useLayer("conversation");
@@ -50,7 +56,8 @@ export const ConvCard = memo(function ConvCard() {
 	const away = useRoomsState((state) =>
 		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
 	);
-	const { load, again } = useConvBody(open);
+	// Asked for with the page, so the first card that opens finds its body.
+	useEffect(() => prefetch(loadConvBody), []);
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>
@@ -60,8 +67,6 @@ export const ConvCard = memo(function ConvCard() {
 				onExited={onExited}
 				{...shown}
 				away={away}
-				load={load}
-				again={again}
 			/>
 		</Surface>
 	);
@@ -96,15 +101,11 @@ function ConvDialog(
 		online,
 		away,
 		layer,
-		load,
-		again,
 	}: {
 		dir: DirView | null;
 		homeDirectory: DirId | null;
 		mark: string | undefined;
 		online: boolean;
-		load: BodyLoad;
-		again: () => void;
 		layer: LayerOf<"conversation">;
 		open: boolean;
 		retain: boolean;
@@ -147,18 +148,20 @@ function ConvDialog(
 						onClose={requestClose}
 					/>
 					<GoesWithPage value>
-						<LoadedBody
-							load={load}
-							again={again}
-							conv={conv}
-							dir={dir}
-							directory={directory}
-							named={named}
-							asking={askedOf === conv.key}
-							setAsking={setAsking}
-							initialPane={layer.pane}
-							request={layer.request}
-						/>
+						<ErrorBoundary part={convBodyPart} over={conv.key}>
+							<Suspense fallback={<LoadingSurface what={convBodyPart} layout="pane" />}>
+								<ConvBody
+									conv={conv}
+									dir={dir}
+									directory={directory}
+									named={named}
+									asking={askedOf === conv.key}
+									setAsking={setAsking}
+									initialPane={layer.pane}
+									request={layer.request}
+								/>
+							</Suspense>
+						</ErrorBoundary>
 					</GoesWithPage>
 				</div>
 			</ModalCard>

@@ -3,7 +3,7 @@
 
 import { useEffect, useId, useState } from "react";
 import type { AttachmentView, ChatItem } from "../state/chat/conversation.ts";
-import { AUTO_IMAGE_BYTES } from "../rust/limits.ts";
+import { AUTO_IMAGE_BYTES } from "../../../lib/limits.ts";
 import { fileSize, kindOf, pictureOf, presentedKind } from "../state/chat/media.ts";
 import { saveAs } from "../content/download.ts";
 import { useSessionActs } from "../session/acts.ts";

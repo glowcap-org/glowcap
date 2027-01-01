@@ -7,8 +7,8 @@
 import type { DirId } from "../../rust/directory_id.ts";
 import { type DirView, liveRoomKey } from "./directory.ts";
 import type { DirectoryMember, RoomInfo } from "../../../../lib/directory_publications.ts";
+import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
-import { MAX_DIRECTORY_DISCOVERY_ROWS } from "../../rust/limits.ts";
 import type { RoomsStore } from "../store.ts";
 import { layerOf, layersAfter } from "../view/layers.ts";
 

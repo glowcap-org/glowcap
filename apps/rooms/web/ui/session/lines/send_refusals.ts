@@ -1,12 +1,6 @@
 // Why a message was refused, said once and where the reader will meet it: the
 // wait its composer counts down, the reason on its line, or a notice.
-import {
-	admissionRefusal,
-	clearRefusal,
-	failureNow,
-	remaining,
-	rememberRefusal,
-} from "../../state/joining/admission_feedback.ts";
+import { admissionRefusal, clearRefusal, failureNow, remaining, rememberRefusal } from "../../state/action_refusals.ts";
 import { messageRefusedIn } from "../../../../lib/text/conversation.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
 import { convCalled } from "../../content/text.ts";

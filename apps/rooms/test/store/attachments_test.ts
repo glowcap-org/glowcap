@@ -10,14 +10,15 @@
 import "../support/match_media.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { fakeHandle } from "../support/attached_link.ts";
-import type { RoomsTabParts } from "../../web/ui/session/tab.ts";
+import type { RoomsTab } from "../../web/ui/session/tab.ts";
 
 const state = await import("../../web/ui/state/all.ts");
 const store = new state.RoomsStore();
 const types = await import("../../web/ui/state/chat/conversation.ts");
 const { isUnsent } = types;
 const { dirId } = await import("../../web/ui/rust/directory_id.ts");
-const { MAX_MESSAGE_FILES, MAX_SCROLLBACK } = await import("../../lib/limits.ts");
+const { MAX_MESSAGE_FILES } = await import("../../lib/application_data.ts");
+const { MAX_SCROLLBACK } = await import("../../lib/limits.ts");
 const { addFiles } = await import("../../web/ui/chat/composer/files.ts");
 const { registrationId } = await import("../support/registration.ts");
 
@@ -452,6 +453,6 @@ Deno.test("files kept on a line being changed count toward the files it may hold
 	const kept = ["one", "two"].map((name) => state.attachmentView(store, named(name)));
 	state.startRefile(store, 1, "", kept);
 	const picked = Array.from({ length: MAX_MESSAGE_FILES }, (_, at) => new File(["x"], `${at}.txt`));
-	addFiles(fakeHandle<RoomsTabParts>({ store }), picked);
+	addFiles(fakeHandle<RoomsTab>({ store }), picked);
 	assertEquals(state.draftFor(store, room.key).files.length, MAX_MESSAGE_FILES - kept.length);
 });

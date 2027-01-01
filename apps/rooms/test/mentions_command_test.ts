@@ -4,7 +4,8 @@ import "./support/match_media.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";
 import { setRoomMentions } from "../web/ui/session/lines/mentions.ts";
 // A room member changes saved mentions privately against the current roster.
-import { type CommandPowers, known } from "../web/ui/state/commands/commands.ts";
+import type { CommandPowers } from "../web/ui/state/commands/types.ts";
+import { known } from "../web/ui/state/commands/catalog.ts";
 import { ensureRoom, RoomsStore, setRoomMembership } from "../web/ui/state/all.ts";
 import { initializeApplication } from "./support/application.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";

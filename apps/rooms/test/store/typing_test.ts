@@ -71,7 +71,7 @@ async function composer() {
 }
 
 Deno.test("a member typing as slowly as still counts is renewed inside a reader's wait", async () => {
-	const { TYPING_IDLE_MS, TYPING_RENEW_MS } = await import("../../lib/limits.ts");
+	const { TYPING_IDLE_MS, TYPING_RENEW_MS } = await import("../../lib/application_data.ts");
 	const { time, sent, typing } = await composer();
 	typing.note("a", true, true);
 	// Keystrokes just inside the pause are the slowest typing that still counts.
@@ -91,7 +91,7 @@ Deno.test("a member typing as slowly as still counts is renewed inside a reader'
 });
 
 Deno.test("one keystroke and a pause is a start and a stop, with no renewal between", async () => {
-	const { TYPING_CLEAR_MS } = await import("../../lib/limits.ts");
+	const { TYPING_CLEAR_MS } = await import("../../lib/application_data.ts");
 	const { time, typing, levels } = await composer();
 	typing.note("a", true, true);
 	time.advance(TYPING_CLEAR_MS);
@@ -103,7 +103,7 @@ Deno.test("one keystroke and a pause is a start and a stop, with no renewal betw
 });
 
 Deno.test("a draft that changes with no keystroke is not typing", async () => {
-	const { TYPING_CLEAR_MS } = await import("../../lib/limits.ts");
+	const { TYPING_CLEAR_MS } = await import("../../lib/application_data.ts");
 	const { time, typing, levels } = await composer();
 	typing.note("a", true, false);
 	time.advance(TYPING_CLEAR_MS);

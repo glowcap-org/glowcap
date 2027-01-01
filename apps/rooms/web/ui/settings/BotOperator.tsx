@@ -6,8 +6,9 @@
 // for its name and whether it runs, and opens its list of open turns over
 // Settings in the view a line's card opens.
 import { botAddRefused, botForgetRefused } from "../../../lib/text/holdings.ts";
-import { Suspense, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
+import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { liveLinePart } from "../../../lib/text/live_parts.ts";
 import {
@@ -34,7 +35,6 @@ import { Confirm } from "../controls/Confirm.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";
-import { useBotBearer } from "./bot_link.ts";
 import { useAskedAction, useLateRefusal } from "../behavior/late_refusal.ts";
 import { Input } from "../controls/Input.tsx";
 import { LiveWaitingCard } from "../live/LiveWaiting.tsx";
@@ -43,6 +43,9 @@ import { ReadRefused } from "../controls/ReadRefused.tsx";
 import { Said } from "../controls/Said.tsx";
 import { BotLinkFailure, forgetBot, saveBot } from "../session/bots.ts";
 import { useSession } from "../session/context.tsx";
+import { coordinate } from "../session/model.ts";
+import type { RoomsSession } from "../session/session.ts";
+import { type SessionFact, useSessionFact } from "../rooms/session_fact.ts";
 import { BOT_LINK_GROUP } from "../behavior/change_groups.ts";
 
 // A kept bot is drawn by the chunk that draws a line's live objects, which
@@ -50,6 +53,25 @@ import { BOT_LINK_GROUP } from "../behavior/change_groups.ts";
 // its line holds the card a line's object waits in, so the bot arriving
 // changes nothing around it.
 const KeptBotLine = arriving(loadLiveLine, (module) => module.KeptBotLine);
+
+/** The operator link the bot row `id` holds, or null while the session has
+ * no such row or this view may not show links. */
+async function botBearer(session: RoomsSession, id: string): Promise<string | null> {
+	const row = session.current?.intent.bots?.find((bot) => bot.id === id);
+	if (row == null || !session.permits("shareCustody")) return null;
+	return await session.request((workspace) => workspace.custodyRecipe(coordinate("botOperator", row.link)));
+}
+
+/** The operator link a saved bot row holds. */
+function useBotBearer(id: string): SessionFact {
+	const session = useSession();
+	const load = useCallback(() => botBearer(session, id), [session, id]);
+	return useSessionFact(
+		load,
+		() => session.current?.intent.bots?.find((row) => row.id === id)?.link,
+		sessionNotices.capabilityExport,
+	);
+}
 
 /** One bot this workspace keeps, on one line with the act that forgets it. */
 export function KeptBot(

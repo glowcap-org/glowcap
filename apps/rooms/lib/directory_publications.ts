@@ -6,7 +6,7 @@
 
 import type { Argument } from "@glowcap/runtime";
 import * as z from "zod/mini";
-import { MAX_DIRECTORY_CURSOR, MAX_DIRECTORY_DISCOVERY_ROWS, MAX_NICK, MAX_ROOM } from "./limits.ts";
+import { MAX_DIRECTORY_CURSOR, MAX_DIRECTORY_DISCOVERY_ROWS, MAX_NICK, MAX_ROOM } from "./application_data.ts";
 import { boundedText, naturalWireNumber, nonemptyText, nonnegativeSafeInteger } from "./schema.ts";
 import { isRoomMembershipKind } from "./room/membership.ts";
 

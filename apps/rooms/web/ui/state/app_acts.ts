@@ -6,12 +6,12 @@ import { invariant } from "../../../lib/invariant.ts";
 import { createContext, useContext, useSyncExternalStore } from "react";
 import type { ServerInUse } from "../server/server_choice.ts";
 import type { OpenSessionKind } from "../../../lib/rooms_state.ts";
-import type { RoomPreset } from "./rooms/room_policy.ts";
+import type { RoomPreset } from "../../../lib/room/policy.ts";
 import type { Reach } from "./joining/intent.ts";
 import type { HelpTab } from "./store.ts";
 import type { AttachmentView } from "./chat/conversation.ts";
 import type { MemberRef } from "./rooms/member_ref.ts";
-import type { OperationsCapability } from "../rust/application_data.ts";
+import type { OperationsCapability } from "../../../lib/application_data.ts";
 import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
 import type { ToastKind } from "./view/toast.ts";
 import type { DraftKey } from "./chat/convs.ts";
@@ -75,7 +75,7 @@ export interface AppActs {
 	 * opened with, so another server takes a reload. */
 	serverHeld(): boolean;
 	leaveRoomsSession(): Promise<string>;
-	readonly open: {
+	readonly openSession: {
 		getSnapshot(): OpenSessionKind;
 		subscribe(changed: () => void): () => void;
 	};
@@ -96,6 +96,6 @@ export function useAppActs(): AppActs {
 
 /** Every component rendering session kind or custody subscribes to its owner. */
 export function useOpenSession(): OpenSessionKind {
-	const selection = useAppActs().open;
+	const selection = useAppActs().openSession;
 	return useSyncExternalStore(selection.subscribe, selection.getSnapshot, selection.getSnapshot);
 }

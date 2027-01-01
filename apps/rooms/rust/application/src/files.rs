@@ -25,13 +25,19 @@ pub use protocol::{FileArgument, FileCallError};
 pub use read::{ReadOutcome, ReadTicket};
 pub use store::FileStore;
 
+/// What one read or one upload write carries at most, well under a session
+/// frame, so a file of any admitted size crosses in bounded frames.
 pub const CHUNK_BYTES: usize = 64 * 1024;
+/// The largest file a message accepts. A reader allocates no more than this for
+/// a size a record claims.
 pub const MAX_FILE_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_FILE_NAME_UNITS: usize = 160;
 pub const MAX_MIME_UNITS: usize = 80;
 /// What a sender is told about a file name with a hidden character, here and
 /// by a room that will not take the file.
 pub const NAME_CHARACTERS: &str = "a file name may not contain control or text-direction characters";
+/// The largest pixel dimension a picture may declare. The number only reserves
+/// layout space, so this bounds a claim.
 pub const MAX_IMAGE_DIMENSION: u32 = 65_535;
 /// How long an upload has to bring its received bytes to the next multiple
 /// of `CHUNK_BYTES`, or to finish. A lease ends at its deadline, not after
@@ -48,6 +54,8 @@ pub struct FileLimits {
 	pub pending_files: usize,
 	pub held_bytes: usize,
 	pub held_files: usize,
+	/// What one room holds. Passing it drops the oldest file, whose
+	/// reference then answers `blob-expired` and never zero bytes.
 	pub room_bytes: usize,
 	pub room_files: usize,
 }

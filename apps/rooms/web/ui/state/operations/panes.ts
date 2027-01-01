@@ -10,7 +10,7 @@
 
 import { invariant } from "../../../../lib/invariant.ts";
 import { type OpsHeld } from "./capabilities.ts";
-import type { OperationsCapability } from "../../rust/application_data.ts";
+import type { OperationsCapability } from "../../../../lib/application_data.ts";
 import {
 	opsIrcShort,
 	opsListenersShort,

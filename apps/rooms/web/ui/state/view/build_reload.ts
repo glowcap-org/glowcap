@@ -10,7 +10,7 @@
 // files, a draft no session keeps, a line waiting behind another, a form nobody
 // has saved, or what the session it shows says a reload drops (`ReloadLoss`).
 
-import { standingRefusedJoins } from "../joining/admission_feedback.ts";
+import { standingRefusedJoins } from "../joining/refused_joins.ts";
 import type { RoomsStore, State } from "../store.ts";
 import { layerOf } from "./layers.ts";
 import { heldHereAlone, sessionKeeps } from "../chat/drafts.ts";

@@ -5,7 +5,7 @@ import { attachedSessionFailureText } from "../web/ui/session/link/attached_fail
 import { assert, assertEquals } from "./assert.ts";
 import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
 import { readResult, TerminalObservationError } from "../web/ui/session/changes/operation.ts";
-import { admissionRefusal } from "../web/ui/state/joining/admission_feedback.ts";
+import { admissionRefusal } from "../web/ui/state/action_refusals.ts";
 import {
 	AcquisitionConflict,
 	OperationsAcquisitionRefused,
@@ -15,7 +15,7 @@ import {
 } from "../web/ui/session/changes/acquisition.ts";
 import { NICK_TAKEN, ROOMS_FAILURES, RoomsError, roomsErrorIn } from "../lib/error_codes.ts";
 import { BreakCause, BreakReason, parseLocator, VowBroken } from "@glowcap/runtime";
-import { roomsErrorOf } from "../lib/errors.ts";
+import { roomsErrorOf } from "../lib/enter_room.ts";
 import { HINT_RENDEZVOUS_RELAY } from "./support/relay_hint.ts";
 import { initializeApplication } from "./support/application.ts";
 import { formatRoomsSturdyref } from "./support/sturdyref.ts";

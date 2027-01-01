@@ -1,15 +1,23 @@
-// Refusal stays beside the action that caused it. A cooldown schedules no work:
-// expiry only enables another explicit gesture. Each page owns its bounded map.
+// The joins this page was refused, each kept with what it asked for so it can be
+// asked for again.
 import type { JoinName } from "./join_nick.ts";
 import { dirId } from "../../rust/directory_id.ts";
-import { RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
-import { refusalBesideCountdown, refusalText } from "../../../../lib/text/failure.ts";
+import { ROOM_EXISTS, roomsErrorIn } from "../../../../lib/error_codes.ts";
+import { LocalRefusal } from "../../../../lib/text/failure.ts";
+import {
+	type ActionRefusal,
+	activeRefusal,
+	clearRefusal,
+	dismissRefusal,
+	type JoinTarget,
+	MAX_ACTION_REFUSALS,
+	remaining,
+	rememberRefusal,
+	without,
+} from "../action_refusals.ts";
 import type { RoomsStore, State } from "../store.ts";
-import type { RoomDestination } from "./joining.ts";
-import type { RoomPolicy } from "../rooms/room_policy.ts";
-
-/** Refusals one page keeps, oldest dropped first. */
-const MAX_ACTION_REFUSALS = 512;
+import { asksPrivate, type RoomDestination } from "./joining.ts";
+import type { RoomPolicy } from "../../../../lib/room/policy.ts";
 
 /** A join as it was asked for, so a retry repeats it: by its link, with its
  * nickname, and with the access of a room it creates. */
@@ -23,11 +31,6 @@ export interface AskedRoom {
 	readonly policy: RoomPolicy;
 }
 
-export interface JoinTarget {
-	readonly directory: string;
-	readonly room: string;
-}
-
 /** A join the reader asked for that was refused. Kept apart from the wait it
  * met, which a whole directory shares and any report can renew: only landing
  * it, asking for that room again, dismissing it or leaving the room moves it. */
@@ -38,94 +41,6 @@ export interface RefusedJoin extends JoinTarget {
 	readonly text: string;
 	/** The nickname the directory held then, so a retry leaves a later one be. */
 	readonly heldNick: string;
-}
-
-export interface ActionRefusal {
-	readonly text: string;
-	readonly failure: RoomsError;
-	/** The join it answered, or none for a send. */
-	readonly target?: JoinTarget;
-	readonly until: number | null;
-	/** Put away by the reader. It still holds the act to its wait, and says
-	 * nothing once that has ended. */
-	readonly dismissed?: true;
-}
-
-export function remaining(refusal: ActionRefusal | undefined, now = performance.now()): number {
-	return refusal?.until == null ? 0 : Math.max(0, Math.ceil((refusal.until - now) / 1000));
-}
-
-/** The failure `refusal` keeps, naming the time its wait has left. */
-export function failureNow(refusal: ActionRefusal): RoomsError {
-	const { code, detail, advice } = refusal.failure;
-	const left = remaining(refusal);
-	return advice == null || left === 0
-		? refusal.failure
-		: new RoomsError(code, detail, { ...advice, retryAfterMs: left * 1000 });
-}
-
-export function admissionRefusal(error: unknown): RoomsError | null {
-	const typed = roomsErrorIn(error);
-	return typed != null && ["rate-limited", "admission-busy", "request-too-large"].includes(typed.code) ? typed : null;
-}
-
-export function rememberRefusal(
-	store: RoomsStore,
-	action: string,
-	error: unknown,
-	target?: ActionRefusal["target"],
-): boolean {
-	const typed = admissionRefusal(error);
-	if (typed == null) return false;
-	const before = store.get().actionRefusals;
-	// Repeated clicks cannot extend a cooldown that already belongs to this act.
-	const standing = before.get(action);
-	if (standing != null && remaining(standing) !== 0) {
-		// One wait can cover every room of a directory. It is said for the room
-		// asked for last, and again after it was dismissed, for the time it has left.
-		// A refusal that names no room takes it from none.
-		const moved = target != null && target.room !== "" &&
-			(standing.target?.directory !== target.directory || standing.target.room !== target.room);
-		if (standing.dismissed || moved) {
-			const next = without(before, action);
-			const said = moved ? target : standing.target;
-			store.set({ actionRefusals: next.set(action, { ...standing, target: said, dismissed: undefined }) });
-		}
-		return true;
-	}
-	const delay = typed.retryAfterMs;
-	const next = new Map(before);
-	if (!next.has(action) && next.size >= MAX_ACTION_REFUSALS) next.delete(next.keys().next().value!);
-	next.set(action, {
-		text: delay == null ? refusalText(error) : refusalBesideCountdown(error),
-		failure: typed,
-		target,
-		until: delay == null ? null : performance.now() + delay,
-	});
-	store.set({ actionRefusals: next });
-	return true;
-}
-
-function without<V>(entries: ReadonlyMap<string, V>, key: string): Map<string, V> {
-	const next = new Map(entries);
-	next.delete(key);
-	return next;
-}
-
-export function clearRefusal(store: RoomsStore, action: string): void {
-	if (!store.get().actionRefusals.has(action)) return;
-	store.set({ actionRefusals: without(store.get().actionRefusals, action) });
-}
-
-/** Put a refusal away. One still cooling down keeps its time, so another try
- * is held to it. */
-export function dismissRefusal(store: RoomsStore, action: string): void {
-	const standing = store.get().actionRefusals.get(action);
-	if (standing == null) return;
-	if (remaining(standing) === 0) return clearRefusal(store, action);
-	store.set({
-		actionRefusals: new Map(store.get().actionRefusals).set(action, { ...standing, dismissed: true }),
-	});
 }
 
 export function joinRefusalKeys(directory: string, room: string): readonly string[] {
@@ -256,18 +171,25 @@ export function joinHeld(
 	return wait;
 }
 
-export function activeRefusal(
-	refusals: ReadonlyMap<string, ActionRefusal>,
-	actions: string | readonly string[],
-): ActionRefusal | undefined {
-	const now = performance.now();
-	const keys = typeof actions === "string" ? [actions] : actions;
-	let result: ActionRefusal | undefined;
-	for (const key of keys) {
-		const candidate = refusals.get(key);
-		if (candidate != null && (result == null || remaining(candidate, now) > remaining(result, now))) {
-			result = candidate;
-		}
-	}
-	return result;
+/** Whether asking again for the room `error` kept from opening is no way to
+ * it: the name is taken, or a `secret` room exists, or may, and asking could
+ * make a second one. */
+export function retryCannotHelp(secret: boolean, error: unknown): boolean {
+	return roomsErrorIn(error)?.code === ROOM_EXISTS ||
+		secret && (LocalRefusal.is(error, "room-made") || LocalRefusal.is(error, "room-unconfirmed"));
+}
+
+/** File a refused join with `text`, the reason as the page explains it. A room
+ * to make is kept to retry whatever refused it, unless asking again is no way
+ * to it. A join by name or link is kept by the wait it met. */
+export function fileRefused(
+	store: RoomsStore,
+	{ directory, room, asked, text }: Omit<RefusedJoin, "heldNick">,
+	error: unknown,
+): void {
+	const making = asked != null && "policy" in asked;
+	const secret = asked != null && (making ? asked.policy.visibility === "secret" : asksPrivate(asked.destination));
+	if (retryCannotHelp(secret, error)) return dropRefusedJoin(store, directory, room);
+	if (rememberJoinRefusal(store, directory, room, error, asked)) return;
+	(making ? keepRefusedJoin : refusedAgain)(store, { directory, room, asked, text });
 }

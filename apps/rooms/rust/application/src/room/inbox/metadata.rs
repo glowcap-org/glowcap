@@ -8,8 +8,16 @@ use super::super::{
 use alloc::{boxed::Box, vec::Vec};
 use serde::Serialize;
 
+/// The longest attribution prefix a bridge may claim on a room's roster.
+/// `irc/bo` is a name in the room and `bo` is a name in the service, and the
+/// prefix keeps a foreign member from taking a Rooms member's name. It is short
+/// because every roster row carries it.
 pub const MAX_SEAT_PREFIX: usize = 12;
+/// The longest badge a bridge may put on one of its members. It is short
+/// because it sits beside a name that must stay visible.
 pub const MAX_SEAT_BADGE: usize = 12;
+/// The longest sentence a bridge may say under a member's name. It is about as
+/// long as an away reason, which is drawn on the same line.
 pub const MAX_SEAT_SAID: usize = 120;
 
 /// A notification has one metadata tag. Local receipt correlation occupies

@@ -7,13 +7,15 @@
 
 import { invariant } from "../../../lib/invariant.ts";
 import { useActionCooldown } from "../controls/ActionFeedback.tsx";
-import { activeRefusal, admissionRefusal, joinRefusalKeys, remaining } from "../state/joining/admission_feedback.ts";
+import { activeRefusal, admissionRefusal, remaining } from "../state/action_refusals.ts";
+import { joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useContext, useEffect, useRef, useState } from "react";
 import { SurfaceShown } from "../behavior/async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { MAX_NICK, MAX_ROOM, nickRefusal } from "../rust/limits.ts";
+import { MAX_NICK, MAX_ROOM } from "../../../lib/application_data.ts";
+import { nickRefusal } from "../rust/nickname.ts";
 import { tooLong } from "../../../lib/text/directory.ts";
 import { saidSession } from "../state/rooms/directory.ts";
 import { MAKE_HOME_FIELD, MakeHomeChoice } from "./MakeHomeChoice.tsx";
@@ -29,7 +31,7 @@ import { Button } from "../controls/Button.tsx";
 import { TextLine } from "../controls/TextLine.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
 import { useAtRest, useWhileRunning } from "../behavior/presentation.ts";
-import { nextRoomPreset } from "../state/rooms/room_policy.ts";
+import { nextRoomPreset } from "../../../lib/room/policy.ts";
 import {
 	destinationName,
 	JOIN_DEFAULT_ROOM,
@@ -93,7 +95,7 @@ import { Said } from "../controls/Said.tsx";
 import { suggestedNickname } from "../rust/application.ts";
 import { useUnsavedForm } from "../behavior/commitment.tsx";
 import { JOIN_FORM } from "../behavior/change_groups.ts";
-import { type JoinError, movedOn, stillAsked, type Waits } from "./join_refusal.ts";
+import { type JoinError, movedOn, stillAsked, type Waits } from "./join_card_error.ts";
 import { answers as heldAnswers, joinAnswersStanding, SPENT_JOIN } from "../state/joining/reaching.ts";
 
 const needsInvitation = refusalText(new LocalRefusal("needs-invitation"));

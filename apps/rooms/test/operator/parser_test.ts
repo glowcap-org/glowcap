@@ -1,5 +1,5 @@
 // The session's operator state is admitted whole or refused.
-import { MAX_OPERATOR_CURSOR } from "../../lib/limits.ts";
+import { MAX_OPERATOR_CURSOR } from "../../lib/application_data.ts";
 import { parseOperatorSnapshotJson } from "../../lib/operator_snapshot.ts";
 import { OPERATOR_CATEGORIES } from "../../lib/operator_vocabulary.ts";
 import { assert, assertEquals } from "../assert.ts";

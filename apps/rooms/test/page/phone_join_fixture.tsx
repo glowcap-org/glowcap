@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { fixture } from "../support/session_acts.ts";
 import { fakeHandle } from "../support/attached_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
-import { rememberJoinRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
+import { rememberJoinRefusal } from "../../web/ui/state/joining/refused_joins.ts";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
 import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { Sidebar } from "../../web/ui/sidebar/Sidebar.tsx";
@@ -120,7 +120,7 @@ new MutationObserver((changes) => {
 	}
 }).observe(document, { subtree: true, attributeFilter: ["inert"], attributeOldValue: true });
 const app = fakeHandle<AppActs>({
-	open: f.tab.open,
+	openSession: f.tab.openSession,
 	editJoin: (edit) => state.editJoin(store, edit),
 	showRail: (shown) => state.showRail(store, shown),
 	showJoinCard: () => state.showJoinCard(store),

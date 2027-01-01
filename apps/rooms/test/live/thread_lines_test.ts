@@ -11,7 +11,7 @@ import { THREAD_OPEN_WATCHES, THREAD_STARTING } from "../../lib/live/thread_samp
 import { liveThreadConversationUnavailable, liveThreadTurns } from "../../lib/text/live_opened.ts";
 import type { Item } from "../../web/ui/state/chat/conversation.ts";
 import { Composer } from "../../web/ui/chat/composer/Composer.tsx";
-import { rememberRefusal } from "../../web/ui/state/joining/admission_feedback.ts";
+import { rememberRefusal } from "../../web/ui/state/action_refusals.ts";
 import { useRoomsState } from "../../web/ui/state/use_state.ts";
 import { type AppActs, AppActsProvider } from "../../web/ui/state/app_acts.ts";
 import { useFileDrop } from "../../web/ui/chat/composer/files.ts";

@@ -1,6 +1,6 @@
+// A failed new selection still owns its target after the temporary row retires.
 import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-// A failed new selection still owns its target after the temporary row retires.
 import { RefusalSaid, useActionCooldown } from "../controls/ActionFeedback.tsx";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
@@ -12,15 +12,15 @@ import { useSessionActs } from "../session/acts.ts";
 import {
 	dismissRefusedJoin,
 	joinRefusalKeys,
-	type JoinTarget,
 	type RefusedJoin,
 	refusedJoinKey,
 	standingRefusedJoins,
-} from "../state/joining/admission_feedback.ts";
+} from "../state/joining/refused_joins.ts";
+import type { JoinTarget } from "../state/action_refusals.ts";
 import { refusedJoinName } from "../state/joining/joining.ts";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
-export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
+export function RefusedJoinRow({ onCard }: { onCard: JoinTarget | null }) {
 	const refused = useRoomsState((state) => state.refusedJoins);
 	const conversations = useRoomsState((state) => state.convs);
 	const store = useRoomsStore();

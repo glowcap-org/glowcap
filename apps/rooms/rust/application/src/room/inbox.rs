@@ -18,8 +18,7 @@ pub use crate::protocol_data::{
 	MEMBERSHIP_ENDED as ENDED, NOTIFY, ROOM_AUTHORITY_CHANGED as AUTHORITY_CHANGED,
 	ROOM_POLICY_CHANGED as POLICY_CHANGED, ROOM_SENDER as ROOM,
 };
-/// The sender name of a line the room itself says: an announcement, never a
-/// member's message, and drawn as a system line.
+/// The longest name a room grants. A longer one is refused, never truncated.
 pub const MAX_NICK: usize = crate::protocol_data::MAX_MEMBER_NAME_UTF16;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
@@ -43,6 +42,9 @@ impl core::fmt::Display for Refusal {
 	}
 }
 impl core::error::Error for Refusal {}
+/// The names a line addresses a whole room by. Mentions understand every one,
+/// completion proposes two of them, and granting a name reserves all of them,
+/// so these words never become people.
 pub const ROOM_MENTIONS: &[&str] = crate::protocol_data::RESERVED_MEMBER_NAMES;
 pub fn addresses_everyone(name: &str) -> bool {
 	ROOM_MENTIONS.iter().any(|reserved| name.eq_ignore_ascii_case(reserved))

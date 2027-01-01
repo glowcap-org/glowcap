@@ -1,6 +1,7 @@
 // The Rooms server a page uses, as the page shows it: the directory a blank
 // address means, the relay that carries a local session's Rooms, and the
 // served directory a new local session opens in.
+import type { Report } from "../state/view/trouble.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { NO_SERVER, roomsErrorIn } from "../../../lib/error_codes.ts";
 import type { RoomsTab } from "./tab.ts";
@@ -9,8 +10,6 @@ import type { SessionActs } from "./acts.ts";
 import { supervisionReport } from "./supervision_report.ts";
 import { relayAway, type RoomsStore } from "../state/store.ts";
 import { probeOutcome } from "../server/server_probe.ts";
-
-type Report = (source: string, error: unknown) => void;
 
 /** Read the directory the page's Rooms server names, and return it. Null with
  * no server. */

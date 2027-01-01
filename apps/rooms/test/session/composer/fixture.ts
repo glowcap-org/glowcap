@@ -13,13 +13,12 @@ import type { SessionRequests } from "../../../web/ui/session/requests.ts";
 import type { Committed } from "../../../web/ui/session/changes/committed.ts";
 import type { RoomsSession, Sending } from "../../../web/ui/session/session.ts";
 import type { SessionOperation } from "../../../web/ui/session/changes/operation.ts";
-import type { CommandPowers } from "../../../web/ui/state/commands/commands.ts";
-import type { PowersIn } from "../../../web/ui/state/commands/types.ts";
+import type { CommandPowers, PowersIn } from "../../../web/ui/state/commands/types.ts";
 import { CompletedLine, type LineResult } from "../../../web/ui/session/lines/completed_line.ts";
 export const state = await import("../../../web/ui/state/all.ts");
 const { RoomsTab } = await import("../../../web/ui/session/tab.ts");
 const { dirId } = await import("../../../web/ui/rust/directory_id.ts");
-const { composerActs } = await import("../../../web/ui/session/lines/send.ts");
+const { composerActs } = await import("../../../web/ui/session/lines/composer_acts.ts");
 export const tick = async () => {
 	for (let i = 0; i < 24; i++) await Promise.resolve();
 };

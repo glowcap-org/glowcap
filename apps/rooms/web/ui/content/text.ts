@@ -8,7 +8,8 @@ import { invariant } from "../../../lib/invariant.ts";
 import { dayKey } from "../../../lib/text/log.ts";
 import type { Conv } from "../state/chat/conversation.ts";
 import { dirMarkIn, dirsAreNamed, type DirView, type SessionPhase } from "../state/rooms/directory.ts";
-import { lineCost, MAX_LINE, MAX_NICK } from "../rust/limits.ts";
+import { MAX_LINE, MAX_NICK } from "../../../lib/application_data.ts";
+import { lineCost } from "../../../lib/limits.ts";
 import {
 	factDmDirect,
 	factDmRelay,
@@ -377,23 +378,9 @@ const NAME_CHARS = String.raw`\w\[\]\\\`^{|}-`;
  * `some[nick]` readable after arrival but impossible to complete while typing. */
 export const MENTION_QUERY = new RegExp(String.raw`^[${NAME_CHARS}]*$`);
 
-/** The names that reach a whole room rather than one person.
+/** The two of `ROOM_MENTIONS` the composer offers.
  *
- * IRC never had these, it had operators and a channel notice, but every chat
- * since has converged on the same handful of words, and a reader's fingers know
- * them. All three are kept rather than one blessed spelling, because a person
- * arriving from another client should be understood rather than corrected.
- *
- * They mean "everyone here" and are answered as a mention of you, because you
- * are one of everyone. What separates them from a name is that nobody can be
- * called one: the directory refuses to grant any of them (`nickRefusal`), so
- * the words stay vocabulary. The list itself lives beside that reservation in
- * `lib/limits.ts`, one authority for both readings. */
-export { ROOM_MENTIONS } from "../rust/limits.ts";
-
-/** The two the composer offers.
- *
- * Every spelling above is understood, because a person arriving from another
+ * Every spelling in that list is understood, because a person arriving from another
  * client should be read rather than corrected. Only these two are suggested,
  * because a list is a recommendation and five ways to say one thing is not a
  * recommendation. It is five ways to wonder which is right. Liberal in what it

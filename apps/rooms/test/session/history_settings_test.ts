@@ -61,7 +61,7 @@ for (
 Deno.test("an attached reader can retry saved history without changing recording", async () => {
 	const f = fixture();
 	const session = viewer({});
-	f.tab.open.set({ kind: "attached", sturdyref: "session-link" });
+	f.tab.openSession.set({ kind: "attached", sturdyref: "session-link" });
 	f.tab.store.set({
 		access: { status: "active", effective: { permissions: ["history"] } },
 		keepHistory: false,

@@ -1,5 +1,6 @@
 // The startup anchor and saved strong fields choose actual authority. A local
 // storage document or an inventory row cannot reconstruct an attached view.
+import type { Report } from "../state/view/trouble.ts";
 import { failureView, LocalRefusal } from "../../../lib/text/failure.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { applicationModule } from "../rust/application.ts";
@@ -34,7 +35,7 @@ export class SessionStartupFailure extends LocalRefusal {
  * is, once its opening is let go of, and `failed` hears it first with where
  * it arose. */
 export function openSession(
-	report: (source: string, error: unknown) => void,
+	report: Report,
 	selection: "saved" | "local",
 	failed: (error: unknown, origin: OpenOrigin) => void,
 	recovery: string | null,
@@ -75,7 +76,7 @@ export function openSession(
 /** Open the session `openSession` opens, through `application`. */
 export async function openOn(
 	application: RoomsManagedApplication,
-	report: (source: string, error: unknown) => void,
+	report: Report,
 	selection: "saved" | "local",
 	failed: (error: unknown, origin: OpenOrigin) => void,
 ): Promise<{
@@ -140,7 +141,7 @@ export async function openOn(
 /** What a page shows of the session it opened. */
 interface OpeningPage {
 	readonly store: RoomsStore;
-	readonly open: OpenSession;
+	readonly openSession: OpenSession;
 }
 
 /** Show `session` as `page`'s: which kind it is, and for one attached
@@ -154,14 +155,14 @@ interface OpeningPage {
 export function presentSession(
 	page: OpeningPage,
 	session: RoomsSession,
-	report: (source: string, error: unknown) => void,
+	report: Report,
 ): () => void {
 	const link = session.link;
 	if (link == null) {
-		page.open.set({ kind: "local" });
+		page.openSession.set({ kind: "local" });
 		return () => {};
 	}
-	page.open.set({ kind: "attached", sturdyref: null });
+	page.openSession.set({ kind: "attached", sturdyref: null });
 	const stopLink = bindLinkToPage(page.store, link);
 	let reading: Promise<void> | null = null;
 	// A link replaced a read under way, which the loss may have ended
@@ -170,20 +171,20 @@ export function presentSession(
 	/** Read the session's link, unless the page shows it. A read under way is
 	 * joined. It settles once the page shows what the read found. */
 	const read = (): Promise<void> => {
-		const shown = page.open.getSnapshot();
+		const shown = page.openSession.getSnapshot();
 		if (shown.kind !== "attached" || shown.sturdyref != null) return Promise.resolve();
 		reading ??= session.request((workspace) => workspace.publish()).then((sturdyref: string) => {
-			const now = page.open.getSnapshot();
+			const now = page.openSession.getSnapshot();
 			if (now.kind === "attached" && now.sturdyref == null) {
-				page.open.set({ kind: "attached", sturdyref });
+				page.openSession.set({ kind: "attached", sturdyref });
 			}
 		}, (error: unknown) => {
 			// A read the link ended is read again over the next link.
 			if (session.linkEnded(error)) return;
 			report(sessionNotices.capabilityExport, error);
-			const now = page.open.getSnapshot();
+			const now = page.openSession.getSnapshot();
 			if (now.kind === "attached" && now.sturdyref == null) {
-				page.open.set({
+				page.openSession.set({
 					kind: "attached",
 					sturdyref: null,
 					unread: { failure: error, readAgain: read },
@@ -209,10 +210,10 @@ export function presentSession(
 	};
 }
 
-/** Open the page over `session` with `open`. A page that does not open stops
+/** Run `open`, which opens the page over `session`. A page that does not open stops
  * what `stop` names and closes its session, so nothing dials behind the page
  * that says it did not open. */
-export async function openOver(
+export async function closingOnFailure(
 	session: RoomsSession,
 	stop: () => void,
 	open: () => Promise<void>,
