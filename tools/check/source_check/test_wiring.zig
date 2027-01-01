@@ -25,19 +25,27 @@ pub fn check(
 /// `Deno.test` file under the test directory does not make any build step run
 /// it, so `rooms.zig` and its subject modules are the one authority this
 /// inventory checks.
-/// A directory of TypeScript tests and the build files that run them. A step
-/// names each test by its path from the repository root, or from `dir` itself
-/// when the step runs there.
 const TypeScriptSuite = struct {
     dir: []const u8,
     owners: []const []const u8,
-    runs_inside: bool = false,
+    named_by: NamedBy = .file,
+
+    /// How the owners name a test. A build file also quotes a folder it only
+    /// works in, so a folder names its tests only where a step runs folders.
+    const NamedBy = enum {
+        /// Its path from the repository root.
+        file,
+        /// That path, or the one from `dir` when the step runs there.
+        file_from_dir,
+        /// The folder that directly holds it.
+        folder,
+    };
 };
 
 const typescript_suites = [_]TypeScriptSuite{
     .{ .dir = "test/driver/transports", .owners = &.{"tools/build/"} },
-    .{ .dir = "apps/rooms/test", .owners = &.{ "tools/build/rooms.zig", "tools/build/rooms/" } },
-    .{ .dir = "bindings/ts", .owners = &.{"tools/build/"}, .runs_inside = true },
+    .{ .dir = "apps/rooms/test", .owners = &.{ "tools/build/rooms.zig", "tools/build/rooms/" }, .named_by = .folder },
+    .{ .dir = "bindings/ts", .owners = &.{"tools/build/"}, .named_by = .file_from_dir },
 };
 
 fn checkTypeScript(
@@ -79,16 +87,13 @@ fn checkTypeScriptSuite(
     defer walker.deinit();
     while (try walker.next(io)) |entry| {
         if (entry.kind != .file or !std.mem.endsWith(u8, entry.path, "_test.ts")) continue;
-        var rooted_buf: [256]u8 = undefined;
-        var inside_buf: [256]u8 = undefined;
-        const rooted = std.mem.print(&rooted_buf, "\"{s}/{s}\"", .{ suite.dir, entry.path }) catch null;
-        const inside = std.mem.print(&inside_buf, "\"{s}\"", .{entry.path}) catch null;
-        if (rooted == null or inside == null) {
-            try appendViolation(gpa, violations, "{s}/{s}: path too long for test wiring check", .{ suite.dir, entry.path });
-            continue;
-        }
-        const named = std.mem.find(u8, owners.items, rooted.?) != null or
-            (suite.runs_inside and std.mem.find(u8, owners.items, inside.?) != null);
+        const rooted = try gpa.print("{s}/{s}", .{ suite.dir, entry.path });
+        defer gpa.free(rooted);
+        const named = switch (suite.named_by) {
+            .file => quotes(owners.items, rooted),
+            .file_from_dir => quotes(owners.items, rooted) or quotes(owners.items, entry.path),
+            .folder => quotes(owners.items, std.Io.Dir.path.dirname(rooted).?),
+        };
         if (!named) try appendViolation(
             gpa,
             violations,
@@ -96,6 +101,17 @@ fn checkTypeScriptSuite(
             .{ suite.dir, entry.path },
         );
     }
+}
+
+/// Whether `source` holds `name` as a whole string literal.
+fn quotes(source: []const u8, name: []const u8) bool {
+    var rest = source;
+    while (std.mem.find(u8, rest, name)) |at| {
+        const end = at + name.len;
+        if (at > 0 and rest[at - 1] == '"' and end < rest.len and rest[end] == '"') return true;
+        rest = rest[at + 1 ..];
+    }
+    return false;
 }
 
 /// The build file whose first `deno check` command names the type-checked
@@ -261,6 +277,28 @@ fn imports(gpa: std.mem.Allocator, block: []const u8, path: []const u8) !bool {
     const line = try gpa.print("_ = @import(\"source_check/{s}\");", .{path});
     defer gpa.free(line);
     return std.mem.find(u8, block, line) != null;
+}
+
+test "a folder names the tests directly in it, and only where a step runs folders" {
+    const gpa = std.testing.allocator;
+    const io = std.testing.io;
+    var tmp = std.testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.createDirPath(io, "suite/ui/state");
+    try tmp.dir.writeFile(io, .{ .sub_path = "build.zig", .data = "run(&.{\"suite/ui\"});\n" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "suite/ui/a_test.ts", .data = "" });
+    try tmp.dir.writeFile(io, .{ .sub_path = "suite/ui/state/b_test.ts", .data = "" });
+    for ([_]TypeScriptSuite.NamedBy{ .folder, .file, .file_from_dir }, [_]usize{ 1, 2, 2 }) |named_by, refused| {
+        var violations: std.ArrayList([]const u8) = .empty;
+        defer {
+            for (violations.items) |violation| gpa.free(violation);
+            violations.deinit(gpa);
+        }
+        try checkTypeScriptSuite(io, gpa, tmp.dir, .{ .dir = "suite", .owners = &.{"build.zig"}, .named_by = named_by }, &violations);
+        try std.testing.expectEqual(refused, violations.items.len);
+        if (named_by == .folder)
+            try std.testing.expectEqualStrings("suite/ui/state/b_test.ts: no build step names it, so it never runs", violations.items[0]);
+    }
 }
 
 test "a TypeScript module is type-checked only beneath a named root" {

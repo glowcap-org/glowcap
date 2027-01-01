@@ -520,12 +520,12 @@ mod tests {
 		}
 	}
 	/// The links as printed, held in one fixture with the page's reader test
-	/// (`apps/rooms/test/server_choice_test.ts`), so the two sides agree by
+	/// (`apps/rooms/test/ui/server/server_choice_test.ts`), so the two sides agree by
 	/// construction.
 	#[test]
 	fn a_listed_page_is_linked_with_this_server_as_its_offer() {
 		let fixture: serde_json::Value =
-			serde_json::from_str(include_str!("../../../test/web/page_links.json")).unwrap();
+			serde_json::from_str(include_str!("../../../test/web_server/page_links.json")).unwrap();
 		let text = |key: &str| fixture[key].as_str().unwrap().to_owned();
 		let pages = [url::Url::parse(&text("page")).unwrap()];
 		let directory = "ocapn://127.0.0.1%3A9099.tcp";

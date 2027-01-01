@@ -9,7 +9,7 @@
 import type { Browser, BrowserContext, Page } from "playwright";
 
 import { fail } from "./fail.ts";
-import { reachDirectoryOnCard } from "../page/harness.ts";
+import { reachDirectoryOnCard } from "../scenes/harness.ts";
 import { establishLocalSession } from "./session_setup.ts";
 import { acquireTraceCapability } from "../trace/viewer.ts";
 

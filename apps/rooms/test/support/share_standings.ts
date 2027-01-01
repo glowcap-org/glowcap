@@ -1,7 +1,7 @@
 // Each standing a share can hold, how a page reaches it, and what the page
 // offers there, over the fakes of `held_access_page.ts`. The share tables walk every
 // standing against every event.
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 import { shareStep } from "../../web/ui/session/access/share_state.ts";
 import { settle } from "./wait.ts";
 import type { ShareGesture } from "./share_offers.ts";

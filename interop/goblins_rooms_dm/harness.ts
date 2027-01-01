@@ -62,7 +62,7 @@ import {
 import { acquireTraceCapability, connectTraceViewer, vatTraceEnv } from "../../apps/rooms/test/trace/viewer.ts";
 import { nonEphemeralPort } from "../../bindings/ts/test/ports.ts";
 import { webAnnouncements, webPort } from "../../apps/rooms/test/support/web_front.ts";
-import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/page/harness.ts";
+import { confirmTitleLeave, directOpened } from "../../apps/rooms/test/scenes/harness.ts";
 import { until as untilWithin } from "../../apps/rooms/test/support/wait.ts";
 import { establishLocalSession } from "../../apps/rooms/test/support/session_setup.ts";
 

@@ -343,9 +343,9 @@ Two consequences are easy to get wrong:
 - **An override belongs to the act it was typed under.** A press that names another room drops it, without
   anything needing to clear it. One that names only a directory keeps it.
 
-`test/intent_test.ts` covers the precedence, and `test/routes_test.ts` covers which act each route files. Other forms
-hold values that belong to one control and are cleared when it closes, so they need no act. A form that starts keeping a
-value across screens needs one.
+`test/ui/state/joining/intent_test.ts` covers the precedence, and `test/lib/routes_test.ts` covers which act each route files.
+Other forms hold values that belong to one control and are cleared when it closes, so they need no act. A form that
+starts keeping a value across screens needs one.
 
 ### The join card
 
@@ -504,14 +504,14 @@ or its line says why.
 
 A change waiting behind another send goes as it was submitted, and what is typed into it since stays in the field. One
 put away while it waits is not sent. A line is **Not sent** as well when the draft write ahead of it ends without a sure
-answer (`test/session/composer/unsent.ts`).
+answer (`test/ui/session/lines/composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. One that turns out to have arrived is not
 reported as refused. The room matches a plain message by the name of its first
 send, so **Send again** adds no second copy while the room remembers it. One with files, and any direct message, has no such name. Its line says
 that it may post twice, and keeps its words and files rather than return them to the composer
-(`test/session/composer/in_doubt.ts`).
+(`test/ui/session/lines/composer/in_doubt.ts`).
 
 An answer being written to an agent stays in its field while the connection to the agent breaks, and can be sent once it
 is back (`live/transcript/Request.tsx`).
@@ -523,7 +523,7 @@ line.
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
 The band over the field says so. Sending, **Escape** and the band's close button bring the draft back. The session keeps
 the draft all the while and never hears the edit or command, so what comes back is what the session keeps by then
-(`test/session/composer/interrupted.ts`).
+(`test/ui/session/lines/composer/interrupted.ts`).
 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
 (`state/chat/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
@@ -545,8 +545,8 @@ How each kind of change shows while it is pending:
 - Access edits keep recovery beside the original control. Entry action groups wrap within their row on phones.
 - Typing expires with its authority and records a bounded diagnostic instead of a toast per keystroke.
 - Typing starts at a keystroke, never at focus on a draft kept from earlier, a draft put back after a refused send,
-  or a change to a line already said. `test/store/typing_test.ts` proves how typing renews, and
-  `test/session/typing_test.ts` proves how a line stops it. A line picked up after a reload lands with no
+  or a change to a line already said. `test/ui/session/lines/peer_typing_test.ts` proves how typing renews, and
+  `test/ui/session/lines/typing_test.ts` proves how a line stops it. A line picked up after a reload lands with no
   word to typing, and the next renewal says a member who is typing again.
 - A reader's page clears a member's indicator when that member leaves or goes offline.
 - The Send button keeps the caret in the field, so pressing it is not a pause.
@@ -554,8 +554,8 @@ How each kind of change shows while it is pending:
 
 A room post carries a bounded operation identity to its own membership's notification. The page reconciles that
 identity with its optimistic bubble before rendering an echo, and nickname, text, and arrival order never establish a
-match (`test/session/send_receipt_projection_test.ts`). A new membership generation retires authority over old lines,
-and in an archive refresh a retired request cannot bring back a revoked row.
+match (`test/ui/session/lines/send_receipt_projection_test.ts`). A new membership generation retires
+authority over old lines, and in an archive refresh a retired request cannot bring back a revoked row.
 
 Progress and results use scoped status regions, and refusals use the initiating surface's alert. Keyboard and pointer
 activation share one guard. Reduced motion changes animation without removing state information or Stop.

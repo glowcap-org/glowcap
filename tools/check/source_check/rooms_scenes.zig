@@ -1,7 +1,7 @@
 //! Scenes and helpers the rooms proofs never reach.
 //!
 //! A browser proof is assembled from scenes: named phases kept beside the
-//! proofs in `apps/rooms/test/page/`, with the shared fixtures they stand on in
+//! proofs in `apps/rooms/test/scenes/`, with the shared fixtures they stand on in
 //! `apps/rooms/test/support/`. A scene nobody calls is the one kind of proof
 //! failure that looks exactly like success, the suite is green, the file is
 //! there, and the thing it was written to watch is unwatched. One landed that
@@ -33,7 +33,7 @@ const appendViolation = violation_log.appendViolation;
 
 /// The trees whose files exist to be used by something else. A `_test.ts` is a
 /// root and answers to the build registration rule instead.
-const helper_dirs = [_][]const u8{ "apps/rooms/test/page", "apps/rooms/test/support" };
+const helper_dirs = [_][]const u8{ "apps/rooms/test/scenes", "apps/rooms/test/support" };
 
 /// Every tree that may reach those helpers. The `interop/` drivers stand a
 /// rooms server up the way the proofs do and import the same support, so a

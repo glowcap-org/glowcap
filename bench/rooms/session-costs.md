@@ -4,7 +4,7 @@ description: Measured costs for Rooms host routes, browser loading and projectio
 sources:
   - resource: /bench/host_locator_bench.zig
   - resource: /apps/rooms/tools/projection_bench.ts
-  - resource: /apps/rooms/test/browser_bundle_test.ts
+  - resource: /apps/rooms/test/bundle/browser_bundle_test.ts
   - resource: /apps/rooms/rust/
 ---
 
@@ -98,7 +98,7 @@ The bundle budget test walks the same static imports. It compresses each prepare
 chunk with Deno before the server adds its page settings. This measured
 226,902 gzip bytes for boot and 348,474 for returning with Vite. The Deno
 bundle measured 234,158 and 360,799 respectively.
-[Bundle budget test](../../apps/rooms/test/browser_bundle_test.ts)
+[Bundle budget test](../../apps/rooms/test/bundle/browser_bundle_test.ts)
 
 ## Live follower views
 

@@ -21,7 +21,7 @@ import { Buffer } from "node:buffer";
 import { type Browser, type BrowserContext, chromium, errors, type Page } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
-import { confirmTitleLeave, directOpened } from "../page/harness.ts";
+import { confirmTitleLeave, directOpened } from "../scenes/harness.ts";
 import { namedDirectRow } from "../support/conversation_row.ts";
 import { sessionNotices } from "../../lib/text/session_notices.ts";
 import { historyKeptByPeer } from "../../lib/text/session_settings.ts";

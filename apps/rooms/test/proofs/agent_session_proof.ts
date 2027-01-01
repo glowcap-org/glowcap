@@ -11,12 +11,12 @@ import {
 } from "../../lib/text/live.ts";
 import { liveSessionPrepare, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { composerSend } from "../../lib/text/controls.ts";
-import { proveAgentHeader } from "../page/agent_header.ts";
+import { proveAgentHeader } from "../scenes/agent_header.ts";
 import { logActLine } from "../../lib/text/log.ts";
 import { liveLoading } from "../../lib/text/live_parts.ts";
 import { partTryAgain } from "../../lib/text/page.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
-import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../page/harness.ts";
+import { confirmTitleLeave, keptItself, markKept, openDmTo, say } from "../scenes/harness.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { control, startBot } from "../support/agent_bot.ts";
 import { reapOwned } from "../support/children.ts";

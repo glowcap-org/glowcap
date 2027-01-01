@@ -20,7 +20,7 @@
 //! left every modal well transparent while `.ops-panel` still named the
 //! property passed green. Whether a definition reaches a given element is the
 //! cascade's answer, and only a browser computes it, so that case is measured
-//! in the page proof instead (`apps/rooms/test/page/operations.ts` reads the
+//! in the page proof instead (`apps/rooms/test/scenes/operations.ts` reads the
 //! computed background of every well). A stylesheet read as text cannot answer
 //! it, so the check stays at name presence.
 

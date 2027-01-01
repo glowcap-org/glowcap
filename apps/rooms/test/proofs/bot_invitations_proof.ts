@@ -2,7 +2,7 @@
 // The first room requires operator review. The second has no operator online.
 import { chromium } from "playwright";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
-import { provePrivateBotInvitation } from "../page/shared_bot_invitation.ts";
+import { provePrivateBotInvitation } from "../scenes/shared_bot_invitation.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { reapOwned } from "../support/children.ts";
 import { ROOT, SESSION } from "../support/paths.ts";

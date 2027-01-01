@@ -35,258 +35,81 @@ const command: []const []const u8 = &.{
     "--allow-write",
 };
 
-const batches: []const []const []const u8 = &.{
-    &.{
-        "apps/rooms/test/peering_client_test.ts",
-        "apps/rooms/test/peering_pane_test.ts",
-    },
-    // Every pair of share gestures at every call is a batch of its own.
-    &.{
-        "apps/rooms/test/session/share_order_test.ts",
-    },
-    &.{
-        "apps/rooms/test/bridge/prefix_test.ts",
-        "apps/rooms/test/bridge/form_test.ts",
-        "apps/rooms/test/routes_test.ts",
-        "apps/rooms/test/ask_ref_test.ts",
-        "apps/rooms/test/nick_rule_mirror_test.ts",
-    },
-    &.{
-        "apps/rooms/test/text_test.ts",
-        "apps/rooms/test/clipboard_test.ts",
-        "apps/rooms/test/choices_test.ts",
-        "apps/rooms/test/lazy_test.ts",
-        "apps/rooms/test/error_boundary_test.ts",
-        "apps/rooms/test/action_refusals_test.ts",
-        "apps/rooms/test/room/presence_narration_test.ts",
-        "apps/rooms/test/member_identity_test.ts",
-        "apps/rooms/test/dm_transport_test.ts",
-        "apps/rooms/test/route_address_test.ts",
-        "apps/rooms/test/join_address_test.ts",
-        "apps/rooms/test/view_preferences_test.ts",
-        "apps/rooms/test/browser_data_test.ts",
-        "apps/rooms/test/server_choice_test.ts",
-        "apps/rooms/test/server_probe_test.ts",
-        "apps/rooms/test/access_label_test.ts",
-        "apps/rooms/test/local_network_test.ts",
-        "apps/rooms/test/session_offer_test.ts",
-        "apps/rooms/test/base_path_test.ts",
-        "apps/rooms/test/complete_test.ts",
-        "apps/rooms/test/media_test.ts",
-        "apps/rooms/test/store/attachments_test.ts",
-        "apps/rooms/test/store/link_preview_test.ts",
-        "apps/rooms/test/store/directory_test.ts",
-        "apps/rooms/test/store/trouble_test.ts",
-        "apps/rooms/test/ground_link_test.ts",
-        "apps/rooms/test/directory_drops_test.ts",
-        "apps/rooms/test/build_reload_test.ts",
-        "apps/rooms/test/directory_conversation_test.ts",
-        "apps/rooms/test/direct_reconnect_test.ts",
-        "apps/rooms/test/store/typing_test.ts",
-        "apps/rooms/test/store/writing_test.ts",
-        "apps/rooms/test/store/layers_test.ts",
-        "apps/rooms/test/store/following_test.ts",
-        "apps/rooms/test/live/card_shape_test.ts",
-        "apps/rooms/test/live/transcript_test.ts",
-        "apps/rooms/test/live/live_view_test.ts",
-        "apps/rooms/test/live/step_view_test.ts",
-        "apps/rooms/test/live/terminal_keys_test.ts",
-        "apps/rooms/test/live/terminal_view_test.ts",
-        "apps/rooms/test/live/beneath_view_test.ts",
-        "apps/rooms/test/live/thread_view_test.ts",
-        "apps/rooms/test/live/thread_settings_test.ts",
-        "apps/rooms/test/live/thread_lines_test.ts",
-        "apps/rooms/test/live/thread_acts_test.ts",
-        "apps/rooms/test/live/waiting_test.ts",
-        "apps/rooms/test/live/direct_poll_test.ts",
-        "apps/rooms/test/live/thread_anatomy_test.ts",
-        "apps/rooms/test/live/session_chip_test.ts",
-        "apps/rooms/test/live/bot_view_test.ts",
-        "apps/rooms/test/store/roster_test.ts",
-        "apps/rooms/test/store/roster_order_test.ts",
-        "apps/rooms/test/store/roster_kind_test.ts",
-        "apps/rooms/test/store/app_shell_test.ts",
-        "apps/rooms/test/page_projection_test.ts",
-        "apps/rooms/test/bot/pi_rooms_extension_test.ts",
-    },
-    &.{
-        "apps/rooms/test/session/setup_projection_test.ts",
-        "apps/rooms/test/session/viewer_test.ts",
-        "apps/rooms/test/session/link_state_test.ts",
-        "apps/rooms/test/session/link_test.ts",
-        "apps/rooms/test/session/link_open_test.ts",
-        "apps/rooms/test/session/open_page_test.ts",
-        "apps/rooms/test/session/link_door_test.ts",
-        "apps/rooms/test/session/link_install_test.ts",
-        "apps/rooms/test/session/link_binding_test.ts",
-        "apps/rooms/test/session/relink_test.ts",
-        "apps/rooms/test/session/relink_held_test.ts",
-        "apps/rooms/test/session/after_commit_test.ts",
-        "apps/rooms/test/session/operator_test.ts",
-        "apps/rooms/test/session/operator_reread_test.ts",
-        "apps/rooms/test/session/operator_live_test.ts",
-        "apps/rooms/test/session/reads_test.ts",
-        "apps/rooms/test/session/opening_relink_test.ts",
-        "apps/rooms/test/session/committed_test.ts",
-        "apps/rooms/test/session/unread_test.ts",
-        "apps/rooms/test/session/edit_relink_test.ts",
-        "apps/rooms/test/session/access_lost_test.ts",
-        "apps/rooms/test/session/share_relink_test.ts",
-        "apps/rooms/test/session/read_relink_test.ts",
-        "apps/rooms/test/session/share_table_test.ts",
-        "apps/rooms/test/session/at_most_once_test.ts",
-        "apps/rooms/test/session/upload_relink_test.ts",
-        "apps/rooms/test/session/catch_up_test.ts",
-        "apps/rooms/test/session/directory_address_test.ts",
-        "apps/rooms/test/session/typing_test.ts",
-    },
-    &.{
-        "apps/rooms/test/session/access_test.ts",
-        "apps/rooms/test/session/access_turn_test.ts",
-        "apps/rooms/test/session/access_row_table_test.ts",
-        "apps/rooms/test/session/access_restore_test.ts",
-        "apps/rooms/test/session/access_failures_test.ts",
-        "apps/rooms/test/session/access_hold_test.ts",
-        "apps/rooms/test/session/access_card_test.ts",
-        "apps/rooms/test/session/press_follow_up_test.ts",
-        "apps/rooms/test/session/press_answer_test.ts",
-        "apps/rooms/test/session/press_cards_test.ts",
-        "apps/rooms/test/session/edit_table_test.ts",
-        "apps/rooms/test/session/drafts_test.ts",
-        "apps/rooms/test/session/reload_loss_test.ts",
-        "apps/rooms/test/session/recovery_test.ts",
-        "apps/rooms/test/session/command_admission_test.ts",
-        "apps/rooms/test/session/selection_test.ts",
-        "apps/rooms/test/session/local_command_test.ts",
-    },
-    &.{
-        "apps/rooms/test/session/acquisition_test.ts",
-        "apps/rooms/test/session/named_room_test.ts",
-        "apps/rooms/test/session/going_in_test.ts",
-        "apps/rooms/test/session/conflict_exhaustion_test.ts",
-        "apps/rooms/test/session/acquisition_outcome_test.ts",
-        "apps/rooms/test/session/cancellation_test.ts",
-        "apps/rooms/test/session/cancellation_state_test.ts",
-        "apps/rooms/test/session/completion_test.ts",
-        "apps/rooms/test/session/completion_stage_test.ts",
-        "apps/rooms/test/session/line_completion_test.ts",
-        "apps/rooms/test/session/direct_recovery_test.ts",
-        "apps/rooms/test/session/direct_opening_retry_test.ts",
-        "apps/rooms/test/session/release_test.ts",
-    },
-    &.{
-        "apps/rooms/test/session/state_writer_test.ts",
-        "apps/rooms/test/session/state_writer_cost_test.ts",
-        "apps/rooms/test/session/conversation_lookup_test.ts",
-        "apps/rooms/test/session/operations_test.ts",
-        "apps/rooms/test/session/composer_test.ts",
-        "apps/rooms/test/session/send_receipt_projection_test.ts",
-        "apps/rooms/test/session/recovery_words_test.ts",
-        "apps/rooms/test/session/session_acts_test.ts",
-        "apps/rooms/test/session/moderator_test.ts",
-        "apps/rooms/test/session/refused_joins_test.ts",
-        "apps/rooms/test/session/made_rooms_test.ts",
-        "apps/rooms/test/session/directory_test.ts",
-        "apps/rooms/test/session/name_ask_test.ts",
-        "apps/rooms/test/session/session_moves_test.ts",
-        "apps/rooms/test/session/workspace_deletion_test.ts",
-        "apps/rooms/test/session/navigation_test.ts",
-        "apps/rooms/test/session/join_test.ts",
-        "apps/rooms/test/session/room_join_retry_test.ts",
-        "apps/rooms/test/session/history_test.ts",
-        "apps/rooms/test/session/history_settings_test.ts",
-        "apps/rooms/test/session/refusal_sites_test.ts",
-        "apps/rooms/test/session/manager_recovery_test.ts",
-        "apps/rooms/test/session/manager_recovery_request_test.ts",
-        "apps/rooms/test/session/moderator_claim_render_test.ts",
-        "apps/rooms/test/session/archive_shares_test.ts",
-        "apps/rooms/test/session/bots_test.ts",
-        "apps/rooms/test/session/archive_reconciliation_test.ts",
-        "apps/rooms/test/session/archive_thread_replay_test.ts",
-    },
-    &.{
-        "apps/rooms/test/store/irc_test.ts",
-        "apps/rooms/test/store/line_identity_test.ts",
-        "apps/rooms/test/store/unread_identity_test.ts",
-        "apps/rooms/test/store/archive_sections_test.ts",
-        "apps/rooms/test/store/listed_rooms_test.ts",
-        "apps/rooms/test/store/room_policy_pending_test.ts",
-        "apps/rooms/test/ops_bundle_test.ts",
-        "apps/rooms/test/operator/deployment_test.ts",
-        "apps/rooms/test/operator/choice_test.ts",
-        "apps/rooms/test/operator/paging_test.ts",
-        "apps/rooms/test/operator/parser_test.ts",
-        "apps/rooms/test/directory_registration_test.ts",
-        "apps/rooms/test/attached/line_custody_test.ts",
-        "apps/rooms/test/attached/line_first_words_test.ts",
-        "apps/rooms/test/attached/line_projection_custody_test.ts",
-        "apps/rooms/test/attached/projection_media_test.ts",
-        "apps/rooms/test/attached/thread_line_test.ts",
-    },
-    &.{
-        "apps/rooms/test/toast_test.ts",
-        "apps/rooms/test/browser_storage_test.ts",
-        "apps/rooms/test/richtext_test.ts",
-        "apps/rooms/test/writing_test.ts",
-        "apps/rooms/test/room/facts_test.ts",
-        "apps/rooms/test/room/presence_test.ts",
-        "apps/rooms/test/room/client_custody_test.ts",
-        "apps/rooms/test/room/message_stream_test.ts",
-        "apps/rooms/test/session_content_test.ts",
-        "apps/rooms/test/commands_test.ts",
-        "apps/rooms/test/mentions_command_test.ts",
-        "apps/rooms/test/opening_handoff_test.ts",
-        "apps/rooms/test/page_moving_command_test.ts",
-        "apps/rooms/test/error_detail_test.ts",
-        "apps/rooms/test/log_test.ts",
-        "apps/rooms/test/bounded_waits_test.ts",
-        "apps/rooms/test/locator_dial_test.ts",
-        "apps/rooms/test/proof_child_environment_test.ts",
-        "apps/rooms/test/intent_test.ts",
-        "apps/rooms/test/rail_filter_test.ts",
-        "apps/rooms/test/scroll_memory_test.ts",
-        "apps/rooms/test/page_motion_test.ts",
-        "apps/rooms/test/page_tokens_test.ts",
-    },
-    &.{
-        "apps/rooms/test/deadline_test.ts",
-        "apps/rooms/test/scenario_deadline_test.ts",
-        "apps/rooms/test/reopen_capture_test.ts",
-        "apps/rooms/test/reopen_journal_test.ts",
-        "apps/rooms/test/protocol_gen_test.ts",
-        "apps/rooms/test/dm_inbox_test.ts",
-        "apps/rooms/test/async_action_test.ts",
-        "apps/rooms/test/commitment_test.ts",
-        "apps/rooms/test/history_hold_test.ts",
-        "apps/rooms/test/capability_set_test.ts",
-        "apps/rooms/test/markup_test.ts",
-        "apps/rooms/test/introduction_test.ts",
-    },
-    &.{
-        "apps/rooms/test/web/serve_test.ts",
-    },
-    &.{
-        "apps/rooms/test/web/serve_supervision_test.ts",
-    },
-    &.{
-        "apps/rooms/test/web/trace_proxy_test.ts",
-    },
-    &.{
-        "apps/rooms/test/browser_bundle_test.ts",
-    },
-    &.{
-        "apps/rooms/test/irc/protocol_test.ts",
-        "apps/rooms/test/irc/bridge_process_test.ts",
-        "apps/rooms/test/irc/server_test.ts",
-    },
+/// One Deno process and the folders under `apps/rooms/test` it runs. A folder
+/// stands for the tests directly in it, so a new test in a listed folder runs
+/// without an edit here, and `test_wiring.zig` refuses a folder nobody lists.
+const Batch = struct {
+    folders: []const []const u8,
+    needs: enum { archives, wasm, browser_assets } = .archives,
 };
 
-const archive_files: []const []const u8 = &.{
-    "apps/rooms/test/archive/record_document_test.ts",
-    "apps/rooms/test/archive/record_filing_test.ts",
-    "apps/rooms/test/archive/wire_test.ts",
-    "apps/rooms/test/archive/peer_test.ts",
+const batches = [_]Batch{
+    // The share gestures alone take half of the deadline.
+    .{ .folders = &.{"apps/rooms/test/ui/session/access/shares"} },
+    .{ .folders = &.{"apps/rooms/test/ui/session/access"} },
+    .{ .folders = &.{
+        "apps/rooms/test/ui/session",
+        "apps/rooms/test/ui/session/changes",
+        "apps/rooms/test/ui/session/link",
+        "apps/rooms/test/ui/session/operations",
+        "apps/rooms/test/ui/session/workspace",
+    } },
+    .{ .folders = &.{
+        "apps/rooms/test/ui/session/lines",
+        "apps/rooms/test/ui/session/rooms",
+    } },
+    .{ .folders = &.{
+        "apps/rooms/test/ui/app",
+        "apps/rooms/test/ui/behavior",
+        "apps/rooms/test/ui/browser",
+        "apps/rooms/test/ui/cards",
+        "apps/rooms/test/ui/chat",
+        "apps/rooms/test/ui/chat/composer",
+        "apps/rooms/test/ui/content",
+        "apps/rooms/test/ui/controls",
+        "apps/rooms/test/ui/live",
+        "apps/rooms/test/ui/live/bot",
+        "apps/rooms/test/ui/live/terminal",
+        "apps/rooms/test/ui/live/thread",
+        "apps/rooms/test/ui/live/transcript",
+        "apps/rooms/test/ui/message",
+        "apps/rooms/test/ui/operations",
+        "apps/rooms/test/ui/operations/deployment",
+        "apps/rooms/test/ui/server",
+        "apps/rooms/test/ui/settings",
+        "apps/rooms/test/ui/setup",
+        "apps/rooms/test/ui/sidebar",
+        "apps/rooms/test/ui/state",
+        "apps/rooms/test/ui/state/chat",
+        "apps/rooms/test/ui/state/commands",
+        "apps/rooms/test/ui/state/joining",
+        "apps/rooms/test/ui/state/operations",
+        "apps/rooms/test/ui/state/rooms",
+        "apps/rooms/test/ui/state/view",
+    } },
+    .{ .folders = &.{
+        "apps/rooms/test/lib",
+        "apps/rooms/test/lib/bridge",
+        "apps/rooms/test/lib/live",
+        "apps/rooms/test/lib/operator",
+        "apps/rooms/test/lib/peer",
+        "apps/rooms/test/lib/peer/room",
+        "apps/rooms/test/lib/room",
+        "apps/rooms/test/support",
+        "apps/rooms/test/support/bridge",
+    } },
+    .{ .folders = &.{"apps/rooms/test/bot"} },
+    .{ .folders = &.{"apps/rooms/test/irc"} },
+    .{ .folders = &.{"apps/rooms/test/bundle"}, .needs = .wasm },
+    .{ .folders = &.{"apps/rooms/test/web_server"}, .needs = .browser_assets },
 };
+
+const archive_folders: []const []const u8 = &.{"apps/rooms/test/archive"};
+
+/// The tests directly in each folder. Deno expands the pattern.
+fn addTests(run: *std.Build.Step.Run, folders: []const []const u8) void {
+    for (folders) |folder| run.addArg(run.step.owner.fmt("{s}/*_test.ts", .{folder}));
+}
 
 fn dependOnRuntimeArchives(step: *std.Build.Step, ctx: Context, relay: bool) void {
     step.dependOn(ctx.ocapn_install);
@@ -302,8 +125,8 @@ pub fn register(ctx: Context) *std.Build.Step {
     // their smaller module graphs never type-check again inside the deadline.
     const cache = commands.addRootedSystemCommand(ctx.b, .build_tool, &.{ "deno", "test", "--no-run" });
     cache.addArgs(command[2..]);
-    for (batches) |files| cache.addArgs(files);
-    cache.addArgs(archive_files);
+    for (batches) |batch| addTests(cache, batch.folders);
+    addTests(cache, archive_folders);
     // UI imports include the generated production Rust application surface.
     cache.step.dependOn(ctx.wasm_install);
 
@@ -326,7 +149,7 @@ pub fn register(ctx: Context) *std.Build.Step {
     archive.addArg("--no-check");
     archive.step.dependOn(ctx.archive_install);
     commands.setLibDir(archive, .host);
-    archive.addArgs(archive_files);
+    addTests(archive, archive_folders);
     archive.step.dependOn(&cache.step);
     dependOnRuntimeArchives(&archive.step, ctx, false);
     archive.has_side_effects = true;
@@ -335,29 +158,30 @@ pub fn register(ctx: Context) *std.Build.Step {
     server_step.dependOn(archive_step);
 
     var previous: ?*std.Build.Step = &web_tooling.step;
-    for (batches) |files| {
-        const batch = commands.addRootedSystemCommand(ctx.b, .{ .deterministic = 30 }, &.{"env"});
-        Binary.server.addEnv(batch);
-        Binary.irc_bridge.addEnv(batch);
-        Binary.irc_server.addEnv(batch);
-        batch.step.dependOn(ctx.archive_install);
-        Binary.web.addEnv(batch);
-        for (files) |file| {
-            if (std.mem.eql(u8, file, "apps/rooms/test/browser_bundle_test.ts")) batch.step.dependOn(ctx.wasm_install);
-            if (std.mem.eql(u8, file, "apps/rooms/test/web/serve_test.ts")) batch.step.dependOn(ctx.browser_assets);
+    for (batches) |batch| {
+        const run = commands.addRootedSystemCommand(ctx.b, .{ .deterministic = 30 }, &.{"env"});
+        Binary.server.addEnv(run);
+        Binary.irc_bridge.addEnv(run);
+        Binary.irc_server.addEnv(run);
+        run.step.dependOn(ctx.archive_install);
+        Binary.web.addEnv(run);
+        switch (batch.needs) {
+            .archives => {},
+            .wasm => run.step.dependOn(ctx.wasm_install),
+            .browser_assets => run.step.dependOn(ctx.browser_assets),
         }
-        batch.addArgs(command);
-        batch.addArg("--no-check");
-        commands.setLibDir(batch, .host);
-        batch.addArgs(files);
-        batch.step.dependOn(&cache.step);
-        if (previous) |prior| batch.step.dependOn(prior);
-        previous = &batch.step;
-        batch.has_side_effects = true;
+        run.addArgs(command);
+        run.addArg("--no-check");
+        commands.setLibDir(run, .host);
+        addTests(run, batch.folders);
+        run.step.dependOn(&cache.step);
+        if (previous) |prior| run.step.dependOn(prior);
+        previous = &run.step;
+        run.has_side_effects = true;
         // Depend on exactly the archives this suite opens. The global install
         // is not needed by the TypeScript-only batches.
-        dependOnRuntimeArchives(&batch.step, ctx, true);
-        server_step.dependOn(&batch.step);
+        dependOnRuntimeArchives(&run.step, ctx, true);
+        server_step.dependOn(&run.step);
     }
 
     // Each deterministic Deno process owns a bounded subject rather than the

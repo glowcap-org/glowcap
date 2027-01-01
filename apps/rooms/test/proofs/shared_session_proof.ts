@@ -1,6 +1,6 @@
-import { proveRefusedAttachFocus, watchAttachHandoff } from "../page/attach_handoff.ts";
-import { proveColdWorkspace } from "../page/cold_workspace.ts";
-import { proveWorkspaceInventory } from "../page/workspace_inventory.ts";
+import { proveRefusedAttachFocus, watchAttachHandoff } from "../scenes/attach_handoff.ts";
+import { proveColdWorkspace } from "../scenes/cold_workspace.ts";
+import { proveWorkspaceInventory } from "../scenes/workspace_inventory.ts";
 import { spawnWeb, webPort } from "../support/web_front.ts";
 import * as tcp from "@glowcap/tcp";
 import type { Argument } from "@glowcap/runtime";
@@ -13,19 +13,19 @@ import { fail } from "../support/fail.ts";
 import { ROOT, SESSION } from "../support/paths.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";
 import { roomPortOf } from "../support/rooms_server.ts";
-import { keptItself, markKept, say } from "../page/harness.ts";
+import { keptItself, markKept, say } from "../scenes/harness.ts";
 import { reapOwned, stopOwned } from "../support/children.ts";
 import { startSessionPeer } from "../support/session_peer.ts";
 import { readAnnounced } from "../support/announce.ts";
 import { namedRoomRow } from "../support/conversation_row.ts";
-import { proveSharedMixedDirect } from "../page/shared_mixed_dm.ts";
-import { proveRoomAudience } from "../page/room_audience.ts";
-import { proveRoomPresence } from "../page/room_presence.ts";
-import { proveSharedRoomAuthorityRotation } from "../page/shared_room_authority.ts";
-import { proveManagedAccessEditor } from "../page/shared_session_access.ts";
-import { proveSharedSessionMoveLayout } from "../page/shared_session_moves.ts";
-import { proveReloadMidUpload, proveSharedImage } from "../page/shared_session_files.ts";
-import { png } from "../page/png.ts";
+import { proveSharedMixedDirect } from "../scenes/shared_mixed_dm.ts";
+import { proveRoomAudience } from "../scenes/room_audience.ts";
+import { proveRoomPresence } from "../scenes/room_presence.ts";
+import { proveSharedRoomAuthorityRotation } from "../scenes/shared_room_authority.ts";
+import { proveManagedAccessEditor } from "../scenes/shared_session_access.ts";
+import { proveSharedSessionMoveLayout } from "../scenes/shared_session_moves.ts";
+import { proveReloadMidUpload, proveSharedImage } from "../scenes/shared_session_files.ts";
+import { png } from "../scenes/png.ts";
 import { accessText } from "../../lib/text/access.ts";
 import { sessionReconnecting } from "../../lib/text/page.ts";
 import { rosterWaiting } from "../../lib/text/conversation.ts";
@@ -39,11 +39,11 @@ import {
 	proveSharedSessionHalfOpen,
 	proveSharedSessionOffline,
 	RelayWire,
-} from "../page/shared_session_offline.ts";
-import { proveSharedRoomLink } from "../page/shared_room_link.ts";
-import { proveSharedDirectoryRecovery } from "../page/shared_directory_recovery.ts";
-import { proveAttachedSessionHolding, proveBotLinkAsks, provePrivateRoomHolding } from "../page/holdings.ts";
-import { proveSessionReplacement } from "../page/shared_session_reset.ts";
+} from "../scenes/shared_session_offline.ts";
+import { proveSharedRoomLink } from "../scenes/shared_room_link.ts";
+import { proveSharedDirectoryRecovery } from "../scenes/shared_directory_recovery.ts";
+import { proveAttachedSessionHolding, proveBotLinkAsks, provePrivateRoomHolding } from "../scenes/holdings.ts";
+import { proveSessionReplacement } from "../scenes/shared_session_reset.ts";
 import { loginRelay } from "../support/login_relay.ts";
 
 // The session process and the foreign directory each restart and must come back

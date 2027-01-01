@@ -142,7 +142,7 @@ impl Web {
 		String::from_utf8(output.stdout).unwrap().trim().into()
 	}
 	async fn reach(&self) {
-		let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/web/wasm_relay_peer.ts");
+		let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test/web_server/wasm_relay_peer.ts");
 		let mut peer = Command::new("deno")
 			.args(["run", "--allow-read", "--allow-net", "--allow-env"])
 			.arg(script)

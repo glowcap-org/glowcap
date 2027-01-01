@@ -1,6 +1,6 @@
 //! The Deno client's projection of `rooms_protocol.zig`: the same tables as
 //! readonly TypeScript, held to the server's own readers by
-//! `apps/rooms/test/protocol_gen_test.ts`.
+//! `apps/rooms/test/lib/protocol_gen_test.ts`.
 
 const std = @import("std");
 const p = @import("../rooms_protocol.zig");
@@ -11,7 +11,7 @@ pub fn generate(gpa: std.mem.Allocator) ![]u8 {
     var out: Out = .empty;
     errdefer out.deinit(gpa);
     try p.writeHeader(&out, gpa, "//");
-    try out.appendSlice(gpa, "// apps/rooms/test/protocol_gen_test.ts holds this module to the server's own\n// readers.\n\n");
+    try out.appendSlice(gpa, "// apps/rooms/test/lib/protocol_gen_test.ts holds this module to the server's own\n// readers.\n\n");
     try writeTypes(&out, gpa);
     try writeVocabulary(&out, gpa);
     try writeFieldLists(&out, gpa);

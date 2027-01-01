@@ -1,6 +1,6 @@
 // IRC parsing and encoding share one bounded grammar for framing, tags, prefixes, commands, and case mapping.
-import { assertEquals } from "../assert.ts";
-import { encodeIrc, encodeIrcMessage, parseIrcLine, readIrcLines } from "../../irc/protocol.ts";
+import { assertEquals } from "../support/assert.ts";
+import { encodeIrc, encodeIrcMessage, parseIrcLine, readIrcLines } from "./line_grammar.ts";
 
 Deno.test("IRC grammar keeps tags, prefix, command, and trailing text distinct", () => {
 	const message = parseIrcLine("@time=now;draft/example=hello\\sworld :alice!u@example PRIVMSG #ocapn :hello there");

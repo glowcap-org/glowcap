@@ -1,7 +1,7 @@
 // A gesture held open at one call it makes to the session, and something done
 // while it waits there, at every call it makes in turn. The turn and order
 // tests walk every standing a share can hold this way.
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 import { within } from "./wait.ts";
 import { gestures } from "./share_gestures.ts";
 import { refused, relink } from "./held_access_gestures.ts";

@@ -5,9 +5,9 @@
 // Goblins here.
 
 import { runChild } from "../../apps/_demo/orchestrator.ts";
-import { encodeIrc, type IrcMessage, readIrcLines } from "../../apps/rooms/irc/protocol.ts";
+import { encodeIrc, type IrcMessage, readIrcLines } from "../../apps/rooms/test/irc/line_grammar.ts";
 import { fail } from "../../apps/rooms/test/support/fail.ts";
-import { assert } from "../../apps/rooms/test/assert.ts";
+import { assert } from "../../apps/rooms/test/support/assert.ts";
 
 const ROOT = Deno.cwd();
 const PHASE = Deno.args.find((arg) => arg.startsWith("--phase="))?.slice("--phase=".length);

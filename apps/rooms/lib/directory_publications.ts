@@ -106,7 +106,7 @@ export type RoomEvent =
 	};
 
 /** Every tag a watch observer may be notified with, in the order the generated
- * client tables declare them. `test/protocol_gen_test.ts` holds the two equal. */
+ * client tables declare them. `test/lib/protocol_gen_test.ts` holds the two equal. */
 export const ROOM_EVENT_KINDS: readonly string[] = [
 	"opened",
 	"closed",

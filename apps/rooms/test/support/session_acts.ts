@@ -9,7 +9,7 @@ import type { RoomInfo } from "../../lib/directory_publications.ts";
 import type { SessionRequests } from "../../web/ui/session/requests.ts";
 import type { SessionOperation } from "../../web/ui/session/changes/operation.ts";
 import type { RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import { assert } from "../assert.ts";
+import { assert } from "./assert.ts";
 import { fakeHandle } from "./attached_link.ts";
 const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 const { createSessionActs } = await import("../../web/ui/session/create_session_acts.ts");

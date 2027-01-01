@@ -13,8 +13,8 @@ import { openRoomsRuntime } from "../../lib/peer/runtime.ts";
 import { startServer } from "../support/installed_server.ts";
 import { until, within } from "../support/wait.ts";
 import { startIrcServer } from "./server_process.ts";
-import { encodeIrc, type IrcMessage, readIrcLines } from "../../irc/protocol.ts";
-import { assertEquals } from "../assert.ts";
+import { encodeIrc, type IrcMessage, readIrcLines } from "./line_grammar.ts";
+import { assertEquals } from "../support/assert.ts";
 
 const ROOMS_NICK = "rooms";
 

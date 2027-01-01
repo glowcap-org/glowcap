@@ -22,7 +22,7 @@ import { chromium } from "playwright";
 import { establishLocalSession } from "../support/session_setup.ts";
 import { reapOwned } from "../support/children.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
-import { directOpened } from "../page/harness.ts";
+import { directOpened } from "../scenes/harness.ts";
 import { directPeerUnavailable } from "../../lib/text/direct_reconnect.ts";
 import { fail } from "../support/fail.ts";
 

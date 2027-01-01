@@ -10,7 +10,7 @@ import { waitForFiniteAnimations } from "../support/animations.ts";
 import { fail } from "../support/fail.ts";
 import { ROOT } from "../support/paths.ts";
 import { waitForHttp } from "../support/rooms_server.ts";
-import { awaitBubble, confirmTitleLeave, reachDirectoryOnCard, say } from "../page/harness.ts";
+import { awaitBubble, confirmTitleLeave, reachDirectoryOnCard, say } from "../scenes/harness.ts";
 
 const front = spawnWeb({
 	args: [
