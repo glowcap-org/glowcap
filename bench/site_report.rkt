@@ -356,7 +356,7 @@
   (define (cell h i call)
     (define k (key i call))
     (define span (hash-ref (hash-ref h k) 'range))
-    (format "~a µs (~a–~a)" (tenth (us h k))
+    (format "~a (~a–~a)" (tenth (us h k))
             (tenth (/ (car span) 1000.0)) (tenth (/ (cadr span) 1000.0))))
   (define (legend* impls) (apply legend (for/list ([i (in-list impls)]) (list (car i) (caddr i)))))
   (string-append
@@ -364,7 +364,7 @@
    (charts
     (figure "Median round trip for greet (µs)." (bars "greet"))
     (figure "Median round trip for report (µs)." (bars "report")))
-   (html-table '("" "greet, one core" "greet, one core each" "report, one core" "report, one core each")
+   (html-table '("Median (µs)" "greet, one core" "greet, one core each" "report, one core" "report, one core each")
                (for/list ([i (in-list impls)])
                  (list (car i) (cell one-core i "greet") (cell two-core i "greet") (cell one-core i "report") (cell two-core i "report"))))))
 

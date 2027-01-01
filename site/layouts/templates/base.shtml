@@ -64,6 +64,9 @@
 	<body id="body">
 		<a class="skip-link" href="#content">Skip to content</a>
 		<header class="site-header">
+			<button type="button" id="docsNavToggle" class="docs-nav-toggle" hidden aria-label="Browse documentation" aria-haspopup="dialog" aria-controls="docsDrawer">
+				<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h13"/></svg>
+			</button>
 			<a class="brand" href="$site.page('').link()">
 				<!-- The mark as an object rather than a performance: the still
 				     artwork, the same drawing the tab icon shows. The shader
@@ -101,9 +104,16 @@
 		     build. A module, so it runs after the marks it fills are parsed and
 		     never holds the page. -->
 		<script type="module" src="$site.asset('mark.js').link()"></script>
+		<dialog id="docsDrawer" class="docs-drawer" aria-labelledby="docsTitle">
+			<div class="drawer-heading">
+				<strong id="docsTitle">Documentation</strong>
+				<button type="button" aria-label="Close documentation">
+					<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M19 5 5 19"/></svg>
+				</button>
+			</div>
+		</dialog>
 		<div class="shell">
 			<aside class="sidebar" aria-label="Site documentation">
-				<button type="button" id="docsNavToggle" class="docs-nav-toggle" aria-expanded="false" aria-controls="docsNav">Browse documentation</button>
 				<nav class="nav" id="docsNav" aria-label="Documentation">
 					<span class="nav-heading">Understand</span>
 					<a class="$site.page('why').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('why').isCurrent().then('page', 'false')" href="$site.page('why').link()">Why OCapN</a>
@@ -242,30 +252,6 @@
 		     switch would stay rendered, styled, and dead. Separate elements are
 		     parsed and run independently, so one failure costs one feature. The
 		     switch goes first because it is the only visible control here. -->
-		<script>
-			// Collapse the documentation index on narrow screens. Without
-			// JavaScript, the full index remains visible.
-			const docsNavToggle = document.getElementById("docsNavToggle");
-			const docsNav = document.getElementById("docsNav");
-			if (docsNavToggle && docsNav) {
-				docsNavToggle.addEventListener("click", () => {
-					const open = docsNav.classList.toggle("is-open");
-					docsNavToggle.setAttribute("aria-expanded", String(open));
-				});
-			}
-		</script>
-		<script>
-			// Bring the current page's entry into view in the index. On a
-			// short screen the sidebar scrolls inside itself, and a page deep
-			// in the list would otherwise sit below the fold of the index.
-			// Only the sidebar scrolls, never the page.
-			const sidebar = document.querySelector(".sidebar");
-			const current = sidebar && sidebar.querySelector(".is-current");
-			if (sidebar && current && sidebar.scrollHeight > sidebar.clientHeight) {
-				const top = current.getBoundingClientRect().top - sidebar.getBoundingClientRect().top + sidebar.scrollTop;
-				sidebar.scrollTop = Math.max(0, top - sidebar.clientHeight / 3);
-			}
-		</script>
 		<script>
 			// Keep the action and browser chrome in sync with the saved theme.
 			const themeBtn = document.getElementById("themeToggle");

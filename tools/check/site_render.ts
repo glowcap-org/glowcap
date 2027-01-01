@@ -27,7 +27,7 @@
 //
 // Usage: deno run --allow-all tools/check/site_render.ts <site-root>
 
-import { chromium } from "playwright";
+import { type Browser, chromium } from "playwright";
 import { sitePages } from "./site_pages.ts";
 import { serveSite } from "./site_server.ts";
 import { checkDiagrams, checkDiagramViewer } from "./site_diagrams.ts";
@@ -93,6 +93,44 @@ function findWidows(): string[] {
 	return found;
 }
 
+async function checkNavigation(browser: Browser, base: string): Promise<void> {
+	const phone = { width: 320, height: 568 };
+	const page = await browser.newPage({ viewport: phone, reducedMotion: "reduce", hasTouch: true });
+	try {
+		await page.goto(base + "/performance/memory-pressure/");
+		const browse = page.getByRole("button", { name: "Browse documentation" });
+		const drawer = page.getByRole("dialog", { name: "Documentation" });
+		await page.evaluate(() => window.scrollTo({ top: 600, behavior: "instant" }));
+		const before = await page.evaluate(() => window.scrollY);
+		await browse.tap();
+		const current = drawer.locator('[aria-current="page"]');
+		if (
+			!await current.evaluate((link) => {
+				const rect = link.getBoundingClientRect();
+				const rail = link.closest("nav")?.getBoundingClientRect();
+				return rail != null && rect.top >= rail.top && rect.bottom <= rail.bottom && rect.height >= 44;
+			})
+		) throw new Error("Current documentation link is outside the drawer or too small to tap");
+		await page.keyboard.press("Escape");
+		await drawer.waitFor({ state: "hidden" });
+		if (await page.evaluate(() => window.scrollY) !== before) {
+			throw new Error("Closing the drawer moved the article");
+		}
+		await browse.tap();
+		await page.touchscreen.tap(phone.width - 4, 100);
+		await drawer.waitFor({ state: "hidden" });
+		await browse.tap();
+		await page.setViewportSize({ width: 1200, height: 800 });
+		await page.locator('.sidebar [aria-current="page"]').waitFor({ state: "visible" });
+		await page.setViewportSize(phone);
+		await browse.tap();
+		await drawer.getByRole("link", { name: "Performance", exact: true }).tap();
+		await page.waitForURL(base + "/performance/");
+	} finally {
+		await page.close();
+	}
+}
+
 // Four sample widths spanning the fluid layout's range: 390 the common
 // phone, 320 the narrowest still in use (each has caught an overflow the
 // other missed), 768 a tablet, 1600 a wide desktop. Console and page errors
@@ -147,6 +185,7 @@ for (const [i, width] of widths.entries()) {
 try {
 	await checkDiagrams(browser, base, siteRoot);
 	await checkDiagramViewer(browser, base);
+	await checkNavigation(browser, base);
 } catch (error) {
 	failures.push(String(error));
 }

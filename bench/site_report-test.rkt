@@ -181,8 +181,8 @@
       (check-exn exn:fail? (lambda () (rpc-medians (list one two (hash)))))
       (define region (capnp-rpc-region middle (rpc-medians (list two two two))))
       (check-true (regexp-match? #px"Cap'n Proto Rust" region))
-      (check-true (regexp-match? (regexp-quote "<td>glowcap, Syrup</td><td>11.0 µs (10.0–14.2)</td><td>14.2 µs (14.2–14.2)</td>") region))
-      (check-true (regexp-match? (regexp-quote "<td>glowcap, Cap'n Proto codec</td><td>11.1 µs (10.1–14.3)</td>") region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Syrup</td><td>11.0 (10.0–14.2)</td><td>14.2 (14.2–14.2)</td>") region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Cap'n Proto codec</td><td>11.1 (10.1–14.3)</td>") region))
       (check-true (regexp-match? #px"class=\"bench-charts\"" region)))
     (test-case "glance"
       (define iroh (parse-transports (string-append iroh-out "loop transport=iroh conns=16 calls_each=1000 aggregate_rps=54365 mode=fast\n")))

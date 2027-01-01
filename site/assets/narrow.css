@@ -1,14 +1,6 @@
-/* The narrow fold, loaded last: on a phone the sidebar folds to a strip on
-   top, the hero and the article tighten, and these overrides must come
-   after every sheet whose rules they fold. */
-
-/* ── Narrow screens: the sidebar folds to a horizontal strip on top ──────── */
-
+/* Keep long code and tables inside the reading column on phones. */
 @media (max-width: 52rem) {
   .shell {
-    /* minmax(0, 1fr), not a bare 1fr: 1fr means minmax(auto, 1fr), and the
-       auto minimum lets a wide code listing stretch the column past the
-       viewport instead of scrolling inside its own pre. */
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
   }
@@ -21,58 +13,112 @@
     grid-row: auto;
     position: static;
     max-height: none;
-    overflow: visible;
-    padding: 1rem 0 0.5rem;
+    padding: 1rem 0;
     border-bottom: 1px solid var(--rule);
-    margin-bottom: 0.5rem;
   }
 
-  .js .docs-nav-toggle {
+  .site-header {
+    gap: 0.5rem;
+    padding-block: calc(0.45rem + var(--accent-line)) 0.45rem;
+  }
+
+  .brand {
+    margin-right: auto;
+  }
+
+  .docs-nav-toggle:not([hidden]),
+  .drawer-heading button {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    flex: none;
+    padding: 0;
+    border: none;
+    border-radius: var(--radius-control);
+    color: var(--ink);
+    background: transparent;
+    cursor: pointer;
+  }
+
+  .docs-nav-toggle {
+    margin-left: -0.65rem;
+  }
+
+  .docs-nav-toggle svg,
+  .drawer-heading svg {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 2;
+  }
+
+  .docs-nav-toggle:hover,
+  .drawer-heading button:hover {
+    background: color-mix(in srgb, var(--ink) 8%, transparent);
+  }
+
+  html:has(.docs-drawer[open]) {
+    overflow: hidden;
+  }
+
+  .docs-drawer[open] {
     display: flex;
+    flex-direction: column;
+    inset: 0 auto 0 0;
+    margin: 0;
+    padding: 0;
+    width: min(21rem, 88vw);
+    height: 100dvh;
+    max-height: none;
+    border: none;
+    border-right: 1px solid var(--rule);
+    color: var(--ink);
+    background: var(--paper-raised);
   }
 
-  .js #docsNav {
-    display: none;
+  .docs-drawer::backdrop {
+    background: rgb(0 0 0 / 48%);
   }
 
-  .js #docsNav.is-open {
+  .drawer-heading {
     display: flex;
-  }
-
-  @media (prefers-reduced-motion: no-preference) {
-    .js #docsNav.is-open {
-      animation: docs-nav-reveal var(--motion-arrive) ease-out;
-    }
-  }
-
-  .nav {
-    flex-flow: row wrap;
-    gap: 0.3rem 0.5rem;
+    justify-content: space-between;
     align-items: center;
+    padding: calc(0.45rem + env(safe-area-inset-top)) 0.65rem 0.45rem 1.25rem;
+    border-top: var(--accent-line) solid var(--accent);
+    border-bottom: 1px solid var(--rule);
+  }
+
+  .docs-drawer .nav {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 1rem 0.75rem calc(1rem + env(safe-area-inset-bottom));
   }
 
   .nav-heading {
-    width: 100%;
-    margin: 0.5rem 0 0;
+    padding-left: 0.7rem;
   }
 
-  .nav-sub {
-    flex-flow: row wrap;
-    margin: 0;
-    border-left: none;
-    padding-left: 0;
-    gap: 0.3rem;
+  .nav a {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
   }
 
   #content {
     padding-top: 1rem;
   }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .docs-drawer[open] {
+      animation: docs-enter var(--motion-open) var(--ease-travel);
+    }
+  }
 }
 
-@keyframes docs-nav-reveal {
-  from {
-    opacity: 0.65;
-  }
+@keyframes docs-enter {
+  from { transform: translateX(-100%); }
 }
 
 @media (max-width: 38rem) {
@@ -109,7 +155,11 @@
 
 /* Small phones draw the links closer, so the theme button keeps the page's
    right edge. */
-@media (max-width: 23.5rem) {
+@media (max-width: 26rem) {
+  .top-nav > a:first-child {
+    display: none;
+  }
+
   .top-nav {
     gap: 0.5rem;
   }
