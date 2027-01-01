@@ -1,13 +1,15 @@
 ---
 type: living
-description: Paired Rust interface cost measurements from November 3, 2026.
+description: Rust interface costs and authored bundle generation measurements.
 sources:
   - resource: /bench/interface/
   - resource: /tools/interface/
   - resource: /test/interface/rust/pair.rs
 ---
 
-# Interface costs, 2026-11-03
+# Interface costs
+
+## Paired calls, November 3, 2026
 
 Calls and consumer builds were measured at clean revision
 `7f05db9a2c1f0cf6e62274d5eed729d7d6b24762`, on parent `cbeecf11`.
@@ -15,7 +17,7 @@ Diagnostics, generation and profiling used reporting-only child `689a093d`.
 The measured Rust and glowcap code is identical between those revisions.
 The [commands and measurement definitions](README.md) reproduce the runs.
 
-## Environment
+### Environment
 
 | Item | Recorded value |
 | --- | --- |
@@ -35,7 +37,7 @@ The committed Cargo lock SHA-256 is
 Storage metadata was observed through the worktree's device, without recording
 its identifier. Other local builds were held during latency and build windows.
 
-## Call latency
+### Call latency
 
 Each window contains 500 sequential operations after 100 warmups, with a
 15-byte input. Cells show **p50, p99, mean in microseconds**.
@@ -58,7 +60,7 @@ timing stops.
 These values describe the four measured operations. They do not establish
 end-to-end durable mutation latency or a general performance improvement.
 
-## Consumer builds and generation
+### Consumer builds and generation
 
 Fresh compilation and linking of the selected top crate, in seconds:
 
@@ -81,7 +83,7 @@ Every process reported the same peak RSS upper bound: 20,328,448 bytes
 (19.39 MiB). It includes inherited pre-exec memory. The maximum
 time and this memory bound are below the corpus limits in the interface plan.
 
-## Allocations and messages
+### Allocations and messages
 
 Allocation counts cover one operation while holding its result. Rust and both
 Host contexts use separate meters. Host requests use the diagnostic allocation
@@ -113,7 +115,7 @@ are descriptive values, not equality assertions.
 Preparation retains 282 Rust bytes in both paths. The one-operation profile
 records 80,615 and 80,858 instructions for raw and generated preparation.
 
-## Source review and size
+### Source review and size
 
 At the measured revision, both ordinary wrappers make one input-string copy
 and move the reply string. Both preparation paths copy the 15-byte input once,
@@ -143,3 +145,85 @@ The generated calls retain no schema graph or method registry.
 The shared compiler, emitters and narrow TypeScript probe remain below their
 source ceilings. These results cover this corpus, profile and text workflow.
 They do not qualify another codec, a larger interface corpus or durable engines.
+
+## Authored bundle, January 1, 2027
+
+At `67d6ed5a8`, the four authored files contained 100 nonblank lines.
+On Linux aarch64 with Zig 0.17.1, `zig build bench-interface-generation -Doptimize=fast`
+checked the bundle, emitted the supported projections and verified the fixtures.
+After one warmup the seven runs took 4.665, 4.492, 4.383, 2.244, 2.217,
+2.276 and 2.306 ms. The highest resident memory reading was 20,537,344
+bytes including inherited memory before exec. Even the slowest run fit
+the one second and 64 MiB budgets. Compilation was outside the timer.
+
+| Nonblank lines | Count | Review ceiling |
+| --- | ---: | ---: |
+| Shared reader, model, calls and exports | 822 | 3,000 |
+| Zig and Rust emitters with templates | 855 | 3,000 |
+| TypeScript emitter with templates | 503 | 750 |
+| Text frontend including bundle loading and the authored entry | 628 | 1,200 |
+| Generation, expectations and comparison CLI | 470 | |
+| Cap’n Proto comparison including its schema and checks | 641 | |
+| Handwritten qualification outside the compiler | 5,363 | |
+| Embedded Zig tests and helpers in test files | 1,215 | |
+| Generated output | 4,985 | |
+
+The first five rows total 3,278 lines. Tests exceed twice that by 22
+lines. The count includes independent peers and checks for both negotiated
+profiles. For example, one peer sends a capability where a sequence number
+belongs and watches for its release before the connection closes. Sharing
+the generated decoder with that peer would lose an independent check.
+
+Keep that coverage. Count the comparison separately and give no credit
+for generated lines.
+
+In Tasks, the Rust Board delegates five reads, add, move and observe.
+The Watcher delegates notice decoding and cancellation. The Zig server uses generated arity
+and bound checks for six reads. Membership, retry and persistence decisions
+stay in the application. The [qualification suite](../../test/interface/README.md)
+identifies the peers that exercise each path.
+
+These runs measure generation. The call measurements below
+cover the resulting Rust clients.
+
+## Ownership and compound replies, January 1, 2027
+
+Both clients now retain the target independently and own references in
+their replies. The [benchmark](README.md) used the code in `e0bb4bb73`
+on Linux aarch64, CPU 10, with Zig 0.17.1 in fast mode and Rust in release
+mode. The working tree included report and plan edits. Each pair ran
+100 calls per client after 20 warmups, alternating which client ran first.
+
+| Operation | Handwritten p50, ns | Generated p50, ns |
+| --- | ---: | ---: |
+| Ordinary | 40656, 41008, 40896 | 40896, 45248, 40592 |
+| Observation | 61856, 63297, 65408 | 58960, 58304, 58400 |
+| Refusal | 66656, 73088, 67392 | 59456, 60496, 66656 |
+| Preparation | 44433, 45520, 46240 | 45440, 46640, 40544 |
+| Submission | 46561, 52160, 46256 | 46896, 47856, 53360 |
+| Replay | 54080, 51584, 50016 | 50704, 52832, 51120 |
+
+The generated Watcher had a lower median in all three pairs. Submission
+and replay changed order between pairs. These short loopback runs give
+no reason to prefer one client for latency across workloads.
+
+The separate allocation and message runs gave the same counts for both
+clients. Frames include teardown. Rust bytes held are the net change
+before dropping the result. The drop returned that many bytes in every
+row. Both Host contexts together showed zero net change.
+
+| Operation | Rust allocations | Host allocations | Rust bytes held | Frames |
+| --- | ---: | ---: | ---: | ---: |
+| Ordinary | 9 | 13 | 15 | 6 |
+| Observation | 81 | 50 | 1,048 | 6 |
+| Refusal | 81 | 50 | 0 | 6 |
+| Preparation | 7 | 11 | 346 | 6 |
+| Submission | 9 | 13 | 40 | 6 |
+| Replay | 8 | 17 | 40 | 7 |
+
+The 1,048 bytes are a 56-byte cursor, 32 seven-byte notice names and
+32 string headers of 24 bytes each. Both decoders move the payloads.
+When the last notice had the wrong type, both released the partial vector
+before returning. Each prepared request copied the 15-byte input once.
+Submission and replay borrowed the request. Only submission changed the
+actor’s state.

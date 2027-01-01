@@ -34,8 +34,8 @@ behavior, profiles and limits. The [fixture contract](../../test/interface/contr
 owns acceptance cases, and the [authoring checks](../../test/interface/authoring/README.md)
 own the complete authored bundle and frontend comparison.
 
-Next, complete the [measurement checkpoint](#next-measurement-checkpoint)
-and record separate continuation decisions for generation and authoring.
+Review the [measurement checkpoint](#measurement-checkpoint) and decide
+separately whether to continue generation and authoring.
 Milestone 3 waits for those decisions and acceptance of the measured cost
 and completion budget.
 
@@ -392,23 +392,21 @@ charge each remaining feature to its owner and distinguish estimated additions
 from measured source. Deleted consumer code and generated output do not offset
 compiler maintenance cost.
 
-### Next measurement checkpoint
+### Measurement checkpoint
 
-Complete these steps before closing milestone 2:
+The [authored bundle measurements](../../bench/interface/results.md#authored-bundle-january-1-2027)
+cover generation, source budgets and the wire decisions removed from Tasks.
+The [authoring checks](../../test/interface/authoring/README.md) cover imports,
+containers, diagnostics and edits to bounds, replies and methods.
 
-The [complete authored bundle](../../test/interface/authoring/README.md)
-qualifies rooted imports, containers, imported diagnostics and bound, reply and
-method edits. Generation measurements fingerprint the authored inputs. They do
-not measure the runtime cost of the new receipt ownership path.
+The [paired Rust calls](../../bench/interface/results.md#ownership-and-compound-replies-january-1-2027)
+match on message and allocation counts for the measured Tasks paths.
+Both clients released the partial result before reporting a refused reply.
+The test inventory crossed the review threshold by 22 lines. Keep the
+independent peer checks.
 
-1. Record the resulting compiler/frontend source, tests, generated output and
-   deleted wire decisions. Measure bundle checking and supported emission
-   against the existing 1-second warm and 64-MiB RSS limits.
-2. Extend paired raw/generated measurements to compound replies and retained receipt ownership. Use an
-   equivalent typed raw decoder, accounting for result-vector storage, payload
-   copies, retained bytes, messages and cleanup after partial decoding.
-
-This checkpoint keeps the existing 1,200-line frontend ceiling. Full grammar,
-formatting, packaging and remaining targets retain their milestone exits.
-If the checkpoint exceeds a ceiling, review its design and cost before extending
-it. A passing scalar benchmark does not qualify container allocation costs.
+I recommend continuing generated Tasks calls and keeping text as the
+candidate frontend. The costs measured here cover one bundle. Before
+milestone 3, review the budget for the remaining targets and decide
+whether to adopt that recommendation. The 1,200-line text frontend
+ceiling still applies.
