@@ -166,10 +166,10 @@ fn renderMarkdown(ctx: *Ctx, rows: []const Row, mode: []const u8, stamp: i64) ![
     try s.appendSlice(a, "> Each row is a whole consumer stack: runtime, that language's binding, the app rewritten in it, and its garbage collector, over one glowcap host. A faster row means that whole stack was faster on this one machine on this one day. Reproduce with `zig build bench-langs`, then read the [benchmark guide](../../bench/langs/README.md) and [methodology](../../bench/langs/methodology.md).\n\n");
     try s.appendSlice(a, "One unit creates, assigns, completes, and checks a task. Latency awaits each call in sequence. Throughput pipelines the calls and awaits the final status.\n\n");
     try s.appendSlice(a, "## Results\n\n");
-    try s.appendSlice(a, "| client | runtime | p50 ms/unit | p99 ms/unit | p999 ms/unit | mean ms/unit | units/s | setup ms/conn | mem KiB/conn | cold ms | local ns/turn | local p99 ns | via-host ns/turn | via-host p99 ns | via/local |\n");
-    try s.appendSlice(a, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
+    try s.appendSlice(a, "| client | runtime | p50 ms/unit | p99 ms/unit | p999 ms/unit | mean ms/unit | units/s | setup ms/conn | mem KiB/conn | cold ms | local ns/turn | local p99 ns | via-host ns/turn | via-host p99 ns | via/local | latency warmup |\n");
+    try s.appendSlice(a, "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     for (rows) |r| {
-        try s.print(a, "| {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} |\n", .{ r.name, r.runtime, r.p50, r.p99, r.p999, r.mean, r.rps, r.conn_ms, r.per_conn_kb, r.cold_ms, r.local_in_ns, r.local_in_p99_ns, r.local_via_ns, r.local_via_p99_ns, r.local_ratio });
+        try s.print(a, "| {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} | {s} |\n", .{ r.name, r.runtime, r.p50, r.p99, r.p999, r.mean, r.rps, r.conn_ms, r.per_conn_kb, r.cold_ms, r.local_in_ns, r.local_in_p99_ns, r.local_via_ns, r.local_via_p99_ns, r.local_ratio, r.warmup });
     }
     try s.print(a, "\n## Latency — p50, milliseconds/unit (lower is better)\n\n![latency p50](langs-compare-{d}-latency.svg)\n", .{stamp});
     try s.print(a, "\n## Throughput — task-board units/second (higher is better)\n\n![throughput](langs-compare-{d}-throughput.svg)\n", .{stamp});

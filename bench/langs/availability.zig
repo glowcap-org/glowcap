@@ -134,8 +134,8 @@ fn goblinsPresent(ctx: *Ctx) !bool {
 ///
 /// `raco make` follows the module's imports, so one call writes `.zo` for the
 /// script, the binding, and the shared metrics into each source's `compiled/`
-/// (all git-ignored). Best-effort: when the command is absent or compilation
-/// fails, the run proceeds with the source-load cost still in the number.
+/// (all git-ignored). Without raco, startup includes loading source.
+/// A compilation error fails the run.
 pub fn precompileRacket(ctx: *Ctx, present: []const ClientDef) !void {
     if (ctx.racket_path == null) return;
     const raco = (try onPath(ctx.io, ctx.arena, ctx.environ, "raco")) orelse return;

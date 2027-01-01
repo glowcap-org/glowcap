@@ -19,10 +19,10 @@
 ;; `main` runs benches and writes the file.
 (require racket/string racket/list racket/format racket/system racket/port racket/file "site_chart.rkt" "site_sessions.rkt" "site_machine.rkt")
 
-(provide report-path parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-iroh
-         parse-langs-md parse-loam parse-live sessions-region
+(provide report-path parse-codec parse-frameview parse-peer parse-goblins-md parse-snapshot parse-goblins-snapshot parse-transports
+         rpc-medians parse-langs-md parse-loam parse-live sessions-region
          svg-bars legend html-table thousands splice PERF COMPARED
-         codec-region peer-region frameview-region goblins-region snapshot-region iroh-region langs-region loam-region
+         codec-region peer-region frameview-region goblins-region snapshot-region transport-region langs-region loam-region
          capnp-rpc-region glance-region)
 
 ;; ── Palette (site assets/style.css) ──────────────────────────────────────────
@@ -84,7 +84,7 @@
                                out #:match-select values)])
     (list (list-ref m 1) (n (list-ref m 2)) (n (list-ref m 3)))))
 
-;; iroh round-trip (bench/transport_bench.zig): one `roundtrip` line per row,
+;; Transport round-trip (bench/transport_bench.zig): one `roundtrip` line per row,
 ;; carrying `codec=` and `call=` after the transport. The key is the
 ;; transport, then `+codec` for a codec other than the default Syrup, then
 ;; `:call` for a call other than `greet`: `tcp`, `tcp+capnp`, `tcp:report`,
@@ -93,7 +93,7 @@
 ;; codec, with `transport=capnp-cpp` or `transport=capnp-rust`, so this parses
 ;; them too. Returns key -> (hash 'p50 'p99 'mean 'rps), all in the printed
 ;; units (latency ns, throughput round-trips/s).
-(define (parse-iroh out)
+(define (parse-transports out)
   (define h (make-hash))
   (for ([m (regexp-match* #px"roundtrip transport=(\\S+)(?: codec=(\\S+))?(?: call=(\\S+))? calls=\\d+ warmup=\\d+ p50_ns=(\\d+) p99_ns=(\\d+) mean_ns=(\\d+) rps=(\\d+)"
                           out #:match-select values)])
@@ -102,6 +102,7 @@
     (define key (string-append (list-ref m 1)
                                (if (or (not codec) (equal? codec "syrup")) "" (string-append "+" codec))
                                (if (or (not call) (equal? call "greet")) "" (string-append ":" call))))
+    (when (hash-has-key? h key) (error 'site-report "duplicate transport result: ~a" key))
     (hash-set! h key
                (hash 'p50 (n (list-ref m 4)) 'p99 (n (list-ref m 5))
                      'mean (n (list-ref m 6)) 'rps (n (list-ref m 7)))))
@@ -259,11 +260,11 @@
      (glance-card "per-connection-footprint" (format "~a B" (commas (cadr idle)))
                   "of protocol state for each idle connection")
      (glance-card "encrypted-transport-round-trip" (commas (hash-ref iroh 'loop_rps))
-                  (format "encrypted round trips a second over ~a iroh connections on one thread" (hash-ref iroh 'loop_conns)))
+                  (format "encrypted round trips a second over ~a iroh connections on one server loop" (hash-ref iroh 'loop_conns)))
      (glance-card "cost-through-each-language-binding" (format "~a ms" (r1 (list-ref zig 6)))
                   "from starting the Zig client to its first finished task")
      (glance-card "persistent-actors-in-loam" (format "~a µs" (r1 (/ (car (list-ref big 2)) 1000.0)))
-                  (format "median time to load and call one of ~a actors in LMDB" (commas (car big)))))
+                  (format "median time to reload a recent actor header with ~a conversations in LMDB" (commas (car big)))))
     "\n")
    "\n</div>"))
 
@@ -298,55 +299,45 @@
                (for/list ([row (in-list rows)])
                  (list (car row) (commas (cadr row)) (format "~a GiB" (~r (caddr row) #:precision 2)))))))
 
-;; iroh vs TCP round-trip: latency (p50/p99 µs) and throughput (round-trips/s),
-;; the encrypted QUIC path beside the cleartext TCP baseline on one machine.
-(define (iroh-region h)
-  (define (g t k) (hash-ref (hash-ref h t) k))
-  (define (us ns) (/ ns 1000.0))
-  (define loop-rps (hash-ref h 'loop_rps #f))
-  (define loop-conns (hash-ref h 'loop_conns #f))
-  (define lat (svg-bars '("p50" "p99")
-                        (list (list "TCP" TEAL (list (us (g "tcp" 'p50)) (us (g "tcp" 'p99))))
-                              (list "iroh" AMBER (list (us (g "iroh" 'p50)) (us (g "iroh" 'p99)))))
-                        (lambda (v) (~r v #:precision 1))))
-  (define tput (svg-bars '("round-trips / s")
-                         (list (list "TCP" TEAL (list (g "tcp" 'rps)))
-                               (list "iroh" AMBER (list (g "iroh" 'rps))))
-                         commas))
-  ;; iroh against itself: the single-stream serial reciprocal vs the aggregate
-  ;; throughput when one readiness loop multiplexes many connections (its design
-  ;; point). Not a TCP comparison (the loop is iroh's serving model; the bars are
-  ;; both iroh), so the serial number reads as latency-bound, not a ceiling.
-  (define loop-fig
-    (and loop-rps
-         (figure
-          (format "iroh round trips per second across one or ~a connections." loop-conns)
-          (svg-bars (list "one stream" (format "~a connections" loop-conns))
-                    (list (list "iroh" AMBER (list (g "iroh" 'rps) loop-rps)))
-                    commas))))
-  (define table
-    (html-table '("transport" "p50 µs" "p99 µs" "round trips / s")
-                (append
-                 (list (list "TCP (cleartext)" (r1 (us (g "tcp" 'p50))) (r1 (us (g "tcp" 'p99))) (commas (g "tcp" 'rps)))
-                       (list "iroh, one stream" (r1 (us (g "iroh" 'p50))) (r1 (us (g "iroh" 'p99))) (commas (g "iroh" 'rps))))
-                 (if loop-rps
-                     (list (list (format "iroh, ~a connections on one thread" loop-conns) "—" "—" (commas loop-rps)))
-                     '()))))
+(define (transport-region samples)
+  (define paths '(("tcp" "TCP") ("noise-tcp" "Noise over TCP") ("iroh" "iroh")))
+  (define colors (list TEAL GREEN AMBER))
+  (define (us path call percentile)
+    (define row (hash-ref samples (string-append (car path) call)))
+    (/ (hash-ref row percentile) 1000.0))
+  (define (chart call title)
+    (figure title
+            (svg-bars '("p50" "p99")
+                      (for/list ([path paths] [color colors])
+                        (list (cadr path) color (list (us path call 'p50) (us path call 'p99))))
+                      r1)))
   (string-append
-   (legend (list "TCP (cleartext baseline)" TEAL) (list "iroh (encrypted QUIC)" AMBER))
-   (charts
-    (figure "Round-trip latency (µs, lower is better)." lat)
-    (figure "Throughput (round trips a second, higher is better)." tput))
-   (if loop-fig
-       (panel loop-fig
-              (format "<p class=\"bench-note\">On one stream the client waits for each reply before sending the next call. With ~a connections on one thread, it can make progress on one while another waits.</p>" loop-conns))
-       "")
-   table))
+   (apply legend (for/list ([path paths] [color colors]) (list (cadr path) color)))
+   (charts (chart "" "Greeting round trip (µs).")
+           (chart ":report" "Report round trip (µs)."))
+   (html-table '("transport" "greet p50" "greet p99" "report p50" "report p99")
+               (for/list ([path paths])
+                 (cons (cadr path)
+                       (for*/list ([call '("" ":report")] [percentile '(p50 p99)])
+                         (format "~a µs" (r1 (us path call percentile)))))))))
+
+;; Keep the whole middle run for each call, so its p99 and rate still
+;; describe the same sample as its median.
+(define (rpc-medians runs)
+  (define count (length runs))
+  (unless (and (odd? count)
+               (for/and ([h runs]) (= (hash-count h) (hash-count (car runs)))))
+    (error 'site-report "expected an odd number of matching RPC runs"))
+  (for/hash ([key (in-hash-keys (car runs))])
+    (define ordered (sort (for/list ([h runs]) (hash-ref h key))
+                          < #:key (lambda (row) (hash-ref row 'p50))))
+    (values key (hash-set (list-ref ordered (quotient count 2)) 'range
+                          (list (hash-ref (car ordered) 'p50) (hash-ref (last ordered) 'p50))))))
 
 ;; glowcap's `tcp` calls, under its Syrup codec and under its Cap'n Proto
 ;; codec, beside the same calls in the Cap'n Proto C++ reference library and
 ;; the Rust crate: `greet`, the smallest call, and `report`, one application
-;; batch. one-core and two-core are parse-iroh hashes from runs pinned both
+;; batch. one-core and two-core are parse-transports hashes from runs pinned both
 ;; threads to one core, then each thread to its own core.
 (define (capnp-rpc-region one-core two-core)
   (define (us h t) (/ (hash-ref (hash-ref h t) 'p50) 1000.0))
@@ -362,14 +353,18 @@
               (for/list ([i (in-list impls)])
                 (list (car i) (caddr i) (list (us one-core (key i call)) (us two-core (key i call)))))
               tenth))
-  (define (cell h i call) (format "~a µs" (tenth (us h (key i call)))))
+  (define (cell h i call)
+    (define k (key i call))
+    (define span (hash-ref (hash-ref h k) 'range))
+    (format "~a (~a–~a)" (tenth (us h k))
+            (tenth (/ (car span) 1000.0)) (tenth (/ (cadr span) 1000.0))))
   (define (legend* impls) (apply legend (for/list ([i (in-list impls)]) (list (car i) (caddr i)))))
   (string-append
    (legend* impls)
    (charts
     (figure "Median round trip for greet (µs)." (bars "greet"))
     (figure "Median round trip for report (µs)." (bars "report")))
-   (html-table '("" "greet, one core" "greet, one core each" "report, one core" "report, one core each")
+   (html-table '("Median (µs)" "greet, one core" "greet, one core each" "report, one core" "report, one core each")
                (for/list ([i (in-list impls)])
                  (list (car i) (cell one-core i "greet") (cell two-core i "greet") (cell one-core i "report") (cell two-core i "report"))))))
 
@@ -397,10 +392,10 @@
                          thousands))
   (string-append
    (legend (list "Goblins" TEAL) (list "glowcap binding" AMBER) (list "glowcap binding + time-travel" GREEN))
-   (charts (figure "Latency (p50 ms, lower is better)." lat)
-           (figure "Throughput (req/s, higher is better)." tput))
+   (charts (figure "Median time per workflow (ms)." lat)
+           (figure "Completed workflows per second." tput))
    (html-table '("suite" "Goblins p50 (ms)" "glowcap p50 (ms)" "glowcap with snapshots p50 (ms)"
-                 "Goblins req/s" "glowcap req/s" "glowcap with snapshots req/s")
+                 "Goblins workflows/s" "glowcap workflows/s" "glowcap with snapshots workflows/s")
                (for/list ([s suites])
                  (list s (~r (val s 'goblins car) #:precision 2) (~r (val s 'glowcap car) #:precision 2)
                        (~r (val s 'glowcap-tt car) #:precision 2)
@@ -492,7 +487,7 @@
    (charts (figure "Median time per task (ms)." p50-svg)
            (figure "Tasks completed per second." rps-svg))
    (panel (figure "Cold start through the first completed task (ms)." cold-svg)
-          "<p class=\"bench-note\">Cold start includes launching the process, loading the runtime and completing the first task. All clients call the same Zig server. The Goblins client uses its own implementation of CapTP.</p>")
+          "<p class=\"bench-note\">Cold start includes process launch, runtime loading and the first task on a running Zig server. Each bar shows the median of 21 launches. Timing stops when the client reports the verified result, before shutdown. The Goblins client uses its own implementation of CapTP.</p>")
    (html-table '("client" "runtime" "median ms/task" "tasks/s" "setup (ms/conn)" "mem (KiB/conn)" "cold (ms)")
                (for/list ([r (in-list rows)])
                  (list (car r) (list-ref r 1)
@@ -584,32 +579,39 @@
   (define live (parse-live (run-command "python3 tools/run-with-timeout.py --kill-after 5s --heartbeat 30s 10m unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up; exec zig build bench-peer-scaling -Doptimize=fast -- --live --live-max=500000' 2>&1")))
   (define cores (fast-cores))
   (define each-core (format "~a,~a" (car cores) (cadr cores)))
-  (define opens (parse-iroh (string-append
+  (define opens (parse-transports (string-append
     (run (format "zig build bench-transports -Doptimize=fast -- --transport=tcp --row=session-open --pin=~a 2>&1" each-core))
     (run (format "zig build bench-transports -Doptimize=fast -- --transport=noise-tcp --row=session-open --pin=~a 2>&1" each-core)))))
   (define snap-p (parse-snapshot (run "zig build bench-snapshot -Doptimize=fast 2>&1")))
   (define snap-g (parse-goblins-snapshot (run "racket bench/goblins/snapshot.rkt 2>&1")))
-  (define (tcp-pinned row pin)
-    (run (format "zig build bench-transports -Doptimize=fast -- --transport=tcp --row=~a --pin=~a 2>&1" row pin)))
-  ;; One measurement serves the transport table and the comparison's
-  ;; one-core-each group, so the two pages report the same figure.
-  (define tcp-greet-each (tcp-pinned "greet" each-core))
-  ;; iroh's runtime starts its own threads, and a pin would confine them all
-  ;; to the pinned core.
-  (define iroh (parse-iroh (string-append
-    tcp-greet-each
-    (run "zig build bench-transports -Doptimize=fast -- --transport=iroh --row=greet 2>&1")
-    (run "zig build bench-transports -Doptimize=fast -- --transport=iroh-loop 2>&1"))))
+  ;; Each group runs first, last and in every intervening position once.
+  ;; Both reference clients share a command. iroh schedules its own workers.
+  (define (rpc-runs pin)
+    (define (calls transport flags)
+      (lambda ()
+        (apply string-append
+               (for/list ([row '("greet" "report")])
+                 (run (format "zig build bench-transports -Doptimize=fast -- --transport=~a --row=~a ~a 2>&1"
+                              transport row flags))))))
+    (define pinned (format "--pin=~a" pin))
+    (define groups
+      (append (list (lambda () (run (format "zig build bench-capnp -Doptimize=fast -- ~a 2>&1" pinned)))
+                    (calls "tcp" pinned)
+                    (calls "tcp" (string-append pinned " --codec=capnp")))
+              (if (equal? pin each-core)
+                  (list (calls "noise-tcp" pinned) (calls "iroh" ""))
+                  '())))
+    (rpc-medians
+     (for/list ([i (in-range (length groups))])
+       (parse-transports
+        (apply string-append
+               (for/list ([measure (append (drop groups i) (take groups i))])
+                 (measure)))))))
+  (define one-core (rpc-runs (format "~a,~a" (car cores) (car cores))))
+  (define two-core (rpc-runs each-core))
+  (define iroh (parse-transports (run "zig build bench-transports -Doptimize=fast -- --transport=iroh-loop 2>&1")))
   (define loam (parse-loam (run "zig build bench-loam -Doptimize=fast -- --ordinary-only 2>&1")))
-  (define capnp
-    (for/list ([pin (list (format "~a,~a" (car cores) (car cores)) each-core)])
-      (parse-iroh (string-append
-                   (run (format "zig build bench-capnp -Doptimize=fast -- --pin=~a 2>&1" pin))
-                   (if (equal? pin each-core) tcp-greet-each (tcp-pinned "greet" pin))
-                   (tcp-pinned "report" pin)
-                   (tcp-pinned "greet --codec=capnp" pin)
-                   (tcp-pinned "report --codec=capnp" pin)))))
-  (define langs-run (run (format "zig build bench-langs -Doptimize=fast -- --pin=~a 2>&1" each-core)))
+  (define langs-run (run (format "zig build bench-langs -Doptimize=fast -- --require-all --pin=~a 2>&1" each-core)))
   (define langs (parse-langs-md (file->string (report-path 'langs langs-run))))
   (printf "rendering + splicing into ~a and ~a...\n" PERF COMPARED) (flush-output)
   (unless (equal? source (source-stamp))
@@ -622,10 +624,10 @@
                           (cons "sessions" (sessions-region live opens html-table))
                           (cons "frame-view" (frameview-region fv))
                           (cons "langs" (langs-region langs))
-                          (cons "iroh" (iroh-region iroh))
+                          (cons "iroh" (transport-region two-core))
                           (cons "loam" (loam-region loam))))
   (splice-file COMPARED (list (cons "stamp" stamp)
-                              (cons "capnp-rpc" (capnp-rpc-region (car capnp) (cadr capnp)))
+                              (cons "capnp-rpc" (capnp-rpc-region one-core two-core))
                               (cons "goblins" (goblins-region goblins))
                               (cons "snapshot" (snapshot-region snap-p snap-g))))
   (printf "done. validate with: zig build site\n"))

@@ -319,6 +319,7 @@ async fn run_cold(locator: &Locator) -> Result<(), String> {
 	let serving = conn.serve();
 	let root = conn.fetch("root").await.map_err(|e| format!("fetch: {e:?}"))?;
 	run_unit(&conn, &root).await?;
+	println!("{{\"v\":1,\"event\":\"cold-done\",\"client\":\"{CLIENT}\"}}");
 	conn.close(PendingWork::Cancel)
 		.await
 		.map_err(|e| format!("close session: {e:?}"))?;
@@ -327,7 +328,6 @@ async fn run_cold(locator: &Locator) -> Result<(), String> {
 		.close(PendingWork::Cancel)
 		.await
 		.map_err(|e| format!("close runtime: {e:?}"))?;
-	println!("{{\"v\":1,\"event\":\"cold-done\",\"client\":\"{CLIENT}\"}}");
 	Ok(())
 }
 

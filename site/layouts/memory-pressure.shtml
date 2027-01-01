@@ -28,17 +28,52 @@
 
 		.pressure .selection figcaption { margin: 0 0 1rem; text-align: left; font-style: normal; }
 		.holding { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 0.65rem 1rem; }
-		.bar { display: grid; grid-template-columns: 7fr 3fr; grid-auto-rows: 2.75rem; }
-		.bar.shorter { grid-template-columns: 5fr 3fr 2fr; }
+		.bar { display: grid; grid-template-columns: 7fr 3fr; grid-auto-rows: minmax(2.75rem, auto); }
+		.bar.shorter { width: 80%; grid-template-columns: 5fr 3fr; }
 		.bar span + span { border-left: 2px solid var(--paper-raised); }
 		.bar.pool { grid-template-columns: 2fr 3fr 1fr 4fr; }
 		.bar.joined { grid-template-columns: 5fr 1fr 4fr; }
-		.selection fieldset { min-width: 0; border: 0; padding: 0; margin: 1.25rem 0 0; }
-		.selection legend { padding: 0; font-weight: 600; }
-		.selection label { display: inline-block; padding: 0.65rem 1.25rem 0.65rem 0.35rem; cursor: pointer; }
-		.selection input { margin: 0; accent-color: var(--teal-ink); cursor: pointer; }
-		.selection [role=status] { margin: 0 0 0.65rem; text-wrap: pretty; }
-		#need-two:checked ~ div .four, #need-four:checked ~ div .two { display: none; }
+		.selection fieldset {
+			display: grid;
+			grid-template-columns: 1fr 1fr;
+			gap: 0.5rem;
+			min-width: 0;
+			border: 0;
+			padding: 0;
+			margin: 1rem 0 0.6rem;
+		}
+		.selection legend { padding: 0 0 0.5rem; font-weight: 600; }
+		.selection label {
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			gap: 0.5rem;
+			min-height: 44px;
+			border: 1px solid var(--rule);
+			border-radius: var(--radius-control);
+			cursor: pointer;
+		}
+		.selection input { margin: 0; accent-color: var(--teal-ink); }
+		.selection label:has(:checked) {
+			color: var(--teal-ink);
+			border-color: currentColor;
+			background: color-mix(in srgb, var(--teal) 10%, transparent);
+		}
+		.selection label:focus-within { outline: 2px solid var(--teal-ink); outline-offset: 2px; }
+		.selection [role=status] {
+			display: grid;
+			grid-column: 1 / -1;
+			margin-top: 0.5rem;
+			text-wrap: pretty;
+		}
+		.selection [role=status] > div { grid-area: 1 / 1; }
+		.selection:has([value="2"]:checked) .four,
+		.selection:has([value="4"]:checked) .two { visibility: hidden; }
+		.selection:has([value="2"]:checked) .shorter,
+		.selection:has([value="4"]:checked) .bar:not(.shorter) {
+			outline: 2px solid var(--accent-ink);
+			outline-offset: 2px;
+		}
 		@media (max-width: 38rem) {
 			.pressure figure { font-size: 0.85rem; padding-inline: 0.75rem; }
 			.bands { grid-template-columns: 1.4fr 1fr 1fr; }

@@ -189,8 +189,8 @@ async function runCold(): Promise<void> {
 	const serving = conn.serve();
 	const root = await conn.fetch("root");
 	await runUnit(conn, root);
-	await Promise.all([conn.close(), serving]);
 	console.log(JSON.stringify({ v: 1, event: "cold-done", client: CLIENT }));
+	await Promise.all([conn.close(), serving]);
 }
 
 // The local-turn counter behavior: `hit` increments and returns the count, any

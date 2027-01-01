@@ -63,9 +63,13 @@
    "goblins_snapshot_by_bytes k=1024 m=16384 snapshot_ns=167041 ns_per_object=163\n"))
 
 (define iroh-out
-  (string-append
-   "roundtrip transport=tcp calls=3000 warmup=300 p50_ns=43750 p99_ns=79084 mean_ns=44977 rps=22234 mode=fast\n"
-   "roundtrip transport=iroh calls=3000 warmup=300 p50_ns=155209 p99_ns=251958 mean_ns=158251 rps=6319 mode=fast\n"))
+  (apply string-append
+         (for*/list ([transport '("tcp" "noise-tcp" "iroh")] [call '("greet" "report")])
+           (define latency (+ (cond [(equal? transport "tcp") 43750]
+                                    [(equal? transport "noise-tcp") 53200]
+                                    [else 155209])
+                              (if (equal? call "report") 10000 0)))
+           (format "roundtrip transport=~a call=~a calls=3000 warmup=300 p50_ns=~a p99_ns=251958 mean_ns=158251 rps=6319 mode=fast\n" transport call latency))))
 
 ;; Every implementation prints a greet line and a report line; the report
 ;; figures sit 5 µs above greet here so each cell is distinguishable.
@@ -148,18 +152,20 @@
       (check-true (regexp-match? #px"Restore \\(µs by actor count\\)" region))
       (check-false (regexp-match? #px"Divergence|glowcap mutable|glowcap persistent|entries / actor" region)))
     (test-case "iroh"
-      (define h (parse-iroh iroh-out))
+      (define h (parse-transports iroh-out))
       (check-equal? (hash-ref (hash-ref h "tcp") 'p50) 43750)
       (check-equal? (hash-ref (hash-ref h "iroh") 'p50) 155209)
       (check-equal? (hash-ref (hash-ref h "iroh") 'rps) 6319)
-      (define region (iroh-region h))
-      (check-true (regexp-match? #px"encrypted QUIC" region))
-      (check-true (regexp-match? #px"round-trips / s" region))
+      (check-exn exn:fail? (lambda () (parse-transports (string-append iroh-out iroh-out))))
+      (define region (transport-region h))
+      (check-true (regexp-match? (regexp-quote "<td>Noise over TCP</td><td>53.2 µs</td><td>252 µs</td><td>63.2 µs</td>") region))
+      (hash-remove! h "noise-tcp:report")
+      (check-exn exn:fail? (lambda () (transport-region h)))
       ;; latency renders in µs: 155209 ns -> 155.2 µs.
       (check-true (regexp-match? #px"155.2" region)))
     (test-case "capnp-rpc"
-      (define one (parse-iroh (capnp-out 10700 10000 19100)))
-      (define two (parse-iroh (capnp-out 14700 14200 19500)))
+      (define one (parse-transports (capnp-out 10700 10000 19100)))
+      (define two (parse-transports (capnp-out 14700 14200 19500)))
       (check-equal? (hash-ref (hash-ref one "capnp-cpp") 'p50) 10700)
       ;; The default codec and the greet call key by transport alone; the
       ;; other codec adds +codec and the report call adds :report.
@@ -167,14 +173,19 @@
       (check-equal? (hash-ref (hash-ref one "tcp+capnp") 'p50) 10100)
       (check-equal? (hash-ref (hash-ref one "tcp:report") 'p50) 15000)
       (check-equal? (hash-ref (hash-ref one "capnp-cpp:report") 'p50) 15700)
-      (define region (capnp-rpc-region one two))
+      (define middle (rpc-medians (list two one (parse-transports (capnp-out 11000 11000 19200)))))
+      (check-equal? (hash-ref (hash-ref middle "tcp") 'p50) 11000)
+      (check-equal? (hash-ref (hash-ref middle "tcp") 'range) '(10000 14200))
+      (check-equal? (rpc-medians (list two one middle two one)) middle)
+      (check-exn exn:fail? (lambda () (rpc-medians (list one two))))
+      (check-exn exn:fail? (lambda () (rpc-medians (list one two (hash)))))
+      (define region (capnp-rpc-region middle (rpc-medians (list two two two))))
       (check-true (regexp-match? #px"Cap'n Proto Rust" region))
-      ;; One table row per implementation and codec, one column per call and pinning.
-      (check-true (regexp-match? #px"<td>glowcap, Syrup</td><td>10.0 µs</td><td>14.2 µs</td><td>15.0 µs</td><td>19.2 µs</td>" region))
-      (check-true (regexp-match? #px"<td>glowcap, Cap'n Proto codec</td><td>10.1 µs</td><td>14.3 µs</td><td>15.1 µs</td><td>19.3 µs</td>" region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Syrup</td><td>11.0 (10.0–14.2)</td><td>14.2 (14.2–14.2)</td>") region))
+      (check-true (regexp-match? (regexp-quote "<td>glowcap, Cap'n Proto codec</td><td>11.1 (10.1–14.3)</td>") region))
       (check-true (regexp-match? #px"class=\"bench-charts\"" region)))
     (test-case "glance"
-      (define iroh (parse-iroh (string-append iroh-out "loop transport=iroh conns=16 calls_each=1000 aggregate_rps=54365 mode=fast\n")))
+      (define iroh (parse-transports (string-append iroh-out "loop transport=iroh conns=16 calls_each=1000 aggregate_rps=54365 mode=fast\n")))
       (define region (glance-region (parse-codec codec-out) (parse-frameview fv-out) (parse-peer peer-out)
                                     iroh (parse-langs-md langs-md) (parse-loam loam-out)))
       ;; One allocation reads singular, and large counts carry separators.

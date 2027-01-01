@@ -19,7 +19,7 @@
 //! site report keep their Racket orchestration. This one stands on the Zig
 //! toolchain so the Zig-only smoke runs with nothing else installed.
 //!
-//!   orchestrator <host-exe> <zig-client-exe> [--smoke] [--client=NAME] [--port=N]
+//!   orchestrator <host-exe> <zig-client-exe> [--smoke] [--require-all] [--client=NAME] [--port=N]
 
 const std = @import("std");
 const Io = std.Io;
@@ -52,7 +52,6 @@ pub const Kind = enum { zig, rust, deno, python, racket, goblins };
 
 pub const ClientDef = struct {
     name: []const u8,
-    runtime: []const u8,
     kind: Kind,
 };
 
@@ -65,12 +64,12 @@ pub const Skip = struct {
 // Roster order is report order; it also fixes the language-palette assignment
 // (see paletteColor), so the Goblins reference stays visually apart.
 const roster = [_]ClientDef{
-    .{ .name = "zig", .runtime = "zig", .kind = .zig },
-    .{ .name = "rust", .runtime = "rust", .kind = .rust },
-    .{ .name = "deno", .runtime = "deno", .kind = .deno },
-    .{ .name = "python", .runtime = "cpython", .kind = .python },
-    .{ .name = "racket", .runtime = "racket-cs", .kind = .racket },
-    .{ .name = "goblins-ref", .runtime = "racket-cs/goblins", .kind = .goblins },
+    .{ .name = "zig", .kind = .zig },
+    .{ .name = "rust", .kind = .rust },
+    .{ .name = "deno", .kind = .deno },
+    .{ .name = "python", .kind = .python },
+    .{ .name = "racket", .kind = .racket },
+    .{ .name = "goblins-ref", .kind = .goblins },
 };
 
 /// One measured client's results. Latency/throughput/connection fields hold the
@@ -79,6 +78,7 @@ const roster = [_]ClientDef{
 pub const Row = struct {
     name: []const u8,
     runtime: []const u8,
+    warmup: []const u8,
     p50: []const u8 = "-",
     p99: []const u8 = "-",
     p999: []const u8 = "-",
@@ -128,12 +128,15 @@ pub fn main(init: std.process.Init) !void {
     const zig_client = args.next() orelse return fail("missing <zig-client-exe>");
 
     var smoke = false;
+    var require_all = false;
     var client_filter: ?[]const u8 = null;
     var pinned_port: ?u16 = null;
     var pin: ?affinity.Pair = null;
     while (args.next()) |arg| {
         if (std.mem.eql(u8, arg, "--smoke")) {
             smoke = true;
+        } else if (std.mem.eql(u8, arg, "--require-all")) {
+            require_all = true;
         } else if (std.mem.startsWith(u8, arg, "--client=")) {
             client_filter = arg["--client=".len..];
         } else if (std.mem.startsWith(u8, arg, "--port=")) {
@@ -161,7 +164,7 @@ pub fn main(init: std.process.Init) !void {
         .lat_n = if (smoke) 20 else 2000,
         .tput_n = if (smoke) 20 else 2000,
         .conns = if (smoke) 4 else 50,
-        .cold_samples = if (smoke) 3 else 5,
+        .cold_samples = if (smoke) 3 else 21,
         .local_n = if (smoke) 20 else 2000,
         .pinned_port = pinned_port,
         .pin = pin,
@@ -184,6 +187,7 @@ pub fn main(init: std.process.Init) !void {
     for (skipped.items) |s|
         try out(io, "bench-langs: skipping {s} ({s})\n", .{ s.def.name, s.why.reason() });
 
+    if (require_all and present.items.len != roster.len) return error.IncompleteRoster;
     try availability_mod.precompileRacket(&ctx, present.items);
 
     var rows: std.ArrayList(Row) = .empty;
@@ -196,25 +200,28 @@ pub fn main(init: std.process.Init) !void {
 }
 
 fn fail(message: []const u8) error{Usage} {
-    std.debug.print("usage: orchestrator <host-exe> <zig-client-exe> [--smoke] [--client=NAME] [--port=N]\n  ({s})\n", .{message});
+    std.debug.print("usage: orchestrator <host-exe> <zig-client-exe> [--smoke] [--require-all] [--client=NAME] [--port=N]\n  ({s})\n", .{message});
     return error.Usage;
 }
 
 // ── Per-client driving ───────────────────────────────────────────────────────
 fn benchOne(ctx: *Ctx, def: ClientDef) !Row {
-    var row = Row{ .name = def.name, .runtime = def.runtime };
-
     // Each window gets a fresh host so one language's connection burst never
     // bleeds server heap into the next row's memory figure.
-    {
+    var row: Row = latency: {
         var host = try startHost(ctx);
         defer host.kill(ctx.io);
         const line = try runMetric(ctx, def, "latency", host.port, ctx.lat_n);
-        row.p50 = jf(line, "\"p50_ms\"") orelse "-";
-        row.p99 = jf(line, "\"p99_ms\"") orelse "-";
-        row.p999 = jf(line, "\"p999_ms\"") orelse "-";
-        row.mean = jf(line, "\"mean_ms\"") orelse "-";
-    }
+        break :latency .{
+            .name = def.name,
+            .runtime = jf(line, "\"runtime\"") orelse return error.MissingClientMetric,
+            .warmup = jf(line, "\"warmup_n\"") orelse return error.MissingClientMetric,
+            .p50 = jfDash(line, "\"p50_ms\""),
+            .p99 = jfDash(line, "\"p99_ms\""),
+            .p999 = jfDash(line, "\"p999_ms\""),
+            .mean = jfDash(line, "\"mean_ms\""),
+        };
+    };
     {
         var host = try startHost(ctx);
         defer host.kill(ctx.io);
@@ -420,15 +427,26 @@ fn runConnections(ctx: *Ctx, def: ClientDef, port: u16, n: usize) !ConnResult {
     };
 }
 
-/// Cold start: spawn a fresh client in `cold` mode and time from just-before
-/// spawn to the `cold-done` marker. Repeat `samples` times, return the median
-/// (ms, two decimals, arena-owned).
+/// Pin once, outside the timed launches. Each child inherits the client
+/// core and the parent blocks on its first line.
 fn runCold(ctx: *Ctx, def: ClientDef, port: u16, samples: usize) ![]const u8 {
+    const argv = try buildArgv(ctx, def, "cold", port, 1);
     const times = try ctx.arena.alloc(f64, samples);
-    for (0..samples) |i| {
-        const argv = try buildArgv(ctx, def, "cold", port, 1);
+    if (ctx.pin) |pin| {
+        const own = try affinity.current();
+        try affinity.pinThread(pin[0]);
+        const result = sampleCold(ctx, def, argv, times);
+        try affinity.apply(own);
+        try result;
+    } else try sampleCold(ctx, def, argv, times);
+    std.sort.pdq(f64, times, {}, std.sort.asc(f64));
+    return ctx.arena.print("{d:.2}", .{percentile.of(f64, times, 0.50)});
+}
+
+fn sampleCold(ctx: *Ctx, def: ClientDef, argv: []const []const u8, times: []f64) !void {
+    for (times) |*ms| {
         const t0 = clock.nowNs(ctx.io);
-        var child = try spawnOn(ctx, cores(ctx, .client), .{
+        var child = try std.process.spawn(ctx.io, .{
             .argv = argv,
             .environ_map = ctx.environ,
             .stdout = .pipe,
@@ -438,25 +456,19 @@ fn runCold(ctx: *Ctx, def: ClientDef, port: u16, samples: usize) ![]const u8 {
         const out_file = child.stdout orelse return error.NoClientStdout;
         var buf: [4096]u8 = undefined;
         var reader = out_file.readerStreaming(ctx.io, &buf);
-        var found = false;
-        while (true) {
-            // tolerant: the end of the client's output ends the read, and the missing cold-done marker below fails the run.
-            const l = reader.interface.takeDelimiterInclusive('\n') catch break;
-            if (std.mem.find(u8, l, "cold-done") != null) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            const term = try child.wait(ctx.io);
-            try checkExit(def, "cold", term);
+        const line = reader.interface.takeDelimiterInclusive('\n') catch |err| switch (err) {
+            error.EndOfStream => {
+                try checkExit(def, "cold", try child.wait(ctx.io));
+                return error.MissingColdMarker;
+            },
+            else => return err,
+        };
+        ms.* = @as(f64, @floatFromInt(clock.nowNs(ctx.io) - t0)) / 1_000_000.0;
+        if (!std.mem.eql(u8, jf(line, "\"event\"") orelse "", "cold-done") or
+            !std.mem.eql(u8, jf(line, "\"client\"") orelse "", def.name))
             return error.MissingColdMarker;
-        }
-        times[i] = @as(f64, @floatFromInt(clock.nowNs(ctx.io) - t0)) / 1_000_000.0;
-        child.kill(ctx.io);
+        try checkExit(def, "cold", try child.wait(ctx.io));
     }
-    std.sort.pdq(f64, times, {}, std.sort.asc(f64));
-    return ctx.arena.print("{d:.2}", .{percentile.of(f64, times, 0.50)});
 }
 
 /// Sample a pid's VmRSS `samples` times `dt_ms` apart, keeping the minimum (the

@@ -45,8 +45,9 @@ warmup count, since runtimes differ in startup and memory behavior.
 
 Before cold-start sampling, the orchestrator tries to compile the Racket client
 scripts to bytecode. This keeps source compilation from dominating the
-Racket-binding row. The step is best-effort: if it fails, the run continues and
-the source-load cost stays in the measurement.
+Racket-binding row. Without `raco` the client loads source. A compilation
+failure stops the run. The site uses `--require-all` so a skipped client
+cannot disappear from the published comparison.
 
 ## Metrics
 
@@ -96,10 +97,14 @@ local path.
 
 ### Cold start
 
-Cold start measures process spawn through one completed task-board unit:
-connect, fetch the root, then create, assign, complete, and inspect a task. It
-is reported separately from steady-state latency because interpreted, JIT, and
-ahead-of-time runtimes do different startup work.
+How long does a command-line client take to get its first result? Each
+sample launches a new process against a running server. The client connects,
+fetches the root, creates a task, assigns it, completes it and checks its
+status. It signals success before closing the session. The timer stops when
+the parent reads that signal. A failed exit still invalidates the run.
+
+The full report takes the median of 21 launches per client. The operating
+system can cache files between launches, as it would for repeated commands.
 
 ## Limits
 
