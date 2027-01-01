@@ -8,7 +8,7 @@
 // parses: what a line carries besides words was read once when it entered
 // the store and rides on the line as a field.
 
-import { type ChatItem, type Item, silencedByIgnore } from "../rooms/conversation.ts";
+import { type ChatItem, type Item, silencedByIgnore } from "../state/chat/conversation.ts";
 import { type LineAct, outOfMain, readPrepare, readSet } from "../../../lib/room/thread_line.ts";
 import { dayLabel, fmtTime, GROUP_WINDOW_MS } from "./text.ts";
 import { onlyYou } from "../../../lib/text/conversation.ts";

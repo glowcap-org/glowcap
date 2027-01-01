@@ -15,12 +15,12 @@
 // natively; `ViewerImage` says why there is no third.
 
 import { type CSSProperties, memo, useRef, useState } from "react";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsState } from "../hooks.ts";
-import { viewedAttachment } from "../store.ts";
-import { kindOf, pictureOf, presentedKind } from "../content/media.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { viewedAttachment } from "../state/all.ts";
+import { kindOf, pictureOf, presentedKind } from "../state/chat/media.ts";
 import { saveAs } from "../content/download.ts";
 import { useHeldModal, useLast, useModalDialog } from "../behavior/modal.ts";
 import { ViewerImage } from "./ViewerImage.tsx";
@@ -40,8 +40,8 @@ export const Viewer = memo(function Viewer() {
 	const file = useRoomsState((state) => viewedAttachment(state));
 	const open = viewing !== null && file !== null;
 	const convKey = viewing?.key ?? "";
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const dialog = useRef<HTMLDialogElement>(null);
 	const closeButton = useRef<HTMLButtonElement>(null);
 	const downloadButton = useRef<HTMLButtonElement>(null);
@@ -50,7 +50,7 @@ export const Viewer = memo(function Viewer() {
 	const canStep = shown != null && kindOf(shown.mime) === "image";
 	const picture = shown != null && kind === "image" ? pictureOf(shown) : undefined;
 	const { held, onExited } = useHeldModal(open);
-	useModalDialog(dialog, () => browser.closeViewer(), closeButton, open, onExited);
+	useModalDialog(dialog, () => app.closeViewer(), closeButton, open, onExited);
 	// Fitted or actual size, and whether actual size would show anything more.
 	// Held here rather than in the stage because the bar's zoom button is the
 	// same state with a different handle.
@@ -92,7 +92,7 @@ export const Viewer = memo(function Viewer() {
 					(event.key !== "ArrowLeft" && event.key !== "ArrowRight")
 				) return;
 				event.preventDefault();
-				session.stepViewer(event.key === "ArrowLeft" ? "previous" : "next");
+				acts.stepViewer(event.key === "ArrowLeft" ? "previous" : "next");
 			}}
 		>
 			<div className="viewer-bar">
@@ -126,7 +126,7 @@ export const Viewer = memo(function Viewer() {
 					label={modalClose}
 					variant="ghost"
 					tone="inverse"
-					onClick={() => browser.closeViewer()}
+					onClick={() => app.closeViewer()}
 				/>
 			</div>
 			{picture !== undefined
@@ -142,14 +142,14 @@ export const Viewer = memo(function Viewer() {
 						image={image}
 						zoomFrom={zoomFrom}
 						onToggle={toggleZoom}
-						onBackdrop={() => browser.closeViewer()}
+						onBackdrop={() => app.closeViewer()}
 					/>
 				)
 				: (
 					<div
 						className="viewer-stage"
 						onClick={(e) => {
-							if (e.target === e.currentTarget) browser.closeViewer();
+							if (e.target === e.currentTarget) app.closeViewer();
 						}}
 					>
 						{shown.url === undefined || shown.preview === "pending"
@@ -164,7 +164,7 @@ export const Viewer = memo(function Viewer() {
 												label={viewerTryAgain(shown.name)}
 												variant="ghost"
 												tone="inverse"
-												onClick={() => session.openFile(convKey, shown.id)}
+												onClick={() => acts.openFile(convKey, shown.id)}
 											/>
 										)}
 									</span>
@@ -180,7 +180,7 @@ export const Viewer = memo(function Viewer() {
 										tone="inverse"
 										onClick={() => {
 											downloadButton.current?.focus();
-											session.openFile(convKey, shown.id);
+											acts.openFile(convKey, shown.id);
 										}}
 									/>
 								</span>

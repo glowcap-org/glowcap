@@ -2,8 +2,8 @@
 // ground.js holds the mycelium here and page.js binds it to the connections,
 // so the mycelium's code stays out of page.js.
 
-import type { PageProjection } from "../store/projection.ts";
-import { watchConnections } from "../rooms/connection_watch.ts";
+import type { RoomsStore } from "../state/store.ts";
+import { watchConnections } from "../state/rooms/connection_watch.ts";
 
 /** What the page needs of `Mycelium` (live.ts). Both calls are idempotent:
  * the mycelium owns whether it is away. */
@@ -29,8 +29,8 @@ const heldGround: Ground = {
 
 /** Fade `ground` away while the page says every directory it has seen connected is out
  * of reach, and regrow it when one connects. Returns the unsubscribe. */
-export function bindGroundToConnections(projection: PageProjection, ground: Ground = heldGround): () => void {
-	return watchConnections(projection, ({ seen, said }) => {
+export function bindGroundToConnections(store: RoomsStore, ground: Ground = heldGround): () => void {
+	return watchConnections(store, ({ seen, said }) => {
 		if (seen > 0 && said === 0) ground.fade();
 		else ground.regrow();
 	});

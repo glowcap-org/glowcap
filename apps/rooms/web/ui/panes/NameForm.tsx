@@ -8,17 +8,17 @@ import { useAsyncAction } from "../behavior/async_action.ts";
 import { Avatar } from "../controls/Avatar.tsx";
 import { JoinField, JoinPrefix } from "../cards/JoinField.tsx";
 import { useChangeGroup } from "../behavior/commitment.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Field } from "../controls/Field.tsx";
 import { identifierField } from "../behavior/field.ts";
-import { useRoomsState } from "../hooks.ts";
-import { MAX_NICK, nickRefusal } from "../limits.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { MAX_NICK, nickRefusal } from "../rust/limits.ts";
 import { NAME_ASK_GROUP } from "../settings/change_groups.ts";
-import type { NameAsk } from "../store/projection.ts";
+import type { NameAsk } from "../state/store.ts";
 import { WorkingAction } from "../controls/WorkingAction.tsx";
 
 export function NameForm({ ask }: { ask: NameAsk }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const requested = useRoomsState((state) => state.dirs.get(ask.directory)?.requestedNick ?? "");
 	// A name the directory refused is there to be changed.
 	const [first] = useState(ask.why === "" ? "" : requested);
@@ -30,7 +30,7 @@ export function NameForm({ ask }: { ask: NameAsk }) {
 		setRefused("");
 		if (nick === "" && requested === "") return nameAskNeeded;
 		const why = (nick === "" ? null : nickRefusal(nick)) ??
-			await session.takeName(
+			await acts.takeName(
 				ask.directory,
 				nick === "" ? { kind: "automatic", base: requested } : { kind: "exact", name: nick },
 				signal,

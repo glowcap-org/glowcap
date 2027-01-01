@@ -1,8 +1,8 @@
 // What a settings card says of a held control: its name, its permissions, and
 // where the links it publishes lead.
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
-import { managedAccessText as text } from "../../../lib/text/managed_access.ts";
-import { described, type HeldControl, knownLabel, OWN_CONTROL } from "../session/managed/access/held_control.ts";
+import { accessText as text } from "../../../lib/text/access.ts";
+import { described, type HeldControl, knownLabel, OWN_CONTROL } from "../session/access/held_control.ts";
 
 /** Whether links this control publishes lead to this browser, which people
  * reach through its Rooms server. Only the browser's own control manages a

@@ -2,9 +2,9 @@
 // behind a row, and the path an open direct line takes. A link comes from the
 // custody the session selected, under its ShareCustody admission, and the
 // token that names a row's field is never a publication name.
-import { conversationById } from "./managed/conversation_lookup.ts";
-import type { ManagedRoomsSession } from "./managed/session.ts";
-import { coordinate } from "./managed/model.ts";
+import { conversationById } from "./conversation_lookup.ts";
+import type { RoomsSession } from "./session.ts";
+import { coordinate } from "./model.ts";
 
 /** The three bearer strings a room row can stand for. */
 export type RoomBearerKind = "link" | "manager" | "steward";
@@ -12,7 +12,7 @@ export type RoomBearerKind = "link" | "manager" | "steward";
 /** The bearer string behind one of the authority tokens of the room row `id`,
  * or null while the session holds none or has no snapshot yet. */
 export async function roomBearer(
-	session: ManagedRoomsSession,
+	session: RoomsSession,
 	id: string | undefined,
 	kind: RoomBearerKind,
 ): Promise<string | null> {
@@ -26,7 +26,7 @@ export async function roomBearer(
 
 /** The link a lasting archive share was offered as, or null while the
  * session has no such share or the offer is a live one with no link. */
-export async function archiveShareBearer(session: ManagedRoomsSession, id: string): Promise<string | null> {
+export async function archiveShareBearer(session: RoomsSession, id: string): Promise<string | null> {
 	const share = session.current?.intent.archiveShares?.find((row) => row.id === id);
 	if (share == null || !session.permits("shareCustody")) return null;
 	return await session.request((workspace) => workspace.custodyRecipe(coordinate("archiveAccess", share.access)));
@@ -36,7 +36,7 @@ export async function archiveShareBearer(session: ManagedRoomsSession, id: strin
  * holds no installed route for it, the line is closed, or this view may not
  * observe the workspace. It is a fact of the live connection, so a saved copy
  * would outlive what it describes. */
-export async function directRoute(session: ManagedRoomsSession, id: string | undefined): Promise<string | null> {
+export async function directRoute(session: RoomsSession, id: string | undefined): Promise<string | null> {
 	const row = conversationById(session.current, id);
 	if (row?.kind !== "direct" || row.access == null || row.closed || !session.permits("observeWorkspace")) return null;
 	const access = coordinate("directAccess", row.access);

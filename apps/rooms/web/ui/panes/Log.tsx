@@ -8,12 +8,12 @@
 // under a line.
 
 import { memo, type ReactNode, type Ref, useMemo } from "react";
-import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../rooms/conversation.ts";
+import type { BridgeFacts, ChatItem, Conv, Item, Unread } from "../state/chat/conversation.ts";
 import { type LineAside, MessageGroup } from "./Message.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { type Block, blocksOf, type LogPlace, type SysLine } from "../content/log_blocks.ts";
-import { draftKey } from "../store.ts";
+import { draftKey } from "../state/all.ts";
 import { conversationLoadingEarlier, logNewMessages } from "../../../lib/text/conversation.ts";
 import { messagesLabel } from "../../../lib/text/controls.ts";
 
@@ -187,12 +187,12 @@ function LogPane(
 	// rebind on every line, redrawing the rows these are memoised for, or
 	// hold a stale object and depend on a comment to say why that is harmless.
 	// Closing over the string is the same behavior with none of that to argue.
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const convKey = conv?.key;
 	const retry = useMemo(
-		() => (id: number) => convKey != null && session.retry(convKey, id),
-		[convKey, session],
+		() => (id: number) => convKey != null && acts.retry(convKey, id),
+		[convKey, acts],
 	);
 	// Changing a line puts its words back in the composer, which is where text
 	// is written, and names the line they came from. The name is the part that
@@ -204,18 +204,18 @@ function LogPane(
 			const target = draftKey(convKey, thread);
 			return (item: ChatItem) =>
 				item.attachments !== undefined && item.attachments.length > 0
-					? browser.changeFiles(item.id, item.text, item.attachments, target)
-					: browser.changeLine(item.id, item.text, target);
+					? app.changeFiles(item.id, item.text, item.attachments, target)
+					: app.changeLine(item.id, item.text, target);
 		},
-		[browser, convKey, draftActions, thread],
+		[app, convKey, draftActions, thread],
 	);
 	const mention = useMemo(
-		() => !draftActions || convKey == null ? undefined : (who: string) => session.mention(who, thread, convKey),
-		[convKey, draftActions, session, thread],
+		() => !draftActions || convKey == null ? undefined : (who: string) => acts.mention(who, thread, convKey),
+		[convKey, draftActions, acts, thread],
 	);
 	const withdraw = useMemo(
-		() => (id: number) => convKey != null && session.withdraw(convKey, id),
-		[convKey, session],
+		() => (id: number) => convKey != null && acts.withdraw(convKey, id),
+		[convKey, acts],
 	);
 	return (
 		<section

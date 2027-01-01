@@ -1,6 +1,6 @@
 // Where the reader left each conversation this tab still holds.
 
-import { applicationModule } from "../application.ts";
+import { applicationModule } from "../rust/application.ts";
 import type { Left } from "./end_scroll.ts";
 
 /** The reader's last place in recently visited conversations. One left at its

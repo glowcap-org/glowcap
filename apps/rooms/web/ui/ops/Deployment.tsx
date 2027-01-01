@@ -6,7 +6,7 @@
 // the controller answers it in a later one. A diagnostics link reads the same
 // page with nothing to approve.
 import { useEffect, useRef } from "react";
-import { type DeploymentFailure, useRoomsSession } from "../controller/session.ts";
+import { type DeploymentFailure, useSessionActs } from "../session/acts.ts";
 import { deployment as copy } from "../../../lib/text/deployment.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { Button } from "../controls/Button.tsx";
@@ -43,7 +43,7 @@ export function Deployment({ link, selection }: {
 	/** The operator link that acts here, or null for a reader who only looks. */
 	selection: string | null;
 }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const watch = useDeploymentReport(link, READ_MS);
 	const { report, lost, stale } = watch;
 	const { interaction, setInteraction, sayAway } = useInteraction(selection);
@@ -103,8 +103,8 @@ export function Deployment({ link, selection }: {
 		});
 		let failure: DeploymentFailure | null = null;
 		try {
-			const moved = await session.runOperatorInventoryAction(selection, async () => {
-				failure = await session.requestDeployment(input);
+			const moved = await acts.runOperatorInventoryAction(selection, async () => {
+				failure = await acts.requestDeployment(input);
 				return "";
 			});
 			// Another Operator link was chosen, so the request never left.

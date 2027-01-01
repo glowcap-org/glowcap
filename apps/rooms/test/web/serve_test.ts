@@ -10,7 +10,7 @@
 // room: a keyed OCapN session established over `/relay`.
 
 import "../support/browser_application.ts";
-import { parseOpsBundleDraft } from "../../web/ui/ops/bundle.ts";
+import { parseOpsBundleDraft } from "../../web/ui/state/operations/bundle.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { spawnOwned, stopOwned } from "../support/children.ts";
 import { nonEphemeralPort } from "../../../../bindings/ts/test/ports.ts";

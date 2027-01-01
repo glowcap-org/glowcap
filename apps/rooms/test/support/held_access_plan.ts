@@ -3,7 +3,7 @@
 // ledger of every handle they make. `held_access_fakes.ts` answers from these,
 // and `held_access_page.ts` holds them on the page.
 import { browserFailure } from "./browser_failure.ts";
-import { bindingHandle } from "./managed_link.ts";
+import { bindingHandle } from "./attached_link.ts";
 
 /** Every handle the fakes make, how often each was freed, and each call made
  * on one after its free. */

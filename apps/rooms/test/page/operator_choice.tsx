@@ -2,16 +2,16 @@
 import { type ComponentProps, useState } from "react";
 import { filterTerms } from "../../lib/operator_vocabulary.ts";
 import { operatorForgetRetiring } from "../../lib/text/operator.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { RoomsOperatorState, StewardshipView } from "../../web/ui/ops/capabilities.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import type { RoomsOperatorState, StewardshipView } from "../../web/ui/state/operations/capabilities.ts";
 import { OperatorActivityProvider } from "../../web/ui/ops/operator_activity.tsx";
 import { useOperatorActs } from "../../web/ui/ops/operator_acts.tsx";
 import { useOperatorChoice } from "../../web/ui/ops/OperatorChoice.tsx";
 import { OperatorInventory } from "../../web/ui/ops/OperatorInventory.tsx";
 import { OperatorRowHead } from "../../web/ui/ops/OperatorRow.tsx";
-import { standingParts } from "../../web/ui/rooms/standing_parts.ts";
-import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { standingParts } from "../../web/ui/behavior/make_room.ts";
+import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 
 export interface ChoosingPage {
 	/** Put `names` in the directory, those in `joined` with somebody in them. */
@@ -62,7 +62,7 @@ function Rooms({ state }: { state: RoomsOperatorState }) {
 
 /** Each read and each room forgotten waits for `ask`. */
 export function Choosing({ ask }: { ask: () => Promise<void> }) {
-	const [{ page, session }] = useState(() => {
+	const [{ page, acts }] = useState(() => {
 		let rows: StewardshipView[] = [];
 		let shown = FIRST;
 		let filter = "";
@@ -102,7 +102,7 @@ export function Choosing({ ask }: { ask: () => Promise<void> }) {
 					Object.assign(globalThis, { choosing: { hold, sent: () => sent } satisfies ChoosingPage });
 				},
 			},
-			session: fakeHandle<ComponentProps<typeof RoomsSessionProvider>["value"]>({
+			acts: fakeHandle<ComponentProps<typeof SessionActsProvider>["value"]>({
 				operatorActivity: createOperatorActivity(),
 				runOperatorInventoryAction: (_selection, request) => request(),
 				searchOperator: (_selection, _search, wanted = filter) =>
@@ -140,10 +140,10 @@ export function Choosing({ ask }: { ask: () => Promise<void> }) {
 	const [state, setState] = useState(page.state);
 	useState(() => page.follow(setState));
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<OperatorActivityProvider>
 				<Rooms state={state} />
 			</OperatorActivityProvider>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }

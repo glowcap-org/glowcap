@@ -8,16 +8,16 @@ import { settingsHoldingsTab, settingsSessionTab } from "../../../lib/text/sessi
 import { connectionChoiceRefused, homeDirectoryRefused } from "../../../lib/text/controls.ts";
 import { useFormSave } from "../behavior/form_save.ts";
 import { serverNeedDm } from "../../../lib/text/session.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { type DmMode, dmMode } from "../server/dm_transport.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
-import { useRoomsState, useServerGate, useSessionPermission } from "../hooks.ts";
+import { useSession } from "../session/context.tsx";
+import { useRoomsState, useServerGate, useSessionPermission } from "../state/use_state.ts";
 import { SettingsHead } from "./SettingsHead.tsx";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
-import { anyOpsHeld } from "../ops/capabilities.ts";
+import { anyOpsHeld } from "../state/operations/capabilities.ts";
 import type { RoomsSettingsTab } from "../../../lib/view_state.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { HomeChoosing } from "./Connection.tsx";
@@ -60,17 +60,17 @@ function SettingsDialog(
 		onExited: () => void;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	const requestReload = useRequestReload();
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const canAdminister = useSessionPermission("manageCustody");
 	const titleId = "settingsTitle";
 	const dialog = useRef<HTMLDialogElement>(null);
 	// The chosen tab receives focus when the dialog opens.
 	const chosenTab = useRef<HTMLButtonElement>(null);
-	const managed = useManagedSession();
-	const [savedDm] = useState(() => dmMode(managed.current?.intent.connection));
+	const session = useSession();
+	const [savedDm] = useState(() => dmMode(session.current?.intent.connection));
 	const tabs: readonly TabFace<RoomsSettingsTab>[] = [
 		{ id: "session", domId: "sessionTab", label: settingsSessionTab, panelId: "sessionPanel" },
 		...(canAdminister
@@ -97,19 +97,19 @@ function SettingsDialog(
 	// the same turn, joins the one running.
 	const [homeFrom, setHomeFrom] = useState<HomeChoosing>("select");
 	const home = useAsyncAction(
-		(_signal, id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) => {
+		(_signal, id: Parameters<typeof acts.chooseHomeDirectory>[0], from: HomeChoosing) => {
 			setHomeFrom(from);
-			return session.chooseHomeDirectory(id);
+			return acts.chooseHomeDirectory(id);
 		},
 		useLateRefusal(homeDirectoryRefused),
 		// Its reason is drawn on the connection tab alone.
 		pane === "connection",
 	);
 	const homeBusy = home.busy ? homeFrom : null;
-	const chooseHome = (id: Parameters<typeof session.chooseHomeDirectory>[0], from: HomeChoosing) =>
+	const chooseHome = (id: Parameters<typeof acts.chooseHomeDirectory>[0], from: HomeChoosing) =>
 		void home.run(id, from);
 	const { save: saveDm, settling: dmSettling } = useFormSave(
-		(next: DmMode) => session.applySettings({ dm: next }),
+		(next: DmMode) => acts.applySettings({ dm: next }),
 		connectionChoiceRefused,
 		// Its reason is drawn on the connection tab alone.
 		pane === "connection",
@@ -127,7 +127,7 @@ function SettingsDialog(
 	const dirty = dm !== savedDm;
 	const showConnection = () => {
 		setPane("connection");
-		browser.setSettingsTab("connection");
+		app.setSettingsTab("connection");
 	};
 	useChangeGroup("settings-direct-message", {
 		dirty,
@@ -144,16 +144,16 @@ function SettingsDialog(
 		if (next === pane) return;
 		commitments.request(() => {
 			setPane(next);
-			browser.setSettingsTab(next);
+			app.setSettingsTab(next);
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
 	const requestClose = () => {
-		commitments.request(() => browser.closeLayer("settings"));
+		commitments.request(() => app.closeLayer("settings"));
 	};
 	requestCloseRef.current = requestClose;
 	const save = async (next: DmMode) => {
 		if (next === savedDm) {
-			browser.closeLayer("settings");
+			app.closeLayer("settings");
 			return;
 		}
 		// Reaching this browser through the relay needs a Rooms server to relay.
@@ -188,7 +188,7 @@ function SettingsDialog(
 						helpOpen={false}
 						named={open}
 						onOpenOps={operates
-							? () => commitments.request(() => browser.openOperations(), { leaving: "everything" })
+							? () => commitments.request(() => app.openOperations(), { leaving: "everything" })
 							: undefined}
 						closeId={open ? "settingsClose" : undefined}
 						onClose={requestClose}

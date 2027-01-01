@@ -6,7 +6,7 @@
 import "./support/match_media.ts";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { managedAccessText as text } from "../lib/text/managed_access.ts";
+import { accessText as text } from "../lib/text/access.ts";
 import { ROOMS_PERMISSIONS, type RoomsPermission, SESSION_CONTENT } from "../lib/session_content_data.ts";
 import { Choice, Choices } from "../web/ui/controls/Choices.tsx";
 import { CeilingQuestion, NO_CEILING } from "../web/ui/settings/CeilingQuestion.tsx";

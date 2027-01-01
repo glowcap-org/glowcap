@@ -8,20 +8,20 @@ import "../support/match_media.ts";
 import { createElement as h, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "../assert.ts";
-import { fakeHandle } from "../support/managed_link.ts";
-import { fixture } from "../support/managed_controller.ts";
+import { fakeHandle } from "../support/attached_link.ts";
+import { fixture } from "../support/session_acts.ts";
 import { pressState } from "../support/markup.ts";
 import { DIRECT_UNCERTAIN } from "../../lib/failure_data.ts";
 import { failureSaid } from "../../lib/text/failure.ts";
 import { directReconnect } from "../../lib/text/direct_reconnect.ts";
-import { membershipStatus } from "../../web/ui/session/managed/rooms/membership_status.ts";
+import { supervisionReport } from "../../web/ui/session/supervision_report.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { WritingProvider } from "../../web/ui/panes/writing.tsx";
-import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import * as store from "../../web/ui/store.ts";
+import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
+import * as state from "../../web/ui/state/all.ts";
 
 const reason = "the membership admission's outcome is unknown";
 const uncertain = {
@@ -34,21 +34,21 @@ const uncertain = {
 
 Deno.test("an unknown direct opening says so and its Reconnect retries that membership", async () => {
 	const f = fixture();
-	const session = f.page.managedSession;
+	const session = f.tab.session;
 	assert(session != null, "the page shows its session");
 	const retried: string[] = [];
-	session.actions.retryMembership = (id) => {
+	session.requests.retryMembership = (id) => {
 		retried.push(id);
 		return Promise.resolve();
 	};
-	store.openDir(f.page.projection, f.id, f.route);
-	const opened = store.restoreDm(f.page.projection, f.id, "bob", "registration", "dm-bob", true);
+	state.openDir(f.tab.store, f.id, f.route);
+	const opened = state.restoreDm(f.tab.store, f.id, "bob", "registration", "dm-bob", true);
 	assert(opened != null, "the direct conversation is shown");
-	store.put(f.page.projection, { ...opened, line: { state: "live" } });
-	f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
-	f.page.projection.api.getInitialState = f.page.projection.api.getState;
+	state.put(f.tab.store, { ...opened, line: { state: "live" } });
+	f.tab.store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+	f.tab.store.api.getInitialState = f.tab.store.api.getState;
 	const line = () => {
-		const conv = store.getConv(f.page.projection, opened.key);
+		const conv = state.getConv(f.tab.store, opened.key);
 		assert(conv?.type === "dm", "the direct conversation stays shown");
 		return conv;
 	};
@@ -62,16 +62,16 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 	const drawn = () =>
 		renderToStaticMarkup(
 			h(
-				RoomsProjectionProvider,
-				{ value: f.page.projection },
+				RoomsStoreProvider,
+				{ value: f.tab.store },
 				h(
-					RoomsBrowserProvider,
-					{ value: fakeHandle<RoomsBrowserController>({}) },
-					h(RoomsSessionProvider, { value: f.controller }, h(WritingProvider, { conv: line() }, h(Slot))),
+					AppActsProvider,
+					{ value: fakeHandle<AppActs>({}) },
+					h(SessionActsProvider, { value: f.acts }, h(WritingProvider, { conv: line() }, h(Slot))),
 				),
 			),
 		);
-	const report = membershipStatus(f.page.projection, () => {});
+	const report = supervisionReport(f.tab.store, () => {});
 	try {
 		assertEquals(drawn(), "", "a live line offers nothing");
 		report(uncertain);
@@ -97,7 +97,7 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 		report(uncertain);
 		assertEquals(pressState(drawn(), "dmReconnect"), "offered");
 		// A viewer who may not reconnect is offered no press.
-		f.page.projection.set({ managedAccess: { status: "active", effective: { permissions: [] } } });
+		f.tab.store.set({ access: { status: "active", effective: { permissions: [] } } });
 		assertEquals(drawn(), "");
 	} finally {
 		f.close();
@@ -107,12 +107,12 @@ Deno.test("an unknown direct opening says so and its Reconnect retries that memb
 Deno.test("an invitation shows its room unless the reader typed or went elsewhere meanwhile", async () => {
 	for (const meanwhile of ["waited", "typed", "went elsewhere"] as const) {
 		const f = fixture();
-		const { openings, actions } = f.page.managedSession!;
+		const { openings, requests } = f.tab.session!;
 		const taken = Promise.withResolvers<string>();
-		actions.acceptInvitation = () => taken.promise;
+		requests.acceptInvitation = () => taken.promise;
 		openings.keepsPage = () => () => meanwhile === "typed";
 		try {
-			const press = f.controller.acceptInvite("one");
+			const press = f.acts.acceptInvite("one");
 			if (meanwhile === "went elsewhere") openings.dismiss();
 			taken.resolve("room");
 			assertEquals(await press, "", meanwhile);

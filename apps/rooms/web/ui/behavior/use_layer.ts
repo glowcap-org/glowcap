@@ -3,9 +3,9 @@
 // knows when this has finished leaving.
 
 import { useLayoutEffect } from "react";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { useHeldModal } from "./modal.ts";
-import { dispatchLayer, inFront, type LayerKind, type LayerOf, layerOf } from "../store/layers.ts";
+import { dispatchLayer, inFront, type LayerKind, type LayerOf, layerOf } from "../state/view/layers.ts";
 
 export function useLayerOpen(kind: LayerKind): boolean {
 	return useRoomsState((state) => layerOf(state.layers, kind) != null);
@@ -20,14 +20,14 @@ export function useLayer<K extends LayerKind>(kind: K): {
 	held: boolean;
 	onExited: () => void;
 } {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const layer = useRoomsState((state) => layerOf(state.layers, kind));
 	const open = useRoomsState((state) => inFront(state.layers, kind));
 	const retain = layer != null;
 	const { held, onExited } = useHeldModal(open, retain);
 	useLayoutEffect(() => {
-		dispatchLayer(projection, { act: "drawn", kind, drawn: held });
-		return () => dispatchLayer(projection, { act: "drawn", kind, drawn: false });
-	}, [projection, kind, held]);
+		dispatchLayer(store, { act: "drawn", kind, drawn: held });
+		return () => dispatchLayer(store, { act: "drawn", kind, drawn: false });
+	}, [store, kind, held]);
 	return { layer, open, retain, held, onExited };
 }

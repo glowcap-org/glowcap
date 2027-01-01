@@ -9,7 +9,7 @@
 // one answering.
 
 import { memo, Suspense, useRef, useState } from "react";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
@@ -19,7 +19,7 @@ import { Button } from "../controls/Button.tsx";
 import { ModalForm } from "../controls/ModalCard.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
-import type { HelpTab } from "../store/projection.ts";
+import type { HelpTab } from "../state/store.ts";
 import {
 	helpKitchenBack,
 	helpPartsCatalog,
@@ -28,7 +28,7 @@ import {
 	helpTabWriting,
 	helpTitle,
 } from "../../../lib/text/help.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState } from "../state/use_state.ts";
 
 const loadKitchen = kept(() => import("../gallery/KitchenBundle.tsx"));
 
@@ -56,12 +56,12 @@ function HelpDialog(
 		onExited: () => void;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const titleId = "helpTitle";
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
 	const [sink, setSink] = useState(false);
-	useModalDialog(dialog, () => browser.closeLayer("help"), close, open, onExited);
+	useModalDialog(dialog, () => app.closeLayer("help"), close, open, onExited);
 	// The store is the one authority on the tab, so a control that opens Help
 	// on one and the tab bar itself cannot disagree.
 	const pane = useRoomsState((state) => state.helpTab);
@@ -85,7 +85,7 @@ function HelpDialog(
 						named={open}
 						closeId={open ? "helpClose" : undefined}
 						closeRef={close}
-						onClose={() => browser.closeLayer("help")}
+						onClose={() => app.closeLayer("help")}
 					>
 						{!sink && (
 							<Tabs
@@ -93,7 +93,7 @@ function HelpDialog(
 								tabs={tabs}
 								selected={pane}
 								labelledBy={titleId}
-								onSelect={(next) => browser.setHelpTab(next)}
+								onSelect={(next) => app.setHelpTab(next)}
 							/>
 						)}
 					</SettingsHead>

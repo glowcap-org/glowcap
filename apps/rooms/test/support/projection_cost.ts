@@ -1,7 +1,7 @@
 // Count visits through the real projection. Setup and teardown are unmeasured.
-import { fixture, room } from "../session/managed_projection/fixture.ts";
-import * as store from "../../web/ui/store.ts";
-import type { Conv } from "../../web/ui/rooms/conversation.ts";
+import { fixture, room } from "../session/state_writer/fixture.ts";
+import * as state from "../../web/ui/state/all.ts";
+import type { Conv } from "../../web/ui/state/chat/conversation.ts";
 
 export function projectionCost(conversations: number, displayedLines: number, changeHeld = false) {
 	let conversationVisits = 0;
@@ -25,10 +25,10 @@ export function projectionCost(conversations: number, displayedLines: number, ch
 		f.current.intent.active = rows[0].id;
 		f.apply();
 		for (const row of rows) {
-			const conversation = store.convByPersistId(f.page.projection, row.id)!;
+			const conversation = state.convByPersistId(f.tab.store, row.id)!;
 			for (let at = 0; at < displayedLines; at++) {
-				store.deliver(f.page.projection, conversation.key, {
-					...store.chatItem(f.page.projection, "peer", "retained line", false),
+				state.deliver(f.tab.store, conversation.key, {
+					...state.chatItem(f.tab.store, "peer", "retained line", false),
 					lineId: at + 1,
 					held: changeHeld ? at % 2 !== 0 : at % 2 === 0,
 				});
@@ -55,20 +55,20 @@ export function projectionCost(conversations: number, displayedLines: number, ch
 				return counted;
 			};
 		};
-		const set = f.page.projection.set.bind(f.page.projection);
-		f.page.projection.set = (patch) => {
+		const set = f.tab.store.set.bind(f.tab.store);
+		f.tab.store.set = (patch) => {
 			if (patch.convs) countValues(patch.convs);
 			if (patch.histories) historyWrites++;
 			set(patch);
 		};
-		f.page.projection.set({ convs: new Map(f.page.projection.get().convs) });
+		f.tab.store.set({ convs: new Map(f.tab.store.get().convs) });
 		conversationVisits = 0;
 		lineIdReads = 0;
 		f.apply();
 		const visits = conversationVisits;
 		for (const row of rows) {
-			const conversation = store.convByPersistId(f.page.projection, row.id)!;
-			const history = store.historyOf(f.page.projection, conversation.key);
+			const conversation = state.convByPersistId(f.tab.store, row.id)!;
+			const history = state.historyOf(f.tab.store, conversation.key);
 			if (history.some((item, at) => item.kind !== "chat" || item.held !== (at % 2 === 0))) {
 				throw new Error("projection changed exact displayed line custody");
 			}

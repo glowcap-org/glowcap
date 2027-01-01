@@ -49,7 +49,7 @@ import { Checkbox } from "../controls/Checkbox.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Field } from "../controls/Field.tsx";
 import { FilePick } from "../controls/FilePick.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Said } from "../controls/Said.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { useAsyncAction } from "../behavior/async_action.ts";
@@ -67,7 +67,7 @@ export function SessionDataModal(
 		canAdminister: boolean;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const [includeCapabilities, setIncludeCapabilities] = useState(false);
@@ -95,7 +95,7 @@ export function SessionDataModal(
 		() =>
 			alone(async () => {
 				setExported("");
-				const blob = new Blob([await session.exportRoomsState(includeCapabilities)], {
+				const blob = new Blob([await acts.exportRoomsState(includeCapabilities)], {
 					type: "application/json",
 				});
 				const url = URL.createObjectURL(blob);
@@ -112,7 +112,7 @@ export function SessionDataModal(
 			alone(async () => {
 				setImportError("");
 				setImported("");
-				const why = await session.importRoomsState(chosen.text);
+				const why = await acts.importRoomsState(chosen.text);
 				if (why === "") {
 					selection.current += 1;
 					setFile(null);
@@ -127,7 +127,7 @@ export function SessionDataModal(
 		() =>
 			alone(async () => {
 				setCleared("");
-				const why = await session.clearRoomsState();
+				const why = await acts.clearRoomsState();
 				// The browser stays on the emptied session, so the pane says it went
 				// through and folds the question, or the row reads as still waiting.
 				if (why === "") {

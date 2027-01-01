@@ -19,12 +19,12 @@ import { CrashCard } from "../controls/ErrorBoundary.tsx";
 import { Field } from "../controls/Field.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
 import { PHASE_SAID } from "../content/text.ts";
 import { ToastCard } from "../controls/Toast.tsx";
-import type { SessionPhase } from "../rooms/directory.ts";
+import type { SessionPhase } from "../state/rooms/directory.ts";
 import { Row, Sample } from "./KitchenSample.tsx";
 import { useState } from "react";
 import { Input } from "../controls/Input.tsx";
@@ -48,7 +48,7 @@ const NOTICES = [
 const noticeSaid = (kind: string) => `A ${kind} notice`;
 
 export function KitchenAnswers() {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const [dynamicRefusal, setDynamicRefusal] = useState("");
 	return (
 		<>
@@ -72,7 +72,7 @@ export function KitchenAnswers() {
 						<Button
 							key={kind}
 							variant="quiet"
-							onClick={() => browser.toast(kind, noticeSaid(kind))}
+							onClick={() => app.toast(kind, noticeSaid(kind))}
 						>
 							{name}
 						</Button>

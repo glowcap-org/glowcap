@@ -54,11 +54,11 @@ pub const proof_child_environment = [_]Ban{.{
 
 pub const attached_session_authority = [_]Ban{
     .{
-        .where = .{ .file = "apps/rooms/web/ui/session/managed/controller.ts" },
+        .where = .{ .file = "apps/rooms/web/ui/session/create_session_acts.ts" },
         .kind = .forbid,
-        .needles = &.{ "...browser", "createLocalRoomsSession", "RoomsBrowserController &" },
+        .needles = &.{ "...app", "createLocalRoomsSession", "AppActs &" },
         .check = "attached Rooms authority",
-        .why = "an attached session may call its explicit browser dependencies, never absorb browser or local-session authority",
+        .why = "an attached session may call its explicit app dependencies, never absorb the app's or local-session authority",
     },
 };
 

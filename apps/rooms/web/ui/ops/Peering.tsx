@@ -38,8 +38,8 @@ import {
 	peeringSourceOption,
 	publishRefused,
 } from "../../../lib/text/peering.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { peeringSourcesOf } from "./peering_sources.ts";
 import { fieldRequired, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../behavior/late_refusal.ts";
@@ -50,8 +50,8 @@ import { Confirm } from "../controls/Confirm.tsx";
 import { Field } from "../controls/Field.tsx";
 import { Said } from "../controls/Said.tsx";
 import { identifierField } from "../behavior/field.ts";
-import type { PeeringSource, PeeringState } from "./capabilities.ts";
-import { standingParts } from "../rooms/standing_parts.ts";
+import type { PeeringSource, PeeringState } from "../state/operations/capabilities.ts";
+import { standingParts } from "../behavior/make_room.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
 import { Input } from "../controls/Input.tsx";
@@ -65,7 +65,7 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 		dirs: page.dirs,
 	})));
 	const sources = peeringSourcesOf(held.convs, held.target, held.home, held.dirs);
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [picked, setPicked] = useState("");
 	/** The published name, once the reader has touched it. An untouched field
 	 * follows the picked room's own name. */
@@ -81,7 +81,7 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 			}
 			asked.current = as;
 			setPublished("");
-			const why = await session.publishPeeredRoom(chosen.key, as);
+			const why = await acts.publishPeeredRoom(chosen.key, as);
 			if (why === "") {
 				setPublished(as);
 				setNamed(null);
@@ -207,9 +207,9 @@ export function PeeringPane({ state }: { state: PeeringState | null }) {
 
 /** One room this tab lists here, with the act that takes the listing back. */
 function Publication({ row }: { row: PeeringState["publications"][number] }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { asking, ask, act: revoke, question } = useAskedAction(
-		() => session.revokePeeredPublication(row.id),
+		() => acts.revokePeeredPublication(row.id),
 		(why) => revokeRefused(row.name, why),
 	);
 	// Nobody came in through a listing that failed, so its Revoke asks nothing.

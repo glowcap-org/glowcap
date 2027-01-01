@@ -5,7 +5,7 @@ import {
 	capabilitySetUriRefused,
 	capabilityUriLabel,
 } from "../../../lib/text/holdings.ts";
-import type { OperationsCapability } from "../application_data.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
 import { Button } from "../controls/Button.tsx";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { Field } from "../controls/Field.tsx";
@@ -14,8 +14,8 @@ import { Input } from "../controls/Input.tsx";
 import { useHeldModal, useModalDialog } from "../behavior/modal.ts";
 import { ModalForm } from "../controls/ModalCard.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
-import { opsBundleReady } from "../ops/bundle.ts";
-import { OPS_CATALOG } from "../ops/catalog.ts";
+import { opsBundleReady } from "../state/operations/bundle.ts";
+import { OPS_CATALOG } from "../state/operations/catalog.ts";
 import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
 
 /** The card for one capability's URI. Drawn inside Settings, beside

@@ -37,7 +37,7 @@ import {
 	historySwitchBackRefused,
 	sessionDataClearLocalCommit,
 } from "../../lib/text/session_settings.ts";
-import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { accessText } from "../../lib/text/access.ts";
 import { operatorLinkRemove, operatorRevokeAsk } from "../../lib/text/operator.ts";
 import { publishRefused } from "../../lib/text/peering.ts";
 import { archiveDoorOpen } from "../../lib/text/archive.ts";
@@ -446,7 +446,7 @@ try {
 		await gone();
 	}
 	// Each of these is pressed, taken away, and refused.
-	const access = accessChangeRefused(managedAccessText.revokedName, "");
+	const access = accessChangeRefused(accessText.revokedName, "");
 	const late: Record<
 		Exclude<
 			LateControl,
@@ -478,15 +478,15 @@ try {
 		],
 		bridge: [[`text="Link to IRC"`], pressRefused("Link to IRC", "")],
 		peering: [["#peeringPublish"], publishRefused("library", "")],
-		accessRow: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
-		accessCard: [[`dialog button:text-is("${managedAccessText.remove}")`], access],
+		accessRow: [[`dialog button:text-is("${accessText.remove}")`], access],
+		accessCard: [[`dialog button:text-is("${accessText.remove}")`], access],
 		share: [
-			[`text="${managedAccessText.giveUpControl}"`],
-			accessChangeRefused(managedAccessText.held, ""),
+			[`text="${accessText.giveUpControl}"`],
+			accessChangeRefused(accessText.held, ""),
 		],
 		shareLink: [
-			[`text="${managedAccessText.prepareControl}"`],
-			accessChangeRefused(managedAccessText.held, ""),
+			[`text="${accessText.prepareControl}"`],
+			accessChangeRefused(accessText.held, ""),
 		],
 	};
 	// An access renamed on another device shows its new name, and a name being

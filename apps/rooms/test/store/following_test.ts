@@ -3,15 +3,15 @@
 // stop answers, or the link they travel is replaced.
 import { assert, assertEquals } from "../assert.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-import { fakeHandle } from "../support/managed_link.ts";
-import { type LinkHandle, linkPort } from "../../web/ui/session/managed/link/link_port.ts";
+import { fakeHandle } from "../support/attached_link.ts";
+import { type LinkHandle, linkPort } from "../../web/ui/session/link/link_port.ts";
 import {
 	type Followed,
-	ManagedFollowing,
 	REACH_AGAIN_FIRST_MS,
 	REACH_AGAIN_MOST_MS,
+	SessionFollowing,
 	type Wanted,
-} from "../../web/ui/session/managed/following.ts";
+} from "../../web/ui/session/following.ts";
 import type { RoomsManagedFollow, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
 import { settle } from "../support/wait.ts";
 
@@ -102,7 +102,7 @@ function harness(opening: (follow: FakeFollow) => Promise<void> = () => Promise.
 	});
 	const frames: (() => void)[] = [];
 	const laters: { run: () => void; ms: number; cancelled: boolean }[] = [];
-	const store = new ManagedFollowing(port, () => access.calls, (run) => frames.push(run), (run, ms) => {
+	const store = new SessionFollowing(port, () => access.calls, (run) => frames.push(run), (run, ms) => {
 		const later = { run, ms, cancelled: false };
 		laters.push(later);
 		return () => {
@@ -365,7 +365,7 @@ Deno.test("a refused hold is a refusal, and a retry asks again", async () => {
 		available: () => Promise.resolve(false),
 		ready: () => Promise.resolve(),
 	});
-	const store = new ManagedFollowing(port, () => false, () => {});
+	const store = new SessionFollowing(port, () => false, () => {});
 	store.want(wanted);
 	await settle();
 	assertEquals(phase(store.read(wanted)), "refused");

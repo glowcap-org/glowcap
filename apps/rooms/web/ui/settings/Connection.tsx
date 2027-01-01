@@ -2,6 +2,8 @@
 // how direct messages connect. The dialog owns what must outlive the panel:
 // the unsaved choice, and the acts a tab change must not drop.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import { dirId } from "../rust/directory_id.ts";
 import {
 	dmConnectionTitle,
 	reachAboutDirectory,
@@ -29,19 +31,18 @@ import {
 	settingsHomeUseServer,
 } from "../../../lib/text/settings_panels.ts";
 import { saveAndReload } from "../../../lib/text/controls.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { type RoomsSessionController, useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { type SessionActs, useSessionActs } from "../session/acts.ts";
 import type { DmMode } from "../server/dm_transport.ts";
 import { Button } from "../controls/Button.tsx";
 import { Choice, Choices } from "../controls/Choices.tsx";
 import { useCommitments } from "../behavior/commitment.tsx";
-import { dirId, saidSession } from "../rooms/directory.ts";
+import { saidSession } from "../state/rooms/directory.ts";
 import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { Field } from "../controls/Field.tsx";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import { Select } from "../controls/Select.tsx";
-import { directoryName } from "../content/text.ts";
 import { ServerCard } from "./ServerCard.tsx";
 
 /** Which press is choosing home: the select, or the server's own directory. */
@@ -59,7 +60,7 @@ interface ConnectionSettingsProps {
 	home: {
 		why: string;
 		busy: HomeChoosing | null;
-		choose(id: Parameters<RoomsSessionController["chooseHomeDirectory"]>[0], from: HomeChoosing): void;
+		choose(id: Parameters<SessionActs["chooseHomeDirectory"]>[0], from: HomeChoosing): void;
 	};
 	/** The direct message choice the dialog holds until it is saved. */
 	dm: {
@@ -75,8 +76,8 @@ interface ConnectionSettingsProps {
 
 export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 	const dirs = useRoomsState((state) => state.dirs);
-	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
+	const acts = useSessionActs();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	const canInteract = useSessionPermission("interactWorkspace");
 	const relay = useRoomsState((state) => state.relay);
@@ -89,7 +90,7 @@ export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 	// somewhere else: after a server is reset, the one press that moves home to
 	// the directory that answers.
 	const roomLoc = useRoomsState((state) => state.server?.directory ?? null);
-	const served = roomLoc == null ? null : session.directoryId(roomLoc);
+	const served = roomLoc == null ? null : acts.directoryId(roomLoc);
 	const servedHome = served !== homeDirectory ? served : null;
 	return (
 		<>
@@ -154,7 +155,7 @@ export function ConnectionSettings({ home, dm }: ConnectionSettingsProps) {
 										id="settingsAboutDir"
 										act={reachAboutDirectory}
 										onClick={() =>
-											commitments.request(() => browser.showDirectory(dir.id), {
+											commitments.request(() => app.showDirectory(dir.id), {
 												leaving: "everything",
 											})}
 									/>

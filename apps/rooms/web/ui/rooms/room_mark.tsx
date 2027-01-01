@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import { Icon } from "../controls/icons.tsx";
-import type { RoomPreset } from "./room_policy.ts";
+import type { RoomPreset } from "../state/rooms/room_policy.ts";
 import { markModeratedRoom, markPrivateRoom } from "../../../lib/text/conversation.ts";
 
 /** The mark for a room in this standing: the hash for a public name, the eye

@@ -2,7 +2,7 @@
 // all, within what this access itself is given, as far as the issuing control
 // reaches, or a custom limit picked in the row that offers it.
 import { useId } from "react";
-import { allowedPermissions, managedAccessText as text } from "../../../lib/text/managed_access.ts";
+import { accessText as text, allowedPermissions } from "../../../lib/text/access.ts";
 import type { RoomsPermission } from "../../../lib/session_content_data.ts";
 import { PermissionFields, permissionSummary } from "./PermissionFields.tsx";
 import { Choice, Choices } from "../controls/Choices.tsx";

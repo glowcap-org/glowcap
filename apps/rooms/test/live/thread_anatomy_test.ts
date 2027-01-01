@@ -6,6 +6,7 @@
 // main stream's typing and element ids to the main chat. A turn's card wears
 // one look in both views. The thread model is ADR-0079.
 /// <reference lib="dom" />
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -28,11 +29,10 @@ import {
 	liveThreadNoTurns,
 	liveThreadReset,
 } from "../../lib/text/live_opened.ts";
-import { type RoomsBrowserController, RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { CAUGHT_UP, type Conv, type DmConv, type Item, type RoomConv } from "../../web/ui/rooms/conversation.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { type AppActs, AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { type SessionActs, SessionActsProvider } from "../../web/ui/session/acts.ts";
+import { CAUGHT_UP, type Conv, type DmConv, type Item, type RoomConv } from "../../web/ui/state/chat/conversation.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { openedHead } from "../../web/ui/live/OpenedCard.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall } from "../../web/ui/live/kind.ts";
@@ -45,15 +45,15 @@ import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
 import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
-import type { StopWord } from "../../web/ui/session/managed/following.ts";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import { ensureRoom } from "../../web/ui/store/convs.ts";
-import { openDir, patchDir } from "../../web/ui/store/dirs.ts";
-import { PageProjection } from "../../web/ui/store/projection.ts";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
+import type { StopWord } from "../../web/ui/session/following.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import { ensureRoom } from "../../web/ui/state/chat/convs.ts";
+import { openDir, patchDir } from "../../web/ui/state/rooms/dirs.ts";
+import { RoomsStore } from "../../web/ui/state/store.ts";
 import { initializeApplication } from "../support/application.ts";
 import { pageMarkup } from "../support/page_markup.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { registrationId } from "../support/registration.ts";
 import { assert, assertEquals } from "../assert.ts";
 
@@ -61,15 +61,15 @@ await initializeApplication();
 
 const home = dirId("127.0.0.1:1");
 const room = ((): RoomConv => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	try {
 		return {
-			...ensureRoom(projection, home, "general", { persistId: "general" }),
+			...ensureRoom(store, home, "general", { persistId: "general" }),
 			membership: { state: "joined" },
 			membershipKind: "participant",
 		};
 	} finally {
-		projection.dispose();
+		store.dispose();
 	}
 })();
 const direct: DmConv = {
@@ -84,9 +84,9 @@ const direct: DmConv = {
 const WORD = "0123456789abcdef0123456789abcdef";
 const inThread: LinePlace = { kind: "in", word: WORD };
 
-const viewer = fakeHandle<ManagedRoomsSession>({
+const viewer = fakeHandle<RoomsSession>({
 	subscribe: () => () => {},
-	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
+	drafts: fakeHandle<RoomsSession["drafts"]>({ failure: () => undefined }),
 });
 
 const column: ConversationColumn = {
@@ -177,19 +177,19 @@ function onPage(
 	canPost = false,
 	ignored: readonly string[] = [],
 ): string {
-	const projection = new PageProjection();
-	openDir(projection, home, "127.0.0.1:1");
-	patchDir(projection, home, { nick: "ann", session: "connected" });
-	projection.set({
+	const store = new RoomsStore();
+	openDir(store, home, "127.0.0.1:1");
+	patchDir(store, home, { nick: "ann", session: "connected" });
+	store.set({
 		ignored: new Set(ignored),
 		convs: new Map([[conv.key, conv]]),
 		histories: new Map([[conv.key, history]]),
 		typers: new Map([[conv.key, new Set(typers)]]),
 	});
 	if (canPost) {
-		projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+		store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	}
-	projection.api.getInitialState = projection.api.getState;
+	store.api.getInitialState = store.api.getState;
 	const place: LivePlace = {
 		poster: "builder",
 		room: conv.type === "room" ? "#general" : null,
@@ -200,19 +200,19 @@ function onPage(
 	try {
 		return renderToStaticMarkup(
 			h(
-				RoomsProjectionProvider,
-				{ value: projection },
+				RoomsStoreProvider,
+				{ value: store },
 				h(
-					RoomsBrowserProvider,
-					{ value: fakeHandle<RoomsBrowserController>({}) },
+					AppActsProvider,
+					{ value: fakeHandle<AppActs>({}) },
 					h(
-						RoomsSessionProvider,
-						{ value: fakeHandle<RoomsSessionController>({}) },
+						SessionActsProvider,
+						{ value: fakeHandle<SessionActs>({}) },
 						h(
 							ConversationColumnContext.Provider,
 							{ value: column },
 							h(
-								ManagedSessionProvider,
+								SessionProvider,
 								{ value: viewer },
 								h(
 									ModalProvider,
@@ -226,7 +226,7 @@ function onPage(
 			),
 		);
 	} finally {
-		projection.dispose();
+		store.dispose();
 	}
 }
 

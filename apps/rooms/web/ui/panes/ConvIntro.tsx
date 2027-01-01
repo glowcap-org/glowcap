@@ -5,14 +5,14 @@
 // stands it before its lines as the log's `lead`. The sentences are
 // `lib/text/conversation.ts`.
 
-import { type Conv, endedLine } from "../rooms/conversation.ts";
+import { directoryName } from "../state/rooms/directory_name.ts";
+import { type Conv, endedLine } from "../state/chat/conversation.ts";
 import { Avatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../rooms/room_policy.ts";
-import { directoryName } from "../content/text.ts";
-import { useRoomsState } from "../hooks.ts";
-import type { RoomPlace } from "../store/rooms.ts";
+import { roomPreset } from "../state/rooms/room_policy.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import type { RoomPlace } from "../state/rooms/rooms.ts";
 import { useWriting } from "./writing.tsx";
 import {
 	conversationBeginning,

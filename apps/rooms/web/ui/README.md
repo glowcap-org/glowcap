@@ -82,31 +82,33 @@ session shows these of its own:
 
 ## Where a file goes
 
-The top of `web/ui/` holds the page itself, the scripts it loads, the application binding, the store's front, and the
-hooks and limits every folder uses. Everything else belongs to a folder.
+`main.tsx` starts the page, and everything else belongs to a folder. The table runs from the top of the page down, and
+a file imports only from its own row or a lower one, so a reader can follow the page down from `main.tsx`.
+`zig build source-check` holds that order.
 
 | Folder | Holds |
 | --- | --- |
 | `app/` | The page put together: its layout, routes and browser tab. `app/start/` holds the steps that open it |
-| `server/` | Which Rooms server the page uses, and whether it answers |
-| `session/`, `controller/` | The session's state as the page reads it, and the acts that change it |
-| `store/` | What the page shows, held in one place, and what this browser saves of it |
-| `rooms/` | Rooms, directories, members and joining, apart from any one screen |
+| `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `rooms/`, `settings/`, `ops/`, `gallery/`, `mycelium/` | One part of the screen each |
+| `controls/`, `behavior/` | The buttons, fields and list parts every screen shares, and their focus, motion, scrolling and waiting |
+| `session/` | Everything that talks to the open session |
 | `content/` | What a message holds: text, files, links and emoji |
-| `behavior/` | Focus, motion, scrolling, waiting, late loading and form answers, shared by every screen |
-| `controls/` | The shared buttons, fields and list parts |
-| `styles/` | Every stylesheet. `page.css` imports the others, and the build serves them beside the page |
-| `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `settings/`, `ops/` | One part of the screen each |
-| `commands/` | The slash commands a composer offers |
-| `mycelium/`, `fonts/` | The drawing under the page, and its typefaces |
-| `gallery/` | The page that shows every shared part |
-| `browser/` | Facts about the browser tab: its address, its storage, its opening screen and the build it was served |
+| `state/` | What the page knows, and the rules about it |
+| `rust/`, `server/`, `browser/` | The Rust application, the Rooms server the page uses, and the browser tab |
 
-Imports run one way. `main.tsx` starts the page from `app/`, no other folder imports `app/`, and `browser/` imports no
-other folder here. `zig build source-check` holds that order.
+`styles/` holds every stylesheet, `page.css` imports the others, and the
+build serves them and `fonts/` beside the page.
 
-`session/managed/` keeps the controller at its top and groups the acts beneath it: `link/` to the session process,
-`changes/` for how any change settles, then `rooms/`, `lines/`, `access/` and `operations/`.
+Three objects carry a page from top to bottom:
+
+- **The store** (`RoomsStore` in `state/store.ts`) holds everything the page shows. A component reads it with
+  `useRoomsState`, and the functions in `state/all.ts` change it.
+- **The session** (`RoomsSession` in `session/session.ts`) is the connection to a running session. `StateWriter` in
+  `session/state_writer.ts` copies what it reports into the store.
+- **The acts** are what a press calls. `SessionActs` need an open session, and `AppActs` work without one.
+
+In `session/`, `link/` holds the connection to the session process and `changes/` holds how any change settles. The rest
+is grouped by subject: `workspace/`, `rooms/`, `lines/`, `access/` and `operations/`.
 
 ## The page and its chunks
 
@@ -309,7 +311,7 @@ The operator page is built for a directory with more rows than fit on one page.
 An empty field is an answer to a question. Opening a room from a link, pressing "add a room" in the sidebar, and loading
 the page fresh ask different questions, and one saved form cannot answer all three.
 
-`store/intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
+`state/joining/intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
 the reader came from and what that names. Each field then takes its value from the strongest evidence available:
 
 | Evidence  | Means                                                                            |
@@ -342,7 +344,7 @@ value across screens needs one.
 
 ### The join card
 
-The join card, in `rooms/joining.ts`, is where this is used.
+The join card, in `state/joining/joining.ts`, is where this is used.
 
 A join, room, or directory URL carries what it names beyond its path in the
 fragment, after `#`. The page reads those fields, and they stay out of the
@@ -364,7 +366,7 @@ The connection words separate a directory that never answered from one that answ
 - **Not connected**: the directory answered before and is still unreachable. Its card offers **Retry connection**, which
   starts a fresh reconnect window.
 
-Most drops end within a moment, so the page says these words only once one has lasted <!-- value behavior/presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value --> (`rooms/directory_drops.ts`).
+Most drops end within a moment, so the page says these words only once one has lasted <!-- value state/rooms/directory.ts CONNECTION_DROP_MS milliseconds -->2 seconds<!-- /value --> (`state/rooms/directory_drops.ts`).
 Whatever a press depends on reads `session` and stops at once. Whatever describes the connection reads `saidSession`, so
 the sidebar, composer, member list and Settings change together. What names the reader reads `saidNick`, which outlives a
 drop. The directory's own card describes it as it is.
@@ -411,9 +413,9 @@ A reason whose control is already beside it is a `Said`. A failure that brings i
 happened, what to do next, then the acts. Say the cause the page knows, and name each cause apart where the next step
 differs.
 
-Controller verbs settle to a string, where empty means success and anything else is the rendered refusal. A press's
-work returns that string, and `useAsyncAction` holds it as the press's `why`, because the controller renders the failure
-and the screen never sees the error. A screen that awaits a verb outside a press settles it with `actionRefusal` in
+The acts settle to a string, where empty means success and anything else is the rendered refusal. A press's
+work returns that string, and `useAsyncAction` holds it as the press's `why`, because the act renders the failure
+and the screen never sees the error. A screen that awaits an act outside a press settles it with `actionRefusal` in
 `behavior/async_action.ts`. `zig build rooms-web-page` proves a change to the attach path.
 
 A success is also shown where the action happened:
@@ -422,7 +424,7 @@ A success is also shown where the action happened:
   put.
 - Or as the well changing into what the action made, such as a link's copy field replacing the button that created it.
 
-Pending work belongs to the action that started it. `session/managed/changes/lifecycle.ts` records its owner, phase and
+Pending work belongs to the action that started it. `session/changes/lifecycle.ts` records its owner, phase and
 outcome separately.
 
 - The session-effect bar lists kept changes that lost their owner after a failure or a restore. A reply that was cut
@@ -430,7 +432,7 @@ outcome separately.
 - **Session settings** opens the same list while any change is unfinished, including final unknown outcomes nobody
   is watching any more, and offers nothing when there are none.
 
-`session/managed/changes/gestures.ts` covers the generated list of commands:
+`session/changes/gestures.ts` covers the generated list of commands:
 
 - Two changes to one line conflict, and so does retiring a conversation or directory while it is in use.
 - The effect limit caps how many actions are kept. At the cap, the page asks the reader to finish or recover work it
@@ -449,7 +451,7 @@ Presentation follows `behavior/presentation.ts`:
 | ---------------------------------------------------------------------------------------- | ---------------------------- |
 | Pressed control's busy decoration, placeholder for earlier history                       | <!-- value behavior/presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value -->                        |
 | Sending message                                                                          | <!-- value behavior/presentation.ts SENDING_DELAY_MS milliseconds -->1 second<!-- /value -->                           |
-| Joining or reconnecting decoration                                                       | <!-- value behavior/presentation.ts CONNECTION_DELAY_MS milliseconds -->2 seconds<!-- /value -->                           |
+| Joining or reconnecting decoration                                                       | <!-- value state/rooms/directory.ts CONNECTION_DROP_MS milliseconds -->2 seconds<!-- /value -->                           |
 | Failure, permission change, disabling a conflicting control, releasing a settled control | Immediate                    |
 | Dimming a control another act disabled | <!-- value behavior/presentation.ts BUSY_DELAY_MS milliseconds -->0.4 seconds<!-- /value --> |
 | Supported Stop action                                                                    | Immediate, in reserved space |
@@ -485,26 +487,26 @@ A directory's wait holds every room it covers while it runs, and afterwards spea
 Opening a room still to be joined says the wait there. So does pressing its retry, which stays barred until the wait
 runs out (`useJoinWait`). A new link pasted for the room is not held.
 
-A refused message or edit says why once (`session/managed/lines/send_refusals.ts`): the composer counts a wait down, and
+A refused message or edit says why once (`session/lines/send_refusals.ts`): the composer counts a wait down, and
 the line gives any other reason. Once the reader is in another conversation, a notice names the one it was for. A wait
 holds its composer, and the line queued behind the one that met it, until it runs out. A reply refused in a thread is
 always a notice too, because the thread may have closed over its line.
 
 Refused work goes back to the composer unless the reader has typed since. Then a command is offered as the last thing
-sent, and a line waits on its own **Not sent** message with its files (`unsent` in `rooms/conversation.ts`), to send again or
+sent, and a line waits on its own **Not sent** message with its files (`unsent` in `state/chat/conversation.ts`), to send again or
 discard. A line whose words went back can be discarded too. A change put away while it is sent comes back the same way,
 or its line says why.
 
 A change waiting behind another send goes as it was submitted, and what is typed into it since stays in the field. One
 put away while it waits is not sent. A line is **Not sent** as well when the draft write ahead of it ends without a sure
-answer (`test/session/managed_composer/unsent.ts`).
+answer (`test/session/composer/unsent.ts`).
 
 A line whose answer was lost says **Not confirmed**, and stays so when sending it again is refused, because the first
 send may have arrived. The session's receipt settles it. One that turns out to have arrived is not
 reported as refused. The room matches a plain message by the name of its first
 send, so **Send again** adds no second copy while the room remembers it. One with files, and any direct message, has no such name. Its line says
 that it may post twice, and keeps its words and files rather than return them to the composer
-(`test/session/managed_composer/in_doubt.ts`).
+(`test/session/composer/in_doubt.ts`).
 
 An answer being written to an agent stays in its field while the connection to the agent breaks, and can be sent once it
 is back (`live/transcript/Request.tsx`).
@@ -516,12 +518,12 @@ line.
 Editing a message, or pressing a control that writes a command for the reader, sets their draft aside with its files.
 The band over the field says so. Sending, **Escape** and the band's close button bring the draft back. The session keeps
 the draft all the while and never hears the edit or command, so what comes back is what the session keeps by then
-(`test/session/managed_composer/interrupted.ts`).
+(`test/session/composer/interrupted.ts`).
 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
-(`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
+(`state/chat/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
 this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
-first over the same work (`store/build_reload.ts`), an upload, an unsaved form or a refused join
+first over the same work (`state/view/build_reload.ts`), an upload, an unsaved form or a refused join
 the reader would have to fill in again.
 
 How each kind of change shows while it is pending:
@@ -539,7 +541,7 @@ How each kind of change shows while it is pending:
 - Typing expires with its authority and records a bounded diagnostic instead of a toast per keystroke.
 - Typing starts at a keystroke, never at focus on a draft kept from earlier, a draft put back after a refused send,
   or a change to a line already said. `test/store/typing_test.ts` proves how typing renews, and
-  `test/session/managed_typing_test.ts` proves how a line stops it. A line picked up after a reload lands with no
+  `test/session/typing_test.ts` proves how a line stops it. A line picked up after a reload lands with no
   word to typing, and the next renewal says a member who is typing again.
 - A reader's page clears a member's indicator when that member leaves or goes offline.
 - The Send button keeps the caret in the field, so pressing it is not a pause.
@@ -553,7 +555,7 @@ and in an archive refresh a retired request cannot bring back a revoked row.
 Progress and results use scoped status regions, and refusals use the initiating surface's alert. Keyboard and pointer
 activation share one guard. Reduced motion changes animation without removing state information or Stop.
 
-`async_action_test.ts` covers cancellation and timing. The managed admission, acquisition, draft, projection and
+`async_action_test.ts` covers cancellation and timing. The admission, acquisition, draft, state writer and
 send-receipt suites cover ownership, replay, overlap and identity. `rooms-web-responsiveness` runs the production page
 as two people over a delayed transport and enforces 100ms local feedback and 50ms main-thread task budgets on its
 declared profile.
@@ -563,7 +565,7 @@ Every sentence a reader sees lives in `lib/text/`.
 
 ## Files in the log
 
-`content/media.ts` decides how a file is shown, and there are four cases:
+`state/chat/media.ts` decides how a file is shown, and there are four cases:
 
 - **A picture** shows in the message line and opens full-screen, fitted to the window. If it is larger than the window,
   a click or the zoom control shows it at actual size, and the view scrolls.

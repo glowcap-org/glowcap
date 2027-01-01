@@ -3,7 +3,7 @@
 // at its bound, which is where a cut one ends.
 import type { Transcript } from "../../../../lib/live/transcript.ts";
 import { liveAskedFiles } from "../../../../lib/text/live_opened.ts";
-import { lineCost, TRANSCRIPT_MAX_TITLE_BYTES } from "../../limits.ts";
+import { lineCost, TRANSCRIPT_MAX_TITLE_BYTES } from "../../rust/limits.ts";
 
 /** What a record goes by. One asked with files alone can hold no title. */
 export function titleOf({ head }: Transcript): string {

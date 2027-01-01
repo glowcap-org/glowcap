@@ -5,7 +5,7 @@ import { useEndScroll } from "../../web/ui/behavior/end_scroll.ts";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
 import { type LiveReading, UNDRAWN } from "../../web/ui/live/kind.ts";
 import { OpenedCard } from "../../web/ui/live/OpenedCard.tsx";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import type { ComponentProps } from "react";
 
 export interface GrowingRecord {

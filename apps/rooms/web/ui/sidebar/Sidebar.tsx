@@ -18,6 +18,7 @@
 // as a third heading with nothing under it. What it never does is move a row: it
 // hides and shows, and the order underneath is the reader's.
 
+import { type DirId, dirId } from "../rust/directory_id.ts";
 import { Link, useNavigate } from "react-router";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
@@ -25,10 +26,10 @@ import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/
 import { brandRooms } from "../../../lib/text/page.ts";
 import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useLeavePage, usePageHolds } from "../behavior/commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { SurfaceScope } from "../controls/Menu.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { implied, named } from "../store/intent.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { implied, named } from "../state/joining/intent.ts";
 import {
 	destinationName,
 	joinMark,
@@ -36,11 +37,11 @@ import {
 	joinRefusalTarget,
 	joinRoomOffers,
 	submittedRoomDestination,
-} from "../rooms/joining.ts";
+} from "../state/joining/joining.ts";
 import { useJoinPlace } from "../rooms/join_form.tsx";
-import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../rooms/room_policy.ts";
-import { CAUGHT_UP } from "../rooms/conversation.ts";
-import { type DirId, dirId, liveRoomNamed, liveRoomNames } from "../rooms/directory.ts";
+import { policyForRoomPreset, type RoomPreset, roomPreset, standingOffered } from "../state/rooms/room_policy.ts";
+import { CAUGHT_UP } from "../state/chat/conversation.ts";
+import { liveRoomNamed, liveRoomNames } from "../state/rooms/directory.ts";
 import { DirectMessages } from "./dms.tsx";
 import { JoinRefusal } from "./JoinRefusal.tsx";
 import { YourRooms } from "./rooms.tsx";
@@ -51,15 +52,15 @@ import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from ".
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { Wordmark } from "../controls/icons.tsx";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
-import { MAX_ROOM } from "../limits.ts";
+import { MAX_ROOM } from "../rust/limits.ts";
 import { Foot } from "./Foot.tsx";
 import { RailSection } from "./Section.tsx";
 import type { AddField } from "./NamePanel.tsx";
-import { useRoomsProjection, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useRoomsState, useRoomsStore, useSessionPermission } from "../state/use_state.ts";
 import { landsHere } from "../rooms/lands_here.ts";
 import { standsIn } from "../ops/address.ts";
 import { pagePath } from "../browser/base_path.ts";
-import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../store.ts";
+import { actingDir, emptyDirs, existingRoom, leavingDrops, leavingDropsOn } from "../state/all.ts";
 
 function SidebarPane(
 	{
@@ -94,9 +95,9 @@ function SidebarPane(
 	const here = acting ?? dirId("");
 	// At most one "+" field is open, which is the rail's rule to keep rather than
 	// each section's, so it is one value here instead of a flag in each.
-	const browser = useRoomsBrowser();
-	const rooms = useRoomsSession();
-	const projection = useRoomsProjection();
+	const app = useAppActs();
+	const rooms = useSessionActs();
+	const store = useRoomsStore();
 	const leavePage = useLeavePage();
 	const pageHolds = usePageHolds();
 	const navigate = useNavigate();
@@ -106,14 +107,14 @@ function SidebarPane(
 	/** The directory of the conversation on the page. */
 	const pageDir = activeKey !== null && standsIn(activeKey, activeKey) ? convs.get(activeKey)?.dir : undefined;
 	const show = (key: string, open: () => Promise<boolean | void>) =>
-		void goTo(key, () => void browser.showActiveConversation(open()));
-	const about = (dir: DirId) => leavePage(() => browser.showDirectory(dir));
+		void goTo(key, () => void app.showActiveConversation(open()));
+	const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
 	/** Open the join card on what was pressed. The address, not the identity: an
 	 * act's address is something to dial, and an identity is what is left after
 	 * the routing hints have been taken off it. */
 	const reach = (dir: DirId, room?: string) =>
 		leavePage(() =>
-			browser.reachFor({
+			app.reachFor({
 				source: "press",
 				address: named(rooms.dirAddress(dir)),
 				...(room != null && { room: named(room) }),
@@ -166,11 +167,11 @@ function SidebarPane(
 	/** Leave a conversation from its row. One that would drop something typed
 	 * opens its card, which asks first. */
 	const leave = async (key: string, go: () => void | Promise<void>) => {
-		const drops = leavingDrops(projection.get(), key) || (standsIn(key, activeKey) && pageHolds());
+		const drops = leavingDrops(store.get(), key) || (standsIn(key, activeKey) && pageHolds());
 		if (!drops) return await go();
 		await goTo(key, async () => {
-			await browser.showActiveConversation(rooms.showConv(key));
-			if (projection.get().activeKey === key) browser.aboutConversation("about", true);
+			await app.showActiveConversation(rooms.showConv(key));
+			if (store.get().activeKey === key) app.aboutConversation("about", true);
 		});
 	};
 	// A card behind the phone's list says nothing, so the list speaks for it.
@@ -241,7 +242,7 @@ function SidebarPane(
 			return live && standingOffered(live.offers);
 		},
 		onSubmit: (name, preset) => {
-			void browser.showActiveConversation(
+			void app.showActiveConversation(
 				picksRoom(name, preset)
 					? rooms.pickRoom(here, name, roomHeld(name)?.key)
 					: rooms.openManagedRoom(here, name, policyForRoomPreset(preset)),
@@ -265,8 +266,8 @@ function SidebarPane(
 				// cannot have two answers because it is asked in two places.
 				roomPreset: form.resolved.standing,
 				accessFixed: form.resolved.fixed,
-				onValue: (value: string) => browser.editJoin({ room: value }),
-				onRoomPreset: (roomPreset) => browser.editJoin({ roomPreset }),
+				onValue: (value: string) => app.editJoin({ room: value }),
+				onRoomPreset: (roomPreset) => app.editJoin({ roomPreset }),
 			}
 			: undefined,
 		// With the card up the destination is one of this tab's own directories
@@ -288,7 +289,7 @@ function SidebarPane(
 					dirs={dirs}
 					context={destinations}
 					onPick={(address) => {
-						browser.editJoin({ address });
+						app.editJoin({ address });
 						close();
 					}}
 					onElsewhere={() =>
@@ -298,7 +299,7 @@ function SidebarPane(
 							// filed. On a phone it is still a screen away, which is
 							// what this brings forward; on a wide window it is
 							// already beside this panel, which stays where it is.
-							browser.showJoinCard();
+							app.showJoinCard();
 						})}
 				/>
 			)
@@ -315,7 +316,7 @@ function SidebarPane(
 			: (name: string) =>
 				leavePage(() =>
 					typeAnotherAddress(() =>
-						browser.reachFor({
+						app.reachFor({
 							source: "press",
 							room: named(name),
 							address: implied(rooms.dirAddress(here)),
@@ -358,7 +359,7 @@ function SidebarPane(
 							// front over the room's own entry, and Back would skip it.
 							leavePage(() => {
 								void navigate("/", { replace: pagePath() === "/" });
-								browser.showJoinCard();
+								app.showJoinCard();
 							});
 						}}
 					>
@@ -406,7 +407,7 @@ function SidebarPane(
 								if (
 									!conv.held && conv.membership.state !== "joined" &&
 									dirs.get(conv.dir)?.session === "disconnected" &&
-									!(projection.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
+									!(store.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
 										false)
 								) {
 									reach(conv.dir, conv.id);
@@ -418,8 +419,8 @@ function SidebarPane(
 							onAbout={about}
 							onJoinOn={(dir) => reach(dir)}
 							onLeaveDir={(dir) =>
-								leavingDropsOn(projection.get(), dir) || (pageDir === dir && pageHolds())
-									? browser.aboutDirectory(dir, true)
+								leavingDropsOn(store.get(), dir) || (pageDir === dir && pageHolds())
+									? app.aboutDirectory(dir, true)
 									: rooms.leaveDirectory(dir)}
 						/>
 						<JoinRefusal onCard={onCard} />
@@ -436,7 +437,7 @@ function SidebarPane(
 						open={open === "newDm"}
 						onOpen={opener("newDm")}
 						onSubmit={(name) => {
-							void browser.showActiveConversation(rooms.startDm(name));
+							void app.showActiveConversation(rooms.startDm(name));
 						}}
 						onSelect={(key) => {
 							show(key, () => rooms.showConv(key));

@@ -208,9 +208,9 @@ A moderator asks a member out by name, so only an operator can end the
 membership of someone who is watching.
 A room can let the browser summarize its presence notices in one line.
 A pause of
-<!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value -->
+<!-- value ../../apps/rooms/web/ui/session/lines/presence_narration.ts PRESENCE_WINDOW_MS milliseconds -->5 seconds<!-- /value -->
 ends the group, and even steady activity starts a new group after
-<!-- value ../../apps/rooms/web/ui/session/presence_narration.ts PRESENCE_MOMENT_MS milliseconds -->30 seconds<!-- /value -->.
+<!-- value ../../apps/rooms/web/ui/session/lines/presence_narration.ts PRESENCE_MOMENT_MS milliseconds -->30 seconds<!-- /value -->.
 An intervening line in the main chat, missing activity, or a calendar day
 boundary ends the group. The inbox's ordered activity ends a group when a membership ends
 or a replacement starts. Live activity starts its own group after replay so

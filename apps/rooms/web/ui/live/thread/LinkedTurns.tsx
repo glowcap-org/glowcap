@@ -3,7 +3,7 @@ import { useId } from "react";
 import { liveTurnLabel } from "../../../../lib/text/live_opened.ts";
 import { liveLoading } from "../../../../lib/text/live_parts.ts";
 import type { TurnPlace } from "../../../../lib/live/thread.ts";
-import type { Opened } from "../../session/managed/following.ts";
+import type { Opened } from "../../session/following.ts";
 import type { LiveUnder } from "../kind.ts";
 import { OpenedMark, StatusMark } from "../Marks.tsx";
 import { OpensHead } from "../transcript/Beneath.tsx";

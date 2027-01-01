@@ -1,12 +1,12 @@
 // Composer helpers: the typing signal, the file chip, and how to name who is typing.
 
+import { ComposerTyping } from "./typing.ts";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { useRoomsState } from "../hooks.ts";
-import { NO_TYPERS } from "../store/projection.ts";
-import { fileSize } from "../content/media.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { NO_TYPERS } from "../state/store.ts";
+import { fileSize } from "../state/chat/media.ts";
 import { Icon } from "../controls/icons.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
-import { ComposerTyping } from "../content/typing.ts";
 import { typingMore, typingOne, typingTwo } from "../../../lib/text/page.ts";
 
 /** Tell a conversation we are typing while the member edits its draft, and

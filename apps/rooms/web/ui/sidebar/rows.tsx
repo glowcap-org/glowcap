@@ -1,23 +1,25 @@
 // Rows in the rooms rail: a room you are in, a directory with nothing open,
 // an invitation waiting, and the mark that ends a row.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import type { ReactNode } from "react";
 import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
-import { joinRefusalKeys } from "../rooms/admission_feedback.ts";
+import { joinRefusalKeys } from "../state/joining/admission_feedback.ts";
 import { Said } from "../controls/Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { type DirId, type DirView, saidSession, type SessionPhase } from "../rooms/directory.ts";
-import { type Invitation, peopleHere, type RoomConv } from "../rooms/conversation.ts";
-import { type RoomWay, roomWay } from "../store/rooms.ts";
-import { useConversationMembers, useRoomPlace, useSessionPermission } from "../hooks.ts";
+import { type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
+import { type Invitation, peopleHere, type RoomConv } from "../state/chat/conversation.ts";
+import { type RoomWay, roomWay } from "../state/rooms/rooms.ts";
+import { useConversationMembers, useRoomPlace, useSessionPermission } from "../state/use_state.ts";
 import { invitationDeclineRefused, invitationTakeRefused, leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { onOperations } from "../ops/address.ts";
-import { dirCaptionSaid, directoryName, dirStanding, type DirWhere, phaseWord, roomCalled } from "../content/text.ts";
+import { dirCaptionSaid, dirStanding, type DirWhere, phaseWord, roomCalled } from "../content/text.ts";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../rooms/room_policy.ts";
+import { roomPreset } from "../state/rooms/room_policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { RollingCount } from "../controls/RollingCount.tsx";
 import { type ActionRun, useAsyncAction } from "../behavior/async_action.ts";

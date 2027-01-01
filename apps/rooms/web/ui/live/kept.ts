@@ -3,7 +3,7 @@
 // last had: its height stays the same and nothing flickers when it returns.
 // What it keeps calls no control, since no hold follows it.
 import { useRef } from "react";
-import type { Followed } from "../session/managed/following.ts";
+import type { Followed } from "../session/following.ts";
 
 /** `last` as a drawing no hold follows, which calls no control. */
 function unheld(last: Followed | null): Followed | null {

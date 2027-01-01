@@ -18,7 +18,7 @@ import {
 	workspaceDeleteCommit,
 	workspaceDeleteSay,
 } from "../../../lib/text/workspaces.ts";
-import { deleteWorkspace } from "../rooms/saved_workspaces.ts";
+import { deleteWorkspace } from "../session/workspace/saved_workspaces.ts";
 
 type Option = ReturnType<typeof savedWorkspaceOptions>[number];
 

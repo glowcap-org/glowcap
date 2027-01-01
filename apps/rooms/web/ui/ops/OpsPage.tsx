@@ -30,15 +30,15 @@ import {
 } from "../../../lib/text/ops.ts";
 import { Link, useNavigate } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Button } from "../controls/Button.tsx";
-import type { OperationsCapability } from "../application_data.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 import { arriving, type Kept, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
-import { OPS_CATALOG } from "./catalog.ts";
+import { OPS_CATALOG } from "../state/operations/catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import { OPS_PANES, opsAddress, type OpsPaneFace, opsPlaceOf, paneCapsHeld, paneForCap, panesHeld } from "./panes.ts";
 import { OperatorPane } from "./OperatorPane.tsx";
@@ -105,7 +105,7 @@ function GateCard({ pane, canEdit }: {
 	pane: OpsPaneFace;
 	canEdit: boolean;
 }) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const { caps } = pane;
 	const single = caps.length === 1 ? OPS_CATALOG[caps[0]] : null;
 	return (
@@ -131,8 +131,8 @@ function GateCard({ pane, canEdit }: {
 						<Button
 							id={`opsGateTake-${pane.path}`}
 							onClick={() => {
-								browser.setSettingsTab("holdings");
-								browser.openSettings();
+								app.setSettingsTab("holdings");
+								app.openSettings();
 							}}
 						>
 							{opsEditCapabilitySet}

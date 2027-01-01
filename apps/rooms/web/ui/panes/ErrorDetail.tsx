@@ -10,7 +10,7 @@
 // answered.
 
 import { memo, useRef } from "react";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
@@ -33,10 +33,10 @@ function ErrorDialog(
 		text: string;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	useModalDialog(dialog, () => browser.closeLayer("error"), close, open, onExited);
+	useModalDialog(dialog, () => app.closeLayer("error"), close, open, onExited);
 	return (
 		<dialog ref={dialog} className="modal" aria-labelledby="errorTitle">
 			<ModalCard>
@@ -47,7 +47,7 @@ function ErrorDialog(
 						closeId="errorClose"
 						closeRef={close}
 						actions={<CopyButton text={text} label={copyNamed(title)} size="small" variant="ghost" />}
-						onClose={() => browser.closeLayer("error")}
+						onClose={() => app.closeLayer("error")}
 					/>
 					<pre id="errorBody" className="error-body">{text}</pre>
 				</div>

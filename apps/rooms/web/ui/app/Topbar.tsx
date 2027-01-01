@@ -7,6 +7,8 @@
 // screen. A header that several functions each set part of ends up with one of
 // them rewriting a label another left describing a wait that was over.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { memo, useLayoutEffect, useRef } from "react";
 import { GoesWithPage } from "../behavior/commitment.tsx";
 import { RollingCount } from "../controls/RollingCount.tsx";
@@ -29,28 +31,27 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../rooms/conversation.ts";
-import type { DirId } from "../rooms/directory.ts";
+import { awayOf, awayWords, type Conv, type DmConv, peopleHere } from "../state/chat/conversation.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { roomMarkGlyph } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../rooms/room_policy.ts";
+import { roomPreset } from "../state/rooms/room_policy.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { panesHeld } from "../ops/panes.ts";
 import { loadOpsPage } from "../ops/loads.ts";
 import { useArrived } from "../behavior/lazy.ts";
 import { SettingsButton } from "../settings/SettingsButton.tsx";
 import { StandingMenu } from "../rooms/Standing.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { useLayerOpen } from "../behavior/use_layer.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { standingFor } from "../store.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { standingFor } from "../state/all.ts";
 import { useWriting } from "../panes/writing.tsx";
-import { NO_MEMBERS } from "../store/projection.ts";
-import { peerHere } from "../store/writing.ts";
-import { directoryName, roomCalled } from "../content/text.ts";
+import { NO_MEMBERS } from "../state/store.ts";
+import { peerHere } from "../state/chat/writing.ts";
+import { roomCalled } from "../content/text.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
 
 /** What the title says, and what its mark would do. */
@@ -114,8 +115,8 @@ function TopbarPane(
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const openModalFrom = useOpenModal();
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const mobile = useRoomsState((state) => state.mobile);
 	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
@@ -195,8 +196,8 @@ function TopbarPane(
 		: titleAboutDm(conv.id);
 	const openAbout = (event: { currentTarget: HTMLElement }) =>
 		openModalFrom(event.currentTarget, () => {
-			if (conv?.type === "directory") browser.aboutDirectory(conv.dir);
-			else browser.aboutConversation();
+			if (conv?.type === "directory") app.aboutDirectory(conv.dir);
+			else app.aboutConversation();
 		});
 	return (
 		<header className="topbar">
@@ -250,8 +251,8 @@ function TopbarPane(
 						onClick={(event) => {
 							if (conv == null) return;
 							openModalFrom(event.currentTarget, () => {
-								if (conv.type === "directory") browser.aboutDirectory(conv.dir, true);
-								else browser.aboutConversation("about", true);
+								if (conv.type === "directory") app.aboutDirectory(conv.dir, true);
+								else app.aboutConversation("about", true);
 							});
 						}}
 					/>
@@ -299,7 +300,7 @@ function TopbarPane(
 						effective={standing}
 						follows={directoryName(conv.dir, homeDirectory)}
 						about={roomCalled(conv.id, conv.held)}
-						onSay={(said) => session.setRoomStanding(conv.key, said)}
+						onSay={(said) => acts.setRoomStanding(conv.key, said)}
 						pending={conv.standingPending}
 						disabled={!canInteract}
 						undrawn={mobile || (place !== "posts" && place !== "unlinked")}

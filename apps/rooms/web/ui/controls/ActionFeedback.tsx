@@ -7,8 +7,8 @@ import {
 	joinRefusalKeys,
 	type JoinTarget,
 	remaining,
-} from "../rooms/admission_feedback.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+} from "../state/joining/admission_feedback.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { Said } from "./Said.tsx";
 
 /** Whether a refusal is said for `target`. One wait can cover a directory and
@@ -73,13 +73,13 @@ export function useJoinWait(directory: string, room: string): {
 	readonly said: ReactNode;
 	readonly holds: () => boolean;
 } {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const target = { directory, room };
 	const waits = joinRefusalKeys(directory, room);
 	const seconds = useActionCooldown(waits, target);
 	return {
 		seconds,
 		said: seconds > 0 ? <ActionFeedback action={waits} target={target} /> : null,
-		holds: () => joinHeld(projection, directory, room) != null,
+		holds: () => joinHeld(store, directory, room) != null,
 	};
 }

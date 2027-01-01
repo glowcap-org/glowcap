@@ -4,18 +4,18 @@
 import "../support/match_media.ts";
 import type { Attachment } from "../../lib/attachment.ts";
 import { MAX_SCROLLBACK } from "../../lib/limits.ts";
-import type { FileSources } from "../../web/ui/session/attached_files.ts";
+import type { FileSources } from "../../web/ui/session/lines/attached_files.ts";
 
-const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
-const store = await import("../../web/ui/store.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
+const { AttachedSessionFiles } = await import("../../web/ui/session/lines/attached_files.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 const { assertEquals } = await import("../assert.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 
-function resetRoom(page: InstanceType<typeof RoomsPage>, name: string) {
+function resetRoom(tab: InstanceType<typeof RoomsTab>, name: string) {
 	const directory = dirId("directory");
-	store.openDir(page.projection, directory, "127.0.0.1:1");
-	return store.ensureRoom(page.projection, directory, name, { persistId: name });
+	state.openDir(tab.store, directory, "127.0.0.1:1");
+	return state.ensureRoom(tab.store, directory, name, { persistId: name });
 }
 
 function attachment(name: string): Attachment {
@@ -23,78 +23,78 @@ function attachment(name: string): Attachment {
 }
 
 Deno.test("attached lines release file capability custody whenever they leave the store", () => {
-	const page = new RoomsPage();
+	const tab = new RoomsTab();
 	const released: string[] = [];
 	const controller = {
 		releaseAttachment: (file: Attachment) => released.push(file.name),
 	} as unknown as FileSources<Attachment>;
-	const files = new AttachedSessionFiles(controller, page.projection);
-	const room = resetRoom(page, "custody");
+	const files = new AttachedSessionFiles(controller, tab.store);
+	const room = resetRoom(tab, "custody");
 	const first = attachment("cleared.txt");
-	store.deliver(
-		page.projection,
+	state.deliver(
+		tab.store,
 		room.key,
-		store.chatItem(page.projection, "bo", "first", false, undefined, [files.hold(first)]),
+		state.chatItem(tab.store, "bo", "first", false, undefined, [files.hold(first)]),
 	);
-	store.clearHistory(page.projection, room.key);
+	state.clearHistory(tab.store, room.key);
 	assertEquals(released, [first.name]);
 
 	const second = attachment("forgotten.txt");
-	store.deliver(
-		page.projection,
+	state.deliver(
+		tab.store,
 		room.key,
-		store.chatItem(page.projection, "bo", "second", false, undefined, [files.hold(second)]),
+		state.chatItem(tab.store, "bo", "second", false, undefined, [files.hold(second)]),
 	);
-	store.forgetConv(page.projection, room.key);
+	state.forgetConv(tab.store, room.key);
 	assertEquals(released, [first.name, second.name]);
 	files.close();
 });
 
 Deno.test("chronological reconciliation orders its own rows before their boundary", () => {
-	const page = new RoomsPage();
-	const room = resetRoom(page, "ordered-history");
-	store.reconcileHistory(
-		page.projection,
+	const tab = new RoomsTab();
+	const room = resetRoom(tab, "ordered-history");
+	state.reconcileHistory(
+		tab.store,
 		room.key,
 		[{ from: "cy", text: "later", mine: false, at: 20 }, { from: "bo", text: "earlier", mine: false, at: 10 }],
 		"Earlier",
 	);
 	assertEquals(
-		store.historyOf(page.projection, room.key).map((item) => item.text),
+		state.historyOf(tab.store, room.key).map((item) => item.text),
 		["earlier", "later", "Earlier"],
 	);
 });
 
 Deno.test("history keeper reconciliation updates the existing semantic boundary without new rows", () => {
-	const page = new RoomsPage();
-	const room = resetRoom(page, "keeper-reconciliation");
-	store.reconcileHistory(
-		page.projection,
+	const tab = new RoomsTab();
+	const room = resetRoom(tab, "keeper-reconciliation");
+	state.reconcileHistory(
+		tab.store,
 		room.key,
 		[{ from: "cy", text: "kept", mine: false, at: 10 }],
 		"Messages above are saved on this device",
 	);
-	store.reconcileHistory(
-		page.projection,
+	state.reconcileHistory(
+		tab.store,
 		room.key,
 		[],
 		"Messages above are from the session's archive and saved on this device",
 	);
-	assertEquals(store.historyOf(page.projection, room.key).map((item) => item.text), [
+	assertEquals(state.historyOf(tab.store, room.key).map((item) => item.text), [
 		"kept",
 		"Messages above are from the session's archive and saved on this device",
 	]);
 });
 
 Deno.test("chronological reconciliation uses conversation order rather than opaque archive identity", () => {
-	const page = new RoomsPage();
-	const room = resetRoom(page, "equal-time-history");
-	store.deliver(page.projection, room.key, {
-		...store.chatItem(page.projection, "bo", "middle", false, undefined, undefined, 10),
+	const tab = new RoomsTab();
+	const room = resetRoom(tab, "equal-time-history");
+	state.deliver(tab.store, room.key, {
+		...state.chatItem(tab.store, "bo", "middle", false, undefined, undefined, 10),
 		history: { source: "archive", generation: "generation", id: "10" },
 		order: 2,
 	});
-	store.reconcileHistory(page.projection, room.key, [
+	state.reconcileHistory(tab.store, room.key, [
 		{
 			from: "bo",
 			text: "last",
@@ -112,7 +112,7 @@ Deno.test("chronological reconciliation uses conversation order rather than opaq
 			order: 1,
 		},
 	], "Earlier");
-	assertEquals(store.historyOf(page.projection, room.key).map((item) => item.text), [
+	assertEquals(state.historyOf(tab.store, room.key).map((item) => item.text), [
 		"first",
 		"middle",
 		"last",
@@ -121,16 +121,16 @@ Deno.test("chronological reconciliation uses conversation order rather than opaq
 });
 
 Deno.test("history reconciliation keeps the unread rule on a retained row", () => {
-	const page = new RoomsPage();
-	const room = resetRoom(page, "reconciled-unread");
+	const tab = new RoomsTab();
+	const room = resetRoom(tab, "reconciled-unread");
 	for (let at = 0; at < MAX_SCROLLBACK; at += 1) {
-		store.deliver(
-			page.projection,
+		state.deliver(
+			tab.store,
 			room.key,
-			store.chatItem(page.projection, "bo", String(at), false, undefined, undefined, at),
+			state.chatItem(tab.store, "bo", String(at), false, undefined, undefined, at),
 		);
 	}
-	store.reconcileHistory(page.projection, room.key, [
+	state.reconcileHistory(tab.store, room.key, [
 		{
 			from: "cy",
 			text: "missed one",
@@ -146,9 +146,9 @@ Deno.test("history reconciliation keeps the unread rule on a retained row", () =
 			history: { source: "archive", generation: "generation", id: "missed-two" },
 		},
 	], "Earlier");
-	const history = store.historyOf(page.projection, room.key);
-	const unread = store.unreadOf(page.projection, room.key);
+	const history = state.historyOf(tab.store, room.key);
+	const unread = state.unreadOf(tab.store, room.key);
 	assertEquals(unread.kind === "unread" && history.some((item) => item.id === unread.from), true);
-	store.clearHistory(page.projection, room.key);
-	assertEquals(store.unreadOf(page.projection, room.key).kind, "caught-up");
+	state.clearHistory(tab.store, room.key);
+	assertEquals(state.unreadOf(tab.store, room.key).kind, "caught-up");
 });

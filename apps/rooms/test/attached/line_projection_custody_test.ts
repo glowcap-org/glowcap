@@ -3,17 +3,17 @@
 
 import "../support/match_media.ts";
 import type { Attachment } from "../../lib/attachment.ts";
-import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
+import type { PresentedLine } from "../../web/ui/session/lines/incoming_lines.ts";
 type RoomsSessionLineEvent = PresentedLine<Attachment>;
-import type { FileSources } from "../../web/ui/session/attached_files.ts";
+import type { FileSources } from "../../web/ui/session/lines/attached_files.ts";
 
-const { AttachedSessionFiles } = await import("../../web/ui/session/attached_files.ts");
+const { AttachedSessionFiles } = await import("../../web/ui/session/lines/attached_files.ts");
 const { earlierConnectionBytesUnavailable } = await import("../../lib/text/attached.ts");
-const { AttachedLineProjection } = await import("../../web/ui/session/line_projection.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
-const { reconcileAttachedHistory } = await import("../../web/ui/session/history_reconciliation.ts");
-const store = await import("../../web/ui/store.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
+const { IncomingLines } = await import("../../web/ui/session/lines/incoming_lines.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
+const { reconcileAttachedHistory } = await import("../../web/ui/session/lines/history_reconciliation.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { RoomsTab } = await import("../../web/ui/session/tab.ts");
 const { assertEquals } = await import("../assert.ts");
 
 function attachment(name: string): Attachment {
@@ -40,9 +40,9 @@ function event(name: string, overrides: Partial<RoomsSessionLineEvent> = {}): Ro
 }
 
 Deno.test("attached line projection releases rejected and replaced capability occurrences", () => {
-	const page = new RoomsPage();
-	page.projection.set({
-		...store.initialState(),
+	const tab = new RoomsTab();
+	tab.store.set({
+		...state.initialState(),
 		activeKey: null,
 		convs: new Map(),
 		dirs: new Map(),
@@ -53,20 +53,20 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	const controller = {
 		releaseAttachment: (file: Attachment) => released.push(file.name),
 	} as unknown as FileSources<Attachment>;
-	const files = new AttachedSessionFiles(controller, page.projection);
+	const files = new AttachedSessionFiles(controller, tab.store);
 	const directory = dirId("directory");
-	store.openDir(page.projection, directory, "127.0.0.1:1");
-	const room = store.ensureRoom(page.projection, directory, "general", { persistId: "room-id" });
-	store.setRoomMembership(page.projection, room.key, { state: "joined" });
-	store.switchTo(page.projection, room.key);
-	const projection = new AttachedLineProjection(
-		(id) => store.convByPersistId(page.projection, id)?.key ?? null,
+	state.openDir(tab.store, directory, "127.0.0.1:1");
+	const room = state.ensureRoom(tab.store, directory, "general", { persistId: "room-id" });
+	state.setRoomMembership(tab.store, room.key, { state: "joined" });
+	state.switchTo(tab.store, room.key);
+	const projection = new IncomingLines(
+		(id) => state.convByPersistId(tab.store, id)?.key ?? null,
 		files,
-		page,
+		tab,
 	);
-	store.patchDir(page.projection, room.dir, { nick: "ada", session: "connected" });
-	const optimistic = store.chatItem(
-		page.projection,
+	state.patchDir(tab.store, room.dir, { nick: "ada", session: "connected" });
+	const optimistic = state.chatItem(
+		tab.store,
 		"ada",
 		"pending words",
 		true,
@@ -77,7 +77,7 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	);
 	const optimisticAt = optimistic.at;
 	const optimisticHistory = { source: "archive", generation: "pending", id: "pending-line" };
-	store.deliver(page.projection, room.key, optimistic);
+	state.deliver(tab.store, room.key, optimistic);
 	projection.apply(event("unused", {
 		from: "ada",
 		text: "pending words",
@@ -87,8 +87,8 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		attachments: [],
 		editable: true,
 	}));
-	store.confirmSentLine(page.projection, room.key, optimistic.id, { id: 2, held: true });
-	const confirmed = store.historyOf(page.projection, room.key).find((item) => item.id === optimistic.id);
+	state.confirmSentLine(tab.store, room.key, optimistic.id, { id: 2, held: true });
+	const confirmed = state.historyOf(tab.store, room.key).find((item) => item.id === optimistic.id);
 	assertEquals(
 		confirmed?.kind === "chat"
 			? [
@@ -110,14 +110,12 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		],
 	);
 	assertEquals(
-		store.historyOf(page.projection, room.key).filter((item) =>
-			item.kind === "chat" && item.text === "pending words"
-		)
+		state.historyOf(tab.store, room.key).filter((item) => item.kind === "chat" && item.text === "pending words")
 			.length,
 		1,
 		"the authoritative echo duplicated its optimistic intent",
 	);
-	reconcileAttachedHistory(page, room.key, [{
+	reconcileAttachedHistory(tab, room.key, [{
 		kind: "line",
 		...optimisticHistory,
 		conversationKind: "room",
@@ -134,26 +132,25 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		attachments: [],
 	}], { files, source: () => null });
 	assertEquals(
-		store.historyOf(page.projection, room.key).filter((item) =>
-			item.kind === "chat" && item.text === "pending words"
-		).length,
+		state.historyOf(tab.store, room.key).filter((item) => item.kind === "chat" && item.text === "pending words")
+			.length,
 		1,
 		"archive replay duplicated the confirmed optimistic intent",
 	);
 
-	const placeholder = store.attachmentView(page.projection, { name: "pending.txt", mime: "text/plain", size: 1 });
-	const uploading = store.chatItem(page.projection, "ada", "pending upload", true, "sending", [placeholder]);
-	store.deliver(page.projection, room.key, { ...uploading, awaitingReceipt: true });
+	const placeholder = state.attachmentView(tab.store, { name: "pending.txt", mime: "text/plain", size: 1 });
+	const uploading = state.chatItem(tab.store, "ada", "pending upload", true, "sending", [placeholder]);
+	state.deliver(tab.store, room.key, { ...uploading, awaitingReceipt: true });
 	const uploadHistory = { source: "upload", generation: "generation", id: "4" };
 	projection.apply(event("pending.txt", { from: "ada", text: "pending upload", lineId: 4, history: uploadHistory }));
-	const pending = store.historyOf(page.projection, room.key).find((item) => item.id === uploading.id);
+	const pending = state.historyOf(tab.store, room.key).find((item) => item.id === uploading.id);
 	assertEquals(
 		pending?.kind === "chat" ? pending.state : null,
 		"sending",
 		"the echo cannot settle the upload receipt",
 	);
-	store.confirmSentLine(page.projection, room.key, uploading.id, { id: 4, held: true });
-	const echoed = store.historyOf(page.projection, room.key).find((item) => item.id === uploading.id);
+	state.confirmSentLine(tab.store, room.key, uploading.id, { id: 4, held: true });
+	const echoed = state.historyOf(tab.store, room.key).find((item) => item.id === uploading.id);
 	assertEquals(echoed?.kind === "chat" ? echoed.state : null, undefined);
 	assertEquals(
 		echoed?.kind === "chat" && files.retains(echoed.attachments![0].id),
@@ -175,10 +172,10 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		history: uploadHistory,
 		change: "refiled",
 	}));
-	const refiledUpload = store.historyOf(page.projection, room.key).find((item) => item.id === uploading.id);
+	const refiledUpload = state.historyOf(tab.store, room.key).find((item) => item.id === uploading.id);
 	assertEquals(refiledUpload?.kind === "chat" ? refiledUpload.text : null, "refiled upload");
 	// Retire this independently exercised send before the rejection inventory.
-	store.clearHistory(page.projection, room.key);
+	state.clearHistory(tab.store, room.key);
 	released.length = 0;
 
 	projection.apply(event("unknown.txt", { conversationId: "unknown" }));
@@ -193,35 +190,33 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	projection.apply(event("missing-refile.txt", { lineId: 99, change: "refiled" }));
 	projection.apply(event("oversized-name.txt", { from: "x".repeat(257) }));
 	assertEquals(released, ["unknown.txt", "typing.txt", "system.txt", "missing-refile.txt", "oversized-name.txt"]);
-	store.patchDir(page.projection, room.dir, { session: "disconnected" });
+	state.patchDir(tab.store, room.dir, { session: "disconnected" });
 	projection.apply(event("late.txt", { lineId: 3 }));
-	const late = store.historyOf(page.projection, room.key).find((item) =>
-		item.kind === "chat" && item.text === "late.txt"
-	);
+	const late = state.historyOf(tab.store, room.key).find((item) => item.kind === "chat" && item.text === "late.txt");
 	assertEquals(
 		late?.kind === "chat" ? [late.attachments?.[0]?.lost, late.attachments?.[0]?.error] : null,
 		[true, earlierConnectionBytesUnavailable],
 		"a late event resurrected file authority from a disconnected directory",
 	);
 	assertEquals(released.at(-1), "late.txt");
-	store.patchDir(page.projection, room.dir, { session: "connected" });
+	state.patchDir(tab.store, room.dir, { session: "connected" });
 
 	const oldFile = attachment("archived.txt");
 	const oldView = files.hold(oldFile);
 	const history = { source: "archive", generation: "generation", id: "line" };
-	store.deliver(page.projection, room.key, {
-		...store.chatItem(page.projection, "bo", "archived", false, undefined, [oldView]),
+	state.deliver(tab.store, room.key, {
+		...state.chatItem(tab.store, "bo", "archived", false, undefined, [oldView]),
 		history,
 	});
 	projection.apply(event("live.txt", { history }));
 	assertEquals(released.at(-1), oldFile.name);
-	const live = store.historyOf(page.projection, room.key).find((item) =>
+	const live = state.historyOf(tab.store, room.key).find((item) =>
 		item.kind === "chat" && item.history?.id === "line"
 	);
 	assertEquals(live?.kind === "chat" ? live.attachments?.[0]?.name : null, "live.txt");
 	const liveView = live?.kind === "chat" ? live.attachments?.[0] : undefined;
 	projection.apply(event("live.txt", { history }));
-	const replayed = store.historyOf(page.projection, room.key).find((item) =>
+	const replayed = state.historyOf(tab.store, room.key).find((item) =>
 		item.kind === "chat" && item.history?.id === "line"
 	);
 	assertEquals(
@@ -242,14 +237,14 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 		attachments: [],
 	}));
 	const linksOf = () => {
-		const item = store.historyOf(page.projection, room.key).find((candidate) =>
+		const item = state.historyOf(tab.store, room.key).find((candidate) =>
 			candidate.kind === "chat" && candidate.lineId === 4
 		);
 		return item?.kind === "chat" ? item.links : null;
 	};
 	assertEquals(linksOf(), [["transcript", transcript]]);
 	const previewUrls = () => {
-		const item = store.historyOf(page.projection, room.key).find((candidate) =>
+		const item = state.historyOf(tab.store, room.key).find((candidate) =>
 			candidate.kind === "chat" && candidate.lineId === 4
 		);
 		return item?.kind === "chat" ? item.previewUrls : null;
@@ -284,7 +279,7 @@ Deno.test("attached line projection releases rejected and replaced capability oc
 	}));
 	assertEquals(previewUrls(), undefined);
 	assertEquals(linksOf(), undefined);
-	store.clearHistory(page.projection, room.key);
+	state.clearHistory(tab.store, room.key);
 	assertEquals(released.at(-1), "live.txt");
 	files.close();
 });

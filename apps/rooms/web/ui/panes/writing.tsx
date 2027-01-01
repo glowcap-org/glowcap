@@ -17,17 +17,17 @@ import {
 	cannotSendWatching,
 } from "../../../lib/text/conversation.ts";
 import { failureSaid } from "../../../lib/text/failure.ts";
-import { openingDirect } from "../../../lib/text/managed_session.ts";
+import { openingDirect } from "../../../lib/text/session_notices.ts";
 import { roomBridgeName } from "../../../lib/text/room_authority.ts";
-import { type Conv, type DmConv, type RoomConv, roomIssue } from "../rooms/conversation.ts";
-import { saidSession } from "../rooms/directory.ts";
-import { useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { type Conv, type DmConv, type RoomConv, roomIssue } from "../state/chat/conversation.ts";
+import { saidSession } from "../state/rooms/directory.ts";
+import { useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { invariant } from "../../../lib/invariant.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { fillsField } from "../store/drafts.ts";
-import { NO_DRAFT, sessionPermits, type State } from "../store/projection.ts";
-import { type RoomPlace, roomPlace } from "../store/rooms.ts";
-import { directOpening, headedToWrite, peerReplaced, writingPhase } from "../store/writing.ts";
+import { fillsField } from "../state/chat/drafts.ts";
+import { NO_DRAFT, sessionPermits, type State } from "../state/store.ts";
+import { type RoomPlace, roomPlace } from "../state/rooms/rooms.ts";
+import { directOpening, headedToWrite, peerReplaced, writingPhase } from "../state/chat/writing.ts";
 import { dirStanding } from "../content/text.ts";
 
 /** What the composer shows of writing in a conversation. */

@@ -6,6 +6,7 @@
 // floats over its turns, and a request the reader can answer wears the
 // accent.
 /// <reference lib="dom" />
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -26,17 +27,16 @@ import { liveSessionAnswerName, liveSessionOpenName, liveSessionsMore } from "..
 import { liveContextTokens, liveSessionSetup } from "../../lib/text/live_opened.ts";
 import { parseTranscript } from "../../lib/live/transcript.ts";
 import { WHOLE_FULL_SAMPLE } from "../../lib/live/transcript_sample.ts";
-import type { Conv, Item } from "../../web/ui/rooms/conversation.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
+import type { Conv, Item } from "../../web/ui/state/chat/conversation.ts";
 import { assert, assertEquals } from "../assert.ts";
 import { withoutPointerHover } from "../support/pointer_hover.ts";
 import { chipEntrances } from "../../web/ui/live/chip_entrance.ts";
-import type { ManagedFollowing, Wanted } from "../../web/ui/session/managed/following.ts";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import type { SessionFollowing, Wanted } from "../../web/ui/session/following.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { registrationId } from "../support/registration.ts";
 
-const store = await import("../../web/ui/store.ts");
+const state = await import("../../web/ui/state/all.ts");
 const { FOLLOWED_SESSIONS, followedPosters } = await import("../../web/ui/live/SessionChips.tsx");
 const { LOST, MoreSessions, SessionChipView, sessionRank, SessionRowFace, sessionRowName } = await import(
 	"../../web/ui/live/SessionStanding.tsx"
@@ -45,8 +45,8 @@ const { namedSession, sessionWanted } = await import("../../web/ui/live/session_
 const { newestTurns } = await import("../../web/ui/live/SessionRow.tsx");
 const { modalCoordinator } = await import("../../web/ui/behavior/modal.ts");
 const { ContinuedDirectResult } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
-const { keyOf, parentKey } = await import("../../web/ui/session/managed/following.ts");
-const projection = new store.PageProjection();
+const { keyOf, parentKey } = await import("../../web/ui/session/following.ts");
+const store = new state.RoomsStore();
 const noop = () => {};
 const context = { used: 61_400, size: 200_000 };
 
@@ -241,12 +241,12 @@ Deno.test("a card that leaves while open hands its opener to the card drawn in i
 Deno.test("a recovered direct turn offers Retry and stays openable after its question is answered", async () => {
 	const { ActAvailable } = await import("../../web/ui/live/act.ts");
 	const { ContinuedDirectTurn } = await import("../../web/ui/live/ContinuedDirectTurn.tsx");
-	const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
+	const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
 	const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
-	const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
+	const { SessionProvider } = await import("../../web/ui/session/context.tsx");
 	const link = "ocapn://scout/recovered-turn";
 	const refusal = "The session could not open the record.";
-	const dm = new store.PageProjection();
+	const dm = new state.RoomsStore();
 	dm.set({
 		convs: new Map<string, Conv>([["dm", {
 			type: "dm",
@@ -257,27 +257,27 @@ Deno.test("a recovered direct turn offers Retry and stays openable after its que
 			peerRegistrationId: registrationId(7),
 			line: { state: "live" },
 		}]]),
-		managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } },
+		access: { status: "active", effective: { permissions: ["interactWorkspace"] } },
 	});
 	dm.api.getInitialState = dm.api.getState;
 	const asked: Wanted[] = [];
-	let state: string | null = null;
-	const following = fakeHandle<ManagedFollowing>({
+	let kept: string | null = null;
+	const following = fakeHandle<SessionFollowing>({
 		read: (wanted) => {
 			asked.push(wanted);
-			return state != null
-				? { phase: "following", copy: { revision: "1", state }, calls: false }
+			return kept != null
+				? { phase: "following", copy: { revision: "1", state: kept }, calls: false }
 				: { phase: "refused", reason: refusal };
 		},
 	});
-	const session = fakeHandle<ManagedRoomsSession>({ following });
+	const session = fakeHandle<RoomsSession>({ following });
 	const view = (acts = true) =>
 		renderToStaticMarkup(
 			createElement(
-				RoomsProjectionProvider,
+				RoomsStoreProvider,
 				{ value: dm },
 				createElement(
-					ManagedSessionProvider,
+					SessionProvider,
 					{ value: session },
 					createElement(
 						ModalProvider,
@@ -302,7 +302,7 @@ Deno.test("a recovered direct turn offers Retry and stays openable after its que
 	assert(failed.includes('role="status"') && failed.includes(refusal), failed);
 	assert(failed.includes(`>${liveRetry}</`), failed);
 	assert(!failed.includes("data-asks"), failed);
-	state = WHOLE_FULL_SAMPLE;
+	kept = WHOLE_FULL_SAMPLE;
 	const recovered = view();
 	assert(recovered.includes("data-asks") && recovered.includes(liveWaitingOnYou), recovered);
 	assert(!recovered.includes(refusal), recovered);
@@ -310,11 +310,11 @@ Deno.test("a recovered direct turn offers Retry and stays openable after its que
 	const sample = parseTranscript(WHOLE_FULL_SAMPLE);
 	assert(sample != null, "the generated transcript parses");
 	const entries = sample.entries.filter((entry) => entry.label !== "question" && entry.ended != null);
-	state = JSON.stringify({ ...sample, head: { ...sample.head, progress: "working" }, entries });
+	kept = JSON.stringify({ ...sample, head: { ...sample.head, progress: "working" }, entries });
 	const working = view();
 	assert(working.includes('data-progress="working"') && !working.includes("data-asks"), working);
 	assert(working.includes(`aria-label="${liveOpenName(`scout, ${liveProgressWords.working}, run 5`)}"`), working);
-	state = JSON.stringify({ ...sample, head: { ...sample.head, progress: { closed: "done" } }, entries });
+	kept = JSON.stringify({ ...sample, head: { ...sample.head, progress: { closed: "done" } }, entries });
 	assertEquals(view(), "", "a finished turn no longer occupies the composer row");
 	assertEquals(asked, Array.from({ length: 5 }, () => sessionWanted(link, null).turn));
 	dm.dispose();
@@ -326,7 +326,7 @@ function said(id: number, from: string, links: readonly [string, string][]) {
 }
 
 Deno.test("the chip row restores each bot's newest turn from the room or its thread", () => {
-	const projection = new store.PageProjection();
+	const store = new state.RoomsStore();
 	const key = "general";
 	const word = "0123456789abcdef0123456789abcdef";
 	const history: Item[] = [
@@ -336,9 +336,9 @@ Deno.test("the chip row restores each bot's newest turn from the room or its thr
 		said(4, "builder", [["terminal", "ocapn://b/t"]]),
 		said(5, "ada", []),
 	];
-	const state = { ...projection.get(), histories: new Map([[key, history]]) };
-	assertEquals(newestTurns(state, key), "Editor\tocapn://a/2\nbuilder\tocapn://b/1");
-	assertEquals(newestTurns(state, "elsewhere"), "", "a conversation with no turn draws no chip");
+	const now = { ...store.get(), histories: new Map([[key, history]]) };
+	assertEquals(newestTurns(now, key), "Editor\tocapn://a/2\nbuilder\tocapn://b/1");
+	assertEquals(newestTurns(now, "elsewhere"), "", "a conversation with no turn draws no chip");
 });
 
 Deno.test("a chip follows its turn as the copy its session is asked through, so the session is reached", () => {
@@ -352,10 +352,10 @@ Deno.test("withdrawing a turn line falls back to the newest visible turn or remo
 	const key = "general";
 	const first = said(1, "builder", [[TRANSCRIPT_KIND, "first-turn"]]);
 	const latest = { ...said(2, "Builder", [[TRANSCRIPT_KIND, "second-turn"]]), withdrawn: true };
-	const state = projection.get();
-	assertEquals(newestTurns({ ...state, histories: new Map([[key, [first, latest]]]) }, key), "builder\tfirst-turn");
+	const now = store.get();
+	assertEquals(newestTurns({ ...now, histories: new Map([[key, [first, latest]]]) }, key), "builder\tfirst-turn");
 	assertEquals(
-		newestTurns({ ...state, histories: new Map([[key, [{ ...first, withdrawn: true }, latest]]]) }, key),
+		newestTurns({ ...now, histories: new Map([[key, [{ ...first, withdrawn: true }, latest]]]) }, key),
 		"",
 	);
 });

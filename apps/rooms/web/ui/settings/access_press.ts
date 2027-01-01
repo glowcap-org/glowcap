@@ -4,11 +4,11 @@
 import { useCallback, useState } from "react";
 import { accessChangeRefused } from "../../../lib/text/controls.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
-import { pressRefused } from "../session/managed/access/access_card.ts";
-import type { HeldControl } from "../session/managed/access/held_control.ts";
+import { pressRefused } from "../session/access/access_card.ts";
+import type { HeldControl } from "../session/access/held_control.ts";
 import { controlName } from "./control_facts.ts";
-import type { PressRefusal } from "../session/managed/access/press_answer.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+import type { PressRefusal } from "../session/access/press_answer.ts";
+import { useSession } from "../session/context.tsx";
 
 /** Says how a change to `control` was refused, once its surface has gone or
  * while `shown` is false. */
@@ -24,7 +24,7 @@ export function useAccessPress(control: HeldControl, shown = true): {
 	readonly press: (gesture: () => Promise<unknown>) => Promise<boolean>;
 	readonly clear: () => void;
 } {
-	const { management } = useManagedSession();
+	const { management } = useSession();
 	const sayLate = useAccessLate(shown);
 	const [refusal, setRefusal] = useState<PressRefusal | null>(null);
 	const clear = useCallback(() => setRefusal(null), []);

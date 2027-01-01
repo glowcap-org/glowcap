@@ -1,9 +1,9 @@
-// Pure projection and comparison of archived line content.
+// Reading and comparison of archived line content.
 
 import type { ArchiveLine, LineLink } from "../../../lib/archive/record.ts";
 import type { ArchivedAttachment } from "../../../lib/archive/record_attachments.ts";
 import { filingOf } from "../../../lib/archive/record_filing.ts";
-import { type AttachmentView, type Item, keptLinks } from "../rooms/conversation.ts";
+import { type AttachmentView, type Item, keptLinks } from "../state/chat/conversation.ts";
 
 import { archivedBytesUnavailable } from "../../../lib/text/attached.ts";
 

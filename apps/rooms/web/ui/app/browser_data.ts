@@ -5,12 +5,12 @@
 // database while a connection to it stays open. So the press only marks the
 // tab and reloads, and boot erases before anything opens storage. Deletion
 // then never depends on the owner it is replacing closing cleanly.
-import { applicationModule } from "../application.ts";
-import { THEME_KEY } from "../store/view_preferences.ts";
+import { applicationModule } from "../rust/application.ts";
+import { THEME_KEY } from "../state/view/view_preferences.ts";
 import { reloadPage } from "../browser/base_path.ts";
 import { localArea, type PageStorage, sessionArea } from "../browser/storage.ts";
 import { type LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { PROFILE_RESET, retireTabWorkspace, syncWorkspaceReset } from "../rooms/workspace_choice.ts";
+import { PROFILE_RESET, retireTabWorkspace, syncWorkspaceReset } from "../session/workspace/workspace_choice.ts";
 
 /** Marked in sessionStorage so only the tab that asked finishes the deletion. */
 const PENDING = "rooms.delete-browser-data";

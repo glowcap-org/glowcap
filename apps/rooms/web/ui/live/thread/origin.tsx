@@ -19,7 +19,7 @@ import {
 	liveAskedInRoom,
 	liveAskedSchedule,
 } from "../../../../lib/text/live_opened.ts";
-import type { ChatItem, Item } from "../../rooms/conversation.ts";
+import type { ChatItem, Item } from "../../state/chat/conversation.ts";
 import { Icon, type IconName } from "../../controls/icons.tsx";
 import type { LineAside } from "../../panes/Message.tsx";
 

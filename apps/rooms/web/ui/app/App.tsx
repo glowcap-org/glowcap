@@ -5,19 +5,19 @@
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { CapabilitySetProvider } from "../settings/CapabilitySetModel.tsx";
 import { CommitmentPrompt, CommitmentProvider, LeavePrompt } from "../behavior/commitment.tsx";
-import { RoomsSessionProvider } from "../controller/session.ts";
+import { SessionActsProvider } from "../session/acts.ts";
 import { bindRoomsRouting, RoomsRouter } from "./routes.tsx";
-import type { RoomsSessionController } from "../controller/session.ts";
-import type { UnsavedForms } from "../behavior/unsaved_forms.ts";
+import type { SessionActs } from "../session/acts.ts";
+import type { UnsavedForms } from "../state/view/unsaved_forms.ts";
 
 // Handed on from here so the routes download with the app.
 export { bindRoomsRouting };
 
 export function App(
-	{ session, unsavedForms }: { session: RoomsSessionController; unsavedForms: UnsavedForms },
+	{ acts, unsavedForms }: { acts: SessionActs; unsavedForms: UnsavedForms },
 ) {
 	return (
-		<RoomsSessionProvider value={session}>
+		<SessionActsProvider value={acts}>
 			<CommitmentProvider unsavedForms={unsavedForms}>
 				<CapabilitySetProvider>
 					<ErrorBoundary part="page">
@@ -27,6 +27,6 @@ export function App(
 				<CommitmentPrompt />
 				<LeavePrompt />
 			</CommitmentProvider>
-		</RoomsSessionProvider>
+		</SessionActsProvider>
 	);
 }

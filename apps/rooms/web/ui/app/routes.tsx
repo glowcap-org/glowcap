@@ -1,7 +1,7 @@
 // The page's address, and what standing at one means.
 //
 // The store stays the one authority for what the page shows; the address is
-// its navigable projection, so a conversation can be shared as a link, a
+// how it is reached, so a conversation can be shared as a link, a
 // reload lands where it says, and the browser's back and forward walk the
 // same history every other site's do. Two one-way flows keep that from
 // becoming two authorities: a route element translates the address into the
@@ -38,7 +38,7 @@
 
 import { invariant } from "../../../lib/invariant.ts";
 import { errorMessage } from "../../../lib/error_message.ts";
-import * as store from "../store.ts";
+import * as state from "../state/all.ts";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
 import { Layout } from "./Layout.tsx";
@@ -49,13 +49,13 @@ import { installRouting } from "./navigate.ts";
 import { Button } from "../controls/Button.tsx";
 import { Said } from "../controls/Said.tsx";
 import * as places from "./places.ts";
-import { dirAddress } from "../store/directory_address.ts";
-import { directoryId } from "../application.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { implied, named } from "../store/intent.ts";
+import { dirAddress } from "../state/rooms/directory_address.ts";
+import { directoryId } from "../rust/application.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { implied, named } from "../state/joining/intent.ts";
 import { holdHistory } from "./history_hold.ts";
-import { useRoomsState } from "../hooks.ts";
-import type { DmConv } from "../rooms/conversation.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import type { DmConv } from "../state/chat/conversation.ts";
 import {
 	addressAt,
 	addressFields,
@@ -66,20 +66,20 @@ import {
 	pageSearch,
 	roomAddress,
 	withPageSearch,
-} from "../rooms/route_address.ts";
-import type { RoomsPageContext } from "../page.ts";
+} from "../state/route_address.ts";
+import type { RoomsTabParts } from "../session/tab.ts";
 import { pagePath, routerBasename } from "../browser/base_path.ts";
 import { onOperations } from "../ops/address.ts";
 import { crashReload, crashSessionKept, crashTitle } from "../../../lib/text/page.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { serverAskFor, serverNeedHome } from "../../../lib/text/session.ts";
 
-let routingPage: RoomsPageContext | null = null;
+let routingPage: RoomsTabParts | null = null;
 let mirrored: string | null = null;
 let mirroredHeld: boolean | null = null;
 let stopAddressMirror: (() => void) | null = null;
 
-function routing(): RoomsPageContext {
+function routing(): RoomsTabParts {
 	invariant(routingPage != null, "rooms: routing started before the page existed");
 	return routingPage;
 }
@@ -106,21 +106,21 @@ function standing(): string {
  * A room's privacy is what its policy says, and a new room's policy arrives
  * after the room opens. When it settles the open room's address is replaced in
  * place, so a private room never keeps the address of a listed one. */
-export function bindRoomsRouting(page: RoomsPageContext): void {
-	routingPage = page;
+export function bindRoomsRouting(tab: RoomsTabParts): void {
+	routingPage = tab;
 	installRouting({ navigateTo, addressOfActive, standOnActive });
 	const heldOf = (active: string | null): boolean | null => {
-		const conv = active === null ? null : page.projection.get().convs.get(active) ?? null;
+		const conv = active === null ? null : tab.store.get().convs.get(active) ?? null;
 		return conv?.type === "room" ? conv.held : null;
 	};
-	mirrored = page.projection.get().activeKey;
+	mirrored = tab.store.get().activeKey;
 	mirroredHeld = heldOf(mirrored);
 	stopAddressMirror?.();
-	stopAddressMirror = page.projection.subscribe(() => {
-		// Closing clears the projection. The outgoing page must leave the
+	stopAddressMirror = tab.store.subscribe(() => {
+		// Closing clears the store. The outgoing page must leave the
 		// destination chosen by the reload intact.
 		if (coveringReload()) return;
-		const active = page.projection.get().activeKey;
+		const active = tab.store.get().activeKey;
 		const held = heldOf(active);
 		if (active === mirrored && held === mirroredHeld) return;
 		const settled = active === mirrored;
@@ -129,8 +129,8 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 		// Standing on /ops is an explicit route, independent of whichever
 		// conversation remains active behind the Operations surface. Background
 		// restoration may select or retire a conversation; neither may overwrite a
-		// deep link. Explicit room and join acts leave through the browser
-		// controller, which navigates after changing the active conversation.
+		// deep link. Explicit room and join acts leave through the app's
+		// acts, which navigate after changing the active conversation.
 		if (onOperations(router.state.location.pathname)) return;
 		const want = addressOfActive();
 		// The front already stands for the card, whatever filled its fields.
@@ -141,7 +141,7 @@ export function bindRoomsRouting(page: RoomsPageContext): void {
 
 /** The address the active conversation should stand at. */
 function addressOfActive(): string {
-	const s = routing().projection.get();
+	const s = routing().store.get();
 	const search = pageSearch();
 	const conv = s.activeKey === null ? null : s.convs.get(s.activeKey) ?? null;
 	// Nothing open, and a link put the card up: the card is what is showing,
@@ -208,7 +208,7 @@ function useArrival(location: { key: string; pathname: string; search: string; h
 }
 
 function RoomRoute() {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { name = "" } = useParams();
 	const routed = useLocation();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
@@ -216,7 +216,7 @@ function RoomRoute() {
 	const heldRoomKey = useRoomsState((state) =>
 		[...state.convs.values()].find((conv) => conv.type === "room" && conv.held && conv.id === name)?.key
 	);
-	const policyPending = useRoomsState((state) => store.roomPolicyPending(state, name));
+	const policyPending = useRoomsState((now) => state.roomPolicyPending(now, name));
 	const arrival = useArrival(routed);
 	const fields = addressFields(routed);
 	const dirParam = fields.get("dir") ?? "";
@@ -242,11 +242,11 @@ function RoomRoute() {
 			// names no room, and says only the one thing this link does imply,
 			// which is that it was about somewhere on this page's directory.
 			if (heldRoomKey !== undefined) {
-				store.showConv(routing().projection, heldRoomKey);
+				state.showConv(routing().store, heldRoomKey);
 				arrival.mark();
 				return;
 			}
-			if (routing().projection.get().homeDirectory === null) return; // the effect refires when the directory lands
+			if (routing().store.get().homeDirectory === null) return; // the effect refires when the directory lands
 			if (policyPending) return; // the effect refires when its policy lands
 			// The card names no room, so neither does its address; what it keeps
 			// is that this was about somewhere on this page's directory, which
@@ -257,10 +257,10 @@ function RoomRoute() {
 		}
 		if (dirParam !== "") {
 			const known = directoryId(dirParam);
-			if (known !== null && routing().projection.get().dirs.has(known)) {
-				if (!places.showRoom(routing(), session, known, name)) {
+			if (known !== null && routing().store.get().dirs.has(known)) {
+				if (!places.showRoom(routing(), acts, known, name)) {
 					replaceWith(
-						joinAddress({ room: name, directory: dirAddress(routing().projection.get().dirs, known) }),
+						joinAddress({ room: name, directory: dirAddress(routing().store.get().dirs, known) }),
 					);
 				}
 			} else {
@@ -269,19 +269,19 @@ function RoomRoute() {
 			arrival.mark();
 			return;
 		}
-		const home = routing().projection.get().homeDirectory;
+		const home = routing().store.get().homeDirectory;
 		if (home === null) return; // the effect refires when the directory lands
 		// A room the page's own directory does not hold yet, with no name to
 		// enter it under, is the card asking for one: the room named, the
 		// directory implied.
-		if (!places.showRoom(routing(), session, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
+		if (!places.showRoom(routing(), acts, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
 		arrival.mark();
-	}, [arrival, session, routed, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
+	}, [arrival, acts, routed, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
 	return null;
 }
 
 function DmRoute() {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { nick = "" } = useParams();
 	const routed = useLocation();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
@@ -290,7 +290,7 @@ function DmRoute() {
 	const arrival = useArrival(routed);
 	useEffect(() => {
 		if (arrival.done || nick === "") return;
-		const state = routing().projection.get();
+		const now = routing().store.get();
 		// A line with that person, already open here, is what this address asks
 		// for. Two introductions to one nick are two conversations and the
 		// address can name only the person, so the newest is the best it can do
@@ -298,7 +298,7 @@ function DmRoute() {
 		// who just chose the older one. Standing on it and reading the newest
 		// back off the address would take them off the conversation they opened,
 		// and the mirror writes this address whenever a line with them is shown.
-		const standing = state.activeKey === null ? null : state.convs.get(state.activeKey) ?? null;
+		const standing = now.activeKey === null ? null : now.convs.get(now.activeKey) ?? null;
 		if (standing?.type === "dm" && sameName(standing.id, nick)) {
 			arrival.mark();
 			return;
@@ -308,25 +308,25 @@ function DmRoute() {
 		// conversations, and the address can only name the person as granted
 		// now.
 		let open: DmConv | undefined;
-		for (const conv of state.convs.values()) {
+		for (const conv of now.convs.values()) {
 			if (conv.type === "dm" && sameName(conv.id, nick)) open = conv;
 		}
 		if (open !== undefined) {
-			store.showConv(routing().projection, open.key);
+			state.showConv(routing().store, open.key);
 			arrival.mark();
 			return;
 		}
-		if (store.actingDir(state) === null) {
+		if (state.actingDir(now) === null) {
 			// A page with no directory has none to find the person in: it asks
 			// for a Rooms server and picks this address up after the reload.
-			if (store.serverOrAsk(routing().projection, serverAskFor(serverNeedHome), () => dmAddress(nick)) == null) {
+			if (state.serverOrAsk(routing().store, serverAskFor(serverNeedHome), () => dmAddress(nick)) == null) {
 				arrival.mark();
 			}
 			return;
 		}
-		session.startDm(nick);
+		acts.startDm(nick);
 		arrival.mark();
-	}, [arrival, session, nick, homeDirectory, dirs, conversations]);
+	}, [arrival, acts, nick, homeDirectory, dirs, conversations]);
 	return null;
 }
 
@@ -378,17 +378,17 @@ function DirectoryRoute() {
 		}
 		if (dirParam !== "") {
 			const known = directoryId(dirParam);
-			if (known !== null && routing().projection.get().dirs.has(known)) {
+			if (known !== null && routing().store.get().dirs.has(known)) {
 				places.selectDirectory(routing(), known);
 			} else replaceWith(joinAddress({ address: dirParam }));
 			arrival.mark();
 			return;
 		}
-		const home = routing().projection.get().homeDirectory;
+		const home = routing().store.get().homeDirectory;
 		if (home === null) {
 			// A page with no Rooms server has no home directory to wait for.
 			if (
-				store.serverOrAsk(routing().projection, serverAskFor(serverNeedHome), () => directoryAddress()) == null
+				state.serverOrAsk(routing().store, serverAskFor(serverNeedHome), () => directoryAddress()) == null
 			) {
 				arrival.mark();
 			}
@@ -424,11 +424,11 @@ function IndexRoute() {
 		arrival.mark();
 		if (routed.key === "default") {
 			if (moved) void router.navigate(standing(), { replace: true });
-			else if (routing().projection.get().activeKey !== null) standOnActive();
+			else if (routing().store.get().activeKey !== null) standOnActive();
 			return;
 		}
-		routing().managedSession?.openings.dismiss();
-		if (routing().projection.get().activeKey !== null) store.clearConv(routing().projection);
+		routing().session?.openings.dismiss();
+		if (routing().store.get().activeKey !== null) state.clearConv(routing().store);
 	}, [arrival, routed.key]);
 	return null;
 }

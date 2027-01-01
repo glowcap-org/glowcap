@@ -1,6 +1,6 @@
 // Moves between addresses, for code that runs before the routes have loaded.
 //
-// `main.tsx` builds the browser controller before a session exists. The router
+// `main.tsx` builds the app's acts before a session exists. The router
 // loads with the app, and `routes.tsx` installs these functions then. Until
 // then a navigate is a programming error: setup never changes the address, it
 // reloads.

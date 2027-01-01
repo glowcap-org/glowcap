@@ -2,10 +2,10 @@
 // changes reach a view already holding the exact issued endpoint.
 import type { Browser, Locator, Page } from "playwright";
 import { Buffer } from "node:buffer";
-import { managedAccessText as text } from "../../lib/text/managed_access.ts";
+import { accessText as text } from "../../lib/text/access.ts";
 import { LOCAL_REFUSALS } from "../../lib/text/local_refusals.ts";
 import { openSessionSettings, sessionAccessNext } from "../../lib/text/page.ts";
-import { managedSessionText } from "../../lib/text/managed_session.ts";
+import { sessionNotices } from "../../lib/text/session_notices.ts";
 import { fail } from "../support/fail.ts";
 import { openLineMenu, say, waitForPostedLine } from "./harness.ts";
 import { png } from "./png.ts";
@@ -284,7 +284,7 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		await observer.locator("#roomList").getByText("mirror-one", { exact: true }).waitFor();
 		await editor.getByRole("button", { name: text.revokeAsk, exact: true }).click();
 		await editor.getByRole("button", { name: text.revoke, exact: true }).click();
-		await observer.getByText(managedSessionText.revoked, { exact: true }).waitFor();
+		await observer.getByText(sessionNotices.revoked, { exact: true }).waitFor();
 		await observer.getByText(sessionAccessNext.revoked, { exact: true }).waitFor();
 		// Revoking takes the row off the list, the access it was created from
 		// stops showing it, and the removal survives a reload.

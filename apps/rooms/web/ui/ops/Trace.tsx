@@ -10,16 +10,16 @@ import {
 	traceReconnecting,
 	traceRefused,
 } from "../../../lib/text/trace.ts";
-import { useRoomsController } from "../controller/browser.ts";
+import { useOpenSession } from "../state/app_acts.ts";
 import { Said } from "../controls/Said.tsx";
-import type { TracePublishState } from "./capabilities.ts";
+import type { TracePublishState } from "../state/operations/capabilities.ts";
 import { OpsHead } from "./Head.tsx";
 import { Section } from "./Section.tsx";
 
 export function TracePane({ state }: { state: TracePublishState | null }) {
-	const controller = useRoomsController();
+	const openSession = useOpenSession();
 	if (state === null) return null;
-	const publisher = controller.kind === "attached" ? tracePublisherShared : tracePublisherTab;
+	const publisher = openSession.kind === "attached" ? tracePublisherShared : tracePublisherTab;
 	return (
 		<div className="ops-pane">
 			<OpsHead cap="trace">{traceLead(publisher)}</OpsHead>

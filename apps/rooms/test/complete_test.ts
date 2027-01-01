@@ -16,8 +16,8 @@ import { EMOJI_TABLE } from "../web/ui/content/emoji.ts";
 import "./support/browser_application.ts";
 import { PICKER, ROOM_MENTIONS, ROOM_MENTIONS_OFFERED, substituteEmoji } from "../web/ui/content/text.ts";
 import { lineMentions } from "../web/ui/content/markdown.ts";
-import { actionIn, commandIn, held, known, noticeIn } from "../web/ui/commands/commands.ts";
-import type { Conv } from "../web/ui/rooms/conversation.ts";
+import { actionIn, commandIn, held, known, noticeIn } from "../web/ui/state/commands/commands.ts";
+import type { Conv } from "../web/ui/state/chat/conversation.ts";
 import type { RoomInfo } from "../lib/directory_publications.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { fail } from "./support/fail.ts";
@@ -367,7 +367,7 @@ Deno.test("what the header claims the registry holds, the registry holds", () =>
 	// command answers to is the cheapest possible lie and the hardest to notice,
 	// because it reads as documentation rather than as a claim, `/clear` was one
 	// for a while, described in the header and absent from the list.
-	const header = Deno.readTextFileSync(new URL("../web/ui/commands/commands.ts", import.meta.url)).split("\n")
+	const header = Deno.readTextFileSync(new URL("../web/ui/state/commands/commands.ts", import.meta.url)).split("\n")
 		.filter((line) => line.startsWith("//"))
 		.join("\n");
 	for (const [, named] of header.matchAll(/`\/(\w+)`/g)) {

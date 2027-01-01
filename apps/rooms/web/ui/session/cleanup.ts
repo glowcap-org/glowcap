@@ -1,12 +1,12 @@
 // Presentation-resource cleanup. Rust file holders already settle session closure.
-import type { PageProjection } from "../store/projection.ts";
-import { noteTrouble } from "../store/trouble.ts";
+import type { RoomsStore } from "../state/store.ts";
+import { noteTrouble } from "../state/view/trouble.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
-export function settleViewCleanup(projection: PageProjection, label: string, cleanup: () => void): void {
+export function settleViewCleanup(store: RoomsStore, label: string, cleanup: () => void): void {
 	try {
 		cleanup();
 	} catch (error) {
-		noteTrouble(projection, label, refusalText(error));
+		noteTrouble(store, label, refusalText(error));
 	}
 }

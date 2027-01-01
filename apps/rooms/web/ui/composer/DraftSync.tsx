@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
-import { useManagedSession } from "../session/managed/context.tsx";
-import type { DraftFailure } from "../session/managed/lines/drafts.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useSessionPermission } from "../hooks.ts";
+import { useSession } from "../session/context.tsx";
+import type { DraftFailure } from "../session/lines/drafts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useSessionPermission } from "../state/use_state.ts";
 import { Button } from "../controls/Button.tsx";
 import { Said } from "../controls/Said.tsx";
 import { useAsyncAction } from "../behavior/async_action.ts";
@@ -15,7 +15,7 @@ import {
 } from "../../../lib/text/controls.ts";
 
 export function useDraftFailure(id: string | null): DraftFailure | undefined {
-	const session = useManagedSession();
+	const session = useSession();
 	const failure = () => id == null ? undefined : session.drafts.failure(id);
 	return useSyncExternalStore(session.subscribe, failure, failure);
 }
@@ -28,9 +28,9 @@ export function DraftSync({ id, draft, failure, files }: {
 	failure: DraftFailure | undefined;
 	files: boolean;
 }) {
-	const session = useManagedSession();
+	const session = useSession();
 	const canRetry = useSessionPermission("interactWorkspace");
-	const composer = useRoomsSession();
+	const composer = useSessionActs();
 	const retry = useAsyncAction(async () => {
 		if (id != null) await session.drafts.flush(id);
 	});

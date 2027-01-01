@@ -18,7 +18,7 @@ import { following, wholeSample } from "../../web/ui/live/sample.ts";
 import { Beneath } from "../../web/ui/live/LiveOpened.tsx";
 import { openedBy, OpensStep } from "../../web/ui/live/transcript/Beneath.tsx";
 import { TranscriptWhere } from "../../web/ui/live/transcript/Within.tsx";
-import type { Followed, Opened } from "../../web/ui/session/managed/following.ts";
+import type { Followed, Opened } from "../../web/ui/session/following.ts";
 import { initializeApplication } from "../support/application.ts";
 import { assert, assertEquals } from "../assert.ts";
 

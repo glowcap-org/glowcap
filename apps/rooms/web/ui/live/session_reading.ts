@@ -5,9 +5,9 @@ import { useMemo } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript } from "../../../lib/live/transcript.ts";
-import { useRoomsProjection } from "../hooks.ts";
-import type { DisplayStamp, Wanted } from "../session/managed/following.ts";
-import { useFollowed } from "../session/managed/context.tsx";
+import { useRoomsStore } from "../state/use_state.ts";
+import type { DisplayStamp, Wanted } from "../session/following.ts";
+import { useFollowed } from "../session/context.tsx";
 import { copyOf } from "./followed.ts";
 import { staleStop } from "./frame.ts";
 import type { LiveLineKind, LiveLineReading } from "./kind.ts";
@@ -45,8 +45,8 @@ export function useSessionReading(
 	turnChildren?: DisplayStamp;
 	threadChildren?: DisplayStamp;
 } {
-	const projection = useRoomsProjection();
-	const viaTurn = useThread(word === undefined ? link : null, { projection, conversation, poster });
+	const store = useRoomsStore();
+	const viaTurn = useThread(word === undefined ? link : null, { store, conversation, poster });
 	const standing = useMemo<Wanted | null>(
 		() => word === undefined ? null : { kind: THREAD_KIND, link, depth: "whole", under: [] },
 		[link, word],

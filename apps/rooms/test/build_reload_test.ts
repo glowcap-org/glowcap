@@ -6,13 +6,13 @@
 import { settle } from "./support/wait.ts";
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
-const { PageProjection } = await import("../web/ui/store/projection.ts");
-const { toast } = await import("../web/ui/store/chrome.ts");
-const { closeLayer, openLayer } = await import("../web/ui/store/layers.ts");
-const { openDir, patchDir } = await import("../web/ui/store/dirs.ts");
-const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/store/build_reload.ts");
+const { RoomsStore } = await import("../web/ui/state/store.ts");
+const { toast } = await import("../web/ui/state/view/chrome.ts");
+const { closeLayer, openLayer } = await import("../web/ui/state/view/layers.ts");
+const { openDir, patchDir } = await import("../web/ui/state/rooms/dirs.ts");
+const { bindReloadToBuild, pageReloadLoss } = await import("../web/ui/state/view/build_reload.ts");
 const { mayReloadFor, servedBuild } = await import("../web/ui/browser/served_build.ts");
-const { UnsavedForms } = await import("../web/ui/behavior/unsaved_forms.ts");
+const { UnsavedForms } = await import("../web/ui/state/view/unsaved_forms.ts");
 
 /** What the page reads from a `ui-version` answer labeled `type`. */
 function buildNamed(type: string | null, body: string, status = 200): Promise<string | null> {
@@ -22,7 +22,7 @@ function buildNamed(type: string | null, body: string, status = 200): Promise<st
 	else response.headers.set("content-type", type);
 	return servedBuild(response);
 }
-const { dirId } = await import("../web/ui/rooms/directory.ts");
+const { dirId } = await import("../web/ui/rust/directory_id.ts");
 const { pageStorage } = await import("../web/ui/browser/storage.ts");
 const a = dirId("ocapn://a");
 const b = dirId("ocapn://b");
@@ -33,12 +33,12 @@ const nothingLost = { loses: () => false, subscribe: () => () => {} };
 /** A page served as build `current`. Each question its server is asked waits
  * in `asked` until the test answers it, and the beat ticks only on `tick()`. */
 function watched(current = "one") {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	const asked: Array<(build: string | null) => void> = [];
 	const reloads: string[] = [];
 	let beating: (() => void) | null = null;
 	const { stop } = bindReloadToBuild(
-		projection,
+		store,
 		{
 			current,
 			served: () => new Promise((resolve) => asked.push(resolve)),
@@ -61,7 +61,7 @@ function watched(current = "one") {
 		await settle();
 	};
 	return {
-		projection,
+		store,
 		asked,
 		reloads,
 		answer,
@@ -69,12 +69,12 @@ function watched(current = "one") {
 		tick: () => beating?.(),
 		/** Open directory `a` and connect it. */
 		connect() {
-			openDir(projection, a, "ocapn://a");
-			patchDir(projection, a, { session: "connected" });
+			openDir(store, a, "ocapn://a");
+			patchDir(store, a, { session: "connected" });
 		},
 		done() {
 			stop();
-			projection.dispose();
+			store.dispose();
 		},
 	};
 }
@@ -88,10 +88,10 @@ Deno.test("a page without directories never asks", () => {
 
 Deno.test("a first connection that opens before the beat never asks", () => {
 	const page = watched();
-	openDir(page.projection, a, "ocapn://a");
+	openDir(page.store, a, "ocapn://a");
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), true);
-	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.store, a, { session: "connected" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
 	page.done();
@@ -99,10 +99,10 @@ Deno.test("a first connection that opens before the beat never asks", () => {
 
 Deno.test("a first connection that cannot open asks on the beat", async () => {
 	const page = watched();
-	openDir(page.projection, a, "ocapn://a");
+	openDir(page.store, a, "ocapn://a");
 	page.tick();
 	await page.answer(null);
-	patchDir(page.projection, a, { session: "disconnected" });
+	patchDir(page.store, a, { session: "disconnected" });
 	assertEquals(page.asked.length, 0);
 	page.tick();
 	await page.answer("two");
@@ -113,8 +113,8 @@ Deno.test("a first connection that cannot open asks on the beat", async () => {
 Deno.test("a directory that never connects beside a live one neither asks nor beats", () => {
 	const page = watched();
 	page.connect();
-	openDir(page.projection, b, "ocapn://b");
-	patchDir(page.projection, b, { session: "disconnected" });
+	openDir(page.store, b, "ocapn://b");
+	patchDir(page.store, b, { session: "disconnected" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
 	page.done();
@@ -123,23 +123,23 @@ Deno.test("a directory that never connects beside a live one neither asks nor be
 Deno.test("the page asks only once every connection it had is lost", () => {
 	const page = watched();
 	page.connect();
-	openDir(page.projection, b, "ocapn://b");
-	patchDir(page.projection, b, { session: "connected" });
-	patchDir(page.projection, a, { session: "reconnecting" });
+	openDir(page.store, b, "ocapn://b");
+	patchDir(page.store, b, { session: "connected" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 0);
 	assertEquals(page.beating(), false);
-	patchDir(page.projection, b, { session: "reconnecting" });
+	patchDir(page.store, b, { session: "reconnecting" });
 	assertEquals(page.asked.length, 1);
 	assertEquals(page.beating(), true);
 	page.done();
 });
 
 Deno.test("a refused reload keeps watching for a later build", async () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	const asked: Array<(build: string | null) => void> = [];
 	const attempts: string[] = [];
 	const { stop } = bindReloadToBuild(
-		projection,
+		store,
 		{
 			current: "one",
 			served: () => new Promise((resolve) => asked.push(resolve)),
@@ -152,32 +152,32 @@ Deno.test("a refused reload keeps watching for a later build", async () => {
 		() => () => {},
 	);
 	try {
-		openDir(projection, a, "ocapn://a");
-		patchDir(projection, a, { session: "connected" });
-		patchDir(projection, a, { session: "reconnecting" });
+		openDir(store, a, "ocapn://a");
+		patchDir(store, a, { session: "connected" });
+		patchDir(store, a, { session: "reconnecting" });
 		for (const answer of asked.splice(0)) answer("two");
 		await settle();
 		assertEquals(attempts, ["two"]);
-		patchDir(projection, a, { session: "connected" });
+		patchDir(store, a, { session: "connected" });
 		assertEquals(asked.length, 1);
 		for (const answer of asked.splice(0)) answer("three");
 		await settle();
 		assertEquals(attempts.at(-1), "three");
 	} finally {
 		stop();
-		projection.dispose();
+		store.dispose();
 	}
 });
 
 Deno.test("a lost connection asks on the drop and on every beat until it returns", async () => {
 	const page = watched();
 	page.connect();
-	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 1);
 	await page.answer(null);
 	page.tick();
 	await page.answer("one");
-	patchDir(page.projection, a, { session: "connected" });
+	patchDir(page.store, a, { session: "connected" });
 	assertEquals(page.beating(), false);
 	await page.answer("one");
 	assertEquals(page.reloads, []);
@@ -187,12 +187,12 @@ Deno.test("a lost connection asks on the drop and on every beat until it returns
 Deno.test("a server that comes back on another build reloads the page once and ends the binding", async () => {
 	const page = watched();
 	page.connect();
-	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	await page.answer("two");
 	assertEquals(page.reloads, ["two"]);
 	assertEquals(page.beating(), false);
-	patchDir(page.projection, a, { session: "connected" });
-	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.store, a, { session: "connected" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	assertEquals(page.asked.length, 0);
 	page.done();
 });
@@ -200,7 +200,7 @@ Deno.test("a server that comes back on another build reloads the page once and e
 Deno.test("overlapping checks that both name another build reload once", async () => {
 	const page = watched();
 	page.connect();
-	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	page.tick();
 	assertEquals(page.asked.length, 2);
 	await page.answer("two");
@@ -253,7 +253,7 @@ Deno.test("only a build name under a build name's type names a build", async () 
 Deno.test("a host that answers ui-version with the page never reloads it, and another build does", async () => {
 	const page = watched(BUILT);
 	page.connect();
-	patchDir(page.projection, a, { session: "reconnecting" });
+	patchDir(page.store, a, { session: "reconnecting" });
 	await page.answer(await buildNamed("text/html; charset=utf-8", PAGE));
 	page.tick();
 	await page.answer(await buildNamed("text/plain", ""));
@@ -269,11 +269,11 @@ Deno.test("a host that answers ui-version with the page never reloads it, and an
 });
 
 Deno.test("a new build waits until a reload loses nothing, once, however often it is named", async () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	let loses = true;
 	const listeners = new Set<() => void>();
 	const reloads: string[] = [];
-	const { check, stop } = bindReloadToBuild(projection, {
+	const { check, stop } = bindReloadToBuild(store, {
 		current: "one",
 		served: () => Promise.resolve("two"),
 		reload: (build) => {
@@ -297,16 +297,16 @@ Deno.test("a new build waits until a reload loses nothing, once, however often i
 	await settle();
 	assertEquals(reloads, ["two"]);
 	stop();
-	projection.dispose();
+	store.dispose();
 });
 
 Deno.test("a reload that waited on lost work goes to the build served once it loses nothing", async () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	let loses = true;
 	const served = ["two", "one", "two"];
 	const listeners = new Set<() => void>();
 	const reloads: string[] = [];
-	const { check, stop } = bindReloadToBuild(projection, {
+	const { check, stop } = bindReloadToBuild(store, {
 		current: "one",
 		served: () => Promise.resolve(served.shift() ?? null),
 		reload: (build) => {
@@ -330,14 +330,14 @@ Deno.test("a reload that waited on lost work goes to the build served once it lo
 	await settle();
 	assertEquals(reloads, ["two"], "the build served again later still reloads the page");
 	stop();
-	projection.dispose();
+	store.dispose();
 });
 
 Deno.test("a page that stops while a reload waits on lost work stops listening for it", async () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	const listeners = new Set<() => void>();
 	const reloads: string[] = [];
-	const { check, stop } = bindReloadToBuild(projection, {
+	const { check, stop } = bindReloadToBuild(store, {
 		current: "one",
 		served: () => Promise.resolve("two"),
 		reload: (build) => {
@@ -357,16 +357,16 @@ Deno.test("a page that stops while a reload waits on lost work stops listening f
 	stop();
 	await settle();
 	assertEquals([reloads, listeners.size], [[], 0], "a stopped page neither reloads nor listens");
-	projection.dispose();
+	store.dispose();
 });
 
 Deno.test("a page's reload loss hears the session it shows now, including one opened after the wait began", () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	type Shown = { reloadLoses: boolean; subscribe(listener: () => void): () => void };
 	const unsavedForms = new UnsavedForms();
-	const page: { projection: typeof projection; managedSession: Shown | null; unsavedForms: typeof unsavedForms } = {
-		projection,
-		managedSession: null,
+	const page: { store: typeof store; session: Shown | null; unsavedForms: typeof unsavedForms } = {
+		store,
+		session: null,
 		unsavedForms,
 	};
 	const loss = pageReloadLoss(page);
@@ -382,41 +382,41 @@ Deno.test("a page's reload loss hears the session it shows now, including one op
 	assertEquals([loss.loses(), heard], [true, 1], "and so does another one after it is saved");
 	unsavedForms.mark(other, false);
 	assertEquals([loss.loses(), heard], [false, 2], "the last one saved lets the wait go");
-	toast(projection, "failure", "the room refused it");
+	toast(store, "failure", "the room refused it");
 	assertEquals([loss.loses(), heard], [true, 3], "a failure only a notice says holds it");
-	openLayer(projection, { kind: "error", title: "Failed", text: "the room refused it" });
-	projection.set({ toasts: [] });
+	openLayer(store, { kind: "error", title: "Failed", text: "the room refused it" });
+	store.set({ toasts: [] });
 	assertEquals(loss.loses(), true, "and so does the card that shows the rest of it");
-	closeLayer(projection, "error");
-	toast(projection, "success", "saved");
+	closeLayer(store, "error");
+	toast(store, "success", "saved");
 	assertEquals([loss.loses(), heard], [false, 7], "and lets go with both");
 	const listeners = new Set<() => void>();
-	page.managedSession = {
+	page.session = {
 		reloadLoses: true,
 		subscribe: (listener) => {
 			listeners.add(listener);
 			return () => void listeners.delete(listener);
 		},
 	};
-	projection.noteReturn();
+	store.noteReturn();
 	assertEquals([loss.loses(), listeners.size], [true, 1], "the session opened meanwhile is heard");
 	const before = heard;
 	for (const listener of [...listeners]) listener();
 	assertEquals(heard, before + 1, "its changes reach the wait");
 	stop();
 	assertEquals(listeners.size, 0, "stopping lets go of the session too");
-	projection.dispose();
+	store.dispose();
 });
 
 Deno.test("a held reload waits for edits made during a build check and retries an unanswered check on the beat", async () => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	const asked: Array<(build: string | null) => void> = [];
 	const reloads: string[] = [];
 	const beat: { tick: (() => void) | null } = { tick: null };
 	let loses = true;
 	const listeners = new Set<() => void>();
 	const { check, stop } = bindReloadToBuild(
-		projection,
+		store,
 		{
 			current: "one",
 			served: () => new Promise((resolve) => asked.push(resolve)),
@@ -460,5 +460,5 @@ Deno.test("a held reload waits for edits made during a build check and retries a
 	await answer("two");
 	assertEquals(reloads, ["two"], "the beat's answer reloads");
 	stop();
-	projection.dispose();
+	store.dispose();
 });

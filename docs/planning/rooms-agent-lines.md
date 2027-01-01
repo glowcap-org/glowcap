@@ -269,8 +269,8 @@ Each step is one commit with its own test, and none waits on another.
   off. The recorded sessions and the transcripts they read as are in
   `apps/rooms/rust/product/tests/bot_harness/`.
 - The page's followed objects:
-  `apps/rooms/web/ui/session/managed/following.ts`, read through
-  `useFollowed` in `apps/rooms/web/ui/hooks.ts`. The transcript's state as
+  `apps/rooms/web/ui/session/following.ts`, read through
+  `useFollowed` in `apps/rooms/web/ui/state/use_state.ts`. The transcript's state as
   the page reads it is `apps/rooms/lib/live/transcript.ts`, and its words,
   bounds, and sample states come from
   `apps/rooms/rust/application/examples/browser_metadata/transcript.rs`.

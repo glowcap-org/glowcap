@@ -1,14 +1,14 @@
 // A line posted with links alone is said when it gets words: it notifies as an arrival and is never marked edited.
 /// <reference lib="dom" />
 
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import type { Attachment } from "../../lib/attachment.ts";
-import type { PresentedLine } from "../../web/ui/session/line_projection.ts";
-import { AttachedSessionFiles, type FileSources } from "../../web/ui/session/attached_files.ts";
-import { AttachedLineProjection } from "../../web/ui/session/line_projection.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
-import * as store from "../../web/ui/store.ts";
-import { RoomsPage } from "../../web/ui/page.ts";
+import type { PresentedLine } from "../../web/ui/session/lines/incoming_lines.ts";
+import { AttachedSessionFiles, type FileSources } from "../../web/ui/session/lines/attached_files.ts";
+import { IncomingLines } from "../../web/ui/session/lines/incoming_lines.ts";
+import * as state from "../../web/ui/state/all.ts";
+import { RoomsTab } from "../../web/ui/session/tab.ts";
 import { assertEquals } from "../assert.ts";
 
 function line(overrides: Partial<PresentedLine<Attachment>>): PresentedLine<Attachment> {
@@ -31,18 +31,18 @@ function line(overrides: Partial<PresentedLine<Attachment>>): PresentedLine<Atta
 }
 
 function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void, shown: () => unknown) => void) {
-	const page = new RoomsPage();
-	page.projection.set({ ...store.initialState(), activeKey: null, convs: new Map(), dirs: new Map() });
-	const files = new AttachedSessionFiles({} as unknown as FileSources<Attachment>, page.projection);
+	const tab = new RoomsTab();
+	tab.store.set({ ...state.initialState(), activeKey: null, convs: new Map(), dirs: new Map() });
+	const files = new AttachedSessionFiles({} as unknown as FileSources<Attachment>, tab.store);
 	const directory = dirId("directory");
-	store.openDir(page.projection, directory, "127.0.0.1:1");
-	store.patchDir(page.projection, directory, { nick: "ada", session: "connected" });
-	const dm = store.restoreDm(page.projection, directory, "bo", "registration", "dm-id", false);
+	state.openDir(tab.store, directory, "127.0.0.1:1");
+	state.patchDir(tab.store, directory, { nick: "ada", session: "connected" });
+	const dm = state.restoreDm(tab.store, directory, "bo", "registration", "dm-id", false);
 	if (dm == null) throw new Error("no direct conversation");
-	const projection = new AttachedLineProjection(
-		(id) => store.convByPersistId(page.projection, id)?.key ?? null,
+	const projection = new IncomingLines(
+		(id) => state.convByPersistId(tab.store, id)?.key ?? null,
 		files,
-		page,
+		tab,
 	);
 	const previous = globalThis.Notification;
 	const notified: string[] = [];
@@ -55,12 +55,12 @@ function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void,
 			}
 		},
 	});
-	page.projection.set({ notifyOn: true, visible: false });
+	tab.store.set({ notifyOn: true, visible: false });
 	try {
 		run(
 			(event) => projection.apply(event),
 			() => {
-				const item = store.historyOf(page.projection, dm.key).find((c) => c.kind === "chat" && c.lineId === 7);
+				const item = state.historyOf(tab.store, dm.key).find((c) => c.kind === "chat" && c.lineId === 7);
 				return {
 					notified: [...notified],
 					item: item?.kind === "chat" ? [item.text, item.edited ?? false] : null,
@@ -69,7 +69,7 @@ function withDirectLine(run: (apply: (event: PresentedLine<Attachment>) => void,
 		);
 	} finally {
 		Object.defineProperty(globalThis, "Notification", { configurable: true, value: previous });
-		page.projection.set({ notifyOn: false, visible: true });
+		tab.store.set({ notifyOn: false, visible: true });
 		files.close();
 	}
 }

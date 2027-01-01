@@ -35,10 +35,10 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
 import { useChipEntrances } from "./chip_entrance.ts";
-import { useRoomsProjection } from "../hooks.ts";
+import { useRoomsStore } from "../state/use_state.ts";
 import { useConversationPosting } from "./posting.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { keyOf, type Wanted } from "../session/managed/following.ts";
+import { keyOf, type Wanted } from "../session/following.ts";
 import { selectedFrom } from "./followed.ts";
 import { sessionWanted } from "./session_thread.ts";
 import { useSessionReading } from "./session_reading.ts";
@@ -93,7 +93,7 @@ const SessionChip = memo(function SessionChip(
 	},
 ) {
 	const session = useSessionReading(link, conversation, poster, word, transcriptLine);
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const linePlace = useLinePlace(poster, conversation, link);
 	const place = useMemo(() => word === undefined ? linePlace : { ...linePlace, thread: word }, [linePlace, word]);
 	const wanted = session.wanted;
@@ -128,7 +128,7 @@ const SessionChip = memo(function SessionChip(
 		if (answering != null || openingSession == null) {
 			const publicTurn = !holdsControl && answeringTurn?.line != null
 				? turnLink(
-					projection.get().histories.get(conversation) ?? [],
+					store.get().histories.get(conversation) ?? [],
 					answeringTurn.line,
 					room,
 					word === undefined ? undefined : answeringTurn.actLink,
@@ -164,7 +164,7 @@ const SessionChip = memo(function SessionChip(
 		answering,
 		answeringTurn,
 		holdsControl,
-		projection,
+		store,
 		conversation,
 		room,
 		link,

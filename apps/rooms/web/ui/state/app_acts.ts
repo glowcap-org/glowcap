@@ -1,0 +1,101 @@
+// Browser-owned presentation and session-establishment, independent of whether
+// the established session is local or attached.
+
+import type { DirId } from "../rust/directory_id.ts";
+import { invariant } from "../../../lib/invariant.ts";
+import { createContext, useContext, useSyncExternalStore } from "react";
+import type { ServerInUse } from "../server/server_choice.ts";
+import type { OpenSessionKind } from "../../../lib/rooms_state.ts";
+import type { RoomPreset } from "./rooms/room_policy.ts";
+import type { Reach } from "./joining/intent.ts";
+import type { HelpTab } from "./store.ts";
+import type { AttachmentView } from "./chat/conversation.ts";
+import type { MemberRef } from "./rooms/member_ref.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
+import type { RoomsSettingsTab, Theme } from "../../../lib/view_state.ts";
+import type { ToastKind } from "./view/toast.ts";
+import type { DraftKey } from "./chat/convs.ts";
+import type { ConversationPane, LayerKind } from "./view/layers.ts";
+
+/** Keeping these outside the session controller prevents an attached view from
+ * borrowing browser behavior from the local session implementation. */
+export interface AppActs {
+	showRail(shown: boolean): void;
+	reachFor(act: Reach): void;
+	showJoinCard(): void;
+	aboutDirectory(dir: DirId, askingLeave?: boolean): void;
+	showDirectory(dir: DirId): void;
+	aboutMember(about: MemberRef): void;
+	aboutConversation(pane?: ConversationPane, askingLeave?: boolean): void;
+	showError(detail: { title: string; text: string }): void;
+	/** Put Settings, Help or a card away. */
+	closeLayer(kind: LayerKind): void;
+	toast(kind: ToastKind, text: string): void;
+	showRoster(shown: boolean): void;
+	toggleNotify(): Promise<string | null>;
+	openSettings(): void;
+	setSettingsTab(tab: RoomsSettingsTab): void;
+	setTheme(theme: Theme): void;
+	/** Open Help, on the tab a control asked for when it names one. */
+	openHelp(tab?: HelpTab): void;
+	setHelpTab(tab: HelpTab): void;
+	openOperations(): void;
+	/** Acknowledge a conversation after its selection settles, while this arrival
+	 * remains current. A selection that settles to false opened nothing, so the
+	 * page stays where it is. */
+	showActiveConversation(selection: Promise<boolean | void>): Promise<void>;
+	/** Stop waiting for the current acquisition and prevent its late navigation. */
+	cancelConversationOpening(): void;
+	setOpsPane(pane: OperationsCapability): void;
+	changeLine(id: number, text: string, draft?: string | null): void;
+	changeFiles(id: number, caption: string, keeping: readonly AttachmentView[], draft?: string | null): void;
+	dropKeptFile(index: number, draft?: string | null): void;
+	/** Attach files to the draft on screen, or to its room thread `thread`'s. */
+	addFiles(files: readonly File[], thread?: string): void;
+	removeFile(index: number, thread?: string): void;
+	/** Fetch the preview `id` of the draft `key` from the Rooms server at
+	 * `service`. The controller holds one request per preview attempt, however
+	 * many composers ask, and unmounting a composer cancels nothing. */
+	loadPreview(key: DraftKey, id: number, service: string): void;
+	removePreview(key: DraftKey, id: number): void;
+	retryPreview(key: DraftKey, id: number): void;
+	closeViewer(): void;
+	editJoin(patch: {
+		room?: string;
+		address?: string;
+		nick?: string;
+		roomPreset?: RoomPreset;
+	}): void;
+	attachRoomsSession(sturdyref: string): Promise<string>;
+	useLocalRoomsSession(): Promise<string>;
+	/** The Rooms server a session opened on this page would use: the one this
+	 * device chose, else the one that served the page, else none. */
+	server(): ServerInUse | null;
+	/** Whether this page has opened a workspace, which keeps the Rooms server it
+	 * opened with, so another server takes a reload. */
+	serverHeld(): boolean;
+	leaveRoomsSession(): Promise<string>;
+	readonly open: {
+		getSnapshot(): OpenSessionKind;
+		subscribe(changed: () => void): () => void;
+	};
+	deleteBrowserData(): Promise<string>;
+}
+
+const AppActsContext = createContext<AppActs | null>(null);
+
+export const AppActsProvider = AppActsContext.Provider;
+
+export function useAppActs(): AppActs {
+	const app = useContext(AppActsContext);
+	if (app == null) {
+		invariant(false, "rooms: browser behavior was requested outside its provider");
+	}
+	return app;
+}
+
+/** Every component rendering session kind or custody subscribes to its owner. */
+export function useOpenSession(): OpenSessionKind {
+	const selection = useAppActs().open;
+	return useSyncExternalStore(selection.subscribe, selection.getSnapshot, selection.getSnapshot);
+}

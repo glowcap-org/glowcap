@@ -13,11 +13,11 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
-import { linkNeedsServer } from "../application.ts";
+import { linkNeedsServer } from "../rust/application.ts";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useFormSave } from "../behavior/form_save.ts";
-import { useServerGate } from "../hooks.ts";
+import { useServerGate } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import { Submodal } from "../controls/Submodal.tsx";
 import { TextLine } from "../controls/TextLine.tsx";
@@ -26,7 +26,7 @@ import { LinkForm } from "./LinkForm.tsx";
 export function ArchivePeerModal(
 	{ open, onClose }: { open: boolean; onClose(): void },
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [link, setLink] = useState("");
@@ -34,7 +34,7 @@ export function ArchivePeerModal(
 	const { save, settling } = useFormSave(
 		async () => {
 			setTaken("");
-			const refused = await session.takeArchivePeer(link);
+			const refused = await acts.takeArchivePeer(link);
 			if (refused === "") {
 				setLink("");
 				setTaken(historyPeerTaken);

@@ -4,9 +4,9 @@ import { failureView, LocalRefusal, refusalText, renderFailure } from "../../../
 import { roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { sessionDidNotOpen } from "../../../../lib/text/session.ts";
 import { pageDidNotOpen } from "../../browser/opening_screen.ts";
-import { recordWorkspaceChoice, workspaceChosen } from "../../rooms/workspace_choice.ts";
-import type { PageProjection } from "../../store/projection.ts";
-import * as store from "../../store.ts";
+import { recordWorkspaceChoice, workspaceChosen } from "../../session/workspace/workspace_choice.ts";
+import type { RoomsStore } from "../../state/store.ts";
+import * as state from "../../state/all.ts";
 
 export type Report = (source: string, error: unknown) => void;
 
@@ -14,10 +14,10 @@ export type Report = (source: string, error: unknown) => void;
  * is not an action that failed. A failure the reader's words explain keeps
  * them, and one nothing explains is kept as said, without advice to try
  * again. */
-export function troubleReport(projection: PageProjection): Report {
+export function troubleReport(store: RoomsStore): Report {
 	return (source, error) => {
 		const view = failureView(error);
-		store.noteTrouble(projection, source, view.code === "unexpected" ? view.detail : renderFailure(view));
+		state.noteTrouble(store, source, view.code === "unexpected" ? view.detail : renderFailure(view));
 	};
 }
 

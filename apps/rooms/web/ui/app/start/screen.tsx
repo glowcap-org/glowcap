@@ -4,10 +4,10 @@ import { invariant } from "../../../../lib/invariant.ts";
 import { type ReactNode, StrictMode, useLayoutEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { handOffNow, handOffWhen } from "../../browser/opening_screen.ts";
-import { type RoomsBrowserController, RoomsBrowserProvider } from "../../controller/browser.ts";
-import { RoomsProjectionProvider } from "../../hooks.ts";
-import type { PageProjection } from "../../store/projection.ts";
-import * as store from "../../store.ts";
+import { type AppActs, AppActsProvider } from "../../state/app_acts.ts";
+import { RoomsStoreProvider } from "../../state/use_state.ts";
+import type { RoomsStore } from "../../state/store.ts";
+import * as state from "../../state/all.ts";
 
 export interface Screen {
 	/** Show what a person must answer before a session opens. The opening screen
@@ -20,8 +20,8 @@ export interface Screen {
 /** Whether the room this tab has open is back, or never left: a room still
  * rejoining draws its log and members as they land, and the page would
  * rearrange itself under a reader who has just arrived. */
-function rejoined(projection: PageProjection): boolean {
-	const conv = store.activeConv(projection);
+function rejoined(store: RoomsStore): boolean {
+	const conv = state.activeConv(store);
 	return conv?.type !== "room" || conv.membership.state !== "joining";
 }
 
@@ -31,7 +31,7 @@ function Drawn({ drawn, children }: { drawn: () => void; children: ReactNode }) 
 	return children;
 }
 
-export function createScreen(projection: PageProjection, browser: RoomsBrowserController): Screen {
+export function createScreen(store: RoomsStore, app: AppActs): Screen {
 	const mount = document.getElementById("root");
 	invariant(mount, "rooms: page.html is missing its #root element");
 	const root = createRoot(mount, {
@@ -45,21 +45,21 @@ export function createScreen(projection: PageProjection, browser: RoomsBrowserCo
 		onRecoverableError: (error: unknown) => console.warn("rooms: React recovered from:", error),
 	});
 	// A question may open the same error card the app opens, so both stand in
-	// the same providers. Neither has a session controller, which exists only
+	// the same providers. Neither has the session's acts, which exist only
 	// after a choice.
 	const render = (children: ReactNode, drawn: () => void) =>
 		root.render(
 			<StrictMode>
 				<Drawn drawn={drawn}>
-					<RoomsProjectionProvider value={projection}>
-						<RoomsBrowserProvider value={browser}>
+					<RoomsStoreProvider value={store}>
+						<AppActsProvider value={app}>
 							{children}
-						</RoomsBrowserProvider>
-					</RoomsProjectionProvider>
+						</AppActsProvider>
+					</RoomsStoreProvider>
 				</Drawn>
 			</StrictMode>,
 		);
-	const appDrawn = () => handOffWhen(() => rejoined(projection), (changed) => projection.subscribe(changed));
+	const appDrawn = () => handOffWhen(() => rejoined(store), (changed) => store.subscribe(changed));
 	return {
 		ask: (question) => render(question, handOffNow),
 		show: (app) => render(app, appDrawn),

@@ -1,5 +1,6 @@
 // Which cards stand together over the page, which take turns, and which one is
 // in front.
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import { assertEquals } from "../assert.ts";
 import {
 	inFront,
@@ -8,8 +9,7 @@ import {
 	type LayerKind,
 	layersAfter,
 	NO_LAYERS,
-} from "../../web/ui/store/layers.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
+} from "../../web/ui/state/view/layers.ts";
 
 const LAYERS: Readonly<Record<LayerKind, Layer>> = {
 	settings: { kind: "settings" },

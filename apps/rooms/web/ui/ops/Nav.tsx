@@ -8,7 +8,7 @@
 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useCommitments } from "../behavior/commitment.tsx";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { landsHere } from "../rooms/lands_here.ts";
 import { opsAddressOf } from "./address.ts";
 import { opsAddress, opsPlaceOf, panesHeld } from "./panes.ts";

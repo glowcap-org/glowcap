@@ -3,16 +3,11 @@
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { TextLine } from "../controls/TextLine.tsx";
 import type { ReactNode } from "react";
-import {
-	accessLabelSaid,
-	currentLabel,
-	currentPermissions,
-	managedAccessText as text,
-} from "../../../lib/text/managed_access.ts";
-import type { CardOffers } from "../session/managed/access/access_card.ts";
-import { grantIdentity, type GrantView, usableGrants } from "../session/managed/access/access_powers.ts";
-import type { EditIntent } from "../session/managed/access/edit_state.ts";
-import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/managed/access/held_control.ts";
+import { accessLabelSaid, accessText as text, currentLabel, currentPermissions } from "../../../lib/text/access.ts";
+import type { CardOffers } from "../session/access/access_card.ts";
+import { grantIdentity, type GrantView, usableGrants } from "../session/access/access_powers.ts";
+import type { EditIntent } from "../session/access/edit_state.ts";
+import { type DescribedControl, knownLabel, OWN_CONTROL } from "../session/access/held_control.ts";
 import { knownPermissions } from "./control_facts.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { accessLabelFits } from "../../../lib/limits.ts";

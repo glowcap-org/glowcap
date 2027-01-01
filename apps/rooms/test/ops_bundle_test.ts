@@ -1,6 +1,6 @@
 // Capability bundles keep one canonical editable draft and never silently discard labelled values.
 import "./support/browser_application.ts";
-import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../web/ui/ops/bundle.ts";
+import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../web/ui/state/operations/bundle.ts";
 import { failureView } from "../lib/text/failure.ts";
 import { LOCAL_REFUSALS } from "../lib/text/local_refusals.ts";
 import { assertEquals } from "./assert.ts";

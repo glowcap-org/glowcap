@@ -16,26 +16,26 @@ import { SESSION_STATE_UNREADABLE, SESSION_UNREACHABLE } from "../../lib/error_c
 import { LocalRefusal } from "../../lib/text/failure.ts";
 import { separateWorkspace, sessionUnreadableSay } from "../../lib/text/saved_workspaces.ts";
 import { sessionDeleteCommit, sessionDeleteSay } from "../../lib/text/session.ts";
-import type { PageProjection } from "../../web/ui/store/projection.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
+import type { RoomsStore } from "../../web/ui/state/store.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
 import type { SavedWorkspaceControls } from "../../web/ui/panes/SessionSetup.tsx";
 const { SessionSetup, SessionUnreadable, SetupAdvanced } = await import("../../web/ui/panes/SessionSetup.tsx");
-const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
-const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
+const { noteSessionOpenFailure } = await import("../../web/ui/state/view/chrome.ts");
+const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
+const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
 const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
-const { PageProjection: Projection } = await import("../../web/ui/store/projection.ts");
+const { RoomsStore: Projection } = await import("../../web/ui/state/store.ts");
 
-const browser = new Proxy({} as RoomsBrowserController, {
+const app = new Proxy({} as AppActs, {
 	get: () => () => {},
 });
 
 const { SavedWorkspaces } = await import("../../web/ui/panes/SavedWorkspaces.tsx");
 
-function setupTree(projection: PageProjection | null, choices?: string[]): ReactNode {
+function setupTree(store: RoomsStore | null, choices?: string[]): ReactNode {
 	const inner = createElement(
-		RoomsBrowserProvider,
-		{ value: browser },
+		AppActsProvider,
+		{ value: app },
 		createElement(
 			ModalProvider,
 			null,
@@ -59,7 +59,7 @@ function setupTree(projection: PageProjection | null, choices?: string[]): React
 			}),
 		),
 	);
-	return projection == null ? inner : createElement(RoomsProjectionProvider, { value: projection }, inner);
+	return store == null ? inner : createElement(RoomsStoreProvider, { value: store }, inner);
 }
 
 Deno.test("session setup renders under the page projection", () => {
@@ -83,9 +83,9 @@ Deno.test("session setup refuses to render without the page projection", () => {
  * failed with `error`. Setup draws its notice from this fact, and a static
  * render reads a store's first state, so the fact is read from the page. */
 function offeredAfter(error: unknown): boolean {
-	const projection = new Projection();
-	noteSessionOpenFailure(projection, error, "this-browser");
-	return projection.get().savedSessionUnreadable;
+	const store = new Projection();
+	noteSessionOpenFailure(store, error, "this-browser");
+	return store.get().savedSessionUnreadable;
 }
 
 /** The press of the control `id` in `node`, or null when none is drawn. */
@@ -139,13 +139,13 @@ Deno.test("unreadable saved data offers a separate workspace", () => {
 /** Setup's acts and what describes each, drawn under a page whose saved
  * session is unreadable or not. */
 function doors(unreadable: boolean) {
-	const projection = new Projection();
+	const store = new Projection();
 	if (unreadable) {
-		noteSessionOpenFailure(projection, browserFailure(-12, "unreadable", SESSION_STATE_UNREADABLE), "this-browser");
+		noteSessionOpenFailure(store, browserFailure(-12, "unreadable", SESSION_STATE_UNREADABLE), "this-browser");
 	}
 	// A static render reads a store's first state, so it is told the current one.
-	projection.api.getInitialState = projection.api.getState;
-	const html = renderToStaticMarkup(setupTree(projection));
+	store.api.getInitialState = store.api.getState;
+	const html = renderToStaticMarkup(setupTree(store));
 	const door = (id: string) => {
 		const tag = new RegExp(`<button[^>]* id="${id}"[^>]*>`).exec(html)?.[0];
 		if (tag == null) throw new Error(`setup drew no ${id}`);
@@ -177,10 +177,10 @@ Deno.test("an unreadable saved session shuts every act that opens it, each descr
 });
 
 Deno.test("a known unreadable workspace offers a fresh one before retrying", () => {
-	const projection = new Projection();
-	noteSessionOpenFailure(projection, browserFailure(-12, "unreadable", SESSION_STATE_UNREADABLE), "this-browser");
-	projection.api.getInitialState = projection.api.getState;
-	const html = renderToStaticMarkup(setupTree(projection, ["saved", "other"]));
+	const store = new Projection();
+	noteSessionOpenFailure(store, browserFailure(-12, "unreadable", SESSION_STATE_UNREADABLE), "this-browser");
+	store.api.getInitialState = store.api.getState;
+	const html = renderToStaticMarkup(setupTree(store, ["saved", "other"]));
 	const resume = html.match(/<button[^>]*>Resume workspace<\/button>/)?.[0];
 	const separate = html.match(/<button[^>]*id="sessionUnreadableSeparate"[^>]*>/)?.[0];
 	// The other workspace stays a choice: its row can be picked and deleted.

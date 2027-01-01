@@ -1,10 +1,10 @@
 // The page's link preview requests, which outlive the composers that show them.
-import { type AfterClock, realTimers } from "../behavior/after_clock.ts";
-import * as store from "../store.ts";
-import type { PageProjection } from "../store/projection.ts";
-import type { DraftKey } from "../store/convs.ts";
-import { type DraftPreview, fetchPreview, previewFailure } from "../content/link_preview.ts";
-import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../application_data.ts";
+import { type AfterClock, realTimers } from "../../../lib/after_clock.ts";
+import * as state from "../state/all.ts";
+import type { RoomsStore } from "../state/store.ts";
+import type { DraftKey } from "../state/chat/convs.ts";
+import { type DraftPreview, fetchPreview, previewFailure } from "../state/chat/link_preview.ts";
+import { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } from "../rust/application_data.ts";
 
 /** How long the page holds one preview request: the Rooms server's bound on
  * its work, then the page's wait for any answer from that server. */
@@ -32,17 +32,17 @@ interface Held {
 	readonly cancel: () => void;
 }
 
-export function draftPreviewRequests(projection: PageProjection, clock: AfterClock = realTimers): DraftPreviewRequests {
+export function draftPreviewRequests(store: RoomsStore, clock: AfterClock = realTimers): DraftPreviewRequests {
 	const held = new Map<DraftPreview, Held>();
 	const release = (preview: DraftPreview, request: Held) => {
 		held.delete(preview);
 		request.cancel();
 	};
 	const owns = (key: DraftKey, preview: DraftPreview, service: string) =>
-		projection.get().server?.base === service && store.draftFor(projection, key).previews.includes(preview);
+		store.get().server?.base === service && state.draftFor(store, key).previews.includes(preview);
 
-	projection.api.subscribe((state, prior) => {
-		if (held.size === 0 || (state.drafts === prior.drafts && state.server === prior.server)) return;
+	store.api.subscribe((now, prior) => {
+		if (held.size === 0 || (now.drafts === prior.drafts && now.server === prior.server)) return;
 		for (const [preview, request] of held) {
 			if (owns(request.key, preview, request.service)) continue;
 			release(preview, request);
@@ -51,8 +51,8 @@ export function draftPreviewRequests(projection: PageProjection, clock: AfterClo
 	});
 	return {
 		load(key, id, service) {
-			if (projection.get().server?.base !== service) return;
-			const started = store.startDraftPreview(projection, key, id);
+			if (store.get().server?.base !== service) return;
+			const started = state.startDraftPreview(store, key, id);
 			// Publishing "fetching" can synchronously change the draft or its server.
 			if (started == null || held.has(started) || !owns(key, started, service)) return;
 			const { url, attempt } = started;
@@ -60,10 +60,10 @@ export function draftPreviewRequests(projection: PageProjection, clock: AfterClo
 			// The deadline is armed last, so a clock that runs it at once finds every name it reads.
 			let disarm = () => {};
 			const request: Held = { key, service, abort, cancel: () => disarm() };
-			const answered = (outcome: Parameters<typeof store.settleDraftPreview>[4]) => {
+			const answered = (outcome: Parameters<typeof state.settleDraftPreview>[4]) => {
 				if (held.get(started) !== request) return;
 				release(started, request);
-				store.settleDraftPreview(projection, key, id, attempt, outcome);
+				state.settleDraftPreview(store, key, id, attempt, outcome);
 			};
 			held.set(started, request);
 			disarm = clock.after(PREVIEW_DEADLINE_MS, () => {

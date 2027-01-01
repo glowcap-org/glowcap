@@ -1,6 +1,6 @@
 // The shared session a link offers, taken out of the address before anything waits.
 import { pathOffer, reloadPage } from "../../browser/base_path.ts";
-import { sessionOffer, withSessionOffer } from "../../rooms/session_offer.ts";
+import { sessionOffer, withSessionOffer } from "../../session/session_offer.ts";
 
 function replaceAddress(url: URL): void {
 	globalThis.history.replaceState(globalThis.history.state, "", url);

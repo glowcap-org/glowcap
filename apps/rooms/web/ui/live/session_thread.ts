@@ -5,12 +5,12 @@ import { useMemo, useRef, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
 import { parseTranscript, type Transcript } from "../../../lib/live/transcript.ts";
-import type { DisplayStamp, Followed, Wanted } from "../session/managed/following.ts";
-import { useFollowed } from "../session/managed/context.tsx";
+import type { DisplayStamp, Followed, Wanted } from "../session/following.ts";
+import { useFollowed } from "../session/context.tsx";
 import { copyOf, unanswered } from "./followed.ts";
 import { sameName } from "../../../lib/limits.ts";
-import { noSubscription } from "../hooks.ts";
-import type { PageProjection } from "../store/projection.ts";
+import { noSubscription } from "../state/use_state.ts";
+import type { RoomsStore } from "../state/store.ts";
 
 /** The copy a follow holds, kept or live, or null before one arrives. */
 export function stateOf(followed: Followed | null): string | null {
@@ -60,7 +60,7 @@ export function sessionWanted(link: string, reference: number | null): { turn: W
  * ended before the page asked. All are null for no link. */
 export function useThread(
 	link: string | null,
-	chip?: { projection: PageProjection; conversation: string; poster: string },
+	chip?: { store: RoomsStore; conversation: string; poster: string },
 ): {
 	turn: Transcript | null;
 	session: Wanted | null;
@@ -84,13 +84,13 @@ export function useThread(
 		if (!turnPending || previous == null) return false;
 		if (previous.link === link) return true;
 		if (chip == null) return false;
-		return chip.projection.api.getState().histories.get(chip.conversation)?.some((item) =>
+		return chip.store.api.getState().histories.get(chip.conversation)?.some((item) =>
 			item.kind === "chat" && !item.withdrawn && sameName(item.from, chip.poster) &&
 			item.links?.some(([kind, address]) => kind === TRANSCRIPT_KIND && address === previous.link)
 		) ?? false;
 	};
 	const keepPrevious = useSyncExternalStore(
-		chip?.projection.api.subscribe ?? noSubscription,
+		chip?.store.api.subscribe ?? noSubscription,
 		previousVisible,
 		previousVisible,
 	);

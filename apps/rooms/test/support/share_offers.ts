@@ -1,10 +1,10 @@
 // What the page offers a person around a share, read through the functions
 // its card and rows render from.
-import type { ManagedAccess } from "../../web/ui/session/managed/access/access.ts";
-import { rowOffers } from "../../web/ui/session/managed/access/access_row.ts";
-import type { HeldControl } from "../../web/ui/session/managed/access/held_control.ts";
-import { cardAction } from "../../web/ui/session/managed/access/share_state.ts";
-import { closeFinishes } from "../../web/ui/session/managed/access/access_card.ts";
+import type { AccessControls } from "../../web/ui/session/access/access.ts";
+import { rowOffers } from "../../web/ui/session/access/access_row.ts";
+import type { HeldControl } from "../../web/ui/session/access/held_control.ts";
+import { cardAction } from "../../web/ui/session/access/share_state.ts";
+import { closeFinishes } from "../../web/ui/session/access/access_card.ts";
 
 /** A gesture around a share, as the tables name it. */
 export type ShareGesture =
@@ -30,7 +30,7 @@ const isGesture = (name: string): name is ShareGesture => Object.hasOwn(named, n
 export const shareGestures: readonly ShareGesture[] = Object.keys(named).filter(isGesture);
 
 /** The gestures `management` offers around its share. */
-export function offered(management: ManagedAccess): ShareGesture[] {
+export function offered(management: AccessControls): ShareGesture[] {
 	const issue = management.issue;
 	if (issue == null) return [];
 	const row = (control: HeldControl | null) => control == null ? null : rowOffers(management, control);

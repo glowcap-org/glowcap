@@ -2,35 +2,35 @@
 // history a thread holds, and the session's view of it, drawn the way the page
 // draws it with no live session.
 /// <reference lib="dom" />
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import { createElement as h, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { THREAD_KIND } from "../../lib/application_data.ts";
 import { THREAD_OPEN_WATCHES } from "../../lib/live/thread_sample.ts";
 import { actBody, type LineAct, type LinePlace } from "../../lib/room/thread_line.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { type RoomsSessionController, RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/rooms/conversation.ts";
-import { ensureRoom } from "../../web/ui/store/convs.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
+import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { type SessionActs, SessionActsProvider } from "../../web/ui/session/acts.ts";
+import type { Conv, DmConv, Item, RoomConv } from "../../web/ui/state/chat/conversation.ts";
+import { ensureRoom } from "../../web/ui/state/chat/convs.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { WritingProvider } from "../../web/ui/panes/writing.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
 import { Log } from "../../web/ui/panes/Log.tsx";
 import { Composer } from "../../web/ui/panes/Composer.tsx";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { frameOf } from "../../web/ui/live/frame.ts";
 import type { LiveCall, LiveKind } from "../../web/ui/live/kind.ts";
 import { openedKind } from "../../web/ui/live/opened_kinds.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, wholeSample as fixtureSample, withHead } from "../../web/ui/live/sample.ts";
 import { type ConversationColumn, ConversationColumnContext } from "../../web/ui/panes/conversation_column.ts";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import { openDir, patchDir } from "../../web/ui/store/dirs.ts";
-import { PageProjection } from "../../web/ui/store/projection.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import { openDir, patchDir } from "../../web/ui/state/rooms/dirs.ts";
+import { RoomsStore } from "../../web/ui/state/store.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { registrationId } from "../support/registration.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
 import { initializeApplication } from "../support/application.ts";
 
 await initializeApplication();
@@ -39,15 +39,15 @@ const ANN = "a".repeat(32);
 export const wholeSample = withHead(fixtureSample, { room_askers: [ANN] });
 const home = dirId("127.0.0.1:1");
 export const room = ((): RoomConv => {
-	const projection = new PageProjection();
+	const store = new RoomsStore();
 	try {
 		return {
-			...ensureRoom(projection, home, "general", { persistId: "general" }),
+			...ensureRoom(store, home, "general", { persistId: "general" }),
 			membership: { state: "joined" },
 			membershipKind: "participant",
 		};
 	} finally {
-		projection.dispose();
+		store.dispose();
 	}
 })();
 export const direct: DmConv = {
@@ -65,10 +65,10 @@ const inThread: LinePlace = { kind: "in", word: WORD };
 
 /** The managed viewer a composer reads its draft's standing from: it holds
  * no failure. */
-const viewer = fakeHandle<ManagedRoomsSession>({
+const viewer = fakeHandle<RoomsSession>({
 	subscribe: () => () => {},
-	drafts: fakeHandle<ManagedRoomsSession["drafts"]>({ failure: () => undefined }),
-	following: fakeHandle<ManagedRoomsSession["following"]>({
+	drafts: fakeHandle<RoomsSession["drafts"]>({ failure: () => undefined }),
+	following: fakeHandle<RoomsSession["following"]>({
 		want: () => () => {},
 		subscribe: () => () => {},
 		// The turn names the sample thread, and the thread names its word.
@@ -126,39 +126,39 @@ export function onPage(
 	node: ReactNode,
 	place: LivePlace | null,
 	history: readonly Item[] = HISTORY,
-	session: Partial<RoomsSessionController> = {},
+	acts: Partial<SessionActs> = {},
 	canPost = true,
-	prepare: (projection: PageProjection) => void = () => {},
+	prepare: (store: RoomsStore) => void = () => {},
 ): string {
-	const projection = new PageProjection();
-	openDir(projection, home, "127.0.0.1:1");
-	patchDir(projection, home, { nick: "ann", session: "connected" });
-	projection.set({
+	const store = new RoomsStore();
+	openDir(store, home, "127.0.0.1:1");
+	patchDir(store, home, { nick: "ann", session: "connected" });
+	store.set({
 		convs: new Map<string, Conv>([[room.key, room], [direct.key, direct]]),
 		histories: new Map([[place?.conv ?? room.key, history]]),
-		managedAccess: {
+		access: {
 			status: "active",
 			effective: { permissions: canPost ? ["observeWorkspace", "interactWorkspace"] : ["observeWorkspace"] },
 		},
 	});
-	prepare(projection);
-	projection.api.getInitialState = projection.api.getState;
+	prepare(store);
+	store.api.getInitialState = store.api.getState;
 	try {
 		return renderToStaticMarkup(
 			h(
-				RoomsProjectionProvider,
-				{ value: projection },
+				RoomsStoreProvider,
+				{ value: store },
 				h(
-					RoomsBrowserProvider,
-					{ value: fakeHandle<RoomsBrowserController>({}) },
+					AppActsProvider,
+					{ value: fakeHandle<AppActs>({}) },
 					h(
-						RoomsSessionProvider,
-						{ value: fakeHandle<RoomsSessionController>(session) },
+						SessionActsProvider,
+						{ value: fakeHandle<SessionActs>(acts) },
 						h(
 							ConversationColumnContext.Provider,
 							{ value: column },
 							h(
-								ManagedSessionProvider,
+								SessionProvider,
 								{ value: viewer },
 								h(
 									ModalProvider,
@@ -167,7 +167,7 @@ export function onPage(
 										LivePlaceProvider,
 										{ value: place },
 										h(WritingProvider, {
-											conv: projection.get().convs.get(place?.conv ?? room.key) ?? null,
+											conv: store.get().convs.get(place?.conv ?? room.key) ?? null,
 										}, node),
 									),
 								),
@@ -178,7 +178,7 @@ export function onPage(
 			),
 		);
 	} finally {
-		projection.dispose();
+		store.dispose();
 	}
 }
 

@@ -1,27 +1,27 @@
 // A room's card for the notices proof: its real tabs, with a Close that asks
 // the forms on it first, as the page's own does.
+import type { DirId } from "../../web/ui/rust/directory_id.ts";
 import { type RefObject, useEffect, useEffectEvent, useRef, useState } from "react";
 import { MemoryRouter } from "react-router";
 import { ConvBody } from "../../web/ui/cards/ConvBody.tsx";
 import { CommitmentPrompt, CommitmentProvider, useCommitments } from "../../web/ui/behavior/commitment.tsx";
 import { CapabilitySetForm } from "../../web/ui/settings/CapabilitySet.tsx";
 import { CapabilitySetProvider, useCapabilitySetModel } from "../../web/ui/settings/CapabilitySetModel.tsx";
-import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/rooms/conversation.ts";
-import type { DirId } from "../../web/ui/rooms/directory.ts";
-import { useRoomsState } from "../../web/ui/hooks.ts";
+import { type Conv, type DmConv, type RoomConv, roomSeat } from "../../web/ui/state/chat/conversation.ts";
+import { useRoomsState } from "../../web/ui/state/use_state.ts";
 import { WritingProvider } from "../../web/ui/panes/writing.tsx";
-import { ManagedSessionProvider } from "../../web/ui/session/managed/context.tsx";
+import { SessionProvider } from "../../web/ui/session/context.tsx";
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { useDirectAttempt } from "../../web/ui/panes/direct_attempt.ts";
 import { useComposerReconnect } from "../../web/ui/panes/ComposerReconnect.tsx";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import * as store from "../../web/ui/store.ts";
-import type { PageProjection } from "../../web/ui/store/projection.ts";
-import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import * as state from "../../web/ui/state/all.ts";
+import type { RoomsStore } from "../../web/ui/state/store.ts";
+import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 
-const managed = fakeHandle<ManagedRoomsSession>({
+const session = fakeHandle<RoomsSession>({
 	permits: () => true,
 	current: null,
 	subscribe: () => () => {},
@@ -60,18 +60,18 @@ function LinksTab() {
 
 /** A member's own bridge identity on a room's card, while their seat ends and
  * another begins. */
-export function SeatedCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+export function SeatedCard({ store, directory }: { store: RoomsStore; directory: DirId }) {
 	const [forms] = useState(() => new UnsavedForms());
 	const [key] = useState(() => {
-		store.patchDir(projection, directory, { nick: "ada" });
-		return store.ensureRoom(projection, directory, "bridged", { persistId: "bridged", policy: OPEN_ROOM_POLICY })
+		state.patchDir(store, directory, { nick: "ada" });
+		return state.ensureRoom(store, directory, "bridged", { persistId: "bridged", policy: OPEN_ROOM_POLICY })
 			.key;
 	});
 	const reseat = (seat: string) => {
-		store.setRoomMembership(projection, key, { state: "joined", seat: { key: seat, watching: false } });
+		state.setRoomMembership(store, key, { state: "joined", seat: { key: seat, watching: false } });
 		const held = { network: "libera", state: "rooms", nick: "ada", badge: "IRC", said: "" } as const;
 		const here = new Map([["ada", { online: true, away: "", seat: held }]]);
-		projection.set({ members: new Map(projection.get().members).set(key, here) });
+		store.set({ members: new Map(store.get().members).set(key, here) });
 	};
 	const seat = useEffectEvent(reseat);
 	useEffect(() => seat("one"), []);
@@ -84,7 +84,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 	seated.current = true;
 	return (
 		<MemoryRouter>
-			<ManagedSessionProvider value={managed}>
+			<SessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
 					<div id="seated">
 						<SeatedClose onClose={() => setOpen(false)} />
@@ -92,7 +92,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 							type="button"
 							id="seatEnd"
 							onClick={() =>
-								store.setRoomMembership(projection, key, { state: "unavailable", issue: "ended" })}
+								state.setRoomMembership(store, key, { state: "unavailable", issue: "ended" })}
 						>
 							End
 						</button>
@@ -110,7 +110,7 @@ export function SeatedCard({ projection, directory }: { projection: PageProjecti
 					</div>
 					<CommitmentPrompt />
 				</CommitmentProvider>
-			</ManagedSessionProvider>
+			</SessionProvider>
 		</MemoryRouter>
 	);
 }
@@ -123,21 +123,21 @@ function SeatedClose({ onClose }: { onClose: () => void }) {
 
 /** A direct message's card that moves to another while it stays open, as the
  * browser's Back does. */
-export function DirectCard({ projection, directory, peers }: {
-	projection: PageProjection;
+export function DirectCard({ store, directory, peers }: {
+	store: RoomsStore;
 	directory: DirId;
 	peers: readonly [DmConv, DmConv];
 }) {
 	const [forms] = useState(() => new UnsavedForms());
 	const [at, setAt] = useState<0 | 1>(0);
 	return (
-		<ManagedSessionProvider value={managed}>
+		<SessionProvider value={session}>
 			<CommitmentProvider unsavedForms={forms}>
 				<div id="directCard">
 					<button type="button" id="directNext" onClick={() => setAt(1)}>Next</button>
 					<ConvBody
 						conv={peers[at]}
-						dir={projection.get().dirs.get(directory) ?? null}
+						dir={store.get().dirs.get(directory) ?? null}
 						directory="directory"
 						named={peers[at].id}
 						asking={false}
@@ -147,27 +147,27 @@ export function DirectCard({ projection, directory, peers }: {
 					/>
 				</div>
 			</CommitmentProvider>
-		</ManagedSessionProvider>
+		</SessionProvider>
 	);
 }
 
 /** The composer's ways back into a room and a direct conversation, behind the
  * phone's list of rooms, in front of it, or once the reader is on another
  * conversation, which the same composer serves. */
-export function Rejoin({ projection, directory, direct, at }: {
-	projection: PageProjection;
+export function Rejoin({ store, directory, direct, at }: {
+	store: RoomsStore;
 	directory: DirId;
 	direct: DmConv;
 	at: "shown" | "hidden" | "moved";
 }) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const [conv] = useState(() => {
-		const annex = store.ensureRoom(projection, directory, "annex", {
+		const annex = state.ensureRoom(store, directory, "annex", {
 			persistId: "annex",
 			policy: OPEN_ROOM_POLICY,
 		});
 		const room: RoomConv = { ...annex, membership: { state: "unavailable", issue: "" } };
-		store.put(projection, room);
+		state.put(store, room);
 		return room;
 	});
 	return (
@@ -175,7 +175,7 @@ export function Rejoin({ projection, directory, direct, at }: {
 			<WritingProvider conv={at === "moved" ? direct : conv}>
 				<RejoinPress conv={at === "moved" ? direct : conv} field={field} />
 			</WritingProvider>
-			<ReconnectPress projection={projection} direct={direct} moved={at === "moved"} />
+			<ReconnectPress store={store} direct={direct} moved={at === "moved"} />
 			<textarea ref={field} />
 		</SurfaceScope>
 	);
@@ -192,9 +192,9 @@ function RejoinPress({ conv, field }: { conv: Conv; field: RefObject<HTMLTextAre
 }
 
 function ReconnectPress(
-	{ projection, direct, moved }: { projection: PageProjection; direct: DmConv; moved: boolean },
+	{ store, direct, moved }: { store: RoomsStore; direct: DmConv; moved: boolean },
 ) {
-	useEffect(() => store.put(projection, { ...direct, line: { state: "closed" } }), [projection, direct]);
+	useEffect(() => state.put(store, { ...direct, line: { state: "closed" } }), [store, direct]);
 	const conv = useRoomsState((state) => state.convs.get(direct.key));
 	const { reconnect, why } = useDirectAttempt(moved ? null : conv ?? null);
 	return (
@@ -205,35 +205,35 @@ function ReconnectPress(
 	);
 }
 
-export function RoomCard({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+export function RoomCard({ store, directory }: { store: RoomsStore; directory: DirId }) {
 	const [forms] = useState(() => new UnsavedForms());
 	return (
 		<MemoryRouter>
-			<ManagedSessionProvider value={managed}>
+			<SessionProvider value={session}>
 				<CommitmentProvider unsavedForms={forms}>
-					<Card projection={projection} directory={directory} />
+					<Card store={store} directory={directory} />
 					<CommitmentPrompt />
 				</CommitmentProvider>
-			</ManagedSessionProvider>
+			</SessionProvider>
 		</MemoryRouter>
 	);
 }
 
 /** A room this page manages. */
-export function managedRoom(projection: PageProjection, directory: DirId): RoomConv {
+export function managedRoom(store: RoomsStore, directory: DirId): RoomConv {
 	return {
-		...store.ensureRoom(projection, directory, "atrium", { persistId: "atrium", policy: OPEN_ROOM_POLICY }),
+		...state.ensureRoom(store, directory, "atrium", { persistId: "atrium", policy: OPEN_ROOM_POLICY }),
 		membership: { state: "joined" },
 		managerToken: "manager-token",
 		grants: new Set(["steward"]),
 	};
 }
 
-function Card({ projection, directory }: { projection: PageProjection; directory: DirId }) {
+function Card({ store, directory }: { store: RoomsStore; directory: DirId }) {
 	const commitments = useCommitments();
 	const [asking, setAsking] = useState(false);
 	const [open, setOpen] = useState(true);
-	const [conv] = useState(() => managedRoom(projection, directory));
+	const [conv] = useState(() => managedRoom(store, directory));
 	if (!open) return <p id="cardClosed">closed</p>;
 	return (
 		<div id="card">
@@ -242,7 +242,7 @@ function Card({ projection, directory }: { projection: PageProjection; directory
 			</button>
 			<ConvBody
 				conv={conv}
-				dir={projection.get().dirs.get(directory) ?? null}
+				dir={store.get().dirs.get(directory) ?? null}
 				directory="directory"
 				named="#atrium"
 				asking={asking}

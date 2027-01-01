@@ -34,11 +34,11 @@ import { ModalHead } from "../controls/ModalHead.tsx";
 import { useHeldModal, useModalDialog } from "./modal.ts";
 import { Said } from "../controls/Said.tsx";
 import { coveringReload } from "../browser/opening_screen.ts";
-import { reloadLosesWork } from "../store/build_reload.ts";
-import { useRoomsProjection } from "../hooks.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
+import { reloadLosesWork } from "../state/view/build_reload.ts";
+import { useRoomsStore } from "../state/use_state.ts";
+import { useSession } from "../session/context.tsx";
 import { ModalCard } from "../controls/ModalCard.tsx";
-import type { UnsavedForms } from "./unsaved_forms.ts";
+import type { UnsavedForms } from "../state/view/unsaved_forms.ts";
 
 /** Whether what is drawn here goes when the page moves to another address: the
  * content area, and the card about the open conversation. A change group under
@@ -502,13 +502,13 @@ export function askBeforeLeaving(
  * an unsaved form, or what a reload it started itself would wait for. */
 export function LeavePrompt() {
 	const commitments = useCommitments();
-	const projection = useRoomsProjection();
-	const managedSession = useManagedSession();
+	const store = useRoomsStore();
+	const session = useSession();
 	useEffect(() => {
-		const beforeUnload = askBeforeLeaving(commitments, () => reloadLosesWork({ projection, managedSession }));
+		const beforeUnload = askBeforeLeaving(commitments, () => reloadLosesWork({ store, session }));
 		addEventListener("beforeunload", beforeUnload);
 		return () => removeEventListener("beforeunload", beforeUnload);
-	}, [commitments, projection, managedSession]);
+	}, [commitments, store, session]);
 	return null;
 }
 

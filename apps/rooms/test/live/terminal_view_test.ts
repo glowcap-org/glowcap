@@ -45,7 +45,7 @@ import { DrawingSchema, readTerminal } from "../../web/ui/live/terminal/drawing.
 import { terminalRows } from "../../web/ui/live/terminal/TerminalOpened.tsx";
 import { LiveLineView } from "../../web/ui/live/LiveLineView.tsx";
 import { LiveOpenedView } from "../../web/ui/live/LiveOpenedView.tsx";
-import type { Followed } from "../../web/ui/session/managed/following.ts";
+import type { Followed } from "../../web/ui/session/following.ts";
 import { initializeApplication } from "../support/application.ts";
 import { assert, assertEquals } from "../assert.ts";
 

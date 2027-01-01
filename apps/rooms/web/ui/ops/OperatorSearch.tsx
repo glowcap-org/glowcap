@@ -26,7 +26,7 @@ import { operatorSearchHasWords } from "../../../lib/operator_vocabulary.ts";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { Refusal } from "../controls/Refusal.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { useReading } from "./reading.ts";
 import { Input } from "../controls/Input.tsx";
@@ -48,7 +48,7 @@ export function OperatorSearch(
 		onSettled(settled: boolean): void;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [typed, setTyped] = useState(search);
 	const [why, setWhy] = useState("");
 	const scan = useReading<string>((_, refused) => setWhy(refused));
@@ -66,7 +66,7 @@ export function OperatorSearch(
 	const submit = (wanted: string) => {
 		asked.current = { selection, search: wanted };
 		setWhy("");
-		void scan.read(wanted, () => session.searchOperator(selection, wanted));
+		void scan.read(wanted, () => acts.searchOperator(selection, wanted));
 	};
 	// The search in force is the store's, so a refresh from elsewhere (another
 	// tab retiring rows, this pane's own sweep) cannot leave the box saying
@@ -88,7 +88,7 @@ export function OperatorSearch(
 		if (sweeping || held || typed === asked.current.search) return;
 		const timer = setTimeout(() => submitSettled(), settleMs);
 		return () => clearTimeout(timer);
-	}, [sweeping, held, typed, selection, session]);
+	}, [sweeping, held, typed, selection, acts]);
 
 	return (
 		<div className="ops-search">

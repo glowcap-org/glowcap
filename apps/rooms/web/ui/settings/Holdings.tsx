@@ -10,12 +10,12 @@ import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Button } from "../controls/Button.tsx";
 import { CopyField } from "../controls/Copy.tsx";
-import { useRoomsBrowser, useRoomsController } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs, useOpenSession } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { useLayerOpen } from "../behavior/use_layer.ts";
-import type { RoomConv } from "../rooms/conversation.ts";
+import type { RoomConv } from "../state/chat/conversation.ts";
 import { onOperations } from "../ops/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
 import { IssuedArchiveShares } from "./ArchiveShares.tsx";
@@ -35,13 +35,13 @@ import { holdingsOpsTitle } from "../../../lib/text/session_places.ts";
 import { holdingsLocalLead, holdingsSharedLead, sessionAccessTitle } from "../../../lib/text/holdings.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
-import type { AttachedRoomsControllerSelection } from "../../../lib/rooms_state.ts";
+import type { AttachedSessionKind } from "../../../lib/rooms_state.ts";
 
 /** The link to the shared session this page shows: the link once it is read,
  * why its read failed with the way to read it again, or that it shows once
  * Rooms reaches the session. Reading again settles into the selection, which
  * shows the link or the new failure, so the press holds no answer of its own. */
-export function SessionLinkHolding({ shared }: { shared: AttachedRoomsControllerSelection }) {
+export function SessionLinkHolding({ shared }: { shared: AttachedSessionKind }) {
 	const reread = useAsyncAction((_signal, readAgain: () => Promise<void>) => readAgain());
 	const { unread } = shared;
 	const slow = useProgress(shared.sturdyref == null && unread == null, PRESENTATION.connection);
@@ -73,16 +73,16 @@ export function SessionLinkHolding({ shared }: { shared: AttachedRoomsController
 
 export function Holdings() {
 	const archiveTarget = useRoomsState((state) => state.archiveTarget);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const commitments = useCommitments();
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const convs = useRoomsState((state) => state.convs);
 	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
 	const savedRooms = rooms.filter((room) =>
 		room.linkToken != null || room.managerToken != null || room.stewardToken != null
 	);
-	const controller = useRoomsController();
-	const shared = controller.kind === "attached" ? controller : null;
+	const openSession = useOpenSession();
+	const shared = openSession.kind === "attached" ? openSession : null;
 	// Opening a saved room may have to reach it first, so its button says it is
 	// waiting.
 	const openingRef = useRef<string | null>(null);
@@ -111,11 +111,11 @@ export function Holdings() {
 		openingRef.current = room.key;
 		setOpening(room.key);
 		setRefused(null);
-		void session.openConv(room.key).then(() => {
+		void acts.openConv(room.key).then(() => {
 			if (!mounted.current || !settingsRef.current || activeRef.current !== room.key) return;
 			commitments.request(() => {
-				browser.closeLayer("settings");
-				browser.aboutConversation("capabilities");
+				app.closeLayer("settings");
+				app.aboutConversation("capabilities");
 			});
 		}, (cause) => {
 			if (mounted.current && settingsRef.current) setRefused({ key: room.key, why: refusalText(cause) });

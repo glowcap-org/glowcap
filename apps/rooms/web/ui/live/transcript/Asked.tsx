@@ -16,8 +16,8 @@ import { RichText } from "../../panes/RichText.tsx";
 import { fmtTime } from "../../content/text.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { LineFiles } from "../../message/attach.tsx";
-import { type ChatItem, silencedByIgnore } from "../../rooms/conversation.ts";
-import { useRoomsState } from "../../hooks.ts";
+import { type ChatItem, silencedByIgnore } from "../../state/chat/conversation.ts";
+import { useRoomsState } from "../../state/use_state.ts";
 import { type LivePlace, useLivePlace } from "../place.ts";
 import { titleAtBound } from "./title.ts";
 

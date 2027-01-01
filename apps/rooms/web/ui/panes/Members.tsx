@@ -5,8 +5,8 @@
 // the number on the button and the list behind it cannot disagree.
 
 import { useLeavePage } from "../behavior/commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { memo, useLayoutEffect, useMemo, useRef } from "react";
 import {
 	arrivals,
@@ -16,16 +16,16 @@ import {
 	type RosterShown,
 	type Standing,
 	watchingHere,
-} from "../rooms/conversation.ts";
-import { saidSession } from "../rooms/directory.ts";
-import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+} from "../state/chat/conversation.ts";
+import { saidSession } from "../state/rooms/directory.ts";
+import { useConversationMembers, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { arrive, fillIn } from "../behavior/motion.ts";
 import { useTextArrival } from "../behavior/text_arrival.ts";
-import { openingDirect } from "../../../lib/text/managed_session.ts";
-import { memberDetail, memberIdentity } from "../rooms/member_identity.ts";
+import { openingDirect } from "../../../lib/text/session_notices.ts";
+import { memberDetail, memberIdentity } from "../state/rooms/member_identity.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import type { State } from "../store/projection.ts";
+import type { State } from "../state/store.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { PresenceAvatar } from "../controls/Avatar.tsx";
 import {
@@ -101,8 +101,8 @@ function MemberRowView(
 	// offers a direct line to any member the directory says is reachable,
 	// other than yourself. Its glyph is two endpoints with nothing in between:
 	// that is the act of opening a line.
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const openModalFrom = useOpenModal();
 	const leavePage = useLeavePage();
 	// The line being opened to this member spins on the button that asked for
@@ -136,7 +136,7 @@ function MemberRowView(
 				type="button"
 				className="member-face"
 				title={memberAbout(identity.name)}
-				onClick={(event) => openModalFrom(event.currentTarget, () => browser.aboutMember({ conv, name }))}
+				onClick={(event) => openModalFrom(event.currentTarget, () => app.aboutMember({ conv, name }))}
 			>
 				<PresenceAvatar name={identity.name} state={said} reason={away ? standing.away : undefined} />
 				{
@@ -184,7 +184,7 @@ function MemberRowView(
 						tone="teal"
 						onClick={(event) => {
 							event.stopPropagation();
-							browser.aboutConversation("bridge");
+							app.aboutConversation("bridge");
 						}}
 					/>
 				)
@@ -198,7 +198,7 @@ function MemberRowView(
 						busy={opening}
 						onClick={(e) => {
 							e.stopPropagation();
-							leavePage(() => void session.startDm(name));
+							leavePage(() => void acts.startDm(name));
 						}}
 					/>
 				)}

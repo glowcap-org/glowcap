@@ -2,11 +2,11 @@
 // Session tab's Share and the access list open them the same way.
 import { useEffect, useEffectEvent, useState } from "react";
 import { serverNeedLink } from "../../../lib/text/settings_panels.ts";
-import { useServerGate } from "../hooks.ts";
+import { useServerGate } from "../state/use_state.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { cardSubject } from "../session/managed/access/access_card.ts";
-import { useManagedSession } from "../session/managed/context.tsx";
-import type { HeldControl } from "../session/managed/access/held_control.ts";
+import { cardSubject } from "../session/access/access_card.ts";
+import { useSession } from "../session/context.tsx";
+import type { HeldControl } from "../session/access/held_control.ts";
 import { publishesHere } from "./control_facts.ts";
 import { SessionGrantEditModal } from "./SessionGrantEdit.tsx";
 import { SessionIssueModal } from "./SessionIssue.tsx";
@@ -59,7 +59,7 @@ export function HeldCard({ door, open, onClose, onGone }: {
 	/** Closes the door once its access is gone. */
 	onGone(): void;
 }) {
-	const { management } = useManagedSession();
+	const { management } = useSession();
 	const control = cardSubject(management, door.id);
 	const gone = control == null;
 	const leave = useEffectEvent(onGone);

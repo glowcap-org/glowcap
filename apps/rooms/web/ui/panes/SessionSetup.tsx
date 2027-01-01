@@ -7,10 +7,10 @@
 // data this page keeps in this browser profile.
 
 import { type ReactNode, useRef, useState } from "react";
-import { chooseWorkspace } from "../rooms/workspace_choice.ts";
+import { chooseWorkspace } from "../session/workspace/workspace_choice.ts";
 import { reloadNow } from "../browser/opening_screen.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { withSessionOffer } from "../rooms/session_offer.ts";
+import { withSessionOffer } from "../session/session_offer.ts";
 import { type ServerChoosing, SessionServer } from "./SessionServer.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
@@ -20,7 +20,7 @@ import { Icon, Wordmark } from "../controls/icons.tsx";
 import { Said } from "../controls/Said.tsx";
 import { ErrorDetail } from "./ErrorDetail.tsx";
 import { actionRefusal } from "../behavior/async_action.ts";
-import { linkNeedsServer } from "../application.ts";
+import { linkNeedsServer } from "../rust/application.ts";
 import { separateWorkspace, sessionUnreadableSay } from "../../../lib/text/saved_workspaces.ts";
 import {
 	sessionAdvanced,
@@ -44,8 +44,8 @@ import {
 	sessionSignInTitle,
 } from "../../../lib/text/session.ts";
 import { sturdyrefPlaceholder } from "../../../lib/text/controls.ts";
-import { useRoomsState } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { sessionCapabilityRefusal } from "../../../lib/text/session_link.ts";
 import { Input } from "../controls/Input.tsx";
@@ -67,7 +67,7 @@ export function SessionSetup(
 		renderSavedWorkspaces?: (controls: SavedWorkspaceControls) => ReactNode;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
 	const [capability, setCapability] = useState(initialCapability);
 	const link = capability.trim();
@@ -95,7 +95,7 @@ export function SessionSetup(
 	};
 	// The server the opening session takes: the kept choice at load, and the
 	// one saved here after.
-	const [server, setServer] = useState(() => browser.server());
+	const [server, setServer] = useState(() => app.server());
 	const [choosing, setChoosing] = useState<ServerChoosing>(null);
 	const attachButton = useRef<HTMLButtonElement>(null);
 	const openModalFrom = useOpenModal();
@@ -122,7 +122,7 @@ export function SessionSetup(
 		if (openingBlocked || !begin("local")) return;
 		setError("");
 		try {
-			setError(await actionRefusal(() => browser.useLocalRoomsSession()));
+			setError(await actionRefusal(() => app.useLocalRoomsSession()));
 		} finally {
 			end();
 		}
@@ -138,13 +138,13 @@ export function SessionSetup(
 		// The session is reached at the address its link names. A link this
 		// browser cannot open on its own needs a Rooms server, so with none,
 		// choosing one comes first, and saving it comes back here.
-		if (browser.server() == null && linkNeedsServer(link)) {
+		if (app.server() == null && linkNeedsServer(link)) {
 			if (attachButton.current != null) openModalFrom(attachButton.current, () => setChoosing("attach"));
 			return;
 		}
 		begin("attach");
 		try {
-			setAttachError(await actionRefusal(() => browser.attachRoomsSession(link)));
+			setAttachError(await actionRefusal(() => app.attachRoomsSession(link)));
 		} finally {
 			end();
 		}
@@ -152,7 +152,7 @@ export function SessionSetup(
 	// A session that has opened keeps its server, so a choice made after a
 	// failed attempt reloads the page, and the link rides along in its address.
 	// Otherwise the choice holds in place.
-	const held = browser.serverHeld();
+	const held = app.serverHeld();
 	const serverSaved = () => {
 		if (held) {
 			carryLink();
@@ -160,7 +160,7 @@ export function SessionSetup(
 			return;
 		}
 		const then = choosing;
-		setServer(browser.server());
+		setServer(app.server());
 		setChoosing(null);
 		if (then === "attach") void attach();
 	};
@@ -168,7 +168,7 @@ export function SessionSetup(
 		if (!begin("delete")) return;
 		setError("");
 		try {
-			const why = await actionRefusal(() => browser.deleteBrowserData());
+			const why = await actionRefusal(() => app.deleteBrowserData());
 			setError(why);
 			if (why !== "") setConfirmDelete(false);
 		} finally {

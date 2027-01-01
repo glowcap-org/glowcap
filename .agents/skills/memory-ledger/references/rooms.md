@@ -63,7 +63,7 @@ execution costs.
   and bytes from empty-withdrawal custody. `Charge` shares one Rc and returns
   custody on every terminal path. Two cleanup slots per inbox and independent
   session-wide limits prevent data pressure from taking the retirement path.
-- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/rooms/admission_feedback.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
+- **Action refusal presentation**: the browser action-refusal store retains at most <!-- value ../../../../apps/rooms/web/ui/state/joining/admission_feedback.ts MAX_ACTION_REFUSALS -->512<!-- /value --> bounded
   action errors per page and one monotonic deadline per action. It copies the
   small map on change, not per frame or successful message. Countdown timers
   affect presentation only and retire at expiry or component disposal.
@@ -72,7 +72,7 @@ execution costs.
   weak actor per session. Each admitted read retains a bounded operation ID,
   original source and watch state through the existing bounded activity queue.
   Content, grant and executor changes share the two session feeds.
-- **Browser receipt wake**: `ManagedOperation::observe` retains one receive
+- **Browser receipt wake**: `SessionOperation::observe` retains one receive
   promise and one completion wake per original command. Unrelated workspace
   changes reuse that read. Timeout or refusal wakes the existing viewer wait.
   Repeated timeouts retain no losing races or abandoned workspace waiters.
@@ -107,7 +107,7 @@ execution costs.
   retirement while retaining the Host needed by owned consumer cleanup. No
   payload, capability inventory or additional per-connection task is copied.
 
-- **Browser conversation selection**: `ManagedNavigation` retains at most one
+- **Browser conversation selection**: `SessionNavigation` retains at most one
   pending operation and one latest scalar choice. Rust command custody stays in
   the viewer's existing receipt owner. Visible selection changes immediately.
   Ordered settlement cannot restore an older view. Close drains the active
@@ -126,13 +126,13 @@ execution costs.
   spine containing the authoritative notification ID and the moved line
   capability. Text, file and retained posts share this exact result contract.
 
-- **Managed browser draft conflict comparison**: `ManagedDrafts::stage` retains
+- **Managed browser draft conflict comparison**: `SessionDrafts::stage` retains
   one serialized scalar conversation identity and the accepted draft string
   occurrence per staged conversation, bounded by the admitted workspace.
   Neither a workspace snapshot nor held authority is copied. A proven admission
   conflict permits one comparison and retry. Acknowledgment or retirement
   removes the row. Lost acknowledgments keep the original command owner.
-- **Rooms topology lookup scratch**: `ManagedProjection.#topology` borrows one
+- **Rooms topology lookup scratch**: `StateWriter.#topology` borrows one
   map of presented conversations, one archive-share map and one scalar line-ID
   set per visited conversation. They retire with the pass, copy no payload or
   authority and are bounded by admitted intent and existing presentation.
@@ -258,7 +258,7 @@ execution costs.
   bounded receipt metadata to use the original operation's permissions.
 - **Browser result re-composition**: `ResultRecipe` retains only bounded scalar
   target signatures and original result/destination coordinates per pending
-  receipt. `ManagedOperation::complete` coalesces preparation and recovery.
+  receipt. `SessionOperation::complete` coalesces preparation and recovery.
   - Completion replaces a candidate only after a proved conflict, at most four
     submissions. Each attempt owns one transient workspace candidate. Unknown
     outcomes retain the exact managed candidate. Close drains its completion
@@ -269,7 +269,7 @@ execution costs.
   - Completion reads the committed result once across candidate conflicts.
     `ResultAcquisitionError` retains that decoded value and the original cause
     without copying the result. No upstream effect or capability is re-fetched.
-  - `ManagedOperation` keeps one boolean for observed commitment. Presentation
+  - `SessionOperation` keeps one boolean for observed commitment. Presentation
     records handled operations weakly and batches newly observed commits into one
     transient ID set. Only a new batch scans message histories, so later wakes
     retain no result payload and repeat no history scan for those commits.
@@ -550,7 +550,7 @@ execution costs.
 - **Combined history view**: `Archive::read_together` scans each account under
   its declared row bound and uses the application merge owner. The result spine
   shares each winning Record and carries its exact reader index. The browser
-  projects that bounded spine once. `ManagedHistory` lends a temporary map keyed
+  projects that bounded spine once. `SessionHistory` lends a temporary map keyed
   by those same record objects while file views retain their supplying reader.
 - **Managed bridge custody**: `bridge::Pipeline` retains one exact form
   observation, credential-write future and submit observation in the existing
@@ -628,8 +628,8 @@ execution costs.
   bounded operation string after commit until an echo or receipt names the
   line. It does not copy text or grant retry authority. No echo-hold buffer is
   retained.
-- **Browser gesture ownership**: `ManagedEffects` retains one lifecycle,
+- **Browser gesture ownership**: `SessionEffects` retains one lifecycle,
   original intent and completion per admitted effect under the generated
-  effect limit. `ManagedActions` bounds acquisition records and shared
+  effect limit. `SessionRequests` bounds acquisition records and shared
   gestures. Retirement drains workers before releasing request wrappers.
   These records replace parallel ownership sets and retain no history copies.

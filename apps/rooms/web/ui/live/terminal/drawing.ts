@@ -16,7 +16,7 @@ import {
 	TERMINAL_WITHHELD_WORD,
 } from "../../../../lib/application_data.ts";
 import { ControlSchema } from "../../../../lib/live/share.ts";
-import { applicationProjection, terminalDrawingOf } from "../../application.ts";
+import { applicationProjection, terminalDrawingOf } from "../../rust/application.ts";
 
 /** The reader's own colors where inverse swaps them, one of the sixteen a
  * theme sets, or a color of the command's own. */
