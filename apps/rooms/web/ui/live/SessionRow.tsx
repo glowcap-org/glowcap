@@ -3,12 +3,15 @@ import { Suspense, useContext, useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { arriving, loadSessionChips } from "../page/chunks.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import type { Conv } from "../rooms/conversation.ts";
 import { useRoomsState } from "../hooks.ts";
 import { ConversationColumnContext } from "../panes/conversation_column.ts";
 import type { State } from "../store/projection.ts";
 import { roomNameOf } from "./place.ts";
+
+/** A conversation's agent session chips, once it holds a bot's turn. */
+const loadSessionChips = kept(() => import("./SessionChips.tsx"));
 
 const SessionChips = arriving(loadSessionChips, (module) => module.SessionChips);
 

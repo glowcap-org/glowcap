@@ -23,10 +23,10 @@ import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../..
 import type { OpenOrigin } from "../../web/ui/session/managed/open.ts";
 const { RoomsPage } = await import("../../web/ui/page.ts");
 const { workspaceChosen } = await import("../../web/ui/rooms/workspace_choice.ts");
-const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
+const { createRoomsBrowserController } = await import("../../web/ui/app/browser_actions.ts");
 const { managedWorkspaceActions } = await import("../../web/ui/session/managed/workspace.ts");
 const { noteSessionOpenFailure } = await import("../../web/ui/store/chrome.ts");
-const { finishCoveredReload } = await import("../../web/ui/page/boot.ts");
+const { finishCoveredReload } = await import("../../web/ui/browser/opening_screen.ts");
 const { ManagedSessionStartupFailure, openOn } = await import("../../web/ui/session/managed/open.ts");
 
 /** A session whose selection and settings land, then whose teardown refuses:

@@ -32,7 +32,7 @@ export function SessionEffectNotice() {
 					</Button>
 				</div>
 			)}
-			<SessionRecoveryModal open={reviewing} onClose={closeReview} />
+			<SessionRecoveryModal offered={count > 0} open={reviewing} onClose={closeReview} />
 		</>
 	);
 }

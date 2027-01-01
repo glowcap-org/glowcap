@@ -14,11 +14,11 @@ import {
 	RoomsViewStateSchema,
 	ThemeSchema,
 } from "../../../lib/view_state.ts";
-import type { PageProjection } from "../store/projection.ts";
+import type { PageProjection } from "./projection.ts";
 import { noteTrouble } from "../store.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { managedSessionText } from "../../../lib/text/managed_session.ts";
-import { localArea, type PageStorage } from "./page_storage.ts";
+import { localArea, type PageStorage } from "../browser/storage.ts";
 
 /** The Rooms record: every view choice but the theme. */
 export const VIEW_PREFERENCES_KEY = "rooms.view-preferences";

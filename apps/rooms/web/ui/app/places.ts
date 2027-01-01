@@ -1,11 +1,11 @@
-// Browser presentation gestures. Session commands go through the Rust controller.
+// Puts a room, a directory or the join card on screen, for an address or a
+// control that names one.
 import * as store from "../store.ts";
-import { actAddress } from "./page_bootstrap.ts";
+import { actAddress } from "../store/directory_address.ts";
 import type { RoomsPageContext } from "../page.ts";
 import type { DirId } from "../rooms/directory.ts";
-import type { Reach } from "./intent.ts";
+import type { Reach } from "../store/intent.ts";
 import type { RoomsSessionController } from "../controller/session.ts";
-import { notificationsBlocked, notificationsUnsupported } from "../../../lib/text/attached.ts";
 import { openedWhileTyping } from "../../../lib/text/page.ts";
 
 /** Pick a room a cold address names, once there is a nickname to enter it
@@ -51,24 +51,6 @@ export function showDirectory(page: RoomsPageContext, dir: DirId): void {
 	if (!projection.get().dirs.has(dir)) return;
 	selectDirectory(page, dir);
 	store.closeLayers(projection);
-}
-
-export async function toggleNotify(page: RoomsPageContext): Promise<string | null> {
-	const { notifyOn } = page.projection.get();
-	if (notifyOn) {
-		store.setNotify(page.projection, false);
-		return null;
-	}
-	if (!("Notification" in globalThis)) {
-		return notificationsUnsupported;
-	}
-	let permitted = Notification.permission;
-	if (permitted === "default") permitted = await Notification.requestPermission();
-	if (permitted !== "granted") {
-		return notificationsBlocked;
-	}
-	store.setNotify(page.projection, true);
-	return null;
 }
 
 /** Called as a press starts to open a conversation. What it returns is called

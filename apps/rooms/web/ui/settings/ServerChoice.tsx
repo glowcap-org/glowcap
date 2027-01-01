@@ -16,7 +16,7 @@ import {
 	settingsServerHint,
 } from "../../../lib/text/server_choice.ts";
 import { serverAddressName, settingsServerRefused } from "../../../lib/text/settings.ts";
-import { reloadNow } from "../page/boot.ts";
+import { reloadNow } from "../browser/opening_screen.ts";
 import { Button } from "../controls/Button.tsx";
 import { Field } from "../controls/Field.tsx";
 import { addressField } from "../behavior/field.ts";

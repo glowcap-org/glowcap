@@ -7,7 +7,7 @@ import "./support/match_media.ts";
 import { assert, assertEquals } from "./assert.ts";
 import { failureView, LocalRefusal, refusalText } from "../lib/text/failure.ts";
 import { storageBlocked } from "../lib/text/page.ts";
-import { pageStorage } from "../web/ui/page/page_storage.ts";
+import { pageStorage } from "../web/ui/browser/storage.ts";
 
 const blocked = () => {
 	throw new DOMException("The operation is insecure.", "SecurityError");

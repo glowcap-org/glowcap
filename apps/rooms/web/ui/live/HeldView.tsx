@@ -12,7 +12,7 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveOpenedFallback, liveOpenedPart } from "../../../lib/text/live.ts";
 import { liveOpenedLoadFailed } from "../../../lib/text/live_parts.ts";
-import { reloadNow } from "../page/boot.ts";
+import { reloadNow } from "../browser/opening_screen.ts";
 import { CrashCard, ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { useRoomsProjection } from "../hooks.ts";
 import { useOpenModal } from "../behavior/modal.ts";

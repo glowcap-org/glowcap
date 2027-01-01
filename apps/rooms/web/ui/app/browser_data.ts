@@ -6,9 +6,9 @@
 // tab and reloads, and boot erases before anything opens storage. Deletion
 // then never depends on the owner it is replacing closing cleanly.
 import { applicationModule } from "../application.ts";
-import { THEME_KEY } from "../page/view_preferences.ts";
-import { reloadPage } from "../page/page_base.ts";
-import { localArea, type PageStorage, sessionArea } from "../page/page_storage.ts";
+import { THEME_KEY } from "../store/view_preferences.ts";
+import { reloadPage } from "../browser/base_path.ts";
+import { localArea, type PageStorage, sessionArea } from "../browser/storage.ts";
 import { type LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { PROFILE_RESET, retireTabWorkspace, syncWorkspaceReset } from "../rooms/workspace_choice.ts";
 

@@ -465,11 +465,11 @@ test "bans: a Rooms page reloads, and a proof spawns, through the one owner" {
     var t = try TestRun.init();
     defer t.deinit();
     const io = std.testing.io;
-    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/page");
+    try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/browser");
     try t.tmp.dir.createDirPath(io, "apps/rooms/web/ui/settings");
     try t.tmp.dir.createDirPath(io, "apps/rooms/test/support");
     for ([_][2][]const u8{
-        .{ "apps/rooms/web/ui/page/page_base.ts", "export const reloadPage = () => location.reload();\n" },
+        .{ "apps/rooms/web/ui/browser/base_path.ts", "export const reloadPage = () => location.reload();\n" },
         .{ "apps/rooms/web/ui/settings/ServerCard.tsx", "location.reload();\n" },
         .{ "apps/rooms/test/support/children.ts", "const env = { ...Deno.env.toObject() };\n" },
         .{ "apps/rooms/test/page_proof.ts", "spawn({ env: Deno.env.toObject() });\n" },

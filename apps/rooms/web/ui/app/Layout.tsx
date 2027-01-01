@@ -12,7 +12,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useRoomsProjection, useRoomsState } from "../hooks.ts";
 import { useRoomsController } from "../controller/browser.ts";
 import { useVisualViewport } from "./viewport.ts";
-import { Sidebar } from "./Sidebar.tsx";
+import { Sidebar } from "../sidebar/Sidebar.tsx";
 import { RailToggle } from "./RailToggle.tsx";
 import { SurfaceScope } from "../controls/Menu.tsx";
 import { Topbar } from "./Topbar.tsx";
@@ -36,15 +36,16 @@ import { ErrorDetail } from "../panes/ErrorDetail.tsx";
 import { Viewer } from "../panes/Viewer.tsx";
 import { Toasts } from "../controls/Toast.tsx";
 import { dirWhere } from "../content/text.ts";
-import { arriving, loadOpsPage } from "../page/chunks.ts";
+import { arriving } from "../behavior/lazy.ts";
+import { loadOpsPage } from "../ops/loads.ts";
 import { LoadingSurface, OneWait } from "../controls/Loading.tsx";
 import { JoinFormProvider } from "../rooms/join_form.tsx";
-import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./page_effects.tsx";
+import { DocumentTheme, DocumentTitle, ReadOnArrival } from "./tab_effects.tsx";
 import { operationsLoadingNoun } from "../../../lib/text/settings.ts";
 
 const OpsMain = arriving(loadOpsPage, (module) => module.OpsMain);
 
-export function App() {
+export function Layout() {
 	useVisualViewport();
 	// Only what the layout itself turns on. Everything drawn reads its own part of
 	// the store, so a peer's keystroke, a join, or a line in another room rebuilds

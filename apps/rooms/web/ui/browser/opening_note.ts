@@ -11,7 +11,7 @@
 // is a delay to explain, the aside gives way to the reason and the action.
 
 import { bootNote, type BootPhase, bootStillOpening, bootStillOpeningStatic } from "../../../lib/text/boot.ts";
-import { servedByRooms } from "./page_base.ts";
+import { servedByRooms } from "./base_path.ts";
 import { bootReload } from "../../../lib/text/session.ts";
 
 function note(): HTMLElement | null {

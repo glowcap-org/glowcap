@@ -12,7 +12,7 @@ import { ROOM_SENDER } from "../../lib/protocol_data.ts";
 const store = await import("../../web/ui/store.ts");
 const { dirId } = await import("../../web/ui/rooms/directory.ts");
 const { directoryId } = await import("../../web/ui/application.ts");
-const { named } = await import("../../web/ui/page/intent.ts");
+const { named } = await import("../../web/ui/store/intent.ts");
 const { conversationTakesFiles } = await import("../../web/ui/rooms/conversation.ts");
 await initializeApplication();
 

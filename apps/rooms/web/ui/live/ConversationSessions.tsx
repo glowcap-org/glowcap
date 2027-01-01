@@ -1,6 +1,6 @@
 // The composer's way into the agent sessions in its room or direct conversation.
 import { Suspense, useEffect, useReducer, useSyncExternalStore } from "react";
-import { arriving, loadDirectSessions } from "../page/chunks.ts";
+import { arriving, kept } from "../behavior/lazy.ts";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
@@ -10,6 +10,9 @@ import { noSubscription, useRoomsState } from "../hooks.ts";
 import { useManagedSessionOrNull } from "../session/managed/context.tsx";
 import { coordinate } from "../session/managed/model.ts";
 import { SessionRow, type StandingSession } from "./SessionRow.tsx";
+
+/** The list of a direct line's sessions, once its reader opens it. */
+const loadDirectSessions = kept(() => import("./DirectConversationSessions.tsx"));
 
 const DirectConversationSessions = arriving(loadDirectSessions, (module) => module.default);
 

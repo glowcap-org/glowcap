@@ -87,26 +87,31 @@ hooks and limits every folder uses. Everything else belongs to a folder.
 
 | Folder | Holds |
 | --- | --- |
-| `page/` | Startup, routes, addresses, reloading into a new build and this browser's saved preferences |
+| `app/` | The page put together: its layout, routes and browser tab. `app/start/` holds the steps that open it |
 | `server/` | Which Rooms server the page uses, and whether it answers |
 | `session/`, `controller/` | The session's state as the page reads it, and the acts that change it |
-| `store/` | What the page shows, held in one place |
+| `store/` | What the page shows, held in one place, and what this browser saves of it |
 | `rooms/` | Rooms, directories, members and joining, apart from any one screen |
 | `content/` | What a message holds: text, files, links and emoji |
-| `behavior/` | Focus, motion, scrolling, waiting and form answers, shared by every screen |
+| `behavior/` | Focus, motion, scrolling, waiting, late loading and form answers, shared by every screen |
 | `controls/` | The shared buttons, fields and list parts |
 | `styles/` | Every stylesheet. `page.css` imports the others, and the build serves them beside the page |
-| `shell/`, `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `settings/`, `ops/` | One part of the screen each |
+| `sidebar/`, `panes/`, `message/`, `composer/`, `cards/`, `live/`, `settings/`, `ops/` | One part of the screen each |
 | `commands/` | The slash commands a composer offers |
 | `mycelium/`, `fonts/` | The drawing under the page, and its typefaces |
 | `gallery/` | The page that shows every shared part |
+| `browser/` | Facts about the browser tab: its address, its storage, its opening screen and the build it was served |
+
+Imports run one way. `main.tsx` starts the page from `app/`, no other folder imports `app/`, and `browser/` imports no
+other folder here. `zig build source-check` holds that order.
 
 `session/managed/` keeps the controller at its top and groups the acts beneath it: `link/` to the session process,
 `changes/` for how any change settles, then `rooms/`, `lines/`, `access/` and `operations/`.
 
 ## The page and its chunks
 
-`page.js` is the browser entry point, and it loads the React application in `main.tsx`. A second, small entry,
+`page.js` is the browser entry point, and it runs `main.tsx`, whose `start` lists what happens from
+loading the Rust application to showing the app. A second, small entry,
 `ground.js`, starts the mycelium under the page ([shared renderer](../../../../ui/mycelium/live.ts)). It loads on its own so the threads come up under the
 opening screen while `page.js` is still arriving. Touch-first devices and browsers without WebGPU show the
 plain background. Both entries share `mycelium/link.ts`, which is how `page.js` fades
@@ -121,7 +126,7 @@ the threads away while every connection is lost. When one returns they grow in a
 
 Vite splits the code at the points where a reader is already waiting for something:
 
-- The opening screen in `page.html` covers the boot module, the Wasm runtime, and the session choice or session shell.
+- The opening screen in `page.html` covers the startup code, the Wasm runtime, and the session choice or the app.
   That chunk starts loading as soon as the page knows which one it needs, so the splash screen does not fade into a
   second wait.
 - Once a session exists, Operations is its own chunk and each page is another. The directory page's shell stays in the
@@ -304,7 +309,7 @@ The operator page is built for a directory with more rows than fit on one page.
 An empty field is an answer to a question. Opening a room from a link, pressing "add a room" in the sidebar, and loading
 the page fresh ask different questions, and one saved form cannot answer all three.
 
-`page/intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
+`store/intent.ts` decides. Every surface that can put a question in front of the reader files an **act**: a record of where
 the reader came from and what that names. Each field then takes its value from the strongest evidence available:
 
 | Evidence  | Means                                                                            |
@@ -516,7 +521,7 @@ the draft all the while and never hears the edit or command, so what comes back 
 Leaving a conversation or directory says so first when it would drop a line not sent, picked files or a draft
 (`store/unsent.ts`). One closed from another tab, or replaced when its peer registers again, raises a notice for what
 this page alone held. So does access to a shared session that is paused or withdrawn. Closing or reloading the page asks
-first over the same work (`page/build_reload.ts`), an upload, an unsaved form or a refused join
+first over the same work (`store/build_reload.ts`), an upload, an unsaved form or a refused join
 the reader would have to fill in again.
 
 How each kind of change shows while it is pending:
@@ -574,6 +579,6 @@ leaves or steps to another picture, and opening a reclaimed picture draws it aga
 The log does not jump as files arrive: the sender measures a picture before posting it, the message records that size,
 and the reader reserves that space, shimmering until the bytes arrive.
 
-The viewer is an overlay beside Settings in `shell/App.tsx`, not inside a message. Clicking its backdrop dismisses it, as does
+The viewer is an overlay beside Settings in `app/Layout.tsx`, not inside a message. Clicking its backdrop dismisses it, as does
 Escape, which dismisses every overlay. It has none of Settings' frame: Settings is a form with fields and a title, and a
 picture is the content itself.

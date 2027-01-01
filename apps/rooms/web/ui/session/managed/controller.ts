@@ -9,7 +9,7 @@ import type { AttachedSessionFiles } from "../attached_files.ts";
 import type { PresentedFile } from "./lines/files.ts";
 import { browserDoors, directoryId } from "../../application.ts";
 import { outcome } from "./changes/outcome.ts";
-import { dirAddress } from "../../page/page_bootstrap.ts";
+import { dirAddress } from "../../store/directory_address.ts";
 import { type DirId, dirId } from "../../rooms/directory.ts";
 import { relayAway } from "../../store/projection.ts";
 import {
@@ -38,7 +38,7 @@ import {
 import { localNetworkBlock } from "../../server/local_network.ts";
 import { NO_SERVER, RoomsError, roomsErrorIn } from "../../../../lib/error_codes.ts";
 import { SESSION_RESTORATION_FAILED } from "../../../../lib/failure_data.ts";
-import { dmAddress, joinAddress, roomAddress } from "../../page/route_address.ts";
+import { dmAddress, joinAddress, roomAddress } from "../../rooms/route_address.ts";
 import {
 	type AskedRoom,
 	joinHeld,

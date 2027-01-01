@@ -2,9 +2,12 @@
 // deployment stands, once that is known. Either link to the directory opens it.
 import { deploymentLead } from "../../../lib/text/ops.ts";
 import type { OperationsCapability } from "../application_data.ts";
-import { loadDeploymentStanding, useArrived } from "../page/chunks.ts";
+import { kept, useArrived } from "../behavior/lazy.ts";
 import { DEPLOYMENT_PAGE, paneForCap } from "./panes.ts";
 import { OpsDoor } from "./Subpage.tsx";
+
+/** How the deployment stands, for the door to it. */
+const loadDeploymentStanding = kept(() => import("./deployment/Standing.tsx"));
 
 export function DeploymentDoor({ cap, link }: {
 	cap: OperationsCapability;

@@ -263,7 +263,7 @@ function LogPane(
 	);
 }
 
-// Memoised for the same reason the panes in App are: the draft is a store field,
+// Memoised for the same reason the panes in Layout are: the draft is a store field,
 // so a keystroke replaces the state object, and none of the props above change
 // with it. Without this the log re-renders per character and React re-runs the
 // row comparator once for every message in the conversation.

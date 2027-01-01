@@ -4,7 +4,7 @@
 /// <reference lib="dom" />
 import { assert, assertEquals } from "../../assert.ts";
 import { fixture, store, tick } from "./fixture.ts";
-const { createRoomsBrowserController } = await import("../../../web/ui/controller/create_browser.ts");
+const { createRoomsBrowserController } = await import("../../../web/ui/app/browser_actions.ts");
 const { draftPreviewRequests } = await import("../../../web/ui/composer/previews.ts");
 const { LINK_PREVIEW_FETCH_TIMEOUT_MS, SERVER_ANSWER_TIMEOUT_MS } = await import("../../../lib/application_data.ts");
 

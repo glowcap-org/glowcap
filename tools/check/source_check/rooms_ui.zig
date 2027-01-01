@@ -33,7 +33,7 @@ pub const checkRoomsComposedTokens = @import("rooms_ui/tokens.zig").checkRoomsCo
 pub const checkRoomsRequestDeadlines = @import("rooms_ui/tokens.zig").checkRoomsRequestDeadlines;
 
 /// Who writes the opening screen's state, for `checkRoomsBootStates`.
-const boot_writers = [_][]const u8{ ui_dir ++ "/page.html", ui_dir ++ "/page/boot.ts" };
+const boot_writers = [_][]const u8{ ui_dir ++ "/page.html", ui_dir ++ "/browser/opening_screen.ts" };
 
 /// What a module may not mention, and why it may not.
 const Ban = struct {
@@ -254,8 +254,8 @@ pub fn checkRoomsControlSurfaces(
 ///
 /// That screen's state machine spans three files with no compiler between them.
 /// page.html stamps `data-boot` as the document is parsed and again if the
-/// bundle never arrives, ui/page/boot.ts writes it when the page is running and when
-/// it hands the page over, and page.css decides what each of those looks like.
+/// bundle never arrives, ui/browser/opening_screen.ts writes it when the page is
+/// running and when it hands the page over, and page.css decides what each of those looks like.
 /// Rename a state on either side and the sheet keeps a rule that matches
 /// nothing: a screen that never explains itself, or one that never goes away.
 /// Rename the attribute and the damage is the other way round, because the

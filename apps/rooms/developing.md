@@ -77,7 +77,7 @@ served as, once the reload would lose nothing a person made, such as text the
 session holds no saved write of, picked files, a form with unsaved text
 (`useUnsavedForm`), a change still being prepared, or a failure notice
 nobody has read. A change the session holds a receipt of is picked up again by the
-reloaded page (`web/ui/page/build_reload.ts` and `web/ui/page/served_build.ts`, proved
+reloaded page (`web/ui/store/build_reload.ts` and `web/ui/browser/served_build.ts`, proved
 by `test/build_reload_test.ts` and `test/session/managed_reload_loss_test.ts`).
 In development the build is named by the Wasm application file, so component
 edits keep using Fast Refresh.

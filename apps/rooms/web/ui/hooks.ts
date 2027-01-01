@@ -28,7 +28,7 @@ export const RoomsProjectionContext = createContext<PageProjection | null>(null)
 /** The page's presentation, for as long as the page. Every tree the page
  * renders stands in it, including the screen that runs before any session
  * exists, because a refusal met there opens the same error card the
- * established page opens. `PageSurface` in main.tsx is where it goes on. */
+ * app opens. `createScreen` in `app/start/screen.tsx` is where it goes on. */
 export const RoomsProjectionProvider = RoomsProjectionContext.Provider;
 
 export function useRoomsProjection(): PageProjection {

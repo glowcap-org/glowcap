@@ -14,7 +14,7 @@ import type { RoomsRoomController } from "../../controller/session.ts";
 import { sayAlreadyIn } from "./rooms/entering.ts";
 import { openJoined } from "./rooms/going_in.ts";
 import { openingNamed } from "./rooms/naming.ts";
-import { named } from "../../page/intent.ts";
+import { named } from "../../store/intent.ts";
 import { joinJoinRoom, nameToJoin } from "../../../../lib/text/join.ts";
 import { managedSessionText } from "../../../../lib/text/managed_session.ts";
 import type { ManagedRoomsSession } from "./session.ts";
@@ -25,7 +25,7 @@ import { convCalled, directoryName, roomCalled } from "../../content/text.ts";
 import { roomBearer } from "../custody_reads.ts";
 import { linksNotShownHere, roomLinkHandedHint, roomLinkNoneHint } from "../../../../lib/text/room_link_answers.ts";
 import { heldNickname } from "../../rooms/join_nick.ts";
-import { dirAddress } from "../../page/page_bootstrap.ts";
+import { dirAddress } from "../../store/directory_address.ts";
 import { askedRoom, roomLinkDestination } from "../../rooms/joining.ts";
 import {
 	cannotWatchHere,

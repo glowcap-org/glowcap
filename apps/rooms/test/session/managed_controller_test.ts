@@ -10,8 +10,8 @@ import { nameTaken } from "../support/managed_link.ts";
 import { ROOM_EXISTS, RoomsError } from "../../lib/error_codes.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
 import { LocalRefusal } from "../../lib/text/failure.ts";
-const { createRoomsBrowserController } = await import("../../web/ui/controller/create_browser.ts");
-const { keepsTyped } = await import("../../web/ui/page/page_navigation.ts");
+const { createRoomsBrowserController } = await import("../../web/ui/app/browser_actions.ts");
+const { keepsTyped } = await import("../../web/ui/app/places.ts");
 const store = await import("../../web/ui/store.ts");
 for (const line of ["introducing", "live", "closed"] as const) {
 	Deno.test(`direct rail close removes the same conversation as confirmed Close, line=${line}`, async () => {
@@ -330,7 +330,7 @@ for (const kind of ["name", "link", "creation"] as const) {
 			await entered.promise;
 			store.openDir(f.page.projection, f.id, f.route);
 			const directory = store.ensureDirectory(f.page.projection, f.id);
-			const { showDirectory } = await import("../../web/ui/page/page_navigation.ts");
+			const { showDirectory } = await import("../../web/ui/app/places.ts");
 			showDirectory(f.page, f.id);
 			completed.resolve("room");
 			if (work != null) assertEquals(await work, { ok: false, code: null, text: "" });
