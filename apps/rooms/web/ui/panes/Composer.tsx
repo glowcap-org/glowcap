@@ -1,3 +1,6 @@
+import { useDismissOnClickOutside } from "../behavior/click_outside.ts";
+import { useCoarsePointer } from "../behavior/pointer.ts";
+import { composerSpeaks } from "../composer/typing.ts";
 import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
 // The band at the foot of the message column: what other members are typing,
 // the formatting hint, the emoji tray, and the field itself.
@@ -21,21 +24,14 @@ import {
 	composerSend,
 	composerTakeBack,
 } from "../../../lib/text/controls.ts";
-import {
-	useCoarsePointer,
-	useConversationDirectory,
-	useDismissOnClickOutside,
-	useRoomsState,
-	useSessionPermission,
-} from "../hooks.ts";
-import { draftKey, fillsField, NO_DRAFT, standsOver } from "../store.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useConversationDirectory, useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { draftKey, fillsField, NO_DRAFT, standsOver } from "../state/all.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
-import { commandIn, movesPage } from "../commands/commands.ts";
+import { commandIn, movesPage } from "../state/commands/commands.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
-import { useRoomsSession } from "../controller/session.ts";
-import { composerSpeaks } from "../content/typing.ts";
-import { type Conv, conversationTakesFiles } from "../rooms/conversation.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { type Conv, conversationTakesFiles } from "../state/chat/conversation.ts";
 import { acceptCompletion, type Candidate, type ListedCommand, slashListsCommands } from "../content/complete.ts";
 import { useFileDrop } from "../composer/files.ts";
 import { useComposerCompletion } from "../composer/completion.ts";
@@ -44,7 +40,7 @@ import { lineCapSaid, roomCalled } from "../content/text.ts";
 import { CompletionList, ComposerScope, EmojiTray } from "../composer/pops.tsx";
 
 import { IconButton } from "../controls/IconButton.tsx";
-import { kindOf } from "../content/media.ts";
+import { kindOf } from "../state/chat/media.ts";
 import { FileChip, useTypingSignal } from "../composer/bits.tsx";
 import { ComposerEditContext } from "../composer/ComposerContext.tsx";
 import { SavedMentions } from "../composer/SavedMentions.tsx";
@@ -90,12 +86,12 @@ export function Composer(
 	const canInteract = useSessionPermission("interactWorkspace");
 	const mobile = useRoomsState((state) => state.mobile);
 	const dir = useConversationDirectory(conv);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const openModalFrom = useOpenModal();
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const leavePage = useLeavePage();
 	const id = (name: string) => name + scope;
-	const setDraft = useCallback((text: string) => session.setDraft(text, thread), [session, thread]);
+	const setDraft = useCallback((text: string) => acts.setDraft(text, thread), [acts, thread]);
 	// One key names the draft this composer reads, shows previews of, and edits.
 	const draftSlot = conv == null ? null : draftKey(conv.key, thread);
 	// The draft changes on every keystroke, so this band reads it and the
@@ -113,7 +109,7 @@ export function Composer(
 		? draftKey(conv.persistId, thread)
 		: null;
 	const sendKey = `send:${draftSlot ?? ""}`;
-	const backOut = () => session.resumeDraft(thread);
+	const backOut = () => acts.resumeDraft(thread);
 	// A failure to keep the reader's own draft waits until that is what shows.
 	const syncFailure = useDraftFailure(draftId);
 	const draftFailure = interrupts ? undefined : syncFailure;
@@ -200,7 +196,7 @@ export function Composer(
 		conv?.key ?? null,
 		thread == null && composerSpeaks(conv, { enabled: open, focused, changing, draft }),
 		draft,
-		session.setTyping,
+		acts.setTyping,
 		setDraft,
 	);
 
@@ -285,7 +281,7 @@ export function Composer(
 	const commands = changing == null && agentCommands == null;
 	const submit = (text = draft) => {
 		if (!open) return;
-		const send = () => session.send(thread, agentCommands != null);
+		const send = () => acts.send(thread, agentCommands != null);
 		// The question can wait on a save, and words changed meanwhile were not sent.
 		if (commands && movesPage(text, conv)) {
 			leavePage(() => {
@@ -353,7 +349,7 @@ export function Composer(
 									image={kindOf(file.mime) === "image"}
 									name={file.name}
 									size={file.size}
-									onRemove={() => browser.dropKeptFile(index, draftSlot)}
+									onRemove={() => app.dropKeptFile(index, draftSlot)}
 								/>
 							))}
 						</div>
@@ -366,7 +362,7 @@ export function Composer(
 									image={kindOf(file.type) === "image"}
 									name={file.name}
 									size={file.size}
-									onRemove={() => browser.removeFile(index, thread)}
+									onRemove={() => app.removeFile(index, thread)}
 								/>
 							))}
 						</div>
@@ -413,7 +409,7 @@ export function Composer(
 								const files = [...e.clipboardData.files];
 								if (files.length === 0) return;
 								e.preventDefault();
-								browser.addFiles(files, thread);
+								app.addFiles(files, thread);
 							}}
 							onBlur={() => dispatch({ kind: "focused", held: false })}
 							onFocus={() => dispatch({ kind: "focused", held: true })}
@@ -490,7 +486,7 @@ export function Composer(
 										e.key === "ArrowUp" && changing === undefined &&
 										draft.trim() === "" && draftFiles.length === 0
 									) {
-										const last = session.recallLastSent(thread);
+										const last = acts.recallLastSent(thread);
 										if (last !== null) {
 											e.preventDefault();
 											typed();
@@ -516,10 +512,9 @@ export function Composer(
 								) {
 									e.preventDefault();
 									// A native key event can follow the input event before React has
-									// committed the controlled value. The controller reads the store, so
-									// admit the textarea's current word before asking that controller to
-									// send it. `setDraft` is synchronous at the view boundary for both
-									// local and attached controllers.
+									// committed the controlled value. Sending reads the store, so
+									// admit the textarea's current word first. `setDraft` is synchronous for both
+									// local and attached sessions.
 									setDraft(e.currentTarget.value);
 									submit(e.currentTarget.value);
 								}
@@ -533,7 +528,7 @@ export function Composer(
 						hidden
 						multiple
 						onChange={(e) => {
-							browser.addFiles([...(e.target.files ?? [])], thread);
+							app.addFiles([...(e.target.files ?? [])], thread);
 							// Clear it, so picking the same file twice in a row is two
 							// posts rather than one and then silence.
 							e.target.value = "";
@@ -549,7 +544,7 @@ export function Composer(
 							onToggleEmoji={() => dispatch({ kind: "tray", open: !emojiOpen })}
 							onFormatting={conv?.type === "directory"
 								? undefined
-								: (event) => openModalFrom(event.currentTarget, () => browser.openHelp("writing"))}
+								: (event) => openModalFrom(event.currentTarget, () => app.openHelp("writing"))}
 						>
 							{draftSlot != null && conv?.type !== "directory" && (
 								<DraftSpeechButton key={draftSlot} text={draft} mobile={mobile} />

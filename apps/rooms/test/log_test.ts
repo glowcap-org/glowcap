@@ -4,8 +4,8 @@
 
 import { onlyYou } from "../lib/text/conversation.ts";
 import { blocksOf } from "../web/ui/content/log_blocks.ts";
-import { lineCarried } from "../web/ui/commands/commands.ts";
-import type { Item } from "../web/ui/rooms/conversation.ts";
+import { lineCarried } from "../web/ui/state/commands/commands.ts";
+import type { Item } from "../web/ui/state/chat/conversation.ts";
 import { assertEquals } from "./assert.ts";
 
 const none = new Set<string>();

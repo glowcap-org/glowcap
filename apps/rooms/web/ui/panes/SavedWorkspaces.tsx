@@ -1,6 +1,6 @@
 import { TextLine } from "../controls/TextLine.tsx";
 import { useLayoutEffect, useState } from "react";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { Said } from "../controls/Said.tsx";
 import { failureSaid, refusalText } from "../../../lib/text/failure.ts";
 import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
@@ -13,8 +13,8 @@ import {
 } from "../../../lib/text/workspaces.ts";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
-import { chooseWorkspace, lastWorkspace } from "../rooms/workspace_choice.ts";
-import { useWorkspaceInventory, type WorkspaceInventory } from "../rooms/saved_workspaces.ts";
+import { chooseWorkspace, lastWorkspace } from "../session/workspace/workspace_choice.ts";
+import { useWorkspaceInventory, type WorkspaceInventory } from "../session/workspace/saved_workspaces.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "./WorkspaceChoices.tsx";
 import type { SavedWorkspaceControls } from "./SessionSetup.tsx";
 
@@ -78,7 +78,7 @@ export function SavedWorkspaces(
 	const [recovered, setRecovered] = useState(false);
 	const choices = saved.ids;
 	const unreadable = useRoomsState((state) => state.savedSessionUnreadable);
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const options = savedWorkspaceOptions(
 		choices,
 		lastWorkspace(),
@@ -147,7 +147,7 @@ export function SavedWorkspaces(
 								if (id === pin) {
 									setRecovered(true);
 									setError("");
-									projection.set({ savedSessionUnreadable: false });
+									store.set({ savedSessionUnreadable: false });
 								}
 							}
 							finishDelete();

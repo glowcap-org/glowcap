@@ -107,7 +107,7 @@ Deno.test("a reveal is one level deep, and deeper is unrepresentable rather than
 });
 
 Deno.test("bridge refresh updates untouched defaults without revoking edits or retaining removed secrets", async () => {
-	const { refreshBridgeAnswers, refreshBridgeToggles } = await import("../../web/ui/rooms/bridge_form.ts");
+	const { refreshBridgeAnswers, refreshBridgeToggles } = await import("../../web/ui/cards/bridge_form.ts");
 	const previous = form({
 		fields: [
 			{ kind: "text", id: "nick", label: "Nick", required: true, value: "before" },
@@ -129,7 +129,7 @@ Deno.test("bridge refresh updates untouched defaults without revoking edits or r
 });
 
 Deno.test("a bridge form holds something unsaved only while its entries differ", async () => {
-	const { declaredBridgeEntries, sameBridgeEntries } = await import("../../web/ui/rooms/bridge_form.ts");
+	const { declaredBridgeEntries, sameBridgeEntries } = await import("../../web/ui/cards/bridge_form.ts");
 	const declared = declaredBridgeEntries(
 		form({
 			fields: [

@@ -12,23 +12,25 @@
 // already asked. `/invite` and `/join` stay commands: they are destinations and offers, not
 // facts about this conversation.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import { awayOf, awayWords, type SessionConv } from "../rooms/conversation.ts";
-import { type DirId, dirMarkIn, type DirView } from "../rooms/directory.ts";
-import { useRoomsState } from "../hooks.ts";
-import { activeConvOf } from "../store/projection.ts";
-import { peerHere } from "../store/writing.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { awayOf, awayWords, type SessionConv } from "../state/chat/conversation.ts";
+import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { activeConvOf } from "../state/store.ts";
+import { peerHere } from "../state/chat/writing.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { Surface } from "../behavior/async_action.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
-import type { LayerOf } from "../store/layers.ts";
+import type { LayerOf } from "../state/view/layers.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { roomMarkGlyph, roomMarkTitle } from "../rooms/room_mark.tsx";
-import { roomPreset } from "../rooms/room_policy.ts";
+import { roomPreset } from "../state/rooms/room_policy.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
-import { convCalled, directoryName } from "../content/text.ts";
+import { convCalled } from "../content/text.ts";
 import { GoesWithPage, useCommitments } from "../behavior/commitment.tsx";
 import { type BodyLoad, LoadedBody, useConvBody } from "./conv_body_load.tsx";
 import { ModalCard } from "../controls/ModalCard.tsx";
@@ -111,7 +113,7 @@ function ConvDialog(
 		away: string | null;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const commitments = useCommitments();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
@@ -123,7 +125,7 @@ function ConvDialog(
 	// a card that comes back from behind another does not ask again.
 	const opened = useEffectEvent((leaving: boolean) => setAsking(leaving));
 	useEffect(() => opened(layer.leaving), [layer]);
-	const requestClose = () => commitments.request(() => browser.closeLayer("conversation"));
+	const requestClose = () => commitments.request(() => app.closeLayer("conversation"));
 	useModalDialog(dialog, requestClose, close, open, onExited, retain);
 	const directory = dir === null ? homeDirectoryName : directoryName(dir.id, homeDirectory);
 	const named = convCalled(conv);

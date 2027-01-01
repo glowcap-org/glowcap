@@ -8,10 +8,11 @@
 // is a rail somebody has to have been offered a room in. A question that
 // answered either one wrongly would be found by nobody.
 
+import { type DirId, dirId } from "../web/ui/rust/directory_id.ts";
 import { assertEquals } from "./assert.ts";
 import { registrationId } from "./support/registration.ts";
-import { type DirId, dirId, type DirView } from "../web/ui/rooms/directory.ts";
-import type { DmConv, Invitation, RoomConv } from "../web/ui/rooms/conversation.ts";
+import { type DirView } from "../web/ui/state/rooms/directory.ts";
+import type { DmConv, Invitation, RoomConv } from "../web/ui/state/chat/conversation.ts";
 import { askedNothing, offKey, rowShows, toggleChoice } from "../web/ui/controls/list_filter.ts";
 import { dirRow, dmRow, inviteRow, railCriteria, roomRow } from "../web/ui/sidebar/filter.ts";
 

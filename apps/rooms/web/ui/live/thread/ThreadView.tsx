@@ -23,9 +23,9 @@ import {
 	liveThreadReset,
 	liveThreadTurns,
 } from "../../../../lib/text/live_opened.ts";
-import { CAUGHT_UP, type Item, NO_HISTORY } from "../../rooms/conversation.ts";
-import { draftKey } from "../../store.ts";
-import { useConversationDirectory, useRoomsState } from "../../hooks.ts";
+import { CAUGHT_UP, type Item, NO_HISTORY } from "../../state/chat/conversation.ts";
+import { draftKey } from "../../state/all.ts";
+import { useConversationDirectory, useRoomsState } from "../../state/use_state.ts";
 import { roomCalled } from "../../content/text.ts";
 import type { LogPlace } from "../../content/log_blocks.ts";
 import { ConversationColumnContext } from "../../panes/conversation_column.ts";

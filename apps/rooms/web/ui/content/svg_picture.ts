@@ -6,6 +6,7 @@
 // URL revoked as soon as it has, and drawn to a PNG. What a reader sees is
 // that PNG. What a reader saves is still the file's own bytes.
 
+import type { SvgPicture } from "../state/chat/conversation.ts";
 import { MAX_ATTACHMENT_BYTES } from "../../../lib/limits.ts";
 
 /** The longest side, in device pixels, an SVG is drawn at. A vector has no
@@ -17,12 +18,6 @@ const MAX_ACTIVE = 2;
 const MAX_ACTIVE_SOURCE_BYTES = MAX_ATTACHMENT_BYTES;
 const MAX_WAITING = 12;
 const MAX_RETAINED_BYTES = 32 * 1024 * 1024;
-
-export interface SvgPicture {
-	readonly url: string;
-	readonly width: number;
-	readonly height: number;
-}
 
 export interface HeldSvgPicture {
 	readonly view: SvgPicture;

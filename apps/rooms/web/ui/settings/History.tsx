@@ -26,11 +26,11 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { historyReadAgain, historyTitle } from "../../../lib/text/session_places.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import type { ArchiveTargetView } from "../content/archive_model.ts";
+import type { ArchiveTargetView } from "../state/chat/archive_model.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useOpenModal } from "../behavior/modal.ts";
@@ -67,27 +67,27 @@ export function HistorySettings(
 		archiveTarget: ArchiveTargetView;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const openModalFrom = useOpenModal();
 	const [under, setUnder] = useState(archiveTarget.status);
 	const [asking, setAsking] = useState(false);
 	const [peerOpen, setPeerOpen] = useState(false);
 	const keep = useAsyncAction(
-		() => session.setKeepHistory(!keepHistory).then(() => setAsking(false)),
+		() => acts.setKeepHistory(!keepHistory).then(() => setAsking(false)),
 		useLateRefusal((why) => pressRefused(historyKeepLabel, why)),
 	);
 	const again = useAsyncAction(
-		() => session.retryHistory(),
+		() => acts.retryHistory(),
 		useLateRefusal((why) => pressRefused(historyReadAgain, why)),
 	);
 	const own = useAsyncAction(
-		() => session.useOwnedArchive(),
+		() => acts.useOwnedArchive(),
 		useLateRefusal(historySwitchBackRefused),
 	);
-	const acts = [keep, again, own];
-	const busy = acts.some((act) => act.busy);
+	const buttons = [keep, again, own];
+	const busy = buttons.some((button) => button.busy);
 	const press = (act: typeof keep) => {
-		for (const other of acts) other.clear();
+		for (const other of buttons) other.clear();
 		void act.run();
 	};
 	const failure = keep.why || own.why || standingReply(again.why, under, archiveTarget.status) || archiveTarget.error;

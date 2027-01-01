@@ -1,5 +1,6 @@
 // The interface's general text derivations, kept exact without a DOM.
 
+import { type DirId, dirId } from "../web/ui/rust/directory_id.ts";
 import { assertEquals } from "./assert.ts";
 import {
 	conversationReach,
@@ -13,11 +14,11 @@ import {
 } from "../web/ui/content/text.ts";
 import { tooLong } from "../lib/text/directory.ts";
 import { peeringSourcesOf } from "../web/ui/ops/peering_sources.ts";
-import { composerLineRefusal } from "../web/ui/composer/send.ts";
+import { composerLineRefusal } from "../web/ui/session/lines/submission.ts";
 import { reachDirect, reachPublicRoom, reachRoomHeld } from "../lib/text/conversation.ts";
 import { lineCost, MAX_LINE } from "../lib/limits.ts";
-import type { Conv } from "../web/ui/rooms/conversation.ts";
-import { type DirId, dirId, type DirView } from "../web/ui/rooms/directory.ts";
+import type { Conv } from "../web/ui/state/chat/conversation.ts";
+import { type DirView } from "../web/ui/state/rooms/directory.ts";
 
 // The rail foot's state row says how the reader stands, and the connection
 // only when standing cannot be the answer. It was written the other way once:

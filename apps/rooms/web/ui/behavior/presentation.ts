@@ -1,4 +1,5 @@
 // Delays govern decoration only. Admission, refusal and settled controls never wait.
+import { CONNECTION_DROP_MS } from "../state/rooms/directory.ts";
 import {
 	Children,
 	createElement,
@@ -13,7 +14,6 @@ import { controlInProgress } from "../../../lib/text/controls.ts";
 
 const BUSY_DELAY_MS = 400;
 const SENDING_DELAY_MS = 1000;
-const CONNECTION_DELAY_MS = 2000;
 /** How long each kind of wait runs before the page says so. The pressed control
  * fades at once, so these are about saying more than that it was pressed. */
 export const PRESENTATION = {
@@ -24,7 +24,7 @@ export const PRESENTATION = {
 	sending: SENDING_DELAY_MS,
 	/** A connection that comes back by itself, with nothing for its reader to
 	 * do until it does not. */
-	connection: CONNECTION_DELAY_MS,
+	connection: CONNECTION_DROP_MS,
 } as const;
 interface PresentationClock {
 	now(): number;

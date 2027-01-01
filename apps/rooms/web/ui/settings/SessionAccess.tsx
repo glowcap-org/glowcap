@@ -1,19 +1,13 @@
 // Session access: the management controls this viewer holds, each a row with
 // the doors it opens. Issuing access, holding a pasted control, and managing
 // one control each take a card of their own.
-import { managedAccessText as text, permissionLine } from "../../../lib/text/managed_access.ts";
+import { accessText as text, permissionLine } from "../../../lib/text/access.ts";
 import { useState } from "react";
-import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
-import {
-	described,
-	type HeldControl,
-	knownStatus,
-	OWN_CONTROL,
-	saved,
-} from "../session/managed/access/held_control.ts";
+import { useSession, useSessionManagement } from "../session/context.tsx";
+import { described, type HeldControl, knownStatus, OWN_CONTROL, saved } from "../session/access/held_control.ts";
 import { controlName, knownPermissions } from "./control_facts.ts";
-import { rowOffers } from "../session/managed/access/access_row.ts";
-import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/managed/access/access_card.ts";
+import { rowOffers } from "../session/access/access_row.ts";
+import { holdPress, rowPressed, type RowRefusals, rowRefused } from "../session/access/access_card.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import { accessHoldRefused } from "../../../lib/text/session_settings.ts";
 import { permissionSummary } from "./PermissionFields.tsx";
@@ -26,8 +20,8 @@ import { useAccessLate } from "./access_press.ts";
 import { HeldCard, type Opening, useAccessDoor } from "./access_door.tsx";
 import { useChangeGroup, useCommitments } from "../behavior/commitment.tsx";
 import { useFormSave } from "../behavior/form_save.ts";
-import { useServerGate } from "../hooks.ts";
-import { linkNeedsServer } from "../application.ts";
+import { useServerGate } from "../state/use_state.ts";
+import { linkNeedsServer } from "../rust/application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
 
@@ -129,7 +123,7 @@ function AccessRow({ control, refused, running, waiting, press, go }: {
 	press(gesture: RowGesture): void;
 	go(event: { currentTarget: HTMLElement }, opening: Opening): void;
 }) {
-	const { management } = useManagedSession();
+	const { management } = useSession();
 	const offers = rowOffers(management, control);
 	const { manage, share } = offers;
 	const hint = rowSaid(control);
@@ -197,7 +191,7 @@ function AccessRow({ control, refused, running, waiting, press, go }: {
 
 /** A pasted management control, held and saved on a card of its own. */
 function HoldControlModal({ open, onClose, onExited }: { open: boolean; onClose(): void; onExited(): void }) {
-	const { management } = useManagedSession();
+	const { management } = useSession();
 	const serverGate = useServerGate();
 	const commitments = useCommitments();
 	const [uri, setUri] = useState("");

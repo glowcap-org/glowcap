@@ -1,17 +1,8 @@
+import type { Approval, Ended, Interaction, Pending } from "../../state/operations/deployment.ts";
 import { deployment as copy } from "../../../../lib/text/deployment.ts";
-import type { DeploymentFailure } from "../../controller/session.ts";
-import type { Approval, Report } from "./report.ts";
+import type { DeploymentFailure } from "../../session/acts.ts";
+import type { Report } from "./report.ts";
 
-type Pending = Approval & {
-	withdrawing?: boolean;
-	notice?: string;
-	/** The notice says that nothing answered, which a later report can. */
-	unanswered?: true;
-};
-/** How a review or a request for `node` ended. One with no `kind` is neither
- * the operator's success nor a refusal, such as a withdrawal that was taken. */
-type Ended = { node: string; said: string; kind?: "success" | "warning" | "failure" };
-export type Interaction = null | Ended | { review: Approval } | Pending;
 /** What a page drawn again keeps: a request the host has still to answer. A
  * review, and an outcome already said, went with the page before it. */
 export function resumed(held: Interaction): Interaction {

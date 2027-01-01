@@ -1,0 +1,577 @@
+// What was said in a conversation: lines, files, and the unread mark.
+//
+// The store owns the log and knows nothing about capabilities or object URLs.
+// Callers reach these through `all.ts`. History and unread are maps on the
+// store, not fields on the conversation: a line is not identity.
+
+import { MAX_SCROLLBACK } from "../../rust/limits.ts";
+import {
+	type AttachmentView,
+	CAUGHT_UP,
+	type ChatItem,
+	discardable,
+	type HistoryCoordinate,
+	type Item,
+	NO_HISTORY,
+	type SendState,
+	silencedByIgnore,
+	type SysAudience,
+	type Unread,
+} from "./conversation.ts";
+import type { Draft, RoomsStore, State } from "../store.ts";
+import { draftConv, getConv } from "./convs.ts";
+import { detachedDraft } from "./drafts.ts";
+import { lineCarried } from "../commands/commands.ts";
+import type { LineLink } from "../../../../lib/archive/record.ts";
+import { type LineAct, type LinePlace, outOfMain } from "../../../../lib/room/thread_line.ts";
+
+/** Where each line stands in one history, by the three names a line is looked
+ * up by: this tab's own id, the room's line id, and the archive coordinate.
+ *
+ * Built once per history array and kept beside it, keyed on the array itself,
+ * so it dies with the array it describes and a write can never leave a stale
+ * index behind. Every history write already copies the array, so building
+ * the index costs the same order as the write. Every lookup after it is a map
+ * read instead of a scan over up to `MAX_SCROLLBACK` lines. */
+interface LineIndex {
+	readonly byId: ReadonlyMap<number, number>;
+	readonly byLineId: ReadonlyMap<number, number>;
+	readonly byCoordinate: ReadonlyMap<string, number>;
+}
+
+const indexes = new WeakMap<readonly Item[], LineIndex>();
+
+function lineIndexOf(history: readonly Item[]): LineIndex {
+	const known = indexes.get(history);
+	if (known !== undefined) return known;
+	const byId = new Map<number, number>();
+	const byLineId = new Map<number, number>();
+	const byCoordinate = new Map<string, number>();
+	for (let at = 0; at < history.length; at++) {
+		const item = history[at];
+		byId.set(item.id, at);
+		if (item.kind !== "chat") continue;
+		if (item.lineId != null) byLineId.set(item.lineId, at);
+		if (item.history != null) byCoordinate.set(historyCoordinateKey(item.history), at);
+	}
+	const built = { byId, byLineId, byCoordinate };
+	indexes.set(history, built);
+	return built;
+}
+
+/** The position of the line this tab calls `id`, or -1. */
+function linePosition(history: readonly Item[], id: number): number {
+	return lineIndexOf(history).byId.get(id) ?? -1;
+}
+
+/** The chat line at `at`. Both indexes hold only positions of chat lines. */
+function chatAt(history: readonly Item[], at: number): ChatItem | undefined {
+	const item = history[at];
+	return item.kind === "chat" ? item : undefined;
+}
+
+/** The line the room calls `lineId`, or undefined when this tab does not hold
+ * it. */
+export function lineByLineId(history: readonly Item[], lineId: number): ChatItem | undefined {
+	const at = lineIndexOf(history).byLineId.get(lineId);
+	return at === undefined ? undefined : chatAt(history, at);
+}
+
+/** The line an archive names by coordinate, or undefined. */
+export function lineByCoordinate(history: readonly Item[], coordinate: HistoryCoordinate): ChatItem | undefined {
+	const at = lineIndexOf(history).byCoordinate.get(historyCoordinateKey(coordinate));
+	return at === undefined ? undefined : chatAt(history, at);
+}
+
+/** A chat line with what its text carries stamped on it, so the log reads a
+ * field instead of parsing. Stamped where the text is set: on making the
+ * line and on any change to its words. */
+function stamped(item: ChatItem): ChatItem {
+	const carried = lineCarried(item.text);
+	if (carried === undefined) {
+		if (item.carried === undefined) return item;
+		const { carried: _carried, ...plain } = item;
+		return plain;
+	}
+	return { ...item, carried };
+}
+
+/** One line with `fields` applied, restamped when the words changed. */
+function changed(item: Item, fields: Partial<Item>): Item {
+	const next = { ...item, ...fields } as Item;
+	return next.kind === "chat" && typeof fields.text === "string" ? stamped(next) : next;
+}
+
+export function historyOf(store: RoomsStore, key: string | null): readonly Item[] {
+	return key == null ? NO_HISTORY : store.get().histories.get(key) ?? NO_HISTORY;
+}
+
+export function unreadOf(
+	store: RoomsStore,
+	key: string | null,
+	s: Readonly<Pick<State, "unreads">> = store.get(),
+): Unread {
+	return key == null ? CAUGHT_UP : s.unreads.get(key) ?? CAUGHT_UP;
+}
+
+function writeHistory(
+	store: RoomsStore,
+	key: string,
+	history: readonly Item[],
+	unread?: Unread,
+): void {
+	const state = store.get();
+	const histories = new Map(state.histories);
+	if (history.length === 0) histories.delete(key);
+	else histories.set(key, history);
+	const unreads = unread === undefined ? null : changedUnreads(state.unreads, key, unread);
+	store.set(unreads == null ? { histories } : { histories, unreads });
+}
+
+function writeUnread(store: RoomsStore, key: string, unread: Unread): void {
+	const unreads = changedUnreads(store.get().unreads, key, unread);
+	if (unreads != null) store.set({ unreads });
+}
+
+/** The unreads map with one conversation's mark replaced, or null when the
+ * stored mark already equals it. Subscribers that select the whole map redraw
+ * only when it changes, so a line into the conversation being read leaves the
+ * map as it is. */
+function changedUnreads(current: ReadonlyMap<string, Unread>, key: string, unread: Unread): Map<string, Unread> | null {
+	if (sameUnread(current.get(key) ?? CAUGHT_UP, unread)) return null;
+	const unreads = new Map(current);
+	if (unread.kind === "caught-up") unreads.delete(key);
+	else unreads.set(key, unread);
+	return unreads;
+}
+
+function sameUnread(a: Unread, b: Unread): boolean {
+	if (a.kind === "caught-up" || b.kind === "caught-up") return a.kind === b.kind;
+	if (a.from !== b.from) return false;
+	return a.kind === "unread" && b.kind === "unread" ? a.count === b.count : a.kind === b.kind;
+}
+
+/** Keep an unread run attached to a row the reader can still reach. History
+ * can lose rows through live scrollback, prefix restoration, or chronological
+ * reconciliation. Clearing the whole log clears a mark with nowhere to stand. */
+function repairUnreadAfterDrop(unread: Unread, history: readonly Item[], gone: readonly Item[]): Unread {
+	if (unread.kind === "caught-up" || !gone.some((item) => item.id === unread.from)) return unread;
+	const first = history.find((item) => item.kind !== "chat" || !outOfMain(item.place));
+	return first == null ? CAUGHT_UP : { ...unread, from: first.id };
+}
+
+// ── Message items ─────────────────────────────────────────────────────────
+export function chatItem(
+	store: RoomsStore,
+	from: string,
+	text: string,
+	mine: boolean,
+	sendState?: SendState,
+	attachments?: readonly AttachmentView[],
+	at = Date.now(),
+	previewUrls?: readonly string[],
+): ChatItem {
+	return stamped({
+		kind: "chat",
+		id: store.allocItemId(),
+		from,
+		text,
+		mine,
+		at,
+		state: sendState,
+		attachments,
+		previewUrls,
+	});
+}
+
+/** Give a file its own UI identity. Message ids locate bubbles. Attachment ids
+ * locate independently transferring capabilities inside them. Both come from
+ * one tab-local sequence so no data-layer map can confuse the two. */
+export function attachmentView(store: RoomsStore, fields: Omit<AttachmentView, "id">): AttachmentView {
+	return { id: store.allocItemId(), ...fields };
+}
+
+type AttachmentFields = Omit<Partial<AttachmentView>, "id">;
+
+/** Change any number of files in one conversation with one history scan, one
+ * immutable copy, and one store notification. Parallel transfers arrive as a
+ * batch because network chunk cadence is not presentation cadence. */
+export function updateAttachments(
+	store: RoomsStore,
+	key: string,
+	updates: ReadonlyMap<number, AttachmentFields>,
+): void {
+	if (updates.size === 0) return;
+	if (getConv(store, key) == null) return;
+	const current = historyOf(store, key);
+	let history: Item[] | null = null;
+	for (let at = 0; at < current.length; at++) {
+		const item = current[at];
+		if (item.kind !== "chat" || item.attachments === undefined) continue;
+		let changed = false;
+		const attachments = item.attachments.map((attachment) => {
+			const fields = updates.get(attachment.id);
+			if (fields === undefined) return attachment;
+			changed = true;
+			return { ...attachment, ...fields, id: attachment.id };
+		});
+		if (!changed) continue;
+		if (history === null) history = current.slice();
+		history[at] = { ...item, attachments };
+	}
+	if (history !== null) writeHistory(store, key, history);
+}
+
+/** Change one file. Terminal state changes use this focused form. Progress
+ * callbacks use `updateAttachments` through the frame coalescer in the session. */
+export function updateAttachment(store: RoomsStore, key: string, id: number, fields: AttachmentFields): void {
+	updateAttachments(store, key, new Map([[id, fields]]));
+}
+
+export function sysItem(
+	store: RoomsStore,
+	text: string,
+	audience: SysAudience = "here",
+	at = Date.now(),
+): Extract<Item, { kind: "sys" }> {
+	return { kind: "sys", id: store.allocItemId(), text, at, audience };
+}
+
+/** Add one line to a conversation.
+ *
+ * A conversation nobody is reading counts the line as unread and remembers where
+ * the unread run started, which is where the log draws its rule. System lines
+ * and notices are not counted, whether they are this tab talking to itself or
+ * the room saying something about itself.
+ *
+ * The history is replaced rather than appended to, because that is what lets a
+ * reader tell one version from the next, and the log's own pass over it is
+ * memoised on exactly that identity. Past `MAX_SCROLLBACK`, the oldest lines
+ * leave through the same release seam a closing conversation uses. */
+export function deliver(store: RoomsStore, key: string, item: Item): void {
+	const conv = getConv(store, key);
+	if (!conv) return;
+	const state = store.get();
+	const read = key === state.activeKey && state.visible;
+	// A line the reader will never see must not be counted at them: an unread
+	// badge that clears to nothing teaches a reader to stop trusting the badge.
+	// Nor is a line this page shows of its own send (one with a send state),
+	// which the reader made here and has nothing to catch up on.
+	const counts = item.kind === "chat" && !silencedByIgnore(item, state.ignored) && item.state == null &&
+		!outOfMain(item.place);
+	const history = [...historyOf(store, key), item];
+	// How much a room says is the room's own choice, and this window's log grew
+	// with it for as long as the tab was open.
+	const gone = trimHistory(history);
+	const admittedUnread = read || !counts ? unreadOf(store, key, state) : count(unreadOf(store, key, state), item.id);
+	// A run of unread lines that began before the far end still began: the rule
+	// hangs on the oldest line there is rather than on one nobody can scroll to.
+	const unread = repairUnreadAfterDrop(admittedUnread, history, gone);
+	writeHistory(store, key, history, unread);
+	store.letLinesGo(key, gone);
+}
+
+/** Whether `item` is the only copy of what it says: still on its way, or not
+ * sent. It leaves the log by landing or by the reader's own discard. */
+function onlyCopy(item: Item): boolean {
+	return item.kind === "chat" && (item.unsent != null || item.state === "sending");
+}
+
+/** Take the oldest lines past the bound off `history`, and return them. */
+function trimHistory(history: Item[]): Item[] {
+	const gone: Item[] = [];
+	for (let at = 0; history.length > MAX_SCROLLBACK && at < history.length;) {
+		if (onlyCopy(history[at])) at += 1;
+		else gone.push(...history.splice(at, 1));
+	}
+	return gone;
+}
+
+interface HistoryLine {
+	from: string;
+	text: string;
+	mine: boolean;
+	at: number;
+	lineId?: number;
+	history?: HistoryCoordinate;
+	order?: number;
+	edited?: boolean;
+	attachments?: readonly (Omit<AttachmentView, "id"> | AttachmentView)[];
+	previewUrls?: readonly string[];
+	links?: readonly LineLink[];
+	place?: LinePlace;
+	act?: LineAct;
+	number?: number;
+}
+
+function historyItems(store: RoomsStore, lines: readonly HistoryLine[]): Item[] {
+	return lines.map((line) => {
+		const attachments = line.attachments?.map((attachment) =>
+			"id" in attachment ? attachment : attachmentView(store, attachment)
+		);
+		return stamped({
+			kind: "chat",
+			id: store.allocItemId(),
+			restored: true,
+			from: line.from,
+			text: line.text,
+			mine: line.mine,
+			at: line.at,
+			...(line.lineId == null ? {} : { lineId: line.lineId }),
+			...(line.history == null ? {} : { history: line.history }),
+			...(line.order == null ? {} : { order: line.order }),
+			...(line.edited == null ? {} : { edited: line.edited }),
+			...(attachments == null || attachments.length === 0 ? {} : { attachments }),
+			...(line.previewUrls == null || line.previewUrls.length === 0 ? {} : { previewUrls: line.previewUrls }),
+			...(line.links == null || line.links.length === 0 ? {} : { links: line.links }),
+			...(line.place == null ? {} : { place: line.place }),
+			...(line.act == null ? {} : { act: line.act }),
+			...(line.number == null ? {} : { number: line.number }),
+		});
+	});
+}
+
+function historyCoordinateKey(coordinate: HistoryCoordinate): string {
+	return `${coordinate.source}\u0000${coordinate.generation}\u0000${coordinate.id}`;
+}
+
+function chronologicalOrder(left: Item, right: Item): number {
+	if (left.at !== right.at) return left.at - right.at;
+	const leftHistory = left.kind === "chat" ? left.history : undefined;
+	const rightHistory = right.kind === "chat" ? right.history : undefined;
+	const leftOrder = left.kind === "chat" ? left.order ?? 0 : 0;
+	const rightOrder = right.kind === "chat" ? right.order ?? 0 : 0;
+	if (
+		leftHistory && rightHistory && leftHistory.source === rightHistory.source &&
+		leftHistory.generation === rightHistory.generation && leftOrder && rightOrder
+	) {
+		return leftOrder - rightOrder;
+	}
+	if (!!leftHistory !== !!rightHistory) return leftHistory ? -1 : 1;
+	return 0;
+}
+
+/** Change any number of drawn lines from an archive account's current truth.
+ *
+ * One history copy and one store notification however many lines moved, the
+ * same contract `updateAttachments` keeps, because a re-read revises lines in
+ * a batch and the log must not be laid out once per line. */
+export function reviseItems(
+	store: RoomsStore,
+	key: string,
+	updates: ReadonlyMap<number, Partial<Item>>,
+): void {
+	if (updates.size === 0 || getConv(store, key) == null) return;
+	const current = historyOf(store, key);
+	let history: Item[] | null = null;
+	for (const [id, fields] of updates) {
+		const at = linePosition(current, id);
+		if (at < 0) continue;
+		history ??= current.slice();
+		history[at] = changed(history[at], fields);
+	}
+	if (history !== null) writeHistory(store, key, history);
+}
+
+/** Insert newly seen lines and reorder the account's existing section by its
+ * own chronology. Full recorder coordinates identify the divider independently
+ * of its display text. A standing-only account can have an empty section. */
+export function insertArchiveLines(
+	store: RoomsStore,
+	key: string,
+	lines: readonly HistoryLine[],
+	divider: string,
+	section: Pick<HistoryCoordinate, "source" | "generation">,
+): void {
+	if (getConv(store, key) == null) return;
+	const current = historyOf(store, key);
+	const stood: Item[] = historyItems(store, lines);
+	const matches = (coordinate: Pick<HistoryCoordinate, "source" | "generation"> | undefined) =>
+		coordinate?.source === section.source && coordinate.generation === section.generation;
+	const dividerAt = current.findIndex((item) => item.kind === "sys" && matches(item.archiveSection));
+	const prior = current[dividerAt];
+	const dividerItem: Item = prior?.kind === "sys" ? (prior.text === divider ? prior : { ...prior, text: divider }) : {
+		kind: "sys",
+		id: store.allocItemId(),
+		text: divider,
+		at: Date.now(),
+		audience: "shared",
+		archiveSection: { source: section.source, generation: section.generation },
+	};
+	let start = dividerAt;
+	while (start > 0) {
+		const item = current[start - 1];
+		if (item.kind !== "chat" || !matches(item.history)) break;
+		start -= 1;
+	}
+	const rows = dividerAt < 0 ? stood : [...current.slice(start, dividerAt), ...stood];
+	rows.sort(chronologicalOrder);
+	const combined: Item[] = dividerAt < 0
+		? [...rows, dividerItem, ...current]
+		: [...current.slice(0, start), ...rows, dividerItem, ...current.slice(dividerAt + 1)];
+	if (combined.length === current.length && combined.every((item, index) => item === current[index])) return;
+	const gone = trimHistory(combined);
+	const unread = repairUnreadAfterDrop(unreadOf(store, key), combined, gone);
+	writeHistory(store, key, combined, unread);
+	store.letLinesGo(key, gone);
+}
+
+/** Merge the attached session's own archive into its live log. Unlike a
+ * separately shared history prefix, these rows fill gaps on either side of
+ * live rows. The conversation's own order resolves equal timestamps. Archive
+ * coordinates remain identity-only. */
+export function reconcileHistory(
+	store: RoomsStore,
+	key: string,
+	lines: readonly HistoryLine[],
+	divider: string,
+): void {
+	if (getConv(store, key) == null) return;
+	const stood = historyItems(store, lines).sort(chronologicalOrder);
+	const current = historyOf(store, key);
+	const boundaryAt = current.findIndex((item) => item.kind === "sys" && item.historyBoundary === "session");
+	let base: readonly Item[] = current;
+	if (boundaryAt >= 0) {
+		const boundary = current[boundaryAt];
+		if (boundary.text !== divider) {
+			const updated = current.slice();
+			updated[boundaryAt] = { ...boundary, text: divider };
+			base = updated;
+		}
+	} else if (stood.length > 0) {
+		stood.push({
+			kind: "sys",
+			id: store.allocItemId(),
+			text: divider,
+			at: stood[stood.length - 1].at,
+			audience: "shared",
+			historyBoundary: "session",
+		});
+	}
+	const combined = [...base, ...stood].sort(chronologicalOrder);
+	if (combined.length === current.length && combined.every((item, index) => item === current[index])) return;
+	const gone = trimHistory(combined);
+	const unread = repairUnreadAfterDrop(unreadOf(store, key), combined, gone);
+	writeHistory(store, key, combined, unread);
+	store.letLinesGo(key, gone);
+}
+
+/** One more unread line. A run that is already going keeps the line it started
+ * on. A rule still up from the last visit adopts that same line, so arriving,
+ * reading, and being interrupted again does not move the mark up the log. */
+function count(unread: Unread, at: number): Unread {
+	if (unread.kind === "unread") return { ...unread, count: unread.count + 1 };
+	return { kind: "unread", count: 1, from: unread.kind === "rule-only" ? unread.from : at };
+}
+
+/** Deliver into whatever conversation is on screen, if one is. */
+export function deliverActive(store: RoomsStore, item: Item): void {
+	const key = store.get().activeKey;
+	if (key != null) deliver(store, key, item);
+}
+
+/** Change one line in place, by id. This is how the data layer moves a message
+ * between sending, failed, and confirmed: it holds the id, never a DOM node. */
+export function updateItem(store: RoomsStore, key: string, id: number, fields: Partial<Item>): void {
+	const conv = getConv(store, key);
+	if (!conv) return;
+	const current = historyOf(store, key);
+	const at = linePosition(current, id);
+	if (at < 0) return;
+	const previous = current[at];
+	const history = current.slice();
+	const next = changed(previous, fields);
+	history[at] = next;
+	writeHistory(store, key, history);
+	if (next.kind === "chat" && (fields as Partial<ChatItem>).withdrawn === true) {
+		detachDraftsFromLines(store, key, (line) => line === id);
+	}
+}
+
+/** Reconcile the drafts aimed at authority the room has withdrawn, those set
+ * aside among them. Empty input was the withdrawal intent and is complete. New words or files belong to the
+ * reader, so preserve them while removing the stale edit target. Their next
+ * submission becomes a new line instead of retrying an impossible mutation. */
+function detachDraftsFromLines(store: RoomsStore, key: string, retired: (id: number) => boolean): void {
+	const draftsState = store.get().drafts;
+	let drafts: Map<string, Draft> | null = null;
+	for (const [slot, draft] of draftsState) {
+		if (draftConv(slot) !== key) continue;
+		const left = detachedDraft(draft, retired);
+		if (left === draft) continue;
+		drafts ??= new Map(draftsState);
+		if (left == null) drafts.delete(slot);
+		else drafts.set(slot, left);
+	}
+	if (drafts != null) store.set({ drafts });
+}
+
+/** The reader has caught up with this conversation. The unread count clears at
+ * once. The rule in the log stays a moment longer, so arriving at a conversation
+ * still shows you where you left off. */
+export function markRead(store: RoomsStore, key: string): void {
+	const unread = unreadOf(store, key);
+	if (unread.kind !== "unread") return;
+	writeUnread(store, key, { kind: "rule-only", from: unread.from });
+}
+
+/** Take down the "New messages" rule, leaving the unread count as it is. Called
+ * a moment after the reader arrives, so the rule is seen and then retires. */
+export function clearUnreadRule(store: RoomsStore, key: string): void {
+	// Only a rule that has outlived its run retires. A conversation still taking
+	// lines is not caught up, so a timer landing late cannot strip its mark.
+	if (unreadOf(store, key).kind !== "rule-only") return;
+	writeUnread(store, key, CAUGHT_UP);
+}
+/** Empty this conversation's history in this window.
+ *
+ * Yours and only yours: the room keeps what was said and hands it back on the
+ * way in again, so this is a window being tidied rather than anything being
+ * destroyed. That is the whole reason it needs no permission. There is nothing
+ * here to ask anybody about. A line nobody else has yet stays. */
+export function clearHistory(store: RoomsStore, key: string): void {
+	if (getConv(store, key) === null) return;
+	const history = historyOf(store, key);
+	const left = history.filter(onlyCopy);
+	const gone = history.filter((item) => !onlyCopy(item));
+	if (gone.length === 0) return;
+	writeHistory(store, key, left.length === 0 ? NO_HISTORY : left, CAUGHT_UP);
+	store.letLinesGo(key, gone);
+}
+/** Retire the mutation names granted by one room membership without erasing
+ * what the reader saw. A recreated room starts its line counter again, so an
+ * old id must not survive to name an unrelated line in the next generation. */
+export function retireRoomLineIds(store: RoomsStore, key: string): void {
+	if (getConv(store, key)?.type !== "room") return;
+	const current = historyOf(store, key);
+	let history: Item[] | null = null;
+	const retiredIds = new Set<number>();
+	for (let at = 0; at < current.length; at++) {
+		const item = current[at];
+		if (item.kind !== "chat" || (item.held !== true && item.lineId == null)) continue;
+		history ??= current.slice();
+		const { lineId: _lineId, ...retired } = item;
+		history[at] = { ...retired, held: false };
+		retiredIds.add(item.id);
+	}
+	if (history == null) return;
+	writeHistory(store, key, history);
+	detachDraftsFromLines(store, key, (id) => retiredIds.has(id));
+}
+
+/** Put `merged` where `into` stands and drop `gone`, in one history write. */
+export function foldLine(store: RoomsStore, key: string, into: Item, merged: Item, gone: Item): void {
+	const combined = historyOf(store, key).filter((item) => item !== gone).map((item) => item === into ? merged : item);
+	writeHistory(store, key, combined, repairUnreadAfterDrop(unreadOf(store, key), combined, [gone]));
+	store.letLinesGo(key, [into]);
+}
+
+/** Drop a line that was never sent. Says whether line `id` was one. */
+export function discardUnsent(store: RoomsStore, key: string, id: number): boolean {
+	const gone = historyOf(store, key).find((item) => item.id === id);
+	if (gone?.kind !== "chat" || !discardable(gone)) return false;
+	const left = historyOf(store, key).filter((item) => item !== gone);
+	writeHistory(store, key, left, repairUnreadAfterDrop(unreadOf(store, key), left, [gone]));
+	store.letLinesGo(key, [gone]);
+	return true;
+}

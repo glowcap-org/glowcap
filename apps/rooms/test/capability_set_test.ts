@@ -7,7 +7,7 @@ import { holdingsSetChanged, holdingsSetSaved } from "../lib/text/operation_answ
 const { capabilitySetReducer, initialCapabilitySetState } = await import(
 	"../web/ui/settings/CapabilitySetModel.tsx"
 );
-const { formatOpsBundle, parseOpsBundleDraft } = await import("../web/ui/ops/bundle.ts");
+const { formatOpsBundle, parseOpsBundleDraft } = await import("../web/ui/state/operations/bundle.ts");
 type State = typeof initialCapabilitySetState;
 type Action = Parameters<typeof capabilitySetReducer>[1];
 const after = (state: State, ...actions: Action[]): State => actions.reduce(capabilitySetReducer, state);

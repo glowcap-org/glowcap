@@ -1,7 +1,7 @@
 // Loads the Rust application, and keeps trying while its server is away.
 import { invariant } from "../../../../lib/invariant.ts";
 import { bootCodeMissing } from "../../../../lib/text/boot.ts";
-import { loadApplication } from "../../application.ts";
+import { loadApplication } from "../../rust/application.ts";
 import { clearBootDelay, noteBootDelay } from "../../browser/opening_note.ts";
 import type { PageBuild } from "../../browser/served_build.ts";
 

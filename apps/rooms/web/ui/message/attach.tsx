@@ -2,11 +2,11 @@
 // transfer. The bubble asks this how to draw them.
 
 import { useEffect, useId, useState } from "react";
-import type { AttachmentView, ChatItem } from "../rooms/conversation.ts";
-import { AUTO_IMAGE_BYTES } from "../limits.ts";
-import { fileSize, kindOf, pictureOf, presentedKind } from "../content/media.ts";
+import type { AttachmentView, ChatItem } from "../state/chat/conversation.ts";
+import { AUTO_IMAGE_BYTES } from "../rust/limits.ts";
+import { fileSize, kindOf, pictureOf, presentedKind } from "../state/chat/media.ts";
 import { saveAs } from "../content/download.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { Icon } from "../controls/icons.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
@@ -128,7 +128,7 @@ function MediaPlaceholder(
 		layout: MediaLayout;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const kind = kindOf(file.mime);
 	const loading = file.got !== undefined;
 	const pct = fetchedPercent(file);
@@ -167,7 +167,7 @@ function MediaPlaceholder(
 							className="act"
 							title={`${verb} ${file.name}`}
 							aria-label={`${verb} ${file.name}, ${fileSize(file.size)}`}
-							onClick={() => session.openFile(convKey, file.id)}
+							onClick={() => acts.openFile(convKey, file.id)}
 						>
 							<Icon name={failed ? "retry" : kind === "video" ? "play" : "image"} />
 							<span>{failed ? attachmentRetry : fileSize(file.size)}</span>
@@ -264,7 +264,7 @@ export function AttachedMedia(
 function AttachedAudio(
 	{ file, convKey, mine }: { file: AttachmentView; convKey: string; mine: boolean },
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const loading = file.got !== undefined;
 	if (file.url !== undefined) {
 		return (
@@ -281,7 +281,7 @@ function AttachedAudio(
 					icon={file.error !== undefined ? "retry" : "play"}
 					label={file.error !== undefined ? fileRetry(file.name) : filePlay(file.name)}
 					busy={loading}
-					onClick={() => session.openFile(convKey, file.id)}
+					onClick={() => acts.openFile(convKey, file.id)}
 				/>
 			)}
 			<TransferStatus file={file} mine={mine} idle={`${file.name} · ${fileSize(file.size)}`} />
@@ -303,7 +303,7 @@ function AttachedFile(
 		viewer: ViewControl;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [wanted, setWanted] = useState(false);
 	const loading = file.got !== undefined;
 
@@ -352,7 +352,7 @@ function AttachedFile(
 							return;
 						}
 						setWanted(true);
-						session.openFile(convKey, file.id);
+						acts.openFile(convKey, file.id);
 					}}
 				/>
 			)}
@@ -372,11 +372,11 @@ function Attached(
 		layout: MediaLayout;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const openFrom = useOpenModal();
 	const viewer: ViewControl = {
 		id: useId(),
-		open: (opener) => openFrom(opener, () => session.openViewer(convKey, file.id)),
+		open: (opener) => openFrom(opener, () => acts.openViewer(convKey, file.id)),
 	};
 	switch (presentedKind(file)) {
 		case "image":

@@ -23,9 +23,9 @@ import {
 } from "../../../lib/text/member_card.ts";
 import { Button } from "../controls/Button.tsx";
 import { useCommitments, useLeavePage } from "../behavior/commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useSessionPermission } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useSessionPermission } from "../state/use_state.ts";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
 import { dmSaid } from "./DirectoryFacts.tsx";
 import type { MemberView } from "./MemberCard.tsx";
@@ -37,8 +37,8 @@ export function MemberBody({ view, presence }: {
 	presence: string;
 }) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const leavePage = useLeavePage("everything");
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile.workspace[0]);
@@ -95,7 +95,7 @@ export function MemberBody({ view, presence }: {
 														id={at === 0 ? "membercardDirectory" : undefined}
 														className="membercard-door"
 														variant="link"
-														onClick={() => leavePage(() => browser.showDirectory(grant.id))}
+														onClick={() => leavePage(() => app.showDirectory(grant.id))}
 													>
 														{grant.where}
 													</Button>
@@ -115,7 +115,7 @@ export function MemberBody({ view, presence }: {
 											id="membercardDirectory"
 											className="membercard-door"
 											variant="link"
-											onClick={() => leavePage(() => browser.showDirectory(view.dir!.id))}
+											onClick={() => leavePage(() => app.showDirectory(view.dir!.id))}
 										>
 											{view.dirName}
 										</Button>
@@ -175,7 +175,7 @@ export function MemberBody({ view, presence }: {
 					room={editorRoom.name}
 					profile={profile}
 					onWriting={setWriting}
-					onSave={(kind, about) => session.setRoomProfile(editorRoom.key, kind, about)}
+					onSave={(kind, about) => acts.setRoomProfile(editorRoom.key, kind, about)}
 				/>
 			)}
 			{canInteract && (view.you
@@ -185,7 +185,7 @@ export function MemberBody({ view, presence }: {
 							id="membercardBridge"
 							variant="quiet"
 							onClick={() =>
-								commitments.request(() => browser.aboutConversation("bridge"), {
+								commitments.request(() => app.aboutConversation("bridge"), {
 									only: [INTRODUCTION_GROUP],
 								})}
 						>
@@ -199,8 +199,8 @@ export function MemberBody({ view, presence }: {
 							id="membercardMessage"
 							onClick={() =>
 								leavePage(() => {
-									browser.closeLayer("member");
-									session.startDm(view.key);
+									app.closeLayer("member");
+									acts.startDm(view.key);
 								})}
 						>
 							{memberMessageDirectly(view.name)}

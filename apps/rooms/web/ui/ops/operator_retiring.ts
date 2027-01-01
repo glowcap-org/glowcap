@@ -9,9 +9,9 @@ import {
 	operatorSweepSelectionChanged,
 	operatorSweepUnsure,
 } from "../../../lib/text/operator.ts";
-import type { OperatorReach } from "../controller/session.ts";
-import { mayHaveCommitted } from "../session/managed/changes/operation.ts";
-import type { OperatorInventoryScope } from "./capabilities.ts";
+import type { OperatorReach } from "../session/acts.ts";
+import { mayHaveCommitted } from "../session/changes/operation.ts";
+import type { OperatorInventoryScope } from "../state/operations/capabilities.ts";
 import type { ChoiceCategory } from "./operator_choice.ts";
 
 /** A blocked batch stops the run and its failure takes precedence over any

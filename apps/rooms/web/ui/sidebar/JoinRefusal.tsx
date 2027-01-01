@@ -6,9 +6,9 @@ import { useAsyncAction } from "../behavior/async_action.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { Button } from "../controls/Button.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
 import {
 	dismissRefusedJoin,
 	joinRefusalKeys,
@@ -16,16 +16,16 @@ import {
 	type RefusedJoin,
 	refusedJoinKey,
 	standingRefusedJoins,
-} from "../rooms/admission_feedback.ts";
-import { refusedJoinName } from "../rooms/joining.ts";
+} from "../state/joining/admission_feedback.ts";
+import { refusedJoinName } from "../state/joining/joining.ts";
 /** The refused join the sidebar offers again. `onCard` is the join the card on
  * screen asks for, whose refusal is said there. */
 export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 	const refused = useRoomsState((state) => state.refusedJoins);
 	const conversations = useRoomsState((state) => state.convs);
-	const projection = useRoomsProjection();
-	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
+	const store = useRoomsStore();
+	const acts = useSessionActs();
+	const app = useAppActs();
 	const row = useRef<HTMLLIElement>(null);
 	const dismissed = useRef(false);
 	// The room a retry is opening takes a row of its own while it is joined.
@@ -55,14 +55,14 @@ export function JoinRefusal({ onCard }: { onCard: JoinTarget | null }) {
 			onRetry={async () => {
 				setRetrying(entry);
 				try {
-					await browser.showActiveConversation(session.retryJoin(entry));
+					await app.showActiveConversation(acts.retryJoin(entry));
 				} finally {
 					setRetrying(null);
 				}
 			}}
 			onDismiss={() => {
 				dismissed.current = true;
-				dismissRefusedJoin(projection, entry);
+				dismissRefusedJoin(store, entry);
 			}}
 		/>
 	);

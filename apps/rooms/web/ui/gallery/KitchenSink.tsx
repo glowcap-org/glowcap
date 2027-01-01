@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { Avatar, PresenceAvatar } from "../controls/Avatar.tsx";
-import { JOIN_ADDRESS_SHAPE, JOIN_DEFAULT_ROOM } from "../rooms/joining.ts";
+import { JOIN_ADDRESS_SHAPE, JOIN_DEFAULT_ROOM } from "../state/joining/joining.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Field } from "../controls/Field.tsx";

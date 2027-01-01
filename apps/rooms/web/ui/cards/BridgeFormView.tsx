@@ -33,7 +33,7 @@ import {
 	refreshBridgeToggles,
 	sameBridgeEntries,
 	withoutBridgeSecrets,
-} from "../rooms/bridge_form.ts";
+} from "./bridge_form.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { secretPromise } from "../../../lib/text/page.ts";
 import { Input } from "../controls/Input.tsx";

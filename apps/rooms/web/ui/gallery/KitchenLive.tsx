@@ -64,7 +64,7 @@ import { SessionChipView, type SessionStanding } from "../live/SessionStanding.t
 import { readTerminal } from "../live/terminal/drawing.ts";
 import { terminalStatusText } from "../live/terminal/status.ts";
 import { progressText } from "../live/transcript/progress.ts";
-import type { Followed } from "../session/managed/following.ts";
+import type { Followed } from "../session/following.ts";
 
 /** How a generated terminal state stands, in the card's own words. */
 function standsAs(state: string): string {

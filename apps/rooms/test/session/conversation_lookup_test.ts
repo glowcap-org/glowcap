@@ -1,7 +1,7 @@
 // A session indexes accepted reads without caching editable candidates.
 import { assert, assertEquals } from "../assert.ts";
-import { snapshot, viewer } from "../support/managed_viewer.ts";
-import { conversationById } from "../../web/ui/session/managed/conversation_lookup.ts";
+import { snapshot, viewer } from "../support/viewer.ts";
+import { conversationById } from "../../web/ui/session/conversation_lookup.ts";
 
 Deno.test("accepted conversation lookups reuse one index and retain their snapshot identity", async () => {
 	let idReads = 0;

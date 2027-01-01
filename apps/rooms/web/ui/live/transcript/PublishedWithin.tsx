@@ -4,13 +4,13 @@ import { useContext, useMemo, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/application_data.ts";
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
-import { type Item, NO_HISTORY, roomSeat } from "../../rooms/conversation.ts";
-import { noSubscription, useRoomsState } from "../../hooks.ts";
+import { type Item, NO_HISTORY, roomSeat } from "../../state/chat/conversation.ts";
+import { noSubscription, useRoomsState } from "../../state/use_state.ts";
 import { ConversationColumnContext, type ConversationPublications } from "../../panes/conversation_column.ts";
-import { useFollowed, useManagedSessionOrNull } from "../../session/managed/context.tsx";
-import { conversationById } from "../../session/managed/conversation_lookup.ts";
-import type { Wanted } from "../../session/managed/following.ts";
-import type { ManagedRoomsSession } from "../../session/managed/session.ts";
+import { useFollowed, useSessionOrNull } from "../../session/context.tsx";
+import { conversationById } from "../../session/conversation_lookup.ts";
+import type { Wanted } from "../../session/following.ts";
+import type { RoomsSession } from "../../session/session.ts";
 import { LiveChip } from "../LiveChip.tsx";
 import { type LivePlace, LivePlaceProvider, turnLink, useLivePlace } from "../place.ts";
 import type { StandingSession } from "../SessionRow.tsx";
@@ -19,7 +19,7 @@ import { ThreadChip } from "../thread/ThreadParts.tsx";
 type LocatedLine = LivePlace & { conv: string; line: string };
 
 interface PublishedRoute {
-	readonly session: ManagedRoomsSession;
+	readonly session: RoomsSession;
 	readonly key: string;
 }
 
@@ -31,7 +31,7 @@ export interface PublishedSelection {
 }
 
 export function usePublishedRoute(conversation: string): PublishedRoute | null {
-	const session = useManagedSessionOrNull();
+	const session = useSessionOrNull();
 	const conv = useRoomsState((state) => state.convs.get(conversation));
 	const keyOfRoute = () => {
 		if (session == null || conv == null || !session.permits("observeWorkspace")) return null;

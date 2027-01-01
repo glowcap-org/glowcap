@@ -5,32 +5,32 @@ import "../support/match_media.ts";
 import "../support/browser_application.ts";
 import { assert } from "../assert.ts";
 
-const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 const { assertEquals } = await import("../assert.ts");
 
 Deno.test("a typing flag does not replace the conversation", () => {
-	const projection = new store.PageProjection();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-identity", { persistId: "typing-identity" });
-	const before = store.getConv(projection, room.key);
-	store.setTyper(projection, room.key, "bob", true);
-	assert(store.getConv(projection, room.key) === before, "typing replaced the conversation");
-	assertEquals([...store.typersOf(projection, room.key)], ["bob"]);
-	store.setTyper(projection, room.key, "bob", true);
-	assert(store.getConv(projection, room.key) === before, "a repeated flag replaced the conversation");
-	store.setTyper(projection, room.key, "bob", false);
-	assertEquals([...store.typersOf(projection, room.key)], []);
-	assert(store.getConv(projection, room.key) === before, "clearing typing replaced the conversation");
+	const store = new state.RoomsStore();
+	const room = state.ensureRoom(store, dirId("test-dir"), "typing-identity", { persistId: "typing-identity" });
+	const before = state.getConv(store, room.key);
+	state.setTyper(store, room.key, "bob", true);
+	assert(state.getConv(store, room.key) === before, "typing replaced the conversation");
+	assertEquals([...state.typersOf(store, room.key)], ["bob"]);
+	state.setTyper(store, room.key, "bob", true);
+	assert(state.getConv(store, room.key) === before, "a repeated flag replaced the conversation");
+	state.setTyper(store, room.key, "bob", false);
+	assertEquals([...state.typersOf(store, room.key)], []);
+	assert(state.getConv(store, room.key) === before, "clearing typing replaced the conversation");
 });
 
 Deno.test("forgetting a conversation forgets who was composing in it", () => {
-	const projection = new store.PageProjection();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-forget", { persistId: "typing-forget" });
-	store.setTyper(projection, room.key, "bob", true);
-	store.forgetConv(projection, room.key);
-	assertEquals([...store.typersOf(projection, room.key)], []);
-	store.setTyper(projection, room.key, "bob", true);
-	assertEquals([...store.typersOf(projection, room.key)], []);
+	const store = new state.RoomsStore();
+	const room = state.ensureRoom(store, dirId("test-dir"), "typing-forget", { persistId: "typing-forget" });
+	state.setTyper(store, room.key, "bob", true);
+	state.forgetConv(store, room.key);
+	assertEquals([...state.typersOf(store, room.key)], []);
+	state.setTyper(store, room.key, "bob", true);
+	assertEquals([...state.typersOf(store, room.key)], []);
 });
 
 /** A clock a test moves by hand, running what falls due in order. */
@@ -63,7 +63,7 @@ function clock() {
 
 /** A composer in conversation "a", with what it sent and when. */
 async function composer() {
-	const { ComposerTyping } = await import("../../web/ui/content/typing.ts");
+	const { ComposerTyping } = await import("../../web/ui/composer/typing.ts");
 	const time = clock();
 	const sent: [number, string, boolean][] = [];
 	const typing = new ComposerTyping((conversation, on) => sent.push([time.now(), conversation, on]), time);
@@ -116,9 +116,9 @@ Deno.test("a draft that changes with no keystroke is not typing", async () => {
 });
 
 Deno.test("a composer speaks only for a draft that a line can follow", async () => {
-	const { composerSpeaks } = await import("../../web/ui/content/typing.ts");
-	const projection = new store.PageProjection();
-	const room = store.ensureRoom(projection, dirId("test-dir"), "typing-speaks", { persistId: "typing-speaks" });
+	const { composerSpeaks } = await import("../../web/ui/composer/typing.ts");
+	const store = new state.RoomsStore();
+	const room = state.ensureRoom(store, dirId("test-dir"), "typing-speaks", { persistId: "typing-speaks" });
 	const writing: Parameters<typeof composerSpeaks>[1] = {
 		enabled: true,
 		focused: true,
@@ -126,7 +126,7 @@ Deno.test("a composer speaks only for a draft that a line can follow", async () 
 		draft: "hello",
 	};
 	const speaks = (changed: Partial<typeof writing>) =>
-		composerSpeaks(store.getConv(projection, room.key) ?? null, { ...writing, ...changed });
+		composerSpeaks(state.getConv(store, room.key) ?? null, { ...writing, ...changed });
 	assertEquals(composerSpeaks(null, writing), false);
 	assertEquals(speaks({}), true, "a focused draft in a room that hears typing");
 	assertEquals(
@@ -153,19 +153,19 @@ Deno.test("a stop names the conversation that heard the start", async () => {
 });
 
 Deno.test("a line said now ends its author's typing, and a replayed one does not", async () => {
-	const { AttachedLineProjection } = await import("../../web/ui/session/line_projection.ts");
-	const { RoomsPage } = await import("../../web/ui/page.ts");
-	const { applyTyping } = await import("../../web/ui/content/typing.ts");
-	const page = new RoomsPage();
+	const { IncomingLines } = await import("../../web/ui/session/lines/incoming_lines.ts");
+	const { RoomsTab } = await import("../../web/ui/session/tab.ts");
+	const { applyTyping } = await import("../../web/ui/session/lines/peer_typing.ts");
+	const tab = new RoomsTab();
 	const directory = dirId("typing-line");
-	store.openDir(page.projection, directory, "127.0.0.1:1");
-	const room = store.ensureRoom(page.projection, directory, "general", { persistId: "room-id" });
-	store.setRoomMembership(page.projection, room.key, { state: "joined" });
-	store.patchDir(page.projection, room.dir, { nick: "ada", session: "connected" });
-	const lines = new AttachedLineProjection(
-		(id) => store.convByPersistId(page.projection, id)?.key ?? null,
+	state.openDir(tab.store, directory, "127.0.0.1:1");
+	const room = state.ensureRoom(tab.store, directory, "general", { persistId: "room-id" });
+	state.setRoomMembership(tab.store, room.key, { state: "joined" });
+	state.patchDir(tab.store, room.dir, { nick: "ada", session: "connected" });
+	const lines = new IncomingLines(
+		(id) => state.convByPersistId(tab.store, id)?.key ?? null,
 		null,
-		page,
+		tab,
 	);
 	const line = (lineId: number, replayed: boolean, change: "said" | "edited") => ({
 		conversationId: "room-id",
@@ -183,16 +183,16 @@ Deno.test("a line said now ends its author's typing, and a replayed one does not
 		attachments: [],
 	});
 	try {
-		applyTyping(page, room.key, "bo", true);
-		applyTyping(page, room.key, "cy", true);
+		applyTyping(tab, room.key, "bo", true);
+		applyTyping(tab, room.key, "cy", true);
 		lines.apply(line(1, true, "said"));
 		lines.apply(line(1, false, "edited"));
-		assertEquals([...store.typersOf(page.projection, room.key)], ["bo", "cy"]);
+		assertEquals([...state.typersOf(tab.store, room.key)], ["bo", "cy"]);
 		lines.apply(line(2, false, "said"));
-		assertEquals([...store.typersOf(page.projection, room.key)], ["cy"]);
-		assertEquals(page.typing.timers.size, 1, "the line retired its author's expiry with the flag");
+		assertEquals([...state.typersOf(tab.store, room.key)], ["cy"]);
+		assertEquals(tab.typing.timers.size, 1, "the line retired its author's expiry with the flag");
 	} finally {
-		applyTyping(page, room.key, "cy", false);
-		applyTyping(page, room.key, "bo", false);
+		applyTyping(tab, room.key, "cy", false);
+		applyTyping(tab, room.key, "bo", false);
 	}
 });

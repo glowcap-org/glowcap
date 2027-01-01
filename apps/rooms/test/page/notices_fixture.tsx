@@ -1,17 +1,22 @@
 // The page `notices_proof.ts` drives: the shipped notices, a refused join, the
 // sidebar's rows, an operator page's head, and a surface that can close or
 // leave before its answer arrives.
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { flushSync } from "react-dom";
 import { ActionFeedback } from "../../web/ui/controls/ActionFeedback.tsx";
-import { keepRefusedJoin, rememberJoinRefusal, rememberRefusal } from "../../web/ui/rooms/admission_feedback.ts";
-import { loadApplication } from "../../web/ui/application.ts";
+import {
+	keepRefusedJoin,
+	rememberJoinRefusal,
+	rememberRefusal,
+} from "../../web/ui/state/joining/admission_feedback.ts";
+import { loadApplication } from "../../web/ui/rust/application.ts";
 import { useAsyncAction } from "../../web/ui/behavior/async_action.ts";
-import { RoomsBrowserProvider } from "../../web/ui/controller/browser.ts";
-import { RoomsSessionProvider } from "../../web/ui/controller/session.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { AppActsProvider } from "../../web/ui/state/app_acts.ts";
+import { SessionActsProvider } from "../../web/ui/session/acts.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 import { useLateRefusal, useSayLate } from "../../web/ui/behavior/late_refusal.ts";
 import { SurfaceScope } from "../../web/ui/controls/Menu.tsx";
 import { ModalProvider } from "../../web/ui/behavior/modal.ts";
@@ -21,21 +26,20 @@ import { InviteRow, RoomRow } from "../../web/ui/sidebar/rows.tsx";
 import { StandingMenu } from "../../web/ui/rooms/Standing.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "../../web/ui/cards/ArchiveHistory.tsx";
 import { RoomModeration } from "../../web/ui/cards/RoomModeration.tsx";
-import { useRoomCapabilityActs } from "../../web/ui/rooms/room_capability_acts.ts";
+import { useRoomCapabilityActs } from "../../web/ui/cards/room_capability_acts.ts";
 import { MessageGroup } from "../../web/ui/panes/Message.tsx";
 import { OpsHead } from "../../web/ui/ops/Head.tsx";
-import { dirId } from "../../web/ui/rooms/directory.ts";
 import { CommitmentProvider } from "../../web/ui/behavior/commitment.tsx";
-import { UnsavedForms } from "../../web/ui/behavior/unsaved_forms.ts";
-import * as store from "../../web/ui/store.ts";
-import { toast } from "../../web/ui/store/chrome.ts";
-import { PageProjection } from "../../web/ui/store/projection.ts";
+import { UnsavedForms } from "../../web/ui/state/view/unsaved_forms.ts";
+import * as state from "../../web/ui/state/all.ts";
+import { toast } from "../../web/ui/state/view/chrome.ts";
+import { RoomsStore } from "../../web/ui/state/store.ts";
 import { ErrorDetail } from "../../web/ui/panes/ErrorDetail.tsx";
-import { createOperatorActivity } from "../../web/ui/session/operator_activity.ts";
+import { createOperatorActivity } from "../../web/ui/session/operations/operator_activity.ts";
 import { Toasts } from "../../web/ui/controls/Toast.tsx";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { RoomsError } from "../../lib/error_codes.ts";
 import { type LateControl, LateControls } from "./late_controls.tsx";
 import { type BridgedOver, type LeftSave, LeftSaves } from "./left_saves.tsx";
@@ -129,8 +133,8 @@ export interface NoticesPage {
 	stopped: number;
 }
 
-const projection = new PageProjection();
-projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+const store = new RoomsStore();
+store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 let formReads = 0;
 const identity: BridgeForm = {
 	scope: "libera",
@@ -166,7 +170,7 @@ let leave = Promise.withResolvers<void>();
 let invitation = Promise.withResolvers<string>();
 let act = Promise.withResolvers<void>();
 let retry = Promise.withResolvers<boolean>();
-const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>({
+const acts = fakeHandle<Parameters<typeof SessionActsProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
 	setKeepHistory: ask,
 	setRoomProfile: ask,
@@ -197,14 +201,14 @@ const session = fakeHandle<Parameters<typeof RoomsSessionProvider>[0]["value"]>(
 	},
 	retryJoin: () => (retry = Promise.withResolvers<boolean>()).promise,
 });
-const browser = fakeHandle<Parameters<typeof RoomsBrowserProvider>[0]["value"]>({
-	toast: (kind, text) => toast(projection, kind, text),
-	showError: (detail) => store.openLayer(projection, { kind: "error", ...detail }),
-	closeLayer: (kind) => store.closeLayer(projection, kind),
-	aboutMember: (about) => store.openLayer(projection, { kind: "member", about }),
-	showDirectory: () => store.closeLayers(projection),
-	setSettingsTab: (tab) => store.setSettingsTab(projection, tab),
-	openSettings: () => store.openLayer(projection, { kind: "settings" }),
+const app = fakeHandle<Parameters<typeof AppActsProvider>[0]["value"]>({
+	toast: (kind, text) => toast(store, kind, text),
+	showError: (detail) => state.openLayer(store, { kind: "error", ...detail }),
+	closeLayer: (kind) => state.closeLayer(store, kind),
+	aboutMember: (about) => state.openLayer(store, { kind: "member", about }),
+	showDirectory: () => state.closeLayers(store),
+	setSettingsTab: (tab) => state.setSettingsTab(store, tab),
+	openSettings: () => state.openLayer(store, { kind: "settings" }),
 	cancelConversationOpening: () => {
 		page.stopped++;
 		page.openDirect(null);
@@ -226,14 +230,14 @@ function Surface({ shown }: { shown: boolean }) {
 }
 
 const directory = dirId("directory");
-store.openDir(projection, directory, "directory");
-store.patchDir(projection, directory, {
+state.openDir(store, directory, "directory");
+state.patchDir(store, directory, {
 	session: "connected",
 	dmablePeers: new Map([["cy", { name: "cy", registrationId: "registration" }]]),
 });
-const room = store.ensureRoom(projection, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
-const direct = store.restoreDm(projection, directory, "cy", "registration", "cy", false)!;
-const other = store.restoreDm(projection, directory, "bo", "other", "bo", false)!;
+const room = state.ensureRoom(store, directory, "lobby", { persistId: "lobby", policy: OPEN_ROOM_POLICY });
+const direct = state.restoreDm(store, directory, "cy", "registration", "cy", false)!;
+const other = state.restoreDm(store, directory, "bo", "other", "bo", false)!;
 const where = { name: null, mark: undefined };
 const invite = { id: "den", dir: directory, label: "den", from: "bo" } as const;
 
@@ -274,10 +278,10 @@ function Acts() {
 }
 
 /** A refused line the reader typed past, as the log draws it. */
-function Unsent({ state }: { state: "failed" | "unconfirmed" }) {
+function Unsent({ sending }: { sending: "failed" | "unconfirmed" }) {
 	const draft = { text: "first", files: [], previews: [] };
 	const submitted = { kind: "send", original: "first", text: "first", files: [], previewUrls: [] } as const;
-	const item = { ...store.chatItem(projection, "ada", "first", true, state), unsent: { draft, submitted } };
+	const item = { ...state.chatItem(store, "ada", "first", true, sending), unsent: { draft, submitted } };
 	return (
 		<div id="unsent">
 			<MessageGroup
@@ -299,7 +303,7 @@ function Moderation({ listed }: { listed: boolean }) {
 	useEffect(() => {
 		const standing = (online: boolean) => ({ online, away: "" });
 		const here = new Map([["bo", standing(true)], ["cy", standing(listed)]]);
-		projection.set({ members: new Map(projection.get().members).set(room.key, here) });
+		store.set({ members: new Map(store.get().members).set(room.key, here) });
 	}, [listed]);
 	return (
 		<div id="moderation">
@@ -348,33 +352,33 @@ function Page() {
 			)}
 			{view.rejoin !== "gone" && (
 				<Rejoin
-					projection={projection}
+					store={store}
 					directory={directory}
 					direct={direct}
 					at={view.rejoin}
 				/>
 			)}
 			{view.links && <LinksCard />}
-			{view.directs && <DirectCard projection={projection} directory={directory} peers={[direct, other]} />}
+			{view.directs && <DirectCard store={store} directory={directory} peers={[direct, other]} />}
 			{view.joinCard && (
 				<div id="joinCard">
 					<JoinFeedback target={{ directory: "directory", room: "plans" }} answered={false} />
 				</div>
 			)}
-			{view.ownCard && <OwnCard projection={projection} directory={directory} />}
-			{view.leaveCard && <LeaveCard projection={projection} directory={directory} />}
+			{view.ownCard && <OwnCard store={store} directory={directory} />}
+			{view.leaveCard && <LeaveCard store={store} directory={directory} />}
 			{(view.question === "in its view" || view.question === "in a view within it") && (
 				<OpenedTurn key={view.question} ask={ask} nested={view.question === "in a view within it"} />
 			)}
 			{view.question === "in its thread" && (
 				<SurfaceScope hidden={view.hidden} returnTo="act">
-					<AskedInThread projection={projection} directory={directory} ask={ask} />
+					<AskedInThread store={store} directory={directory} ask={ask} />
 				</SurfaceScope>
 			)}
 			{(view.question === "reached" || view.question === "cut off" || view.question === "settled") && (
 				<AskedInWriting at={view.question} sent={page.pressed} ask={ask} />
 			)}
-			{view.late != null && <LateControls shown={view.late} projection={projection} direct={direct} ask={ask} />}
+			{view.late != null && <LateControls shown={view.late} store={store} direct={direct} ask={ask} />}
 			{view.growth != null && <GrowingCard {...view.growth} />}
 			{view.record != null && <RecordCard {...view.record} />}
 			{view.returned != null && <ReturnedTo {...view.returned} />}
@@ -383,9 +387,9 @@ function Page() {
 				<ActionFeedback action="probe" />
 			</div>
 			{view.moderation != null && <Moderation listed={view.moderation === "listed"} />}
-			{view.card && <RoomCard projection={projection} directory={directory} />}
-			{view.seated && <SeatedCard projection={projection} directory={directory} />}
-			{view.unsent != null && <Unsent state={view.unsent} />}
+			{view.card && <RoomCard store={store} directory={directory} />}
+			{view.seated && <SeatedCard store={store} directory={directory} />}
+			{view.unsent != null && <Unsent sending={view.unsent} />}
 			<MemoryRouter>
 				<OpsHead cap="listeners">Listeners</OpsHead>
 			</MemoryRouter>
@@ -411,11 +415,11 @@ const page: NoticesPage = {
 		asked = [];
 	},
 	showOtherRoom: () => {
-		const { key } = store.ensureRoom(projection, directory, "cellar", {
+		const { key } = state.ensureRoom(store, directory, "cellar", {
 			persistId: "cellar",
 			policy: OPEN_ROOM_POLICY,
 		});
-		store.showConv(projection, key);
+		state.showConv(store, key);
 	},
 	landActs: () => {
 		for (const act of asked) act.resolve();
@@ -426,19 +430,19 @@ const page: NoticesPage = {
 		page.keepJoin();
 		retry.resolve(false);
 	},
-	refuseOps: (why) => store.setOpsRefused(projection, "listeners", why),
-	raise: (text) => toast(projection, "failure", text),
+	refuseOps: (why) => state.setOpsRefused(store, "listeners", why),
+	raise: (text) => toast(store, "failure", text),
 	wait: (seconds) =>
 		void rememberRefusal(
-			projection,
+			store,
 			"probe",
 			new RoomsError("rate-limited", `retry-after-ms=${seconds * 1000}; scope=message; owner=session`),
 		),
 	keepJoin: () =>
-		keepRefusedJoin(projection, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
+		keepRefusedJoin(store, { directory: "directory", room: "plans", asked: null, text: "The route broke." }),
 	waitJoin: () =>
 		void rememberJoinRefusal(
-			projection,
+			store,
 			"directory",
 			"plans",
 			new RoomsError("rate-limited", "retry-after-ms=5000; scope=join; owner=session"),
@@ -446,13 +450,13 @@ const page: NoticesPage = {
 	retried: (opened) => retry.resolve(opened),
 	left: 0,
 	settingsTab: () => {
-		const { layers, settingsTab } = projection.get();
-		return store.layerOf(layers, "settings") == null ? null : settingsTab;
+		const { layers, settingsTab } = store.get();
+		return state.layerOf(layers, "settings") == null ? null : settingsTab;
 	},
 	pressed: [],
 	shows: 0,
 	openDirect: (peer, on = directory) =>
-		projection.set({
+		store.set({
 			opening: new Map(peer == null ? [] : [[null, { target: { kind: "direct", directory: on, peer } }]]),
 		}),
 	stopped: 0,
@@ -462,13 +466,13 @@ await loadApplication(fetch("/rooms.wasm"));
 Object.assign(globalThis, { notices: page });
 
 createRoot(document.getElementById("app")!).render(
-	<RoomsProjectionProvider value={projection}>
-		<RoomsBrowserProvider value={browser}>
-			<RoomsSessionProvider value={session}>
+	<RoomsStoreProvider value={store}>
+		<AppActsProvider value={app}>
+			<SessionActsProvider value={acts}>
 				<ModalProvider>
 					<Page />
 				</ModalProvider>
-			</RoomsSessionProvider>
-		</RoomsBrowserProvider>
-	</RoomsProjectionProvider>,
+			</SessionActsProvider>
+		</AppActsProvider>
+	</RoomsStoreProvider>,
 );

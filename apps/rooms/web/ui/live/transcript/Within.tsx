@@ -9,7 +9,7 @@
 // said may no longer hold. A record that runs within nothing the view reaches
 // names its producer on the top line beside the dismiss instead.
 import type { Transcript } from "../../../../lib/live/transcript.ts";
-import type { Opened } from "../../session/managed/following.ts";
+import type { Opened } from "../../session/following.ts";
 import type { LiveDrawn, LiveUnder } from "../kind.ts";
 import { ClampLabel } from "../../controls/Clamp.tsx";
 import { OPEN_WORDS } from "./Beneath.tsx";

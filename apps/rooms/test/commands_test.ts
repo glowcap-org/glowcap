@@ -18,13 +18,13 @@ import {
 	held,
 	hereOf,
 	known,
-} from "../web/ui/commands/commands.ts";
+} from "../web/ui/state/commands/commands.ts";
 import { quietCommandPowers as QUIET } from "./support/command_powers.ts";
 import { noDirectoryToGiveBack, notOnADirectory } from "../lib/text/commands.ts";
-import { applyCommandPlan } from "../web/ui/commands/execute.ts";
-import { applyComposerPlan, planComposerSend } from "../web/ui/composer/send.ts";
-import type { ComposerDraft } from "../web/ui/composer/send.ts";
-import type { Conv } from "../web/ui/rooms/conversation.ts";
+import { applyCommandPlan } from "../web/ui/state/commands/execute.ts";
+import { applyComposerPlan, planComposerSend } from "../web/ui/session/lines/submission.ts";
+import type { ComposerDraft } from "../web/ui/session/lines/submission.ts";
+import type { Conv } from "../web/ui/state/chat/conversation.ts";
 import { initializeApplication } from "./support/application.ts";
 import { fail } from "./support/fail.ts";
 import { assertEquals } from "./assert.ts";

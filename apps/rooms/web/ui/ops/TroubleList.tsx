@@ -1,5 +1,5 @@
 // Failures a list reports, newest first, with repeats folded into a count.
-import type { TroubleRow } from "./capabilities.ts";
+import type { TroubleRow } from "../state/operations/capabilities.ts";
 
 export function TroubleList({ rows }: { rows: readonly Pick<TroubleRow, "source" | "reason" | "count">[] }) {
 	return (

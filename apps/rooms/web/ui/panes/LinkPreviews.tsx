@@ -6,9 +6,9 @@ import {
 	linkPreviewRetry,
 	linkPreviewsLabel,
 } from "../../../lib/text/link_preview.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsState } from "../hooks.ts";
-import type { DraftKey } from "../store/convs.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import type { DraftKey } from "../state/chat/convs.ts";
 import { Button } from "../controls/Button.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
 import { useFilledIn } from "../live/filled_in.ts";
@@ -20,7 +20,7 @@ import {
 	previewHost,
 	previewImageUrl,
 	previewSelection,
-} from "../content/link_preview.ts";
+} from "../state/chat/link_preview.ts";
 import { RowChange } from "./log_row.ts";
 
 const FETCH_SETTLE_MS = 300;
@@ -42,14 +42,14 @@ function PreviewImage({ service, image }: { service: string; image: OpenGraphMet
 	);
 }
 
-/** Asks the controller to load a preview after a short delay. The controller
+/** Asks the app to load a preview after a short delay. The app
  * owns the request, so unmounting only clears the timer. */
 function PreviewEffect({ service, draft, id }: { service: string; draft: DraftKey; id: number }) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	useEffect(() => {
-		const timer = setTimeout(() => browser.loadPreview(draft, id, service), FETCH_SETTLE_MS);
+		const timer = setTimeout(() => app.loadPreview(draft, id, service), FETCH_SETTLE_MS);
 		return () => clearTimeout(timer);
-	}, [browser, service, draft, id]);
+	}, [app, service, draft, id]);
 	return null;
 }
 
@@ -82,7 +82,7 @@ function PreviewCard(
 		undefined,
 		`${preview.id}:${preview.attempt}`,
 	);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const arriving = useFilledIn<HTMLElement>(preview.state, .65);
 
 	if (preview.state === "removed") return null;
@@ -97,7 +97,7 @@ function PreviewCard(
 			size="small"
 			variant="solid"
 			shape="circle"
-			onClick={() => browser.removePreview(draft, preview.id)}
+			onClick={() => app.removePreview(draft, preview.id)}
 		/>
 	);
 	let card = null;
@@ -120,7 +120,7 @@ function PreviewCard(
 					<Button
 						variant="quiet"
 						className="link-preview-retry"
-						onClick={() => browser.retryPreview(draft, preview.id)}
+						onClick={() => app.retryPreview(draft, preview.id)}
 					>
 						{linkPreviewRetry}
 					</Button>

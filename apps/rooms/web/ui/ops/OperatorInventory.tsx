@@ -12,12 +12,12 @@ import {
 	type RetiringWords,
 } from "../../../lib/text/operator.ts";
 import { Button } from "../controls/Button.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useFocusHeir } from "../behavior/focus_heir.ts";
 import { ListFilter } from "../controls/ListFilter.tsx";
-import type { RoomsOperatorState } from "./capabilities.ts";
+import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import type { OperatorActs } from "./operator_acts.tsx";
-import { MAX_OPERATOR_ROWS } from "./operator_projection.ts";
+import { MAX_OPERATOR_ROWS } from "../state/operations/operator_facts.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import { narrowed, OPERATOR_CATEGORIES, type OperatorCategory } from "../../../lib/operator_vocabulary.ts";
 import { type OperatorChoice, OperatorChoiceBar } from "./OperatorChoice.tsx";
@@ -51,7 +51,7 @@ export function OperatorInventory(
 		children: ReactNode;
 	},
 ) {
-	const session = useRoomsSession();
+	const sessionActs = useSessionActs();
 	const activity = useOperatorActivity();
 	const more = `more:${category}`;
 	// A row that leaves hands focus to the row that takes its place, and the
@@ -150,7 +150,8 @@ export function OperatorInventory(
 									OPERATOR_CATEGORIES.some((other) =>
 										other !== category && acts.busy(`more:${other}`)
 									)}
-								onClick={() => acts.run(more, { request: () => session.loadMoreOperator(category) })}
+								onClick={() =>
+									acts.run(more, { request: () => sessionActs.loadMoreOperator(category) })}
 							>
 								{operatorLoadMore}
 							</Button>

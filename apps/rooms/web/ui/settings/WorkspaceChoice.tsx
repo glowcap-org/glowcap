@@ -15,9 +15,9 @@ import { refusalText } from "../../../lib/text/failure.ts";
 import { savedWorkspaceOptions, separateWorkspace } from "../../../lib/text/saved_workspaces.ts";
 import { savedWorkspaceTitle } from "../../../lib/text/session.ts";
 import { resumeWorkspace, savedWorkspacesHint, workspaceDeleteBlocked } from "../../../lib/text/workspaces.ts";
-import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../rooms/workspace_choice.ts";
+import { chooseWorkspace, lastWorkspace, pinnedWorkspace } from "../session/workspace/workspace_choice.ts";
 import { useWorkspaceChoiceFocus, WorkspaceChoices } from "../panes/WorkspaceChoices.tsx";
-import { useWorkspaceInventory } from "../rooms/saved_workspaces.ts";
+import { useWorkspaceInventory } from "../session/workspace/saved_workspaces.ts";
 import { useRequestReload } from "./request_reload.ts";
 
 export function WorkspaceChoiceModal({ open, onClose }: { open: boolean; onClose(): void }) {

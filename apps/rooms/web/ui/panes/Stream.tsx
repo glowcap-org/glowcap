@@ -4,7 +4,7 @@
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../rooms/conversation.ts";
+import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../state/chat/conversation.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./Composer.tsx";
 import { useColumnTakesFiles } from "./writing.tsx";
@@ -13,13 +13,13 @@ import { ConversationSessions } from "../live/ConversationSessions.tsx";
 import { JoinCard } from "../cards/JoinCard.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { RichText } from "./RichText.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { IconButton } from "../controls/IconButton.tsx";
 import { JumpToLatest } from "../controls/JumpToLatest.tsx";
 import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
-import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../hooks.ts";
+import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
 import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
@@ -33,7 +33,7 @@ import { ConversationColumnContext, type ConversationPublications } from "./conv
 export function Stream({ conv }: { conv: Conv | null }) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const accessBlocked = useSessionPaused();
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
@@ -213,7 +213,7 @@ export function Stream({ conv }: { conv: Conv | null }) {
 										label={subjectChange}
 										size="small"
 										variant="ghost"
-										onClick={() => session.startCommand(subjectDraft)}
+										onClick={() => acts.startCommand(subjectDraft)}
 									/>
 								)}
 								<IconButton
@@ -221,7 +221,7 @@ export function Stream({ conv }: { conv: Conv | null }) {
 									label={subjectClear}
 									size="small"
 									variant="ghost"
-									onClick={() => session.startCommand("/subject -")}
+									onClick={() => acts.startCommand("/subject -")}
 								/>
 							</>
 						)}

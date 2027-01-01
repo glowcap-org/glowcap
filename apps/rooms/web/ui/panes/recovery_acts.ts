@@ -7,11 +7,11 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invariant } from "../../../lib/invariant.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { recoveryEnded } from "../../../lib/text/recovery.ts";
-import { useRoomsProjection } from "../hooks.ts";
+import { useRoomsStore } from "../state/use_state.ts";
 import { useSayLate } from "../behavior/late_refusal.ts";
-import { actVerdicts, type EndedSaid } from "../session/managed/changes/open_changes.ts";
-import type { ManagedRoomsSession } from "../session/managed/session.ts";
-import { confirmSentOperations, releaseSentLine } from "../store.ts";
+import { actVerdicts, type EndedSaid } from "../session/changes/open_changes.ts";
+import type { RoomsSession } from "../session/session.ts";
+import { confirmSentOperations, releaseSentLine } from "../state/all.ts";
 
 type RecoveryAct = "complete" | "acquire" | "release";
 
@@ -19,8 +19,8 @@ export type RecoveryActs = ReturnType<typeof useRecoveryActs>;
 
 /** What an act said goes when its card closes, and one that ends after that is
  * a notice. */
-export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
-	const projection = useRoomsProjection();
+export function useRecoveryActs(session: RoomsSession, open: boolean) {
+	const store = useRoomsStore();
 	const sayLate = useSayLate(open);
 	const shown = useRef(open);
 	const verdicts = useRef<ReturnType<typeof actVerdicts> | null>(null);
@@ -49,7 +49,7 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 
 	const lastTaken = useRef<Promise<void>>(Promise.resolve());
 	const takeInTurn = (id: string): Promise<void> => {
-		const taken = lastTaken.current.then(() => session.actions.recoverAcquisition(id));
+		const taken = lastTaken.current.then(() => session.requests.recoverAcquisition(id));
 		lastTaken.current = taken.catch(() => {}); // tolerant: the act itself reports it.
 		return taken;
 	};
@@ -61,10 +61,10 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 		const answer = await session.releaseOperation(id);
 		switch (answer) {
 			case "released":
-				releaseSentLine(projection, id);
+				releaseSentLine(store, id);
 				break;
 			case "kept":
-				confirmSentOperations(projection, new Set([id]));
+				confirmSentOperations(store, new Set([id]));
 				break;
 			default: {
 				const undecided: never = answer;
@@ -93,7 +93,7 @@ export function useRecoveryActs(session: ManagedRoomsSession, open: boolean) {
 				const why = refusalText(error);
 				// A refusal that settled the change takes its row, so it is said
 				// over the list.
-				const gone = act === "acquire" && ![...session.actions.pending, ...session.pending].includes(id);
+				const gone = act === "acquire" && ![...session.requests.pending, ...session.pending].includes(id);
 				if (shown.current && gone) {
 					setEnded((prior) => ({ ...prior, [id]: { words: recoveryEnded(label, why), committed: false } }));
 				} else if (shown.current) setSaid((prior) => ({ ...prior, [id]: why }));

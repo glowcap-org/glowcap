@@ -8,32 +8,32 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MemoryRouter } from "react-router";
 import { assert } from "../assert.ts";
-import { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
+import { RoomsSession } from "../../web/ui/session/session.ts";
 import type { RoomsManagedApplication, RoomsManagedWorkspace } from "../../../../zig-out/wasm/rooms/rooms_browser.js";
-import type { RoomMembership } from "../../web/ui/rooms/conversation.ts";
-import type { RoomsBrowserController } from "../../web/ui/controller/browser.ts";
-import type { RoomsSessionController } from "../../web/ui/controller/session.ts";
+import type { RoomMembership } from "../../web/ui/state/chat/conversation.ts";
+import type { AppActs } from "../../web/ui/state/app_acts.ts";
+import type { SessionActs } from "../../web/ui/session/acts.ts";
 import { roomModeratorIssue } from "../../lib/text/room_authority.ts";
 
-const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
-const { RoomsPage } = await import("../../web/ui/page.ts");
-const { RoomsProjectionProvider } = await import("../../web/ui/hooks.ts");
-const { RoomsSessionProvider } = await import("../../web/ui/controller/session.ts");
-const { RoomsBrowserProvider } = await import("../../web/ui/controller/browser.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
+const { RoomsTab } = await import("../../web/ui/session/tab.ts");
+const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
+const { SessionActsProvider } = await import("../../web/ui/session/acts.ts");
+const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
 const { CommitmentProvider } = await import("../../web/ui/behavior/commitment.tsx");
-const { UnsavedForms } = await import("../../web/ui/behavior/unsaved_forms.ts");
-const { ManagedSessionProvider } = await import("../../web/ui/session/managed/context.tsx");
+const { UnsavedForms } = await import("../../web/ui/state/view/unsaved_forms.ts");
+const { SessionProvider } = await import("../../web/ui/session/context.tsx");
 const { RoomCapabilities } = await import("../../web/ui/cards/RoomCapabilities.tsx");
 
 function claimButton(
-	state: RoomMembership["state"],
+	membership: RoomMembership["state"],
 	available: boolean,
 	facts: { manager: boolean; moderator: boolean },
 ): string | null {
-	const page = new RoomsPage();
-	store.openDir(page.projection, dirId("directory"), "");
-	const room = store.ensureRoom(page.projection, dirId("directory"), "room", { persistId: "room" });
+	const tab = new RoomsTab();
+	state.openDir(tab.store, dirId("directory"), "");
+	const room = state.ensureRoom(tab.store, dirId("directory"), "room", { persistId: "room" });
 	assert(room.type === "room", "fixture room");
 	const grants = new Set(room.grants);
 	if (facts.moderator) grants.add("steward");
@@ -41,39 +41,39 @@ function claimButton(
 	// one row fact, and the manager token from the held control.
 	const conv = {
 		...room,
-		membership: state === "unavailable" ? { state, issue: "" } : { state },
+		membership: membership === "unavailable" ? { state: membership, issue: "" } : { state: membership },
 		grants,
 		...(facts.manager ? { managerToken: "manager-token" } : {}),
 		...(facts.moderator ? { stewardToken: "moderator-token" } : {}),
 	};
-	store.put(page.projection, conv);
+	state.put(tab.store, conv);
 	const held = {
 		snapshot: () => Promise.resolve(undefined),
 		free() {},
 	} as unknown as RoomsManagedWorkspace;
-	const managed = new ManagedRoomsSession(
+	const session = new RoomsSession(
 		{ close: () => Promise.resolve(), free() {} } as unknown as RoomsManagedApplication,
 		held,
 		held,
 		() => {},
 	);
-	managed.permits = () => true;
+	session.permits = () => true;
 	const html = renderToStaticMarkup(
 		createElement(
-			RoomsProjectionProvider,
-			{ value: page.projection },
+			RoomsStoreProvider,
+			{ value: tab.store },
 			createElement(
-				RoomsSessionProvider,
-				{ value: {} as RoomsSessionController },
+				SessionActsProvider,
+				{ value: {} as SessionActs },
 				createElement(
-					RoomsBrowserProvider,
-					{ value: {} as RoomsBrowserController },
+					AppActsProvider,
+					{ value: {} as AppActs },
 					createElement(
 						CommitmentProvider,
 						{ unsavedForms: new UnsavedForms() },
 						createElement(
-							ManagedSessionProvider,
-							{ value: managed },
+							SessionProvider,
+							{ value: session },
 							createElement(
 								MemoryRouter,
 								null,

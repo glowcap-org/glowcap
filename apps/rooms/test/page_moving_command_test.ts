@@ -1,7 +1,7 @@
 // A command that opens another conversation drops what is typed on this one,
 // so the composer asks first. One that stays here asks nothing.
-import { commandIn, movesPage } from "../web/ui/commands/commands.ts";
-import type { Conv } from "../web/ui/rooms/conversation.ts";
+import { commandIn, movesPage } from "../web/ui/state/commands/commands.ts";
+import type { Conv } from "../web/ui/state/chat/conversation.ts";
 import { assertEquals } from "./assert.ts";
 import { initializeApplication } from "./support/application.ts";
 

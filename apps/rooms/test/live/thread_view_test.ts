@@ -41,21 +41,21 @@ import {
 	publishedSession,
 	sessionListsTurn,
 } from "../../web/ui/live/transcript/PublishedWithin.tsx";
-import type { ManagedRoomsSession } from "../../web/ui/session/managed/session.ts";
-import { fakeHandle } from "../support/managed_link.ts";
+import type { RoomsSession } from "../../web/ui/session/session.ts";
+import { fakeHandle } from "../support/attached_link.ts";
 import { offered, useSuggest } from "../../web/ui/controls/Suggest.tsx";
 import { contextPercent } from "../../web/ui/live/thread/context.ts";
 import { type LivePlace, LivePlaceProvider } from "../../web/ui/live/place.ts";
 import { following, standing, wholeSample, withHead } from "../../web/ui/live/sample.ts";
-import type { Opened, Wanted } from "../../web/ui/session/managed/following.ts";
-import type { Item } from "../../web/ui/rooms/conversation.ts";
+import type { Opened, Wanted } from "../../web/ui/session/following.ts";
+import type { Item } from "../../web/ui/state/chat/conversation.ts";
 import { invariant } from "../../lib/invariant.ts";
 import { fmtTime } from "../../web/ui/content/text.ts";
 import { initializeApplication } from "../support/application.ts";
 import { withEntries } from "../support/live_view.ts";
 import { assert, assertEquals } from "../assert.ts";
-import { PageProjection } from "../../web/ui/store/projection.ts";
-import { RoomsProjectionProvider } from "../../web/ui/hooks.ts";
+import { RoomsStore } from "../../web/ui/state/store.ts";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
 
 await initializeApplication();
 
@@ -115,7 +115,7 @@ Deno.test("a late session publication opens only from its own original timeline 
 	assert(!sessionListsTurn(thread, word, [], link), "the original line must still be present");
 	assertEquals(publishedSession(publications, { ...place, lineThread: "other" }, turn), null);
 
-	const route = { session: fakeHandle<ManagedRoomsSession>({}), key: "room seat before reconnect" };
+	const route = { session: fakeHandle<RoomsSession>({}), key: "room seat before reconnect" };
 	const selected: PublishedSelection = {
 		place: { ...place, line: row.link, lineThread: undefined, thread: word },
 		turn: link,
@@ -287,18 +287,18 @@ function threadFoot(
 ): string {
 	const frame = frameOf(thread, { phase: "following", copy: { revision: "1", state }, calls }, settles, under);
 	if (frame.form !== "reading") throw new Error("the thread reads");
-	const projection = new PageProjection();
-	projection.api.getInitialState = projection.api.getState;
+	const store = new RoomsStore();
+	store.api.getInitialState = store.api.getState;
 	try {
 		return renderToStaticMarkup(
 			createElement(
-				RoomsProjectionProvider,
-				{ value: projection },
+				RoomsStoreProvider,
+				{ value: store },
 				createElement(LivePlaceProvider, { value: place }, frame.reading.opened.status),
 			),
 		);
 	} finally {
-		projection.dispose();
+		store.dispose();
 	}
 }
 

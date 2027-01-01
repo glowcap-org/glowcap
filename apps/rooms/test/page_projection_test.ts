@@ -7,46 +7,46 @@ import { assert } from "./assert.ts";
 
 /// <reference lib="dom" />
 
-const store = await import("../web/ui/store.ts");
-const { ActivityRosters } = await import("../web/ui/session/managed/rooms/rosters.ts");
-const { RoomsPage } = await import("../web/ui/page.ts");
-const { dirId } = await import("../web/ui/rooms/directory.ts");
+const state = await import("../web/ui/state/all.ts");
+const { ActivityRosters } = await import("../web/ui/session/rooms/rosters.ts");
+const { RoomsTab } = await import("../web/ui/session/tab.ts");
+const { dirId } = await import("../web/ui/rust/directory_id.ts");
 
 Deno.test("two pages do not share drafts, conversations, members, typers, histories, or unreads", () => {
-	const first = new RoomsPage();
-	const second = new RoomsPage();
+	const first = new RoomsTab();
+	const second = new RoomsTab();
 	const directory = dirId("isolation-dir");
-	store.openDir(first.projection, directory, "ocapn://isolation.iroh");
-	const room = store.ensureRoom(first.projection, directory, "general", { persistId: "general" });
-	store.switchTo(first.projection, room.key);
-	store.setDraft(first.projection, "only on the first page");
-	new ActivityRosters(first.projection).apply(room.key, { kind: "roster", names: ["ada"] }, false);
-	store.setTyper(first.projection, room.key, "ada", true);
-	store.deliver(first.projection, room.key, store.chatItem(first.projection, "ada", "hello", false));
-	const waiting = store.ensureRoom(first.projection, directory, "side", { persistId: "side" });
-	store.deliver(first.projection, waiting.key, store.chatItem(first.projection, "ada", "waiting", false));
+	state.openDir(first.store, directory, "ocapn://isolation.iroh");
+	const room = state.ensureRoom(first.store, directory, "general", { persistId: "general" });
+	state.switchTo(first.store, room.key);
+	state.setDraft(first.store, "only on the first page");
+	new ActivityRosters(first.store).apply(room.key, { kind: "roster", names: ["ada"] }, false);
+	state.setTyper(first.store, room.key, "ada", true);
+	state.deliver(first.store, room.key, state.chatItem(first.store, "ada", "hello", false));
+	const waiting = state.ensureRoom(first.store, directory, "side", { persistId: "side" });
+	state.deliver(first.store, waiting.key, state.chatItem(first.store, "ada", "waiting", false));
 
-	assert(second.projection.get().convs.size === 0, "the second page inherited the first page's conversations");
-	assert(second.projection.get().drafts.size === 0, "the second page inherited the first page's drafts");
+	assert(second.store.get().convs.size === 0, "the second page inherited the first page's conversations");
+	assert(second.store.get().drafts.size === 0, "the second page inherited the first page's drafts");
 	assert(
-		store.membersOf(second.projection, room.key).size === 0,
+		state.membersOf(second.store, room.key).size === 0,
 		"the second page inherited the first page's roster",
 	);
 	assert(
-		store.typersOf(second.projection, room.key).size === 0,
+		state.typersOf(second.store, room.key).size === 0,
 		"the second page inherited who is composing on the first",
 	);
 	assert(
-		store.historyOf(second.projection, room.key).length === 0,
+		state.historyOf(second.store, room.key).length === 0,
 		"the second page inherited the first page's history",
 	);
 	assert(
-		store.unreadOf(second.projection, waiting.key).kind === "caught-up",
+		state.unreadOf(second.store, waiting.key).kind === "caught-up",
 		"the second page inherited the first page's unread",
 	);
-	assert(store.draftFor(first.projection).text === "only on the first page", "the first page lost its own draft");
-	assert(store.membersOf(first.projection, room.key).has("ada"), "the first page lost its own roster");
-	assert(store.typersOf(first.projection, room.key).has("ada"), "the first page lost who is composing");
-	assert(store.historyOf(first.projection, room.key).length === 1, "the first page lost its own history");
-	assert(store.unreadOf(first.projection, waiting.key).kind === "unread", "the first page lost its own unread");
+	assert(state.draftFor(first.store).text === "only on the first page", "the first page lost its own draft");
+	assert(state.membersOf(first.store, room.key).has("ada"), "the first page lost its own roster");
+	assert(state.typersOf(first.store, room.key).has("ada"), "the first page lost who is composing");
+	assert(state.historyOf(first.store, room.key).length === 1, "the first page lost its own history");
+	assert(state.unreadOf(first.store, waiting.key).kind === "unread", "the first page lost its own unread");
 });

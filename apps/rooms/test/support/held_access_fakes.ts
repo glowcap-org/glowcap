@@ -4,9 +4,9 @@
 // Each answers as the test's plan says, can be held open at any one call, and
 // travels the connection it was made over, so it fails once that drops, as the
 // binding's handles do. Every handle is made through the ledger.
-import { OWN_CONTROL } from "../../web/ui/session/managed/access/held_control.ts";
+import { OWN_CONTROL } from "../../web/ui/session/access/held_control.ts";
 import { browserFailure } from "./browser_failure.ts";
-import { closed, closedOutcome, failedOutcome, timedOutOutcome } from "./managed_link.ts";
+import { closed, closedOutcome, failedOutcome, timedOutOutcome } from "./attached_link.ts";
 import {
 	type Connection,
 	gone,

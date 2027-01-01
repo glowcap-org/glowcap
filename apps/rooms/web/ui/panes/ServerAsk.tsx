@@ -7,21 +7,21 @@
 import { saveAndReload } from "../../../lib/text/controls.ts";
 import { sessionServerTitle } from "../../../lib/text/session.ts";
 import { reloadNow } from "../browser/opening_screen.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { pageBase } from "../browser/base_path.ts";
-import { joinAddressHolds } from "../rooms/route_address.ts";
+import { joinAddressHolds } from "../state/route_address.ts";
 import { ServerDialog } from "../settings/ServerDialog.tsx";
 import { JOIN_FORM, SERVER_ASK_GROUP, SESSION_ATTACH_GROUP } from "../settings/change_groups.ts";
 import { useRequestReload } from "../settings/request_reload.ts";
-import { sessionOffer } from "../rooms/session_offer.ts";
-import * as store from "../store.ts";
+import { sessionOffer } from "../session/session_offer.ts";
+import * as state from "../state/all.ts";
 
 export function ServerAsk() {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const ask = useRoomsState((state) => state.serverAsk);
 	const requestReload = useRequestReload();
 	const resume = ask?.resume == null ? null : new URL(ask.resume.replace(/^\//, ""), pageBase());
-	const carriesJoin = resume != null && joinAddressHolds(resume, store.answers(projection));
+	const carriesJoin = resume != null && joinAddressHolds(resume, state.answers(store));
 	const carriesAttach = resume != null && sessionOffer(resume) != null;
 	const saved = () => {
 		// The act's address is a route under the page base, so the reload lands
@@ -39,7 +39,7 @@ export function ServerAsk() {
 			saveLabel={saveAndReload}
 			open={ask != null}
 			group={SERVER_ASK_GROUP}
-			onClose={() => store.dismissServerAsk(projection)}
+			onClose={() => state.dismissServerAsk(store)}
 			onSaved={saved}
 			requestSave={(save) =>
 				requestReload(save, {

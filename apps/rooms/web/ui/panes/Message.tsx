@@ -9,7 +9,7 @@ import { messageEditing, messageWithdrawing } from "../../../lib/text/controls.t
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { Fragment, memo, type ReactNode, useMemo, useState } from "react";
 import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
-import { sendsAgain } from "../session/managed/lines/send_again.ts";
+import { sendsAgain } from "../session/lines/send_again.ts";
 import {
 	messageCopyText,
 	messageDiscard,
@@ -26,11 +26,11 @@ import {
 	messageWithdraw,
 	messageWithdrawn,
 } from "../../../lib/text/conversation.ts";
-import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../rooms/conversation.ts";
+import { type BridgeFacts, type ChatItem, discardable, holdsUnsent, isUnsent } from "../state/chat/conversation.ts";
 import type { Group } from "../content/log_blocks.ts";
 import { RoomLineActions } from "../message/RoomLineActions.tsx";
 import { Avatar } from "../controls/Avatar.tsx";
-import { foreignName } from "../rooms/member_identity.ts";
+import { foreignName } from "../state/rooms/member_identity.ts";
 import { fmtTime } from "../content/text.ts";
 import { lineMentions, readRichText } from "../content/markdown.ts";
 

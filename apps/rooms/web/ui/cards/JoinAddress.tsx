@@ -1,9 +1,11 @@
 // The address field of the join card: the directory a room lands in, typed
 // or picked from the ones this tab already holds.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { addressField } from "../behavior/field.ts";
 import { Icon } from "../controls/icons.tsx";
-import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../rooms/joining.ts";
+import { type DirectoryDestinationContext, joinAddressPlaceholder } from "../state/joining/joining.ts";
 import {
 	joinAddressHintFor,
 	joinChangeHome,
@@ -14,14 +16,13 @@ import {
 	joinUseServer,
 } from "../../../lib/text/join.ts";
 import { Button } from "../controls/Button.tsx";
-import { directoryName } from "../content/text.ts";
 import { useOpenModal } from "../behavior/modal.ts";
-import { useRoomsState } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useRoomsState } from "../state/use_state.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { JoinField, JoinPrefix } from "./JoinField.tsx";
 import { MenuLayer, useMenu } from "../controls/Menu.tsx";
-import type { DirId, DirView } from "../rooms/directory.ts";
+import type { DirView } from "../state/rooms/directory.ts";
 
 export function JoinAddress(
 	{ address, dirs, defaultAddress, directoryContext, invalid, describedBy, onAddress }: {
@@ -100,7 +101,7 @@ export function JoinAddressHint(
 		onServed: (address: string) => void;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const openModalFrom = useOpenModal();
 	const { home, served, serverAway } = context;
 	const hasServer = useRoomsState((state) => state.server != null);
@@ -111,8 +112,8 @@ export function JoinAddressHint(
 			aria-haspopup="dialog"
 			onClick={(event) =>
 				openModalFrom(event.currentTarget, () => {
-					browser.setSettingsTab("connection");
-					browser.openSettings();
+					app.setSettingsTab("connection");
+					app.openSettings();
 				})}
 		>
 			{label}

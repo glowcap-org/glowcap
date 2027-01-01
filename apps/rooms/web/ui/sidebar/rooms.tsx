@@ -6,16 +6,17 @@
 // dms.tsx holds the same for the direct lines, and the rail itself only decides
 // which sections there are.
 
-import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../rooms/conversation.ts";
-import { type DirId, dirMarkIn, type DirView, saidSession } from "../rooms/directory.ts";
+import type { DirId } from "../rust/directory_id.ts";
+import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../state/chat/conversation.ts";
+import { dirMarkIn, type DirView, saidSession } from "../state/rooms/directory.ts";
 import { dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
-import { useRoomsState, useSessionPaused } from "../hooks.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import { useRoomsState, useSessionPaused } from "../state/use_state.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { dirRow, inviteRow, type RailRow, roomRow, unreadCount } from "./filter.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
 import { Empty, EmptyDirRow, InviteRow, PendingRow, RoomRow } from "./rows.tsx";
-import { bridgedOrigin } from "../store.ts";
+import { bridgedOrigin } from "../state/all.ts";
 import { rowJoiningStatus, rowStopJoining } from "../../../lib/text/conversation.ts";
 import { railReachingDirectory, railRoomsAppearHere } from "../../../lib/text/rail.ts";
 
@@ -75,7 +76,7 @@ export function YourRooms(
 ) {
 	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
 	const target = useRoomsState((state) => state.opening.get(null)?.target ?? null);
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	// A typed name is still discovery, even if a saved room has the same name.
 	// Its temporary row cannot claim that conversation's identity before lookup.
 	const pending = target?.kind === "room" ? target : null;
@@ -130,7 +131,7 @@ export function YourRooms(
 					name={pending.name}
 					status={rowJoiningStatus}
 					stop={rowStopJoining(pending.name)}
-					onCancel={browser.cancelConversationOpening}
+					onCancel={app.cancelConversationOpening}
 				/>
 			)}
 			{bare.map((dir) => (

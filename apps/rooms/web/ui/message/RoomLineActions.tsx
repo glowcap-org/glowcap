@@ -4,10 +4,10 @@ import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/session_content_data.
 import { pressRefused } from "../../../lib/text/controls.ts";
 import { memberAbout, roomAudienceText } from "../../../lib/text/conversation.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import type { ChatItem } from "../rooms/conversation.ts";
-import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import type { ChatItem } from "../state/chat/conversation.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { type MarkdownNode, readRichText } from "../content/markdown.ts";
 import { MenuRow } from "../controls/Menu.tsx";
 import { useOpenModal } from "../behavior/modal.ts";
@@ -40,8 +40,8 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 	const place = useRoomPlace(room ?? null);
 	const members = useConversationMembers(convKey);
 	const maySet = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomAudience.workspace[0]);
-	const session = useRoomsSession();
-	const browser = useRoomsBrowser();
+	const acts = useSessionActs();
+	const app = useAppActs();
 	const openModalFrom = useOpenModal();
 	if (room?.type !== "room") return null;
 	if (!item.mine) {
@@ -53,7 +53,7 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 				onPick={() => {
 					close();
 					if (trigger.current) {
-						openModalFrom(trigger.current, () => browser.aboutMember({ conv: convKey, name: item.from }));
+						openModalFrom(trigger.current, () => app.aboutMember({ conv: convKey, name: item.from }));
 					}
 				}}
 			>
@@ -83,8 +83,8 @@ export function RoomLineActions({ convKey, item, trigger, close }: {
 			onPick={() => {
 				close();
 				trigger.current?.focus();
-				void session.setRoomAudience(convKey, names).catch((cause) =>
-					browser.toast("failure", pressRefused(roomAudienceText.keep(names), refusalText(cause)))
+				void acts.setRoomAudience(convKey, names).catch((cause) =>
+					app.toast("failure", pressRefused(roomAudienceText.keep(names), refusalText(cause)))
 				);
 			}}
 		>

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { composerReadDraft, composerReadDraftFailed, composerStopReadingDraft } from "../../../lib/text/controls.ts";
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { useTopModalLayer } from "../behavior/modal.ts";
-import { toast } from "../store.ts";
+import { toast } from "../state/all.ts";
 
 type StopSpeech = (update?: boolean) => void;
 
@@ -21,7 +21,7 @@ function localVoice(speech: SpeechSynthesis, language: string): SpeechSynthesisV
 }
 
 export function DraftSpeechButton({ text, mobile }: { text: string; mobile: boolean }) {
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const [voice, setVoice] = useState<SpeechSynthesisVoice>();
 	const [reading, setReading] = useState(false);
 	const own = useRef<StopSpeech>(undefined);
@@ -69,7 +69,7 @@ export function DraftSpeechButton({ text, mobile }: { text: string; mobile: bool
 			own.current = undefined;
 			if (update) {
 				setReading(false);
-				if (error) toast(projection, "warning", composerReadDraftFailed);
+				if (error) toast(store, "warning", composerReadDraftFailed);
 			}
 			return true;
 		};

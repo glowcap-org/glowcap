@@ -10,7 +10,7 @@ use std::{
 
 /// The session verbs sent by the page steps that read or acquire a committed
 /// result, the steps `AcquisitionStage` names in
-/// `web/ui/session/managed/changes/operation.ts`:
+/// `web/ui/session/changes/operation.ts`:
 /// - `effect-status`, `effect-result`, `effect-adopted` and `resume-effect`
 ///   (`workspace/observer.rs`, `workspace/recovery.rs`).
 /// - `addressed-snapshot`, the page's workspace read (`workspace.rs`).

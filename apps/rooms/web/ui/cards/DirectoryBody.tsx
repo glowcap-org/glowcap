@@ -2,13 +2,13 @@
 // stands on it, and the way to leave.
 
 import { useEffect, useState } from "react";
-import type { DirView } from "../rooms/directory.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { leavingDropsOn } from "../store.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
+import type { DirView } from "../state/rooms/directory.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { leavingDropsOn } from "../state/all.ts";
+import { useAppActs } from "../state/app_acts.ts";
 import { leaveRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Button } from "../controls/Button.tsx";
 import { WorkingAction } from "../controls/WorkingAction.tsx";
@@ -42,7 +42,7 @@ import {
 import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { DIRECTORY_STANDING } from "../settings/change_groups.ts";
 import { standsIn } from "../ops/address.ts";
-import { heldNickname } from "../rooms/join_nick.ts";
+import { heldNickname } from "../state/joining/join_nick.ts";
 
 /** What leaving costs, in the things a reader would miss. Counted rather than
  * described, because "your conversations" is exactly the wording that makes
@@ -65,8 +65,8 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 	askingLeave: boolean;
 }) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
+	const app = useAppActs();
+	const acts = useSessionActs();
 	// Asked before it is done, and asked in this card rather than in one over it:
 	// a dialog on top of a dialog is a shape neither the browser nor a screen
 	// reader handles well, and the question belongs to the thing being described
@@ -75,7 +75,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 	// rewrite that answer, or the exit transition would drop the question.
 	const [asking, setAsking] = useState(askingLeave);
 	// Reaching a directory can wait on the network, so the reader can stop it.
-	const retry = useAsyncAction((signal) => session.reachDirectory(dir.address, heldNickname(dir), { signal }));
+	const retry = useAsyncAction((signal) => acts.reachDirectory(dir.address, heldNickname(dir), { signal }));
 	useEffect(() => {
 		if (askingLeave) setAsking(true);
 		else if (open) setAsking(false);
@@ -87,7 +87,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 		activeKey !== null && standsIn(activeKey, activeKey) && convs.get(activeKey)?.dir === dir.id
 	);
 	const leaving = useAsyncAction(
-		() => session.leaveDirectory(dir.id),
+		() => acts.leaveDirectory(dir.id),
 		useLateRefusal((why) => leaveRefused(name, why)),
 	);
 	return (
@@ -125,7 +125,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 						follows="you"
 						about={name}
 						up
-						onSay={(said) => session.setDirStanding(dir.id, said)}
+						onSay={(said) => acts.setDirStanding(dir.id, said)}
 						disabled={!canInteract}
 					/>
 				</div>
@@ -155,7 +155,7 @@ export function DirectoryBody({ dir, name, rooms, lines, standing, open, askingL
 							confirmed.withdraw();
 							leaving.clear();
 							setAsking(false);
-							if (askingLeave) browser.aboutDirectory(dir.id);
+							if (askingLeave) app.aboutDirectory(dir.id);
 						}}
 						onCommit={() =>
 							commitments.request(

@@ -11,11 +11,11 @@
 // reachable here, so the unfinished-changes list is offered while it has rows.
 
 import { useState } from "react";
-import { useRoomsController } from "../controller/browser.ts";
+import { useOpenSession } from "../state/app_acts.ts";
 import { Button } from "../controls/Button.tsx";
 import { EntryAct, EntryActs } from "../controls/EntryAct.tsx";
-import { managedSessionText } from "../../../lib/text/managed_session.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
+import { sessionNotices } from "../../../lib/text/session_notices.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Icon } from "../controls/icons.tsx";
 import { useOpenModal } from "../behavior/modal.ts";
 import { HistorySettings } from "./History.tsx";
@@ -23,11 +23,11 @@ import { SessionDataModal } from "./SessionData.tsx";
 import { SessionMoves } from "./SessionMoves.tsx";
 import { SessionAccessModal } from "./SessionAccess.tsx";
 import { SessionRecoveryModal } from "../panes/SessionRecovery.tsx";
-import { useManagedSession, useSessionManagement } from "../session/managed/context.tsx";
+import { useSession, useSessionManagement } from "../session/context.tsx";
 import { useProgress } from "../behavior/presentation.ts";
-import { useOpenChanges } from "../session/managed/changes/open_changes.ts";
+import { useOpenChanges } from "../session/changes/open_changes.ts";
 import { HeldCard, useAccessDoor } from "./access_door.tsx";
-import { described, OWN_CONTROL } from "../session/managed/access/held_control.ts";
+import { described, OWN_CONTROL } from "../session/access/held_control.ts";
 import {
 	currentSessionAdmin,
 	currentSessionAttached,
@@ -57,9 +57,9 @@ export function SessionSettings() {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const canReplace = useSessionPermission("replaceWorkspace");
 	const canManageCustody = useSessionPermission("manageCustody");
-	const accessStatus = useRoomsState((state) => state.managedAccess.status);
-	const controller = useRoomsController();
-	const attached = controller.kind === "attached";
+	const accessStatus = useRoomsState((state) => state.access.status);
+	const openSession = useOpenSession();
+	const attached = openSession.kind === "attached";
 	const canAdminister = canReplace && canManageCustody;
 	const [dataOpen, setDataOpen] = useState(false);
 	const [accessOpen, setAccessOpen] = useState(false);
@@ -70,7 +70,7 @@ export function SessionSettings() {
 	const canRead = canReadHistory || (archiveTarget.kind === "peer" && canReadArchive);
 	// The list's own rows decide whether it is offered, and a read that failed
 	// is offered too, so the card can say what it could not read.
-	const session = useManagedSession();
+	const session = useSession();
 	const management = useSessionManagement();
 	// Everything this browser shares comes from its own access.
 	const own = management.held.find((control) => control.id === OWN_CONTROL && described(control));
@@ -87,7 +87,7 @@ export function SessionSettings() {
 	const accessSaid = accessStatus === "paused"
 		? currentSessionPaused
 		: accessStatus !== "active"
-		? managedSessionText[accessStatus]
+		? sessionNotices[accessStatus]
 		: canAdminister
 		? currentSessionAdmin
 		: canInteract

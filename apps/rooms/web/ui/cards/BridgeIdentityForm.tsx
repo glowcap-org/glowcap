@@ -12,10 +12,10 @@ import { LoadingSurface } from "../controls/Loading.tsx";
 import { roomBridgeAway, roomBridgeName, roomBridgeNoForm } from "../../../lib/text/room_authority.ts";
 import { useCallback } from "react";
 import { useAnswer } from "../behavior/answer.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { BridgeFormView } from "./BridgeFormView.tsx";
-import { type RoomConv, roomSeat } from "../rooms/conversation.ts";
-import type { MemberIdentity } from "../rooms/member_identity.ts";
+import { type RoomConv, roomSeat } from "../state/chat/conversation.ts";
+import type { MemberIdentity } from "../state/rooms/member_identity.ts";
 import { ReadRefused } from "../controls/ReadRefused.tsx";
 
 export function BridgeIdentityForm(
@@ -27,10 +27,10 @@ export function BridgeIdentityForm(
 		stateKey: string;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	// A seat that moves asks again and keeps the form on screen until the
 	// answer, so what is half-typed in it stays.
-	const ask = useCallback(async () => await session.bridgeForm(conv.key), [session, conv.key]);
+	const ask = useCallback(async () => await acts.bridgeForm(conv.key), [acts, conv.key]);
 	const { value: form, refused, reading, again } = useAnswer(ask, stateKey);
 
 	// Under a form already read, what it says may have changed since.
@@ -63,7 +63,7 @@ export function BridgeIdentityForm(
 				group="bridge-identity"
 				connected={connected}
 				onAct={(action, answers, secrets) =>
-					session.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
+					acts.submitBridgeForm(conv.key, form.scope, action, answers, secrets)}
 			/>
 			{unread}
 		</div>

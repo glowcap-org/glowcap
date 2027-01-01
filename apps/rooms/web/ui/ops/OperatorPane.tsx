@@ -17,8 +17,8 @@
 
 import { type ReactNode, Suspense, useEffect } from "react";
 import type { DiagnosticRow } from "../../../lib/diagnostics.ts";
-import type { OperationsCapability } from "../application_data.ts";
-import type { RoomsOperatorState, TroubleRow } from "./capabilities.ts";
+import type { OperationsCapability } from "../rust/application_data.ts";
+import type { RoomsOperatorState, TroubleRow } from "../state/operations/capabilities.ts";
 import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
@@ -30,7 +30,7 @@ import { InspectSection } from "./InspectSection.tsx";
 import { OperatorActivityProvider, useOperatorActivity } from "./operator_activity.tsx";
 import { OpsHead, OpsUnread } from "./Head.tsx";
 import { DEPLOYMENT_PAGE, type OpsPageFace } from "./panes.ts";
-import { useRoomsState } from "../hooks.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import {
 	inspectAdmission,
 	inspectLead,

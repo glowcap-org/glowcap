@@ -17,17 +17,17 @@ import { holdingsSetChanged } from "../../../lib/text/operation_answers.ts";
 import { partTryAgain } from "../../../lib/text/page.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { IconButton } from "../controls/IconButton.tsx";
-import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
-import { OPS_CATALOG } from "../ops/catalog.ts";
-import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../ops/bundle.ts";
+import { OPERATIONS_CAPABILITIES } from "../rust/application_data.ts";
+import { OPS_CATALOG } from "../state/operations/catalog.ts";
+import { formatOpsBundle, opsBundleReady, parseOpsBundleDraft } from "../state/operations/bundle.ts";
 import { Switch } from "../controls/Switch.tsx";
 import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Textarea } from "../controls/Textarea.tsx";
 import { useCapabilitySetModel } from "./CapabilitySetModel.tsx";
 import { CapabilityValueEditor } from "./CapabilityValueEditor.tsx";
-import { useServerGate } from "../hooks.ts";
-import { linkNeedsServer } from "../application.ts";
+import { useServerGate } from "../state/use_state.ts";
+import { linkNeedsServer } from "../rust/application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 
 export function CapabilitySetForm() {

@@ -2,7 +2,7 @@
 // refuses it in (`access_label_fits` in rooms-application): the page asks one
 // rule where it issues an access and where it renames one.
 import { accessLabelFits, MAX_ACCESS_LABEL_BYTES } from "../lib/limits.ts";
-import { accessLabelSaid } from "../lib/text/managed_access.ts";
+import { accessLabelSaid } from "../lib/text/access.ts";
 import { assert } from "./assert.ts";
 
 Deno.test("a label at the byte limit fits and one byte over does not", () => {

@@ -12,15 +12,15 @@
 // `/whois`, `/ignore` or `/unignore`. Written out in full, that argument is
 // the whole instruction, so its row hands Enter back to sending.
 
-import { commandGrants, type CommandHere, commandIn, held, hereOf } from "../commands/commands.ts";
+import { commandGrants, type CommandHere, commandIn, held, hereOf } from "../state/commands/commands.ts";
 import { MENTION_QUERY, ROOM_MENTIONS_OFFERED } from "./text.ts";
 import { EMOJI_TABLE } from "./emoji.ts";
-import type { Conv, Standing } from "../rooms/conversation.ts";
+import type { Conv, Standing } from "../state/chat/conversation.ts";
 import { memberProfileLabels } from "../../../lib/text/conversation.ts";
-import { liveRoomNames, type LiveRooms } from "../rooms/directory.ts";
-import { foreignName } from "../rooms/member_identity.ts";
-import { applicationModule } from "../application.ts";
-import type { Command } from "../commands/types.ts";
+import { liveRoomNames, type LiveRooms } from "../state/rooms/directory.ts";
+import { foreignName } from "../state/rooms/member_identity.ts";
+import { applicationModule } from "../rust/application.ts";
+import type { Command } from "../state/commands/types.ts";
 import { MAX_ROOM_AUDIENCE } from "../../../lib/application_data.ts";
 
 /** A command as the composer lists it, a room's or an agent's. */

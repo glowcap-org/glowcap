@@ -12,9 +12,9 @@ import {
 	type Trigger,
 	triggerAt,
 } from "../content/complete.ts";
-import type { Conv } from "../rooms/conversation.ts";
-import type { DirView } from "../rooms/directory.ts";
-import { useConversationMembers, useListedRoomsOn } from "../hooks.ts";
+import type { Conv } from "../state/chat/conversation.ts";
+import type { DirView } from "../state/rooms/directory.ts";
+import { useConversationMembers, useListedRoomsOn } from "../state/use_state.ts";
 import type { ComposerState } from "../panes/composer_state.ts";
 
 export function useComposerCompletion(

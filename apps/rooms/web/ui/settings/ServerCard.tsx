@@ -44,10 +44,10 @@ import { CopyField } from "../controls/Copy.tsx";
 import { useFocusHeir } from "../behavior/focus_heir.ts";
 import { serverName } from "../server/server_name.ts";
 import { readTrouble, type ServerProbe } from "../server/server_probe.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { readServedDirectory } from "../server/served_directory.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { readServedDirectory } from "../session/served_directory.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { relayAway, type RelayReach } from "../store/projection.ts";
+import { relayAway, type RelayReach } from "../state/store.ts";
 import { SERVER_ADDRESS_GROUP } from "./change_groups.ts";
 import { useRequestReload } from "./request_reload.ts";
 import { arriving } from "../behavior/lazy.ts";
@@ -73,7 +73,7 @@ function phase(
 export function ServerCard({ relay }: { relay: RelayReach | null }) {
 	// The server is fixed for this page's life: choosing another reloads it.
 	const server = useRoomsState((state) => state.server);
-	const projection = useRoomsProjection();
+	const store = useRoomsStore();
 	const directory = server?.directory ?? null;
 	const requestReload = useRequestReload();
 	const requestSave = (save: () => void) => requestReload(save, { except: [SERVER_ADDRESS_GROUP] });
@@ -88,14 +88,14 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 		setAsked(false);
 		if (!away || base == null) return;
 		let current = true;
-		void readServedDirectory(projection).then(() => {
+		void readServedDirectory(store).then(() => {
 			if (current) setAsked(true);
 		});
 		return () => {
 			current = false;
 		};
-	}, [away, base, projection]);
-	const check = useAsyncAction(() => readServedDirectory(projection));
+	}, [away, base, store]);
+	const check = useAsyncAction(() => readServedDirectory(store));
 	const fresh = away && !asked ? undefined : server?.read;
 	const trouble = readTrouble(fresh);
 	const cause = fresh?.kind === "said" ? fresh.said : null;

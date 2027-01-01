@@ -1,7 +1,7 @@
 // Live locator reads and browser permission guidance for the selected Rooms server.
 import * as z from "zod/mini";
 import { refusalText } from "../../../lib/text/failure.ts";
-import { applicationModule, applicationProjection } from "../application.ts";
+import { applicationModule, applicationProjection } from "../rust/application.ts";
 import { addressSpace, localNetworkBlock, type LocalNetworkRefusal } from "./local_network.ts";
 
 const ServerLocatorReplySchema = z.discriminatedUnion("kind", [

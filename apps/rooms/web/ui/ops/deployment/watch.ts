@@ -2,7 +2,7 @@
 // it, so a report can be missing, malformed, or older than the controller's own
 // schedule allows, and each reader of it needs the same answer to which.
 import { useEffect, useRef, useState } from "react";
-import { useRoomsSession } from "../../controller/session.ts";
+import { useSessionActs } from "../../session/acts.ts";
 import { fresh, nextRead, reportLifetime } from "./interaction.ts";
 import { parseReport, type Report } from "./report.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
@@ -32,9 +32,9 @@ const lastRead = new WeakMap<object, { link: string | null; report: Report | nul
  * page is seen. Another link is another directory, so whoever draws this gives
  * it a new key for one. */
 export function useDeploymentReport(link: string | null, every: number): ReportWatch {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const [report, setReport] = useState(() => {
-		const last = lastRead.get(session);
+		const last = lastRead.get(acts);
 		return last?.link === link ? last.report : undefined;
 	});
 	const [lost, setLost] = useState("");
@@ -61,14 +61,14 @@ export function useDeploymentReport(link: string | null, every: number): ReportW
 			let next: Report | null | undefined;
 			let why = "";
 			try {
-				next = parseReport(await session.deploymentSnapshot());
+				next = parseReport(await acts.deploymentSnapshot());
 			} catch (error) {
 				why = refusalText(error);
 			}
 			if (done) return;
 			if (next !== undefined) {
 				setReport(held.current = next);
-				lastRead.set(session, { link, report: next });
+				lastRead.set(acts, { link, report: next });
 			}
 			setLost(next === undefined && why === "" ? copy.malformed : why);
 			setClock(Date.now());
@@ -82,6 +82,6 @@ export function useDeploymentReport(link: string | null, every: number): ReportW
 			clearTimeout(timer);
 			clearTimeout(expiry);
 		};
-	}, [session, link, every, hidden]);
+	}, [acts, link, every, hidden]);
 	return { report, lost, stale: !report || !fresh(report, clock) };
 }

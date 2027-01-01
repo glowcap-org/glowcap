@@ -19,12 +19,12 @@ import { asking } from "../../../lib/text/ops.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import type { FilterAnswers } from "../controls/list_filter.ts";
 import { Said } from "../controls/Said.tsx";
 import { Tick, TickAll, TickBar } from "../controls/TickBar.tsx";
 import { filterTerms, type OperatorFilter, sameList } from "../../../lib/operator_vocabulary.ts";
-import type { RoomsOperatorState } from "./capabilities.ts";
+import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
 	type ChoiceCategory,
@@ -35,7 +35,7 @@ import {
 	listRows,
 	perList,
 } from "./operator_choice.ts";
-import { MAX_OPERATOR_ROWS } from "./operator_projection.ts";
+import { MAX_OPERATOR_ROWS } from "../state/operations/operator_facts.ts";
 import { planChoice } from "./operator_retiring.ts";
 import { useOperatorRun } from "./operator_run.tsx";
 import { useReading } from "./reading.ts";
@@ -55,7 +55,7 @@ interface Unread {
 export type OperatorChoice = ReturnType<typeof useOperatorChoice>;
 
 export function useOperatorChoice(state: RoomsOperatorState) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { sweeping } = useOperatorActivity();
 	const [ticks, setTicks] = useState<Ticks>({});
 	const [unread, setUnread] = useState<Unread | null>(null);
@@ -115,7 +115,7 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 			setUnread(null);
 			void narrowing.read(
 				{ category, filter: next },
-				() => session.searchOperator(state.selection, undefined, next),
+				() => acts.searchOperator(state.selection, undefined, next),
 			);
 		},
 		/** Whether the rows of `category` are not yet what its panel asks for. */
@@ -136,9 +136,9 @@ export function useOperatorChoice(state: RoomsOperatorState) {
 			setUnread(null);
 			void rest.read(category, async (on) =>
 				more(category)
-					? await session.runOperatorInventoryAction(
+					? await acts.runOperatorInventoryAction(
 						state.selection,
-						() => session.loadMoreOperator(category, on),
+						() => acts.loadMoreOperator(category, on),
 					)
 					: "");
 		},
@@ -180,7 +180,7 @@ export function OperatorChoiceBar(
 		scopeReady: boolean;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const activity = useOperatorActivity();
 	const askId = `operatorChoiceAsk-${category}`;
 	const run = useOperatorRun(words, askId);
@@ -255,7 +255,7 @@ export function OperatorChoiceBar(
 										put();
 										void again.read(
 											count,
-											() => session.searchOperator(selection),
+											() => acts.searchOperator(selection),
 										);
 									}}
 								>
@@ -283,7 +283,7 @@ export function OperatorChoiceBar(
 					onCommit={() => {
 						put();
 						const plan = planChoice(
-							session.operatorReach,
+							acts.operatorReach,
 							category,
 							state,
 							question.rows.map(({ args }) => args),

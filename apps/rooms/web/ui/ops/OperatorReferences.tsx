@@ -18,14 +18,14 @@
 import { useState } from "react";
 import { OPERATOR_REFERENCE_KINDS } from "../../../lib/application_data.ts";
 import type { OperatorReferenceKind } from "../../../lib/operator_vocabulary.ts";
-import type { RoomsOperatorState } from "./capabilities.ts";
+import type { RoomsOperatorState } from "../state/operations/capabilities.ts";
 import { Button } from "../controls/Button.tsx";
 import type { OperatorActs } from "./operator_acts.tsx";
 import type { OperatorChoice } from "./OperatorChoice.tsx";
 import { type InventoryWords, OperatorInventory } from "./OperatorInventory.tsx";
 import { OperatorRowHead } from "./OperatorRow.tsx";
 import { onlyReferenceKind } from "./operator_choice.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { useOperatorActivity } from "./operator_activity.tsx";
 import {
 	operatorReferenceMember,
@@ -56,7 +56,7 @@ export function OperatorReferences(
 		scopeReady: boolean;
 	},
 ) {
-	const session = useRoomsSession();
+	const sessionActs = useSessionActs();
 	const activity = useOperatorActivity();
 	const rows = inventory.references;
 	const whole = rows.length === inventory.totals.references;
@@ -123,7 +123,7 @@ export function OperatorReferences(
 										{acts.confirm(key, {
 											say: referenceReleaseEffect,
 											label: referenceRelease,
-											request: () => session.releaseOperatorReference(row.id),
+											request: () => sessionActs.releaseOperatorReference(row.id),
 											about: name,
 										})}
 									</li>

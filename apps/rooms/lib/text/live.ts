@@ -25,6 +25,7 @@ export const livePaused = "Updates are paused.";
 export const liveOpenedFallback = "Live record";
 /** The opened view as a part of the page that can fail on its own. */
 export const liveOpenedPart = "live record";
+export const liveOpenedLoadFailed = "Couldn’t load the record. Try again to reload Rooms.";
 
 /** What a button that opens the full record says it opens. The words that
  * say how the work stands describe it. */
@@ -114,12 +115,6 @@ export const liveWaitingOnAskers = (askers: readonly string[]) =>
 	`Waiting for ${
 		askers.length < 2 ? askers.join("") : `${askers.slice(0, -1).join(", ")} or ${askers.slice(-1).join("")}`
 	} to answer`;
-export const liveDirectContinuationUnconfirmed = "Couldn’t finish reconnecting to a pending question.";
-export const liveDirectContinuationChecking = "Checking for pending questions…";
-export const liveDirectContinuationRetrying = "Reconnecting to pending questions…";
-export const liveDirectContinuationFound = "Found records for pending questions.";
-export const liveDirectContinuationEmpty = "No pending question records found.";
-export const liveDirectContinuationLoading = "Loading a recovered turn…";
 
 export const liveAnswerRefused = (why: string): string => couldnt("send your answer to the bot", why);
 export const liveDeclineRefused = (why: string): string => couldnt("decline the bot’s question", why);

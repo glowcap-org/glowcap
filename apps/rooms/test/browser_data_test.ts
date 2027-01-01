@@ -3,7 +3,7 @@
 import "./support/match_media.ts";
 import { assertEquals } from "./assert.ts";
 import { forgetBrowserPreferences, isDeletionNotice, ROOMS_PREFIX } from "../web/ui/app/browser_data.ts";
-import { THEME_KEY, VIEW_PREFERENCES_KEY } from "../web/ui/store/view_preferences.ts";
+import { THEME_KEY, VIEW_PREFERENCES_KEY } from "../web/ui/state/view/view_preferences.ts";
 import { SERVER_KEY } from "../web/ui/server/server_choice.ts";
 import { pageStorage } from "../web/ui/browser/storage.ts";
 import { LocalRefusal } from "../lib/text/failure.ts";

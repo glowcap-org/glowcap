@@ -1,6 +1,6 @@
 // Tests exercise the production Rust exports without constructing a live Host.
 // A proof's page has no files to read, so it asks the server that sent it.
-import { loadApplication } from "../../web/ui/application.ts";
+import { loadApplication } from "../../web/ui/rust/application.ts";
 
 let ready: Promise<void> | null = null;
 export function initializeApplication(): Promise<void> {

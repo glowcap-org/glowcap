@@ -7,16 +7,16 @@ import { SurfaceScope } from "../controls/Menu.tsx";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
-import type { AdministeredBridge } from "../ops/capabilities.ts";
-import { type RoomConv, roomSeat, type SessionConv } from "../rooms/conversation.ts";
-import { canWatchInstead } from "../rooms/room_policy.ts";
-import { memberIdentity } from "../rooms/member_identity.ts";
-import type { DirView } from "../rooms/directory.ts";
-import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../hooks.ts";
-import { leavingDrops, standingFor } from "../store.ts";
+import type { AdministeredBridge } from "../state/operations/capabilities.ts";
+import { type RoomConv, roomSeat, type SessionConv } from "../state/chat/conversation.ts";
+import { canWatchInstead } from "../state/rooms/room_policy.ts";
+import { memberIdentity } from "../state/rooms/member_identity.ts";
+import type { DirView } from "../state/rooms/directory.ts";
+import { useConversationMembers, useRoomPlace, useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { leavingDrops, standingFor } from "../state/all.ts";
 import { closeDmRefused, leaveRefused, watchRefused } from "../../../lib/text/controls.ts";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Confirm } from "../controls/Confirm.tsx";
 import { Button } from "../controls/Button.tsx";
 import { StandingMenu } from "../rooms/Standing.tsx";
@@ -28,8 +28,8 @@ import { roomCalled } from "../content/text.ts";
 import { Said } from "../controls/Said.tsx";
 import { type TabFace, Tabs } from "../controls/Tabs.tsx";
 import { DmArchiveHistory, RoomArchiveHistory } from "./ArchiveHistory.tsx";
-import { bridgedOrigin, roomPublication } from "../store/dirs.ts";
-import type { ConversationPane } from "../store/layers.ts";
+import { bridgedOrigin, roomPublication } from "../state/rooms/dirs.ts";
+import type { ConversationPane } from "../state/view/layers.ts";
 import { useCommitments, useConfirmedAct } from "../behavior/commitment.tsx";
 import { onOperations } from "../ops/address.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
@@ -156,7 +156,7 @@ function RoomCardBody(
 	}: CardProps & { conv: RoomConv },
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const roster = useConversationMembers(conv.key);
 	const place = useRoomPlace(conv);
 	const standing = useRoomsState((state) => standingFor(state, conv));
@@ -231,7 +231,7 @@ function RoomCardBody(
 								follows={directory}
 								about={named}
 								up
-								onSay={(said) => session.setRoomStanding(conv.key, said)}
+								onSay={(said) => acts.setRoomStanding(conv.key, said)}
 								pending={conv.standingPending}
 								disabled={!canInteract}
 							/>
@@ -289,16 +289,16 @@ function LeaveControls(
 		setAsking: (asking: boolean) => void;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const drops = useRoomsState((state) => leavingDrops(state, conv.key));
 	const watching = useAsyncAction(
-		() => session.watchRoom(conv.key),
+		() => acts.watchRoom(conv.key),
 		useLateRefusal((why) => watchRefused(roomCalled(conv.id, false), why)),
 	);
 	const leaving = useAsyncAction(
-		() => session.endConv(),
+		() => acts.endConv(),
 		useLateRefusal((why) =>
 			conv.type === "dm" ? closeDmRefused(conv.id, why) : leaveRefused(roomCalled(conv.id, conv.held), why)
 		),

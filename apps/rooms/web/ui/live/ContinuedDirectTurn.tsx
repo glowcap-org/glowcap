@@ -10,11 +10,11 @@ import {
 	liveDirectContinuationLoading,
 	liveDirectContinuationRetrying,
 	liveDirectContinuationUnconfirmed,
-} from "../../../lib/text/live.ts";
+} from "../../../lib/text/live_continued.ts";
 import { useConversationPosting } from "./posting.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { useProgress } from "../behavior/presentation.ts";
-import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
+import { useFollowed, useSessionOrNull } from "../session/context.tsx";
 import { ActAvailable } from "./act.ts";
 import { unanswered } from "./followed.ts";
 import { followProblem } from "./frame.ts";
@@ -67,7 +67,7 @@ export function ContinuedDirectTurn(
 	},
 ) {
 	const openFrom = useOpenModal();
-	const managed = useManagedSessionOrNull();
+	const session = useSessionOrNull();
 	const place = useLinePlace(poster, conversation, link);
 	const acts = useContext(ActAvailable);
 	const canPost = useConversationPosting(conversation);
@@ -91,7 +91,7 @@ export function ContinuedDirectTurn(
 			{!open && problem != null && (
 				<LiveNote
 					{...problem}
-					onRetry={() => managed?.following.retry(wanted)}
+					onRetry={() => session?.following.retry(wanted)}
 					spoken
 				/>
 			)}

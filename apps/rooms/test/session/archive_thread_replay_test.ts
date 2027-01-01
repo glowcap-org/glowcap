@@ -3,13 +3,13 @@
 // thread's lines out as it did when they were live.
 /// <reference lib="dom" />
 
+import { dirId } from "../../web/ui/rust/directory_id.ts";
 import "../support/match_media.ts";
 import type { ArchiveLine } from "../../lib/archive/record.ts";
 import { blocksOf } from "../../web/ui/content/log_blocks.ts";
-import { dirId } from "../../web/ui/rooms/directory.ts";
-import { reconcileAttachedHistory } from "../../web/ui/session/history_reconciliation.ts";
-import { RoomsPage } from "../../web/ui/page.ts";
-import * as store from "../../web/ui/store.ts";
+import { reconcileAttachedHistory } from "../../web/ui/session/lines/history_reconciliation.ts";
+import { RoomsTab } from "../../web/ui/session/tab.ts";
+import * as state from "../../web/ui/state/all.ts";
 import { assertEquals } from "../assert.ts";
 
 const WORD = "0123456789abcdef0123456789abcdef";
@@ -38,11 +38,11 @@ function record(id: number, text: string, filing: Partial<ArchiveLine>): Archive
 }
 
 Deno.test("a replay files a thread's lines at their place and the main chat leaves them out", () => {
-	const page = new RoomsPage();
-	const conv = store.restoreDm(page.projection, dirId("directory"), "alice", "reg", "direct", false);
+	const tab = new RoomsTab();
+	const conv = state.restoreDm(tab.store, dirId("directory"), "alice", "reg", "direct", false);
 	if (conv == null) throw new Error("the conversation was not restored");
 	try {
-		reconcileAttachedHistory(page, conv.key, [
+		reconcileAttachedHistory(tab, conv.key, [
 			record(1, "main", { number: 7 }),
 			record(2, "opens a thread", { place: { kind: "opens", word: WORD } }),
 			record(3, "stop it", {
@@ -50,7 +50,7 @@ Deno.test("a replay files a thread's lines at their place and the main chat leav
 				act: { on: TARGET, verb: "stop", body: "" },
 			}),
 		], null);
-		const history = store.historyOf(page.projection, conv.key);
+		const history = state.historyOf(tab.store, conv.key);
 		const chats = history.flatMap((item) => item.kind === "chat" ? [item] : []);
 		assertEquals(chats.map((item) => item.text), ["main", "opens a thread", "stop it"]);
 		assertEquals(chats.map((item) => item.place?.kind), [undefined, "opens", "in"]);
@@ -61,6 +61,6 @@ Deno.test("a replay files a thread's lines at their place and the main chat leav
 		);
 		assertEquals(drawn, ["main", "opens a thread"]);
 	} finally {
-		store.forgetConv(page.projection, conv.key);
+		state.forgetConv(tab.store, conv.key);
 	}
 });

@@ -5,20 +5,20 @@
 // every capability again, and standing on a held pane remembers it. The panes
 // themselves load with `OpsMain` when the content cell stands here.
 
-import * as store from "../store.ts";
+import * as state from "../state/all.ts";
 import { useEffect, useEffectEvent } from "react";
 import { useNavigate, useParams } from "react-router";
 import { useShallow } from "zustand/react/shallow";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { OPERATIONS_CAPABILITIES } from "../application_data.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { OPERATIONS_CAPABILITIES } from "../rust/application_data.ts";
 import { opsAddress, opsPlaceOf, paneCapsHeld, paneForCap } from "./panes.ts";
 
 export function OpsRoute() {
-	const browser = useRoomsBrowser();
-	const session = useRoomsSession();
-	const projection = useRoomsProjection();
+	const app = useAppActs();
+	const acts = useSessionActs();
+	const store = useRoomsStore();
 	const s = useRoomsState(useShallow((state) => ({
 		opsHeld: state.opsHeld,
 		opsPane: state.opsPane,
@@ -31,8 +31,8 @@ export function OpsRoute() {
 	// transition the router's mirror answers by leaving the namespace. Settings
 	// can open a room's card over a pane, and the card goes with that pane.
 	useEffect(() => {
-		if (projection.get().activeKey !== null) store.clearConv(projection);
-	}, [projection, segment, word]);
+		if (store.get().activeKey !== null) state.clearConv(store);
+	}, [store, segment, word]);
 	const held = s.opsHeld;
 	const place = segment === undefined ? null : opsPlaceOf(segment, word ?? null);
 	const pane = place?.pane ?? null;
@@ -59,13 +59,13 @@ export function OpsRoute() {
 
 	const readPane = useEffectEvent(() => {
 		if (paneCaps.length === 0) return;
-		browser.setOpsPane(paneCaps[0]);
+		app.setOpsPane(paneCaps[0]);
 		for (const cap of paneCaps) {
 			// tolerant: the refusal is kept, and said beside the Refresh of the page that lists what was read.
-			void session.refreshOpsCap(cap).catch(() => {});
+			void acts.refreshOpsCap(cap).catch(() => {});
 		}
 	});
-	useEffect(() => readPane(), [browser, paneKey, session]);
+	useEffect(() => readPane(), [app, paneKey, acts]);
 
 	return null;
 }

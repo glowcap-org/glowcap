@@ -1,12 +1,12 @@
 // Whether a view of an agent's turn or session can post into the conversation
 // it stands in. A view drawn outside the page has none to post into.
 import { useContext, useSyncExternalStore } from "react";
-import { noSubscription, RoomsProjectionContext } from "../hooks.ts";
-import { mayWrite } from "../store/writing.ts";
+import { noSubscription, RoomsStoreContext } from "../state/use_state.ts";
+import { mayWrite } from "../state/chat/writing.ts";
 
 /** Whether this workspace can post a line into the named conversation. */
 export function useConversationPosting(key: string | undefined): boolean {
-	const page = useContext(RoomsProjectionContext);
+	const page = useContext(RoomsStoreContext);
 	const read = () => {
 		if (page == null || key == null) return false;
 		const state = page.get();

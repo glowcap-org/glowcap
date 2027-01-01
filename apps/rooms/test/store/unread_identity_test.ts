@@ -5,54 +5,54 @@ import "../support/match_media.ts";
 import "../support/browser_application.ts";
 import { assertEquals } from "../assert.ts";
 
-const store = await import("../../web/ui/store.ts");
-let projection = new store.PageProjection();
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const state = await import("../../web/ui/state/all.ts");
+let store = new state.RoomsStore();
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 
 function setup() {
-	projection = new store.PageProjection();
-	const read = store.ensureRoom(projection, dirId("test-dir"), "read-room", { persistId: "read-room" });
-	const away = store.ensureRoom(projection, dirId("test-dir"), "away-room", { persistId: "away-room" });
-	projection.set({ activeKey: read.key, visible: true });
+	store = new state.RoomsStore();
+	const read = state.ensureRoom(store, dirId("test-dir"), "read-room", { persistId: "read-room" });
+	const away = state.ensureRoom(store, dirId("test-dir"), "away-room", { persistId: "away-room" });
+	store.set({ activeKey: read.key, visible: true });
 	return { read, away };
 }
 
 Deno.test("a line into the conversation being read keeps the unreads map", () => {
 	const { read } = setup();
-	const before = projection.get().unreads;
-	store.deliver(projection, read.key, store.chatItem(projection, "alice", "hello", false));
-	assertEquals(projection.get().unreads === before, true);
-	assertEquals(store.historyOf(projection, read.key).length, 1);
+	const before = store.get().unreads;
+	state.deliver(store, read.key, state.chatItem(store, "alice", "hello", false));
+	assertEquals(store.get().unreads === before, true);
+	assertEquals(state.historyOf(store, read.key).length, 1);
 });
 
 Deno.test("a line into a background conversation changes the map and counts", () => {
 	const { away } = setup();
-	const before = projection.get().unreads;
-	store.deliver(projection, away.key, store.chatItem(projection, "alice", "one", false));
-	const once = projection.get().unreads;
+	const before = store.get().unreads;
+	state.deliver(store, away.key, state.chatItem(store, "alice", "one", false));
+	const once = store.get().unreads;
 	assertEquals(once === before, false);
-	assertEquals(store.unreadOf(projection, away.key).kind, "unread");
-	store.deliver(projection, away.key, store.chatItem(projection, "alice", "two", false));
-	const unread = store.unreadOf(projection, away.key);
+	assertEquals(state.unreadOf(store, away.key).kind, "unread");
+	state.deliver(store, away.key, state.chatItem(store, "alice", "two", false));
+	const unread = state.unreadOf(store, away.key);
 	assertEquals(unread.kind === "unread" && unread.count, 2);
-	assertEquals(projection.get().unreads === once, false);
+	assertEquals(store.get().unreads === once, false);
 });
 
 Deno.test("catching up removes the key", () => {
 	const { away } = setup();
-	store.deliver(projection, away.key, store.chatItem(projection, "alice", "one", false));
-	assertEquals(projection.get().unreads.has(away.key), true);
-	projection.set({ activeKey: away.key });
-	store.markRead(projection, away.key);
-	assertEquals(store.unreadOf(projection, away.key).kind, "rule-only");
-	store.clearUnreadRule(projection, away.key);
-	assertEquals(projection.get().unreads.has(away.key), false);
+	state.deliver(store, away.key, state.chatItem(store, "alice", "one", false));
+	assertEquals(store.get().unreads.has(away.key), true);
+	store.set({ activeKey: away.key });
+	state.markRead(store, away.key);
+	assertEquals(state.unreadOf(store, away.key).kind, "rule-only");
+	state.clearUnreadRule(store, away.key);
+	assertEquals(store.get().unreads.has(away.key), false);
 });
 
 Deno.test("a line this page is sending never counts as unread, wherever the reader is when it shows", () => {
 	const { away } = setup();
-	const before = projection.get().unreads;
-	store.deliver(projection, away.key, store.chatItem(projection, "me", "mine", true, "sending"));
-	assertEquals(projection.get().unreads === before, true);
-	assertEquals(store.unreadOf(projection, away.key).kind, "caught-up");
+	const before = store.get().unreads;
+	state.deliver(store, away.key, state.chatItem(store, "me", "mine", true, "sending"));
+	assertEquals(store.get().unreads === before, true);
+	assertEquals(state.unreadOf(store, away.key).kind, "caught-up");
 });

@@ -5,8 +5,9 @@
 // and offers to change rather than something the place it sits in decides, so
 // it lives here rather than inside either list.
 
+import { useDismissOnClickOutside } from "../behavior/click_outside.ts";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
-import { useDismissOnClickOutside, useRoomsState } from "../hooks.ts";
+import { useRoomsState } from "../state/use_state.ts";
 import { MenuLayer, useMenu } from "../controls/Menu.tsx";
 import { tooLong } from "../../../lib/text/directory.ts";
 import { identifierField } from "../behavior/field.ts";
@@ -17,8 +18,8 @@ import { IconButton } from "../controls/IconButton.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Said } from "../controls/Said.tsx";
 import { JoinPrefix } from "../cards/JoinField.tsx";
-import { JOIN_DEFAULT_ROOM } from "../rooms/joining.ts";
-import { nextRoomPreset, type RoomPreset } from "../rooms/room_policy.ts";
+import { JOIN_DEFAULT_ROOM } from "../state/joining/joining.ts";
+import { nextRoomPreset, type RoomPreset } from "../state/rooms/room_policy.ts";
 import { joinAccessFixedLabel, joinAccessLabel, roomNamePlaceholder } from "../../../lib/text/join.ts";
 import { railChange, railChangeDirectory, railIn } from "../../../lib/text/rail.ts";
 import { useLeavePage, useUnsavedForm } from "../behavior/commitment.tsx";

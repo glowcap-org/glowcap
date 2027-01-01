@@ -5,7 +5,7 @@ import {
 	followOperatorLists,
 	OPERATOR_LIVE_GAP_MS,
 	OPERATOR_LIVE_RETRY_MS,
-} from "../../web/ui/session/managed/operations/operator_live.ts";
+} from "../../web/ui/session/operations/operator_live.ts";
 
 /** A directory whose asks, and a clock whose waits, the test answers. A
  * reread shows the revision in `next`, when one is set. */

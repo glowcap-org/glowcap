@@ -4,8 +4,8 @@
 // follows the object. A view that opens what was opened beneath its object
 // gives its drawings the way to reach that too (`HeldView.tsx`).
 import { useCallback, useMemo } from "react";
-import { useFollowed, useManagedSession } from "../session/managed/context.tsx";
-import type { Wanted } from "../session/managed/following.ts";
+import { useFollowed, useSession } from "../session/context.tsx";
+import type { Wanted } from "../session/following.ts";
 import { copyOf } from "./followed.ts";
 import { type Frame, frameOf } from "./frame.ts";
 import { useKept } from "./kept.ts";
@@ -20,7 +20,7 @@ export function useFollowedFrame<Reading extends LiveLineReading>(
 	on: boolean,
 	under: LiveUnder | null = null,
 ): { frame: Frame<Reading>; retry: () => void } {
-	const { following } = useManagedSession();
+	const { following } = useSession();
 	const current = useFollowed(on ? wanted : null);
 	const followed = useKept(current);
 	const readOnly = current?.phase !== "following";

@@ -148,7 +148,7 @@
 	}
 }
 
-/* The phone layout. `store.ts` matches this same width to decide whether to drive
+/* The phone layout. `state/store.ts` matches this same width to decide whether to drive
    the back button and the roster sheet. Move one and move the other. */
 @media (max-width: 820px) {
 	/* A finger needs the whole of a control, so the small tier grows to the

@@ -21,15 +21,16 @@
 // differ is only what the row does to hand the reader a field: the card has
 // one, and the rail has to bring the card forward first.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { flushSync } from "react-dom";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { classNames } from "../controls/classes.ts";
 import { MenuList, MenuRow } from "../controls/Menu.tsx";
-import { directoryName } from "../content/text.ts";
-import { type DirectoryDestinationContext, thisDirectoryAddress } from "./joining.ts";
+import { type DirectoryDestinationContext, thisDirectoryAddress } from "../state/joining/joining.ts";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { joinAddressHere } from "../../../lib/text/join.ts";
-import type { DirId, DirView } from "./directory.ts";
+import type { DirView } from "../state/rooms/directory.ts";
 import { anotherAddress } from "../../../lib/text/page.ts";
 
 export function DirectoryPicks(
@@ -48,10 +49,10 @@ export function DirectoryPicks(
 		onElsewhere: () => void;
 	},
 ) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const homeDirectory = context.home;
 	const others = [...dirs.values()].filter((dir) => dir.id !== homeDirectory);
-	const typedAs = session.directoryId(address.trim());
+	const typedAs = acts.directoryId(address.trim());
 	const here = thisDirectoryAddress(address, context, typedAs) === "";
 	const blank = homeDirectory != null ? homeDirectoryName : context.defaultDirectory != null ? joinAddressHere : null;
 	// The served directory, when an empty address means home and this tab does
@@ -81,7 +82,7 @@ export function DirectoryPicks(
 					className="line-menu-row"
 					first={blank == null && index === 0}
 					marked={typedAs === dir.id}
-					onPick={() => onPick(session.dirAddress(dir.id))}
+					onPick={() => onPick(acts.dirAddress(dir.id))}
 				>
 					{directoryName(dir.id, homeDirectory)}
 				</MenuRow>

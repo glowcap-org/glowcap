@@ -26,7 +26,7 @@ import { proveManagedAccessEditor } from "../page/shared_session_access.ts";
 import { proveSharedSessionMoveLayout } from "../page/shared_session_moves.ts";
 import { proveReloadMidUpload, proveSharedImage } from "../page/shared_session_files.ts";
 import { png } from "../page/png.ts";
-import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { accessText } from "../../lib/text/access.ts";
 import { sessionReconnecting } from "../../lib/text/page.ts";
 import { rosterWaiting } from "../../lib/text/conversation.ts";
 import { Directory } from "../../lib/room/client.ts";
@@ -240,7 +240,7 @@ try {
 	await proveBotLinkAsks(first);
 	await first.click("#sessionTab");
 	await first.click("#sessionAccessOpen");
-	await first.locator(".session-access-modal").getByText(managedAccessText.noControl, { exact: true }).waitFor();
+	await first.locator(".session-access-modal").getByText(accessText.noControl, { exact: true }).waitFor();
 	await first.locator(".session-access-modal").getByRole("button", { name: "Close", exact: true }).click();
 	await first.click("#settingsClose");
 	const runtime = await openRoomsRuntime({ cleartext: [tcp.plain] });

@@ -3,13 +3,13 @@
 import { useMemo, useState } from "react";
 import type { ArchiveDurableShareView } from "../../../lib/archive/handover.ts";
 import { useAnswer } from "../behavior/answer.ts";
-import type { ArchiveTargetView } from "../content/archive_model.ts";
+import type { ArchiveTargetView } from "../state/chat/archive_model.ts";
 import { copyNamed, revokeRefused } from "../../../lib/text/controls.ts";
 import { useAskedAction } from "../behavior/late_refusal.ts";
 import { Button } from "../controls/Button.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
 import { CopyField } from "../controls/Copy.tsx";
-import { useRoomsSession } from "../controller/session.ts";
+import { useSessionActs } from "../session/acts.ts";
 import { Said } from "../controls/Said.tsx";
 import { useProgress } from "../behavior/presentation.ts";
 import { ReadRefused } from "../controls/ReadRefused.tsx";
@@ -31,12 +31,12 @@ function reachesPeer(target: ArchiveTargetView): boolean {
 }
 
 export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveTargetView }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	// The question is put to one target and not to whether a peer is reached.
 	// The list is that peer's, so another connected peer has another list.
 	const ask = useMemo(
-		() => reachesPeer(archiveTarget) ? () => session.listIssuedArchiveShares() : null,
-		[session, archiveTarget],
+		() => reachesPeer(archiveTarget) ? () => acts.listIssuedArchiveShares() : null,
+		[acts, archiveTarget],
 	);
 	const { value, refused: unread, reading, again } = useAnswer(ask);
 	const slow = useProgress(value == null && unread == null);
@@ -79,9 +79,9 @@ export function IssuedArchiveShares({ archiveTarget }: { archiveTarget: ArchiveT
 
 /** One link this archive issued, with the act that ends it. */
 function IssuedShare({ share, onRevoked }: { share: ArchiveDurableShareView; onRevoked: () => void }) {
-	const session = useRoomsSession();
+	const acts = useSessionActs();
 	const { asking, ask, act: revoke, question } = useAskedAction(async () => {
-		const refused = await session.revokeIssuedArchiveShare(share.id);
+		const refused = await acts.revokeIssuedArchiveShare(share.id);
 		if (refused === "") onRevoked();
 		return refused;
 	}, (why) => revokeRefused(share.label, why));

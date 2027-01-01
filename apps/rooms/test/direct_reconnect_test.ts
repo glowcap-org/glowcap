@@ -1,25 +1,26 @@
 // A direct line that has ended offers its reconnect in the composer's send slot,
 // which says why there is no press or why the last one was refused. A room's join
 // pressed in that slot stays there, busy, until the join has run.
+import { dirId } from "../web/ui/rust/directory_id.ts";
 import "./support/match_media.ts";
 import { createElement as h, isValidElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assert, assertEquals } from "./assert.ts";
-import { fakeHandle } from "./support/managed_link.ts";
+import { fakeHandle } from "./support/attached_link.ts";
 import { attributes, pressState } from "./support/markup.ts";
 import { registrationId } from "./support/registration.ts";
 import { directDirectoryAway, directPeerUnavailable } from "../lib/text/direct_reconnect.ts";
-import type { RoomsBrowserController } from "../web/ui/controller/browser.ts";
-import type { RoomsSessionController } from "../web/ui/controller/session.ts";
-import type { DmConv } from "../web/ui/rooms/conversation.ts";
-import { dirId, type SessionPhase } from "../web/ui/rooms/directory.ts";
+import type { AppActs } from "../web/ui/state/app_acts.ts";
+import type { SessionActs } from "../web/ui/session/acts.ts";
+import type { DmConv } from "../web/ui/state/chat/conversation.ts";
+import { type SessionPhase } from "../web/ui/state/rooms/directory.ts";
 
-const { PageProjection } = await import("../web/ui/store/projection.ts");
-const { put } = await import("../web/ui/store/convs.ts");
-const { openDir, patchDir, setDmable } = await import("../web/ui/store/dirs.ts");
-const { RoomsProjectionProvider } = await import("../web/ui/hooks.ts");
-const { RoomsBrowserProvider } = await import("../web/ui/controller/browser.ts");
-const { RoomsSessionProvider } = await import("../web/ui/controller/session.ts");
+const { RoomsStore } = await import("../web/ui/state/store.ts");
+const { put } = await import("../web/ui/state/chat/convs.ts");
+const { openDir, patchDir, setDmable } = await import("../web/ui/state/rooms/dirs.ts");
+const { RoomsStoreProvider } = await import("../web/ui/state/use_state.ts");
+const { AppActsProvider } = await import("../web/ui/state/app_acts.ts");
+const { SessionActsProvider } = await import("../web/ui/session/acts.ts");
 const { useComposerReconnect } = await import("../web/ui/panes/ComposerReconnect.tsx");
 const { WritingProvider } = await import("../web/ui/panes/writing.tsx");
 
@@ -38,16 +39,16 @@ const refusal = "The directory did not answer.";
 
 /** The composer's send slot and its reason over one page, with the press held
  * where the test reads it. */
-function page(session: RoomsSessionController) {
+function page(acts: SessionActs) {
 	let direct = conv;
-	const projection = new PageProjection();
-	openDir(projection, home, "127.0.0.1:1");
-	patchDir(projection, home, { session: "connected" });
-	setDmable(projection, home, "alice", peer, true);
-	projection.set({ managedAccess: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
+	const store = new RoomsStore();
+	openDir(store, home, "127.0.0.1:1");
+	patchDir(store, home, { session: "connected" });
+	setDmable(store, home, "alice", peer, true);
+	store.set({ access: { status: "active", effective: { permissions: ["interactWorkspace"] } } });
 	// Server rendering reads the page's state as its initial snapshot.
-	projection.api.getInitialState = projection.api.getState;
-	put(projection, direct);
+	store.api.getInitialState = store.api.getState;
+	put(store, direct);
 	const held: { press: (() => void) | null } = { press: null };
 	function Slot() {
 		const slot: { press: ReactNode; why: string } = useComposerReconnect(direct, { current: null });
@@ -55,19 +56,19 @@ function page(session: RoomsSessionController) {
 		return h("div", null, slot.press, h("p", null, slot.why));
 	}
 	const draw = (): string => {
-		const current = projection.get().convs.get(conv.key);
+		const current = store.get().convs.get(conv.key);
 		if (current?.type !== "dm") throw new Error("direct conversation missing");
 		direct = current;
 		return renderToStaticMarkup(
 			h(
-				RoomsProjectionProvider,
-				{ value: projection },
+				RoomsStoreProvider,
+				{ value: store },
 				h(
-					RoomsBrowserProvider,
-					{ value: fakeHandle<RoomsBrowserController>({}) },
+					AppActsProvider,
+					{ value: fakeHandle<AppActs>({}) },
 					h(
-						RoomsSessionProvider,
-						{ value: session },
+						SessionActsProvider,
+						{ value: acts },
 						h(WritingProvider, { conv: direct }, h(Slot)),
 					),
 				),
@@ -75,24 +76,24 @@ function page(session: RoomsSessionController) {
 		);
 	};
 	const setLine = (line: DmConv["line"]) => {
-		const current = projection.get().convs.get(direct.key);
+		const current = store.get().convs.get(direct.key);
 		if (current?.type !== "dm") throw new Error("direct conversation missing");
 		direct = { ...current, line };
-		put(projection, direct);
+		put(store, direct);
 	};
-	const setDirectory = (session: SessionPhase, overdue = false) => patchDir(projection, home, { session, overdue });
-	return { draw, held, setLine, setDirectory, close: () => projection.dispose() };
+	const setDirectory = (session: SessionPhase, overdue = false) => patchDir(store, home, { session, overdue });
+	return { draw, held, setLine, setDirectory, close: () => store.dispose() };
 }
 
 Deno.test("a reconnect waits where it was pressed, says why it was refused, and is offered again", async () => {
 	let settle: (said: string) => void = () => {};
-	const session = fakeHandle<RoomsSessionController>({
+	const acts = fakeHandle<SessionActs>({
 		recoverDm: () =>
 			new Promise<string>((resolve) => {
 				settle = resolve;
 			}),
 	});
-	const shown = page(session);
+	const shown = page(acts);
 	try {
 		assertEquals(pressState(shown.draw(), "dmReconnect"), "offered");
 		assert(shown.held.press != null, "the composer's slot holds the press");
@@ -113,7 +114,7 @@ Deno.test("a reconnect waits where it was pressed, says why it was refused, and 
 });
 
 Deno.test("a closed line whose directory dropped says so, and not that the person has gone", () => {
-	const shown = page(fakeHandle<RoomsSessionController>({}));
+	const shown = page(fakeHandle<SessionActs>({}));
 	try {
 		shown.setDirectory("reconnecting");
 		const dropped = shown.draw();
@@ -135,7 +136,7 @@ Deno.test("a reopened direct line retires its reconnect before the next closing"
 	const first = Promise.withResolvers<string>();
 	const second = Promise.withResolvers<string>();
 	const replies = [first, second];
-	const shown = page(fakeHandle<RoomsSessionController>({ recoverDm: () => replies.shift()!.promise }));
+	const shown = page(fakeHandle<SessionActs>({ recoverDm: () => replies.shift()!.promise }));
 	try {
 		shown.draw();
 		assert(shown.held.press != null, "the closed line offers its reconnect");

@@ -9,43 +9,43 @@
 import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 
-const store = await import("../../web/ui/store.ts");
-const { dirId } = await import("../../web/ui/rooms/directory.ts");
+const state = await import("../../web/ui/state/all.ts");
+const { dirId } = await import("../../web/ui/rust/directory_id.ts");
 
 function restored(name: string) {
-	const projection = new store.PageProjection();
+	const store = new state.RoomsStore();
 	const dir = dirId("policy-dir");
-	store.openDir(projection, dir, "policy-dir");
-	store.patchDir(projection, dir, { session: "connected" });
-	const room = store.ensureRoom(projection, dir, name, {
+	state.openDir(store, dir, "policy-dir");
+	state.patchDir(store, dir, { session: "connected" });
+	const room = state.ensureRoom(store, dir, name, {
 		persistId: "conv-" + name,
 		policy: { visibility: "listed", entry: "open", speaking: "open" },
 	});
-	return { projection, dir, key: room.key };
+	return { store, dir, key: room.key };
 }
 
 Deno.test("a restored room waits for its policy while its directory can answer", () => {
-	const { projection } = restored("#quiet");
-	assertEquals(store.roomPolicyPending(projection.get(), "#quiet"), true);
-	assertEquals(store.roomPolicyPending(projection.get(), "#other"), false);
+	const { store } = restored("#quiet");
+	assertEquals(state.roomPolicyPending(store.get(), "#quiet"), true);
+	assertEquals(state.roomPolicyPending(store.get(), "#other"), false);
 });
 
 Deno.test("a stated policy ends the wait", () => {
-	const { projection, key } = restored("#quiet");
-	const conv = store.getConv(projection, key);
+	const { store, key } = restored("#quiet");
+	const conv = state.getConv(store, key);
 	if (conv?.type !== "room") throw new Error("room fixture");
-	store.setRoomPolicy(projection, key, conv.policy);
-	assertEquals(store.roomPolicyPending(projection.get(), "#quiet"), false);
+	state.setRoomPolicy(store, key, conv.policy);
+	assertEquals(state.roomPolicyPending(store.get(), "#quiet"), false);
 });
 
 Deno.test("an unavailable room ends the wait", () => {
-	const { projection, key } = restored("#gone");
-	store.setRoomMembership(projection, key, { state: "unavailable", issue: "The room is gone." });
-	assertEquals(store.roomPolicyPending(projection.get(), "#gone"), false);
+	const { store, key } = restored("#gone");
+	state.setRoomMembership(store, key, { state: "unavailable", issue: "The room is gone." });
+	assertEquals(state.roomPolicyPending(store.get(), "#gone"), false);
 });
 
 Deno.test("a directory that lost its connection keeps the wait", () => {
-	const { projection, dir } = restored("#far");
-	store.patchDir(projection, dir, { session: "disconnected" });
-	assertEquals(store.roomPolicyPending(projection.get(), "#far"), true);
+	const { store, dir } = restored("#far");
+	state.patchDir(store, dir, { session: "disconnected" });
+	assertEquals(state.roomPolicyPending(store.get(), "#far"), true);
 });

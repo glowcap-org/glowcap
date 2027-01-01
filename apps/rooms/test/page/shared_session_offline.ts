@@ -9,7 +9,7 @@
 import type { BrowserContext, Locator, Page, WebSocketRoute } from "playwright";
 import { fail } from "../support/fail.ts";
 import { sessionOffline, sessionTryNow } from "../../lib/text/page.ts";
-import { managedAccessText } from "../../lib/text/managed_access.ts";
+import { accessText } from "../../lib/text/access.ts";
 import { composerUseSessionDraft } from "../../lib/text/controls.ts";
 import { holdControl } from "./shared_session_access.ts";
 import { keepWorkspace } from "./shared_session_moves.ts";
@@ -281,7 +281,7 @@ export async function proveHeldAccessOffline(
 	await page.click("#sessionAccessOpen");
 	const access = page.locator(".session-access-modal");
 	await holdControl(page, control);
-	const manage = page.getByRole("button", { name: managedAccessText.manage, exact: true });
+	const manage = page.getByRole("button", { name: accessText.manage, exact: true });
 	const held = access.locator("li.entry").filter({ has: manage }).last();
 	const tryNow = held.getByRole("button", { name: sessionTryNow, exact: true });
 	await held.waitFor({ timeout: 30_000 }).catch(async () =>
@@ -294,7 +294,7 @@ export async function proveHeldAccessOffline(
 			timeout: 30_000,
 		}).catch(async () => fail(`a page holding a control did not say it was offline: view=${await view()}`));
 		// Opening the card reads what the access made, through the control.
-		await held.getByRole("button", { name: managedAccessText.manage, exact: true }).click();
+		await held.getByRole("button", { name: accessText.manage, exact: true }).click();
 		const card = page.locator(".session-grant-edit-modal");
 		await card.waitFor({ timeout: 10_000 });
 		await tryNow.waitFor({ timeout: 30_000 }).catch(async () =>
@@ -312,7 +312,7 @@ export async function proveHeldAccessOffline(
 	await tryNow.waitFor({ state: "detached", timeout: 60_000 }).catch(async () =>
 		fail(`a held control was not reached again over the new link: view=${await view()}`)
 	);
-	await held.getByRole("button", { name: managedAccessText.manage, exact: true }).waitFor({ timeout: 10_000 });
+	await held.getByRole("button", { name: accessText.manage, exact: true }).waitFor({ timeout: 10_000 });
 	if (!await keptItself(page)) fail("a page reloaded to reach its held control again");
 	await access.getByRole("button", { name: "Close", exact: true }).click();
 	await page.click("#settingsClose");

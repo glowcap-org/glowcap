@@ -4,7 +4,7 @@ import { useEffect, useEffectEvent } from "react";
 import { useProgress } from "../behavior/presentation.ts";
 import { focusUnplaced } from "../behavior/focus.ts";
 import { Said } from "../controls/Said.tsx";
-import type { useOpenChanges } from "../session/managed/changes/open_changes.ts";
+import type { useOpenChanges } from "../session/changes/open_changes.ts";
 import {
 	recoveryLead,
 	recoveryListAway,

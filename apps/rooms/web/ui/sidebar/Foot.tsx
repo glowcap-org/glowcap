@@ -6,13 +6,15 @@
 // part of either list, and why it does not switch with the conversation being
 // read.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { useState } from "react";
 import { pressRefused } from "../../../lib/text/controls.ts";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { type DirId, dirMarkIn, type DirView, saidSession } from "../rooms/directory.ts";
-import { useRoomsState, useSessionPermission } from "../hooks.ts";
-import { directoryName, footState } from "../content/text.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { dirMarkIn, type DirView, saidSession } from "../state/rooms/directory.ts";
+import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { footState } from "../content/text.ts";
 import { Avatar } from "../controls/Avatar.tsx";
 import { StandingMenu } from "../rooms/Standing.tsx";
 import {
@@ -48,8 +50,8 @@ export function Foot(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const browser = useRoomsBrowser();
-	const rooms = useRoomsSession();
+	const app = useAppActs();
+	const rooms = useSessionActs();
 	const standing = useRoomsState((state) => state.standing);
 	const [releasing, setReleasing] = useState<ReadonlySet<DirId>>(new Set());
 	// Every directory that has granted a name, in the order this tab opened
@@ -81,7 +83,7 @@ export function Foot(
 	// anyone including themselves, and that row is ungated.
 	const aboutAction = {
 		label: footAboutYou,
-		onPick: () => browser.aboutMember({ conv: null, name: primary }),
+		onPick: () => app.aboutMember({ conv: null, name: primary }),
 	};
 	const releaseActions = canInteract
 		? grants.map((grant) => {
@@ -94,8 +96,8 @@ export function Foot(
 					setReleasing((prior) => new Set(prior).add(grant.id));
 					void rooms.releaseNick(grant.id).then((why) => {
 						if (why !== "") {
-							browser.toast("failure", pressRefused(footReleaseName(grant.saidNick, where), why));
-						} else browser.toast("success", footReleasedName(grant.saidNick, where));
+							app.toast("failure", pressRefused(footReleaseName(grant.saidNick, where), why));
+						} else app.toast("success", footReleasedName(grant.saidNick, where));
 					}).finally(() =>
 						setReleasing((prior) => {
 							const next = new Set(prior);

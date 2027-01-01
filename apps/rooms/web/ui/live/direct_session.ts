@@ -3,14 +3,14 @@
 import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND } from "../../../lib/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { noSubscription, useRoomsProjection, useRoomsState } from "../hooks.ts";
-import { noteTrouble } from "../store.ts";
-import { managedSessionText as managedText } from "../../../lib/text/managed_session.ts";
-import { useFollowed, useManagedSessionOrNull } from "../session/managed/context.tsx";
-import { type DirectRoute, observeDirectRoute } from "../session/managed/rooms/direct_route.ts";
-import { coordinate } from "../session/managed/model.ts";
-import type { Wanted } from "../session/managed/following.ts";
-import { later } from "../session/managed/following.ts";
+import { noSubscription, useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { noteTrouble } from "../state/all.ts";
+import { sessionNotices } from "../../../lib/text/session_notices.ts";
+import { useFollowed, useSessionOrNull } from "../session/context.tsx";
+import { type DirectRoute, observeDirectRoute } from "../session/rooms/direct_route.ts";
+import { coordinate } from "../session/model.ts";
+import type { Wanted } from "../session/following.ts";
+import { later } from "../session/following.ts";
 import { pollDirectThread } from "./direct_poll.ts";
 import {
 	directRecovery,
@@ -27,48 +27,48 @@ export function useDirectSession(conversation: string | undefined): {
 	recovery: { retry: (() => void) | null; pending: boolean } | null;
 	recoveryCompleted: boolean;
 } | null {
-	const managed = useManagedSessionOrNull();
+	const session = useSessionOrNull();
 	const visible = useRoomsState((state) => state.visible);
-	const projection = useRoomsProjection();
-	const snapshot = useMemo(() => observeDirectRoute(managed, conversation), [managed, conversation]);
-	const route = useSyncExternalStore(managed?.subscribe ?? noSubscription, snapshot, snapshot);
+	const store = useRoomsStore();
+	const snapshot = useMemo(() => observeDirectRoute(session, conversation), [session, conversation]);
+	const route = useSyncExternalStore(session?.subscribe ?? noSubscription, snapshot, snapshot);
 	const [read, setRead] = useState<{ route: DirectRoute; link: string | null }>();
 	const [continued, setContinued] = useState<DirectRecoveryView>();
 	useLayoutEffect(() => {
-		if (!visible || managed == null || route?.recovery == null) return;
+		if (!visible || session == null || route?.recovery == null) return;
 		const { access, inbox, recovery: key } = route;
 		const selected = () => snapshot() === route;
 		const recovery = directRecovery(
 			() =>
-				managed.reads.run(key, async () => {
+				session.reads.run(key, async () => {
 					if (!selected()) throw new LocalRefusal("session-unread");
-					const result = await managed.requestNow((workspace) =>
+					const result = await session.requestNow((workspace) =>
 						workspace.resumeDirectTurns(
 							coordinate("directAccess", access),
 							coordinate("directInbox", inbox),
 						)
 					);
-					// The managed binding returns a validated JS object.
+					// The Rust binding returns a validated JS object.
 					return result as DirectRecoveryRead;
 				}),
 			selected,
 			later,
 			(phase, result) => setContinued((prior) => updateDirectRecovery(prior, key, recovery.retry, phase, result)),
-			(error) => noteTrouble(projection, managedText.directSession, refusalText(error)),
+			(error) => noteTrouble(store, sessionNotices.directSession, refusalText(error)),
 		);
 		recovery.start();
 		return recovery.stop;
-	}, [managed, snapshot, route, visible, projection]);
+	}, [session, snapshot, route, visible, store]);
 
 	useEffect(() => {
-		if (!visible || managed == null || route == null) return;
+		if (!visible || session == null || route == null) return;
 		let current = true;
 		const selected = () => current && snapshot() === route;
 		const load = async () => {
-			const link = await managed.reads.runWhenReady(route, () => {
+			const link = await session.reads.runWhenReady(route, () => {
 				if (snapshot() !== route) return Promise.reject(new LocalRefusal("session-unread"));
 				const access = coordinate("directAccess", route.access);
-				return managed.requestNow((workspace) => workspace.directThreadPublication(access));
+				return session.requestNow((workspace) => workspace.directThreadPublication(access));
 			});
 			// A failed read leaves the last read for the same route usable.
 			if (!selected()) return;
@@ -78,14 +78,14 @@ export function useDirectSession(conversation: string | undefined): {
 			load,
 			later,
 			(error) => {
-				if (selected()) noteTrouble(projection, managedText.directSession, refusalText(error));
+				if (selected()) noteTrouble(store, sessionNotices.directSession, refusalText(error));
 			},
 		);
 		return () => {
 			current = false;
 			stop();
 		};
-	}, [managed, snapshot, route, visible, projection]);
+	}, [session, snapshot, route, visible, store]);
 
 	const accepted = read?.route === route ? read : null;
 	const link = accepted?.link;

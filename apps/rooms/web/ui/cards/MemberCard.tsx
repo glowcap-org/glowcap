@@ -13,25 +13,26 @@
 // that a name is granted per directory and you may hold several, is a fact
 // about names rather than about whose card this is.
 
+import { directoryName } from "../state/rooms/directory_name.ts";
+import type { DirId } from "../rust/directory_id.ts";
 import { memo, Suspense, useMemo, useRef } from "react";
 import { memberAway, memberCardPart, memberHereNow, memberOffline } from "../../../lib/text/conversation.ts";
 import { Surface } from "../behavior/async_action.ts";
 import { PresenceAvatar, type PresenceState } from "../controls/Avatar.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import type { Standing } from "../rooms/conversation.ts";
-import type { DirId, DirView } from "../rooms/directory.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import type { Standing } from "../state/chat/conversation.ts";
+import type { DirView } from "../state/rooms/directory.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
-import { useConversationMembers, useRoomsState } from "../hooks.ts";
+import { useConversationMembers, useRoomsState } from "../state/use_state.ts";
 import { LoadingSurface } from "../controls/Loading.tsx";
-import { type MemberIdentity, memberIdentity } from "../rooms/member_identity.ts";
+import { type MemberIdentity, memberIdentity } from "../state/rooms/member_identity.ts";
 import { useLast, useModalDialog } from "../behavior/modal.ts";
 import { useLayer } from "../behavior/use_layer.ts";
 import { ModalCard } from "../controls/ModalCard.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { INTRODUCTION_GROUP } from "../settings/change_groups.ts";
-import { directoryName } from "../content/text.ts";
 
 /** The member card's body, which loads inside its open dialog. */
 const loadMemberBody = kept(() => import("./MemberBody.tsx"));
@@ -159,10 +160,10 @@ function MemberDialog(
 		view: MemberView;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const close = useRef<HTMLButtonElement>(null);
 	const dialog = useRef<HTMLDialogElement>(null);
-	const requestClose = useCloseForm(INTRODUCTION_GROUP, () => browser.closeLayer("member"));
+	const requestClose = useCloseForm(INTRODUCTION_GROUP, () => app.closeLayer("member"));
 	useModalDialog(dialog, requestClose, close, open, onExited);
 	const presence = presenceOf(view);
 	return (

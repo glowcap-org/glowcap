@@ -15,9 +15,9 @@ import {
 	type DmLine,
 	peopleHere,
 	type SessionConv,
-} from "../rooms/conversation.ts";
-import { type DirView, saidSession } from "../rooms/directory.ts";
-import { useConversationMembers } from "../hooks.ts";
+} from "../state/chat/conversation.ts";
+import { type DirView, saidSession } from "../state/rooms/directory.ts";
+import { useConversationMembers } from "../state/use_state.ts";
 import { useDirectRoute, useRoomBearer } from "../rooms/session_fact.ts";
 import { conversationReach, dirConnection, dmPath } from "../content/text.ts";
 import { roomLinkTitle } from "../../../lib/text/room_authority.ts";
@@ -57,9 +57,9 @@ import { CopyField } from "../controls/Copy.tsx";
 import { KeptLink } from "../rooms/KeptLink.tsx";
 import { factPending, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { Button } from "../controls/Button.tsx";
-import { useRoomsBrowser } from "../controller/browser.ts";
-import { useRoomsSession } from "../controller/session.ts";
-import { roomPreset } from "../rooms/room_policy.ts";
+import { useAppActs } from "../state/app_acts.ts";
+import { useSessionActs } from "../session/acts.ts";
+import { roomPreset } from "../state/rooms/room_policy.ts";
 import type { RoomPolicy } from "../../../lib/room/policy.ts";
 
 function roomKind(held: boolean, policy: RoomPolicy): string {
@@ -81,9 +81,9 @@ export function ConvFacts(
 		bridgeOrigin?: string | null;
 	},
 ) {
-	const browser = useRoomsBrowser();
+	const app = useAppActs();
 	const leavePage = useLeavePage("everything");
-	const rooms = useRoomsSession();
+	const rooms = useSessionActs();
 	const roster = useConversationMembers(conv.type === "room" ? conv.key : null);
 	const people = conv.type === "room" ? peopleHere(conv, roster) : 0;
 	const phase = saidSession(dir);
@@ -109,7 +109,7 @@ export function ConvFacts(
 						<Button
 							id="convcardDir"
 							variant="link"
-							onClick={() => leavePage(() => browser.showDirectory(dir.id))}
+							onClick={() => leavePage(() => app.showDirectory(dir.id))}
 						>
 							{directory}
 						</Button>
