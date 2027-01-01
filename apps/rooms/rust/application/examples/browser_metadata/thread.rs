@@ -134,10 +134,10 @@ fn built(reported: bool, end: Option<Status>) -> Result<Thread, String> {
 				Some(line(43, "builder")?),
 			),
 			turn(3, Asked::Schedule, None),
-			Change::Context(Context {
+			Change::Context(Some(Context {
 				used: 61_400,
 				size: 200_000,
-			}),
+			})),
 		] {
 			sample.apply(change).map_err(refuse)?;
 		}

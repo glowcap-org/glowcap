@@ -94,7 +94,7 @@ impl Thread for Lines {
 			}
 			(_, line) if let Some(used) = line.strip_prefix("U:").and_then(|used| used.parse().ok()) => {
 				let context = Context { used, size: 100 };
-				out.signals.push(Signal::Thread(Change::Context(context)));
+				out.signals.push(Signal::Thread(Change::Context(Some(context))));
 			}
 			(_, "A") => out.signals.push(Signal::SetAnswer {
 				request: SET_REQUEST,
@@ -316,7 +316,7 @@ async fn what_the_thread_reports_between_turns_is_kept_until_its_process_ends() 
 	assert_eq!(timeout(LONG, watch.set(set)).await.unwrap(), Ok(()));
 	let context = Some(Context { used: 7, size: 100 });
 	assert_eq!(
-		watch.reported.borrow_and_update().context,
+		watch.reported.borrow_and_update().context.flatten(),
 		context,
 		"the change shows before its answer"
 	);

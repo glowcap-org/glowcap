@@ -12,9 +12,9 @@ use serde_json::Value;
 /// deltas. The asker's own words are already the turn's, and the updates
 /// that describe the thread rather than the turn (its commands, settings,
 /// title, usage, state, and the points it can fork from) belong to the
-/// thread, which a turn's record does not hold. Every other update,
-/// including one the pinned version does not define, is kept as the adapter
-/// wrote it.
+/// thread. Model context summaries may contain private material. A removed
+/// plan names an adapter ID, while the transcript keeps a historical checklist.
+/// Neither is a raw transcript entry.
 pub fn signals(params: &Value) -> Vec<Signal> {
 	let Some(update) = params.get("update") else {
 		return Vec::new();
@@ -52,7 +52,10 @@ pub fn signals(params: &Value) -> Vec<Signal> {
 			| "config_option_update"
 			| "cursor_update"
 			| "session_info_update"
-			| "usage_update",
+			| "usage_update"
+			| "compaction_update"
+			| "compaction_summary_chunk"
+			| "plan_removed",
 		) => Vec::new(),
 		_ => raw(),
 	}

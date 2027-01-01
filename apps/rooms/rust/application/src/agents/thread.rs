@@ -248,7 +248,7 @@ pub struct Thread {
 pub enum Change {
 	/// Every setting and its value now.
 	Settings(Vec<Setting>),
-	Context(Context),
+	Context(Option<Context>),
 	/// Every command it offers now.
 	Commands(Vec<Command>),
 	/// A turn it runs, listed after the others, with where its ask came
@@ -394,7 +394,7 @@ impl Thread {
 		}
 		match change {
 			Change::Settings(settings) => check_settings(settings),
-			Change::Context(context) => context.check(),
+			Change::Context(context) => context.map_or(Ok(()), Context::check),
 			Change::Commands(commands) => check_commands(commands),
 			Change::Word(_) if self.setup => Err(Refusal::Word),
 			Change::Word(word) => check_word(word),
@@ -421,7 +421,7 @@ impl Thread {
 		}
 		match change {
 			Change::Settings(settings) => self.settings = settings,
-			Change::Context(context) => self.context = Some(context),
+			Change::Context(context) => self.context = context,
 			Change::Commands(commands) => self.commands = commands,
 			Change::Turn(turn) => {
 				if self.turns.len() == MAX_TURNS {

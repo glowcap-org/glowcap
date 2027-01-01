@@ -19,7 +19,8 @@ pub struct Reported {
 	offer: bool,
 	settings: Option<Vec<Setting>>,
 	commands: Option<Vec<Offered>>,
-	pub(super) context: Option<Context>,
+	/// No update, an explicit clear, or a complete reading.
+	pub(super) context: Option<Option<Context>>,
 }
 
 impl Reported {
@@ -63,7 +64,7 @@ impl Reported {
 			changes.push(Change::Commands(commands.clone()));
 		}
 		if let Some(context) = self.context
-			&& Some(context) != shown.context()
+			&& context != shown.context()
 		{
 			changes.push(Change::Context(context));
 		}
@@ -254,7 +255,7 @@ mod tests {
 	use rooms_application::live::Live as _;
 
 	#[test]
-	fn a_rebound_view_keeps_unreported_fields_and_applies_reported_empty_lists() {
+	fn a_rebound_view_keeps_unreported_fields_and_applies_explicit_clears() {
 		let mut shown = Shown::new("agent".into(), None).unwrap();
 		shown
 			.apply(Change::Settings(vec![Setting {
@@ -271,9 +272,17 @@ mod tests {
 			}]))
 			.unwrap();
 
+		shown
+			.apply(Change::Context(Some(Context { used: 8, size: 16 })))
+			.unwrap();
+
 		let mut rebound = Reported::default();
 		assert!(rebound.changes(&shown).is_empty());
-		let cleared = [Change::Settings(Vec::new()), Change::Commands(Vec::new())];
+		let cleared = [
+			Change::Settings(Vec::new()),
+			Change::Commands(Vec::new()),
+			Change::Context(None),
+		];
 		for change in cleared.clone() {
 			rebound.take(change);
 		}

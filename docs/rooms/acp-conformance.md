@@ -94,6 +94,12 @@ In version 2, one variant names no `sessionUpdate` value. It holds both an
 adapter's own updates and variants a later version adds. It has no row of
 its own, and the `session/update` row's text covers it.
 
+A usage report updates the context meter on the thread. The adapter can
+send the token count and the window size separately. Omitting either keeps
+its previous value. Sending `null` clears that counter and hides the meter
+until both numbers are known again. Billing information stays with the
+adapter.
+
 A `subagent_update` announces a child session, and its session id is the
 only key the bot uses for whose work an update is. Of a child session's own
 updates the bot reads its tool calls and terminals, which stand within the
@@ -131,14 +137,14 @@ prove it.
 | `terminal_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/terminals.rs` | none | cf39f02ef877 |
 | `terminal_output_chunk` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/terminals.rs` | none | 4a97e1bdab34 |
 | `plan_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | dc5f6ea2053a |
-| `plan_removed` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 00ac4e831dc5 |
+| `plan_removed` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 00ac4e831dc5 |
 | `available_commands_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | b15d200417f8 |
 | `config_option_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | a2633fb2d823 |
-| `session_info_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | d6d697323e1f |
-| `usage_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 7e9ac3f0acfb |
+| `session_info_update` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | d6d697323e1f |
+| `usage_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/reported/tests.rs` | none | 7e9ac3f0acfb |
 | `notice` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/updates/tests.rs` | none | c556ba5ac05f |
-| `compaction_update` | next | pending | none | `docs/planning/rooms-agent-threads.md` | 16b9c572d8b5 |
-| `compaction_summary_chunk` | next | pending | none | `docs/planning/rooms-agent-threads.md` | b339b0238c3b |
+| `compaction_update` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 16b9c572d8b5 |
+| `compaction_summary_chunk` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | b339b0238c3b |
 | `replay_complete` | next | deferred | none | `docs/decisions/adr/ADR-0078-agent-threads.md` | 40e20a2a28b9 |
 | `subagent_update` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/recorded.rs` | none | b8a26d60d142 |
 | `session_message` | next | adopted | `zig build rooms-peers-test`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/subagents.rs`, `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/v2/tests/recorded.rs` | none | 7f532b41213f |

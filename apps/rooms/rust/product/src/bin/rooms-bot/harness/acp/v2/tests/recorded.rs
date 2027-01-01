@@ -81,7 +81,7 @@ fn replayed(recording: &str, steer: Option<&str>) -> (Run, Vec<String>) {
 
 /// Codex used across the recorded turns. Each usage report is the thread's
 /// context.
-const CONTEXT: &str = "thread Context(Context { used: 105, size: 258400 })";
+const CONTEXT: &str = "thread Context(Some(Context { used: 105, size: 258400 }))";
 
 #[test]
 fn a_recorded_codex_summary_and_edit_reach_the_reader_once_in_order() {

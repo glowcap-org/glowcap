@@ -267,7 +267,9 @@ links here.
 | `auth/login`, `auth/logout` | Signing in belongs to the operator, in the harness's own home before the bot starts, and a turn that finds no sign-in fails with a next step for the operator | A harness whose sign-in needs a person at the moment a turn runs |
 | `auth/status`, `auth/status_update` | The operator checks the account directly in the harness. People in the room need no account details. | An operator-only view of harness sign-in |
 | `session/options` | The bot reads settings when it opens the session. | Choosing a setting before starting a thread |
-| `session/set_title` | Rooms identifies the thread by its conversation. | A reader needs to find a Rooms thread by name in the harness |
+| `plan_removed` | The transcript records what the agent planned during the turn. Its checklist has no adapter plan ID, so deleting it could remove a different plan. | A live plan view keyed by the adapter’s plan ID |
+| `compaction_update`, `compaction_summary_chunk` | A model’s working summary can include material from outside the shared turn. Keep the summary and its status out of the transcript, including raw events. | A separately authorized view of model context |
+| `session_info_update`, `session/set_title` | Rooms identifies the thread by its conversation. | A reader needs to find a Rooms thread by name in the harness |
 | `session/list`, `session/delete` | The bot keeps its own record of each conversation's thread and never browses or deletes the harness's | Rooms showing a harness's threads that no conversation started |
 | `replay_complete` | The bot resumes a thread without `replayFrom`, because a turn's transcript shows only that turn, so the adapter replays nothing and sends no end to a replay | A view that rebuilds a thread's whole history from the harness |
 | `tool_call/cancel`, `terminal/cancel` | Stop ends the foreground work with `session/cancel`, and Rooms has no control that stops one tool | A control that stops one tool or one command |

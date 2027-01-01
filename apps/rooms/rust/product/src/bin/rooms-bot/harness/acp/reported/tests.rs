@@ -54,8 +54,9 @@ fn thought(model: &str, think: bool) -> Change {
 
 #[test]
 fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read() {
+	let mut usage_state = super::Usage::default();
 	let update = json!({"update": {"sessionUpdate": "config_option_update", "configOptions": options("opus")}});
-	assert_eq!(super::update(&update), Some(settings("opus")));
+	assert_eq!(super::update(&update, &mut usage_state), Some(settings("opus")));
 	let commands = json!({"update": {"sessionUpdate": "available_commands_update", "availableCommands": [
 		{"name": "review", "description": "Review the diff", "input": {"hint": "path"}},
 		{"type": "command", "name": "plan", "description": "Plan first"},
@@ -68,7 +69,7 @@ fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read
 		hint: hint.map(str::to_owned),
 	};
 	assert_eq!(
-		super::update(&commands),
+		super::update(&commands, &mut usage_state),
 		Some(Change::Commands(vec![
 			offered("review", "Review the diff", Some("path")),
 			offered("plan", "Plan first", None),
@@ -77,17 +78,40 @@ fn a_session_reports_settings_commands_and_context_and_skips_what_it_cannot_read
 	let usage = json!({"update": {"sessionUpdate": "usage_update", "used": 1200, "size": 200_000,
 		"cost": {"amount": 0.1, "currency": "USD"}}});
 	assert_eq!(
-		super::update(&usage),
-		Some(Change::Context(Context {
+		super::update(&usage, &mut usage_state),
+		Some(Change::Context(Some(Context {
 			used: 1200,
 			size: 200_000
-		}))
+		})))
 	);
 	for turn in ["agent_message_chunk", "session_info_update", "current_mode_update"] {
-		assert_eq!(super::update(&json!({"update": {"sessionUpdate": turn}})), None);
+		assert_eq!(
+			super::update(&json!({"update": {"sessionUpdate": turn}}), &mut usage_state),
+			None
+		);
 	}
 	let partial = json!({"update": {"sessionUpdate": "usage_update", "used": 1}});
-	assert_eq!(super::update(&partial), None);
+	assert_eq!(
+		super::update(&partial, &mut usage_state),
+		Some(Change::Context(Some(Context { used: 1, size: 200_000 })))
+	);
+}
+
+#[test]
+fn usage_omission_keeps_a_counter_and_null_clears_it() {
+	let mut usage = super::Usage::default();
+	let mut patch = |value: Value| usage.patch(&value);
+	let both = |used, size| Some(Change::Context(Some(Context { used, size })));
+	assert_eq!(patch(json!({"used": 0})), Some(Change::Context(None)));
+	assert_eq!(patch(json!({"size": 100})), both(0, 100));
+	assert_eq!(patch(json!({"cost": null})), None);
+	assert_eq!(patch(json!({"used": 7, "size": "bad"})), None);
+	assert_eq!(patch(json!({"used": u64::MAX})), None);
+	assert_eq!(patch(json!({"size": 120})), both(0, 120));
+	assert_eq!(patch(json!({"size": null})), Some(Change::Context(None)));
+	assert_eq!(patch(json!({"used": 12})), Some(Change::Context(None)));
+	assert_eq!(patch(json!({"size": 150})), both(12, 150));
+	assert_eq!(patch(json!({"used": null})), Some(Change::Context(None)));
 }
 
 /// What a member chose in the session, in the order of `sets`.
