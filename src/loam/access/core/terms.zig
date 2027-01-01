@@ -15,17 +15,7 @@ pub const Terms = struct {
 
     /// Compares the stored choices, independently of current scope coverage.
     pub fn eql(self: Terms, other: Terms) bool {
-        if (!std.meta.eql(self.policy, other.policy)) return false;
-        if (std.meta.activeTag(self.scope) != std.meta.activeTag(other.scope)) return false;
-        return switch (self.scope) {
-            .object => |id| id.eql(other.scope.object),
-            .owned_subtree => |id| id.eql(other.scope.owned_subtree),
-            .objects => |ids| blk: {
-                if (ids.len != other.scope.objects.len) break :blk false;
-                for (ids, other.scope.objects) |a, b| if (!a.eql(b)) break :blk false;
-                break :blk true;
-            },
-        };
+        return std.meta.eql(self.policy, other.policy) and self.scope.eql(other.scope);
     }
 
     pub fn validate(self: Terms, graph: *ResourceView, policy: *const Policy) Error!void {

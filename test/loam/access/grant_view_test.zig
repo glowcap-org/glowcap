@@ -190,6 +190,38 @@ test "access grant snapshots refuse absent stale malformed and cyclic records" {
     try source.settled();
 }
 
+test "access repeated scopes still check each ceiling and configured restriction" {
+    var graph = try f.graphInit(a);
+    defer graph.deinit() catch unreachable;
+    const root = try graph.create(graph.revision(), &structural_policy, f.kind, null);
+    const other = try graph.create(graph.revision(), &structural_policy, f.kind, null);
+    const target = try graph.create(graph.revision(), &structural_policy, f.kind, root);
+    const policy = try core.Policy.init(f.descriptor);
+    const req: core.Policy.Requirement = .{ .permissions = &.{f.read} };
+    var resources = graph.readView();
+    const Pair = struct { covers: core.Scope, excludes: core.Scope };
+    for ([_]Pair{
+        .{ .covers = .{ .object = target }, .excludes = .{ .object = other } },
+        .{ .covers = .{ .owned_subtree = root }, .excludes = .{ .owned_subtree = other } },
+        .{ .covers = .{ .objects = &.{ root, target } }, .excludes = .{ .objects = &.{ root, other } } },
+    }) |scopes| {
+        const terms = try f.terms(scopes.covers, &.{f.read}, null);
+        var source = Source.init(&graph, terms);
+        var grants = source.view();
+        try grants.require(&resources, &policy, id(1), target, req);
+        for (&source.rows) |*row| {
+            for ([_]*core.Terms{ &row.ceiling, &row.configured }) |part| {
+                defer part.* = terms;
+                part.scope = scopes.excludes;
+                try std.testing.expectError(error.OutOfScope, grants.require(&resources, &policy, id(1), target, req));
+                part.* = try f.terms(scopes.covers, &.{}, null);
+                try std.testing.expectError(error.Denied, grants.require(&resources, &policy, id(1), target, req));
+            }
+        }
+        try source.settled();
+    }
+}
+
 test "access grant evaluation rejects revision changes during ancestry and resource moves" {
     var graph = try f.graphInit(a);
     defer graph.deinit() catch unreachable;

@@ -186,12 +186,24 @@ pub const GrantView = struct {
             if (try self.effectiveStatus(id) == .revoked) return error.Revoked;
         } else try self.requireActive(id);
         const target_record = try resources.get(target);
+        // Within this one read at a fixed revision, a successful subtree
+        // walk covers the same root on later grants. Only the ID survives
+        // a loan. Borrowed selections can be compared within one record.
+        var covered_root: ?identity.ResourceId = null;
         var effective: ?Policy.Value = null;
         var path = self.ancestry(id);
         defer path.close();
         while (try path.next()) |record| {
-            for ([_]*const Terms{ &record.ceiling, &record.configured }) |terms| {
-                if (!try terms.scope.contains(resources, target)) return error.OutOfScope;
+            for ([_]*const Terms{ &record.ceiling, &record.configured }, 0..) |terms, i| {
+                const covered = switch (terms.scope) {
+                    .object => |object| object.eql(target),
+                    .owned_subtree => |root| if (covered_root) |prior| prior.eql(root) else false,
+                    .objects => i == 1 and terms.scope.eql(record.ceiling.scope),
+                };
+                if (!covered) {
+                    if (!try terms.scope.contains(resources, target)) return error.OutOfScope;
+                    if (terms.scope == .owned_subtree) covered_root = terms.scope.owned_subtree;
+                }
                 effective = if (effective) |current| try policy.intersect(current, terms.policy) else terms.policy;
             }
         }

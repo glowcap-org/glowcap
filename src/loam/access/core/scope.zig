@@ -2,6 +2,7 @@
 //! Subtree scopes include future owned descendants. They cannot be narrowed
 //! from a finite selection merely because the current subtree fits that selection.
 
+const std = @import("std");
 const ResourceView = @import("resource_view.zig").ResourceView;
 const ResourceId = @import("identity.zig").ResourceId;
 
@@ -15,6 +16,19 @@ pub const Scope = union(enum) {
     owned_subtree: ResourceId,
 
     pub const Error = ResourceView.Error || error{ ScopeLimit, NonCanonicalScope };
+
+    pub fn eql(self: Scope, other: Scope) bool {
+        if (std.meta.activeTag(self) != std.meta.activeTag(other)) return false;
+        return switch (self) {
+            .object => |id| id.eql(other.object),
+            .owned_subtree => |id| id.eql(other.owned_subtree),
+            .objects => |ids| blk: {
+                if (ids.len != other.objects.len) break :blk false;
+                for (ids, other.objects) |a, b| if (!a.eql(b)) break :blk false;
+                break :blk true;
+            },
+        };
+    }
 
     /// Visits only the selected objects or subtree root, never descendants.
     /// Each step validates its name and the selection's canonical order.
@@ -51,9 +65,14 @@ pub const Scope = union(enum) {
     /// Checks structural coverage only. Lifecycle, permissions, and retained
     /// upstream authority must also admit an application effect.
     pub fn contains(self: Scope, graph: *ResourceView, id: ResourceId) Error!bool {
-        try self.validate(graph);
-        _ = try graph.get(id);
-        return self.containsValidated(graph, id);
+        if (self == .owned_subtree) return graph.isDescendant(id, self.owned_subtree);
+        var selected = self.targets(graph);
+        var matched = false;
+        // Validate even the entries after a match. A stale sibling must
+        // still invalidate the entire selection.
+        while (try selected.next()) |record| matched = matched or record.id.eql(id);
+        if (!matched) _ = try graph.get(id);
+        return matched;
     }
 
     /// Evaluate narrowing at this graph revision. Re-evaluate after graph
