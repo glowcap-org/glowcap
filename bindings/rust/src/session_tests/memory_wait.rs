@@ -3,6 +3,7 @@
 //! The tests run on Tokio's paused clock.
 use super::ending_stream::{Ending, connect_ending};
 use super::support::*;
+use crate::execution::monotonic_ms;
 use crate::{Argument, PendingWork};
 
 const LAST: &str = "memory-wait";
@@ -41,6 +42,7 @@ async fn shortening_a_wait_preserves_its_start_and_does_not_wake_retries() {
 			// after that so the test's clock can never start behind it.
 			tokio::time::pause();
 			let began = tokio::time::Instant::now();
+			let began_ms = monotonic_ms();
 			let shared = server.shared();
 			let retry = shared.next_tick();
 			tokio::pin!(retry);
@@ -60,11 +62,11 @@ async fn shortening_a_wait_preserves_its_start_and_does_not_wake_retries() {
 				() = call => {}
 			}
 			let resolution = Duration::from_millis(1);
-			assert!(
-				(patience..=patience + resolution).contains(&began.elapsed()),
-				"{:?}",
-				began.elapsed()
-			);
+			// The Host counts whole milliseconds from its own epoch. Two
+			// readings can span 100 ticks in slightly less than 100 ms.
+			let held = Duration::from_millis((monotonic_ms() - began_ms).try_into().unwrap());
+			assert!((patience..=patience + resolution).contains(&held), "{held:?}");
+			// The retry sleeps on Tokio's clock directly.
 			retry.await;
 			assert!(
 				(RETRY..=RETRY + resolution).contains(&began.elapsed()),

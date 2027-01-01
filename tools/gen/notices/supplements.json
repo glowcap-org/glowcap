@@ -157,37 +157,37 @@
   },
   {
     "packages": [
-      "cargo:rtc-crypto@0.21.3",
-      "cargo:rtc-datachannel@0.21.3",
-      "cargo:rtc-dtls@0.21.3",
-      "cargo:rtc-ice@0.21.3",
-      "cargo:rtc-interceptor@0.21.3",
-      "cargo:rtc-mdns@0.21.3",
-      "cargo:rtc-media@0.21.3",
-      "cargo:rtc-rtcp@0.21.3",
-      "cargo:rtc-rtp@0.21.3",
-      "cargo:rtc-sctp@0.21.3",
-      "cargo:rtc-sdp@0.21.3",
-      "cargo:rtc-shared@0.21.3",
-      "cargo:rtc-srtp@0.21.3",
-      "cargo:rtc-stun@0.21.3",
-      "cargo:rtc-turn@0.21.3"
+      "cargo:rtc-crypto@0.21.5",
+      "cargo:rtc-datachannel@0.21.5",
+      "cargo:rtc-dtls@0.21.5",
+      "cargo:rtc-ice@0.21.5",
+      "cargo:rtc-interceptor@0.21.5",
+      "cargo:rtc-mdns@0.21.5",
+      "cargo:rtc-media@0.21.5",
+      "cargo:rtc-rtcp@0.21.5",
+      "cargo:rtc-rtp@0.21.5",
+      "cargo:rtc-sctp@0.21.5",
+      "cargo:rtc-sdp@0.21.5",
+      "cargo:rtc-shared@0.21.5",
+      "cargo:rtc-srtp@0.21.5",
+      "cargo:rtc-stun@0.21.5",
+      "cargo:rtc-turn@0.21.5"
     ],
     "files": [
       {
         "file": "licenses/asn1-rs-LICENSE-APACHE.txt",
         "path": "LICENSE-APACHE",
         "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2",
-        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/faec193535109de6d2d3ce4fda5185e2f03c23ba/LICENSE-APACHE"
+        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/02962d805c232a65ea472dc2007af8bc595dd865/LICENSE-APACHE"
       },
       {
         "file": "licenses/rtc-LICENSE-MIT.txt",
         "path": "LICENSE-MIT",
         "sha256": "56cc6c08157f4faf70d351b3a7ceac143399d5359a78c180e06dcd0390784f4d",
-        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/faec193535109de6d2d3ce4fda5185e2f03c23ba/LICENSE-MIT"
+        "url": "https://raw.githubusercontent.com/webrtc-rs/rtc/02962d805c232a65ea472dc2007af8bc595dd865/LICENSE-MIT"
       }
     ],
-    "revision": "faec193535109de6d2d3ce4fda5185e2f03c23ba"
+    "revision": "02962d805c232a65ea472dc2007af8bc595dd865"
   },
   {
     "packages": [
