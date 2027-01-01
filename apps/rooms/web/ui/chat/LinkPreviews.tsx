@@ -11,6 +11,7 @@ import { useRoomsState } from "../state/use_state.ts";
 import type { DraftKey } from "../state/chat/convs.ts";
 import { Button } from "../controls/Button.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
+import { Said } from "../controls/Said.tsx";
 import { useFilledIn } from "../live/filled_in.ts";
 import { fillIn } from "../behavior/motion.ts";
 import {
@@ -113,7 +114,7 @@ function PreviewCard(
 			<article className="link-preview-card failed" ref={arriving} data-arrival="fade">
 				{remove}
 				<div className="link-preview-failure">
-					<strong>{preview.failure.summary}</strong>
+					<Said kind="failure" announced={false}>{preview.failure.summary}</Said>
 					{preview.failure.action && <span>{preview.failure.action}</span>}
 				</div>
 				{preview.failure.retry !== "never" && (

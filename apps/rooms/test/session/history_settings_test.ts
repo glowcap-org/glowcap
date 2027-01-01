@@ -136,18 +136,22 @@ Deno.test("an archive this access may not read shows its reason and offers no re
 				SessionActsProvider,
 				{ value: f.acts },
 				h(
-					ModalProvider,
-					null,
-					h(HistorySettings, {
-						canConfigure: false,
-						canRead: true,
-						keepHistory: true,
-						archiveTarget: {
-							kind: "peer",
-							status: "denied",
-							error: "not permitted here",
-						},
-					}),
+					AppActsProvider,
+					{ value: {} as never },
+					h(
+						ModalProvider,
+						null,
+						h(HistorySettings, {
+							canConfigure: false,
+							canRead: true,
+							keepHistory: true,
+							archiveTarget: {
+								kind: "peer",
+								status: "denied",
+								error: "not permitted here",
+							},
+						}),
+					),
 				),
 			),
 		));

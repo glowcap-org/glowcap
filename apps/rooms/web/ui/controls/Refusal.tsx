@@ -23,7 +23,7 @@ export function Refusal(
 	return (
 		<div className="refusal" data-kind={kind}>
 			<div className="refusal-said" role="alert">
-				<Said id={id} kind={kind} announced={false}>{said}</Said>
+				<Said id={id} kind={kind} announced={false} copies>{said}</Said>
 				{next != null && <p className="refusal-next">{next}</p>}
 			</div>
 			{children != null && <div className="actions">{children}</div>}

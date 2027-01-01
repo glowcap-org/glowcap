@@ -39,6 +39,8 @@ interface Look {
 	/** What the box says. An open directory can have something to say too, when
 	 * its connection does. */
 	readonly why: string;
+	/** Whether that reports an error, whose words the reader can copy. */
+	readonly failed: boolean;
 }
 export interface Writing extends Look {
 	/** Whether a line can go. */
@@ -117,14 +119,30 @@ function useFollowedWriting(conv: Conv | null): Writing {
 		return said(state, conv) ||
 			(phase === "open" ? "" : dirStanding(saidSession(state.dirs.get(conv.dir))));
 	});
+	const failed = useRoomsState((state) => why !== "" && conv != null && why === reported(state, conv));
 	const [settled, setSettled] = useState<Settled | null>(null);
-	const now: Settled = { key: conv?.key ?? "", tall: between ? headed : phase === "open", place, why };
+	const now: Settled = { key: conv?.key ?? "", tall: between ? headed : phase === "open", place, why, failed };
 	if (
 		!between &&
-		(settled?.key !== now.key || settled.tall !== now.tall || settled.place !== place || settled.why !== why)
+		(settled?.key !== now.key || settled.tall !== now.tall || settled.place !== place || settled.why !== why ||
+			settled.failed !== failed)
 	) setSettled(now);
 	const look = writingLook(settled, now, between, waitShown);
 	return { ...look, open: phase === "open", drafts: permitted || between, held: between && !waitShown };
+}
+
+/** What went wrong with the way to `conv`, or nothing. */
+function reported(state: Readonly<State>, conv: Conv): string {
+	switch (conv.type) {
+		case "directory": {
+			const dir = state.dirs.get(conv.dir);
+			return dir == null || saidSession(dir) === "connected" ? "" : dir.statusText;
+		}
+		case "dm":
+			return conv.line.state === "uncertain" ? failureSaid(DIRECT_UNCERTAIN) : "";
+		case "room":
+			return roomIssue(conv);
+	}
 }
 
 function said(state: Readonly<State>, conv: Conv): string {
@@ -134,10 +152,8 @@ function said(state: Readonly<State>, conv: Conv): string {
 	if (conv.type === "dm" && directOpening(state, conv)) return openingDirect(conv.id);
 	if (!sessionPermits(state, "interactWorkspace")) return cannotSendReadOnly;
 	switch (conv.type) {
-		case "directory": {
-			const dir = state.dirs.get(conv.dir);
-			return dir == null || saidSession(dir) === "connected" ? "" : dir.statusText;
-		}
+		case "directory":
+			return reported(state, conv);
 		case "dm":
 			return directSaid(state, conv);
 		case "room":
@@ -150,7 +166,7 @@ function directSaid(state: Readonly<State>, conv: DmConv): string {
 		case "closed":
 			return cannotSendDmClosed;
 		case "uncertain":
-			return failureSaid(DIRECT_UNCERTAIN);
+			return reported(state, conv);
 		default:
 			return peerReplaced(state, conv) ? cannotSendRegistrationEnded : "";
 	}
@@ -177,7 +193,7 @@ function roomSaid(state: Readonly<State>, conv: RoomConv): string {
 		case "join":
 		case "retry":
 		case "access":
-			return roomIssue(conv) ||
+			return reported(state, conv) ||
 				(conv.held && place === "access" ? cannotSendNotInPrivateRoom : cannotSendNotInRoom);
 	}
 }

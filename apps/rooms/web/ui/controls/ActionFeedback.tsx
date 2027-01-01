@@ -42,7 +42,7 @@ export function RefusalSaid({ text, seconds, timed }: {
 }) {
 	return (
 		<div className="action-feedback" data-timed={timed || undefined}>
-			<Said kind="warning">{text}</Said>
+			<Said kind="warning" copies>{text}</Said>
 			{seconds > 0 && <i className="retry-countdown">{retryCountdown(seconds)}</i>}
 		</div>
 	);

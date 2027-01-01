@@ -41,7 +41,7 @@ import type { LineAside } from "../message/conversation_parts.ts";
 import { LineRow } from "../message/LineRow.tsx";
 
 import { IconButton } from "../controls/IconButton.tsx";
-import { useCopy } from "../controls/Copy.tsx";
+import { CopyError, useCopy } from "../controls/Copy.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../controls/Menu.tsx";
 import { LineFiles } from "../message/LineFiles.tsx";
 /** Everything else one message can be asked to do.
@@ -267,9 +267,19 @@ function Bubble(
 			    place stays and says what happened to it. */
 			}
 			{editing && <span className="withdrawn-said" role="status">{messageEditing}</span>}
-			{item.editFailure && <span className="delivery-failure" role="alert">{item.editFailure}</span>}
+			{item.editFailure && (
+				<span className="delivery-failure" role="alert">
+					{item.editFailure}
+					<CopyError text={item.editFailure} tone="on-accent" />
+				</span>
+			)}
 			{item.withdrawal != null && <span className="withdrawn-said" role="status">{messageWithdrawing}</span>}
-			{item.withdrawalFailure && <span className="delivery-failure" role="alert">{item.withdrawalFailure}</span>}
+			{item.withdrawalFailure && (
+				<span className="delivery-failure" role="alert">
+					{item.withdrawalFailure}
+					<CopyError text={item.withdrawalFailure} tone="on-accent" />
+				</span>
+			)}
 			{item.withdrawn && <span className="withdrawn-said">{messageWithdrawn}</span>}
 			<LineMenu item={item} convKey={convKey} onEdit={onEdit} onWithdraw={onWithdraw} onMention={onMention} />
 			{body}
@@ -306,7 +316,12 @@ function Bubble(
 							? messageMayRepeat
 							: messageNotConfirmed}
 					</span>
-					{item.state === "failed" && item.sendFailure && <span>{item.sendFailure}</span>}
+					{item.state === "failed" && item.sendFailure && (
+						<>
+							<span>{item.sendFailure}</span>
+							<CopyError text={item.sendFailure} tone="on-accent" />
+						</>
+					)}
 					{(sendsAgain(item) || holdsUnsent(item)) && (
 						<IconButton
 							icon="retry"

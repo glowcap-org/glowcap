@@ -5,11 +5,16 @@ import "../support/match_media.ts";
 import { assertEquals } from "../assert.ts";
 import { registrationId } from "../support/registration.ts";
 import type { DmConv } from "../../web/ui/state/chat/conversation.ts";
+import { ensureDirectory } from "../../web/ui/state/chat/convs.ts";
 import { openDir, setDmable } from "../../web/ui/state/rooms/dirs.ts";
 import { RoomsStore } from "../../web/ui/state/store.ts";
 import { headedToWrite, mayWrite, writingPhase } from "../../web/ui/state/chat/writing.ts";
 import { ensureRoom, patchDir, setRoomMembership } from "../../web/ui/state/all.ts";
-import { writingLook } from "../../web/ui/chat/writing.tsx";
+import { useWriting, writingLook, WritingProvider } from "../../web/ui/chat/writing.tsx";
+import { createElement as h } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RoomsStoreProvider } from "../../web/ui/state/use_state.ts";
+import { cannotSendReadOnly } from "../../lib/text/conversation.ts";
 
 const home = dirId("127.0.0.1:1");
 const peer = registrationId(7);
@@ -78,7 +83,7 @@ Deno.test("a room on its way is neither open nor closed, and is headed where its
 });
 
 Deno.test("the composer keeps its last look until the conversation settles", () => {
-	const look = (tall: boolean, why: string, key = "a") => ({ key, tall, place: null, why });
+	const look = (tall: boolean, why: string, key = "a") => ({ key, tall, place: null, why, failed: false });
 	for (const tall of [true, false]) {
 		const last = look(tall, "last");
 		for (const headed of [true, false]) {
@@ -92,5 +97,30 @@ Deno.test("the composer keeps its last look until the conversation settles", () 
 				"another conversation's look is not kept",
 			);
 		}
+	}
+});
+
+Deno.test("the composer says which of its reasons is an error, so only that one can be copied", () => {
+	const store = new RoomsStore();
+	try {
+		openDir(store, home, "127.0.0.1:1");
+		const lost = "Rooms couldn’t reach that directory.";
+		patchDir(store, home, { session: "disconnected", statusText: lost, overdue: true });
+		const Read = () => {
+			const { why, failed } = useWriting();
+			return `${failed ? "error" : "reason"}: ${why}`;
+		};
+		const conv = ensureDirectory(store, home);
+		const reads = (permission: "interactWorkspace" | "observeWorkspace") => {
+			store.set({ access: { status: "active", effective: { permissions: ["observeWorkspace", permission] } } });
+			store.api.getInitialState = store.api.getState;
+			return renderToStaticMarkup(
+				h(RoomsStoreProvider, { value: store }, h(WritingProvider, { conv }, h(Read))),
+			);
+		};
+		assertEquals(reads("interactWorkspace"), `error: ${lost}`);
+		assertEquals(reads("observeWorkspace"), `reason: ${cannotSendReadOnly}`, "a standing limit is no error");
+	} finally {
+		store.dispose();
 	}
 });

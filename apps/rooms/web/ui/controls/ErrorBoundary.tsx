@@ -59,10 +59,11 @@ export function CrashCard(
 	},
 ) {
 	const card = useRef<HTMLDivElement>(null);
+	const retry = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (place == null || retried !== place) return;
 		forgetRetried();
-		if (focusUnplaced()) card.current?.querySelector("button")?.focus();
+		if (focusUnplaced()) retry.current?.focus();
 	}, [place]);
 	const again = () => {
 		if (place != null && card.current?.contains(document.activeElement) === true) {
@@ -76,7 +77,7 @@ export function CrashCard(
 			<h2>{crashPartTitle(part)}</h2>
 			<Said kind="failure">{message}</Said>
 			<p>{partSessionKept}</p>
-			<Button variant="quiet" onClick={again}>{partTryAgain}</Button>
+			<Button ref={retry} variant="quiet" onClick={again}>{partTryAgain}</Button>
 		</div>
 	);
 }

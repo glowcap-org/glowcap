@@ -537,7 +537,12 @@ export function Composer(
 							/* Where the tools stood, beside whatever there is to press.
 							   Mounted while empty, so a reason is announced as it lands. */
 						}
-						<Said id={id("composerAvailability")} className="composer-availability guidance" kind="warning">
+						<Said
+							id={id("composerAvailability")}
+							className="composer-availability guidance"
+							kind="warning"
+							copies={join.why !== "" || join.writing.failed}
+						>
 							{unavailable}
 						</Said>
 						<div className="composer-sessions" ref={setSessions} />

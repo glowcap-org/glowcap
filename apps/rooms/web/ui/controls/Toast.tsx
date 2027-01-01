@@ -21,6 +21,7 @@ import * as state from "../state/all.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons.tsx";
+import { CopyButton } from "./Copy.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "../state/view/toast.ts";
 import { useAppActs } from "../state/app_acts.ts";
@@ -28,7 +29,7 @@ import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { useOpenModal, useTopModalLayer } from "../behavior/modal.ts";
 import { move, still, TRAVEL } from "../behavior/motion.ts";
 import { errorDetailTitle, needsErrorDetail } from "../../../lib/text/failure.ts";
-import { noticesLabel, toastDismiss, toastShow } from "../../../lib/text/controls.ts";
+import { copyError, noticesLabel, toastDismiss, toastShow } from "../../../lib/text/controls.ts";
 
 // Covers the exit fade when its transition event is lost.
 const TOAST_EXIT_FALLBACK_MS = 300;
@@ -83,6 +84,7 @@ export function ToastCard(
 					</button>
 				)
 				: <p key={raised} className="toast-text">{text}</p>}
+			{kind === "failure" && <CopyButton text={text} label={copyError} size="small" variant="ghost" />}
 			<IconButton
 				className="toast-dismiss"
 				icon="close"

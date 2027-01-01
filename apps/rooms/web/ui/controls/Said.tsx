@@ -16,10 +16,15 @@
 // A short one is the whole of it. A long one is held to two lines, and the
 // rest opens where it stands, as every held text on the page does
 // (`Clamp.tsx`).
+//
+// Words that report an error are words a reader takes elsewhere, to a search
+// or to whoever runs the server, so a copy control stands at the end of their
+// first line. It copies all of them, held or whole.
 
 import type { ElementType, ReactNode } from "react";
 import { classNames } from "./classes.ts";
 import { Clamp } from "./Clamp.tsx";
+import { CopyError } from "./Copy.tsx";
 import { Icon } from "./icons.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
 
@@ -29,28 +34,33 @@ import { useTextArrival } from "../behavior/text_arrival.ts";
 type SaidKind = "failure" | "warning" | "success";
 
 export function Said(
-	{ kind, id, as: Tag = "p", className, announced = true, children }: {
+	{ kind, id, as: Tag = "p", className, announced = true, copies = kind === "failure", children }: {
 		kind: SaidKind;
 		id?: string;
 		as?: ElementType;
 		className?: string;
 		/** False inside a region that already announces what it holds. */
 		announced?: boolean;
+		/** Whether the words report an error, so they can be copied. A failure
+		 * always does. A warning says so when it carries one. */
+		copies?: boolean;
 		children?: ReactNode;
 	},
 ) {
 	const empty = children == null || children === "";
 	const said = classNames("said", className);
+	const error = copies && !empty && typeof children === "string" ? children : null;
 	const role = !announced ? undefined : kind === "success" ? "status" : "alert";
 	const row = useTextArrival<HTMLElement>(children, true);
 	return (
-		<Tag id={id} className={said} data-kind={kind} role={role} ref={row}>
+		<Tag id={id} className={said} data-kind={kind} data-copies={error != null || undefined} role={role} ref={row}>
 			{!empty && kind === "success" && <Icon name="check" size={14} />}
 			{empty
 				? ""
 				: typeof children === "string" && kind !== "success"
 				? <Clamp className="said-clamp">{children}</Clamp>
 				: children}
+			{error != null && <CopyError text={error} />}
 		</Tag>
 	);
 }

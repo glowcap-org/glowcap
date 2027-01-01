@@ -553,6 +553,7 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 	const { HistorySettings } = await import("../../web/ui/settings/History.tsx");
 	const { RoomsStoreProvider } = await import("../../web/ui/state/use_state.ts");
 	const { ModalProvider } = await import("../../web/ui/behavior/modal.ts");
+	const { AppActsProvider } = await import("../../web/ui/state/app_acts.ts");
 	const f = controllerFixture();
 	try {
 		const html = renderToStaticMarkup(h(
@@ -562,14 +563,18 @@ Deno.test("Settings keeps saved-history retry available when recording is off", 
 				SessionActsProvider,
 				{ value: f.acts },
 				h(
-					ModalProvider,
-					null,
-					h(HistorySettings, {
-						canRead: true,
-						canConfigure: false,
-						keepHistory: false,
-						archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
-					}),
+					AppActsProvider,
+					{ value: {} as never },
+					h(
+						ModalProvider,
+						null,
+						h(HistorySettings, {
+							canRead: true,
+							canConfigure: false,
+							keepHistory: false,
+							archiveTarget: { kind: "owned", status: "unavailable", error: "failed" },
+						}),
+					),
 				),
 			),
 		));

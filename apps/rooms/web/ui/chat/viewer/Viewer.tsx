@@ -17,6 +17,7 @@
 import { type CSSProperties, memo, useRef, useState } from "react";
 import { useAppActs } from "../../state/app_acts.ts";
 import { useSessionActs } from "../../session/acts.ts";
+import { CopyError } from "../../controls/Copy.tsx";
 import { IconButton } from "../../controls/IconButton.tsx";
 import { useRoomsState } from "../../state/use_state.ts";
 import { viewedAttachment } from "../../state/all.ts";
@@ -158,15 +159,18 @@ export const Viewer = memo(function Viewer() {
 								: (
 									<span className="viewer-failure" data-arrival="fade" role="alert">
 										{shown.error}
-										{shown.lost !== true && (
-											<IconButton
-												icon="retry"
-												label={viewerTryAgain(shown.name)}
-												variant="ghost"
-												tone="inverse"
-												onClick={() => acts.openFile(convKey, shown.id)}
-											/>
-										)}
+										<span className="actions">
+											<CopyError text={shown.error} tone="inverse" size="normal" />
+											{shown.lost !== true && (
+												<IconButton
+													icon="retry"
+													label={viewerTryAgain(shown.name)}
+													variant="ghost"
+													tone="inverse"
+													onClick={() => acts.openFile(convKey, shown.id)}
+												/>
+											)}
+										</span>
 									</span>
 								)
 							: shown.preview === "deferred"
@@ -195,7 +199,12 @@ export const Viewer = memo(function Viewer() {
 									onLoadedData={(event) => fillIn(event.currentTarget, .45)}
 								/>
 							)
-							: <span className="viewer-failure" data-arrival="fade" role="alert">{viewerNotDrawn}</span>}
+							: (
+								<span className="viewer-failure" data-arrival="fade" role="alert">
+									{viewerNotDrawn}
+									<CopyError text={viewerNotDrawn} tone="inverse" size="normal" />
+								</span>
+							)}
 					</div>
 				)}
 		</dialog>

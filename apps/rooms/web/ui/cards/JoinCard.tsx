@@ -28,6 +28,7 @@ import { useSuggest } from "../controls/Suggest.tsx";
 import { Avatar } from "../controls/Avatar.tsx";
 import { readTrouble } from "../server/server_probe.ts";
 import { Button } from "../controls/Button.tsx";
+import { CopyError } from "../controls/Copy.tsx";
 import { TextLine } from "../controls/TextLine.tsx";
 import { useTextArrival } from "../behavior/text_arrival.ts";
 import { useAtRest, useWhileRunning } from "../behavior/presentation.ts";
@@ -554,6 +555,7 @@ export const JoinCard = memo(function JoinCard() {
 							said={nickNotice == null ? undefined : (
 								<>
 									<span>{nickNotice}</span>
+									<CopyError text={nickNotice} />
 									{nickSuggestion != null && (
 										<>
 											{" Try "}

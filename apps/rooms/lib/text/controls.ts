@@ -129,6 +129,8 @@ export function controlInProgress(action: string): string {
 }
 
 export const messageEditing = "Editing message…";
+/** The control beside a failure that copies its words. */
+export const copyError = "Copy error";
 export function copyNamed(what: string): string {
 	return `Copy ${what}`;
 }

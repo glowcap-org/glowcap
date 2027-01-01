@@ -8,8 +8,9 @@
 //   (`ClampLabel`).
 // - Held in place: text of more than one line, such as an exact command or a
 //   refusal, ends at its last line in the ellipsis and the page's word,
-//   `More`, in the line itself where the cut is. It shows the rest where it
-//   stands, with `Less` to take it back (`Clamp`, `Said`). Shown whole past
+//   `More`, in the line itself where the cut is. The word is the control, so
+//   the text around it can be selected, and a tap on the text presses it too. It shows the rest where it stands,
+//   with `Less` to take it back (`Clamp`, `Said`). Shown whole past
 //   its place's bound, the text scrolls inside that bound, and the edge with
 //   more beyond it fades.
 // - Folded in a list: a row whose name is cut ends in the fold's chevron, so a
@@ -31,7 +32,7 @@
 // that fits is plain text and no control opens onto nothing more. The lines
 // are the place's to choose: one unless its rule sets `--clamp-lines`.
 
-import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { classNames } from "./classes.ts";
 import { clampEllipsis, clampLess, clampMore } from "../../../lib/text/controls.ts";
 
@@ -87,26 +88,34 @@ export function Clamp({ className, children }: { className?: string; children: R
 	const [whole, setWhole] = useState(false);
 	const { ref, clamped } = useClamped(children, whole);
 	if (!clamped) return <span ref={ref} className={classNames("clamp", className)}>{children}</span>;
+	const word = whole ? clampLess : clampMore;
+	// A tap never selects text, so by touch all of the held text is the target.
+	const tapped = (event: MouseEvent<HTMLElement>) => {
+		if ("pointerType" in event.nativeEvent && event.nativeEvent.pointerType === "touch") setWhole(true);
+	};
 	return (
-		<button
-			type="button"
-			className={classNames("clamp-more", className)}
-			aria-expanded={whole}
-			onClick={() => setWhole(!whole)}
-		>
-			{
-				/* The word floats to the end of the last line, so it stands in the text where the cut is.
+		<span className="clamp-held" onClick={whole ? undefined : tapped}>
+			<span ref={ref} className={classNames("clamp", className)} data-whole={whole ? "" : undefined}>
+				{
+					/* The word floats to the end of the last line, so it stands in the text where the cut is.
 			    It precedes the text to float there, so its words are drawn from `data-word` and stay
 			    out of the text a reader copies or a proof reads. */
-			}
-			<span ref={ref} className="clamp" data-whole={whole ? "" : undefined}>
-				<span className="clamp-tail" aria-hidden="true">
-					{!whole && <span className="clamp-dots" data-word={clampEllipsis} />}
-					<span className="clamp-show" data-word={whole ? clampLess : clampMore} />
+				}
+				<span className="clamp-tail">
+					{!whole && <span className="clamp-dots" data-word={clampEllipsis} aria-hidden="true" />}
+					<button
+						type="button"
+						className="clamp-more"
+						aria-expanded={whole}
+						aria-label={word}
+						onClick={() => setWhole(!whole)}
+					>
+						<span className="clamp-show" data-word={word} aria-hidden="true" />
+					</button>
 				</span>
 				{children}
 			</span>
-		</button>
+		</span>
 	);
 }
 

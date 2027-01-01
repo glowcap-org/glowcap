@@ -5,6 +5,7 @@ import { useAsyncAction } from "../../behavior/async_action.ts";
 import type { RoomConv } from "../../state/chat/conversation.ts";
 import { useSessionActs } from "../../session/acts.ts";
 import { ComposerContext } from "./ComposerContext.tsx";
+import { Said } from "../../controls/Said.tsx";
 
 export function SavedMentions({ room, focusDraft }: { room: RoomConv; focusDraft: () => void }) {
 	const acts = useSessionActs();
@@ -27,7 +28,7 @@ export function SavedMentions({ room, focusDraft }: { room: RoomConv; focusDraft
 			>
 				{words.keeping} <bdi title={mentions}>{mentions}</bdi>
 			</ComposerContext>
-			{stop.why && <span role="alert">{stop.why}</span>}
+			{stop.why && <Said kind="failure">{stop.why}</Said>}
 		</>
 	);
 }
