@@ -259,8 +259,8 @@ fn measureArgument(total: *usize, argument: model.Argument, depth: usize) Measur
         .list, .set => |items| try measureArgumentItems(total, items, depth),
         .tagged => |tagged| try measureArgumentItems(total, tagged.value, depth),
         .@"struct" => |entries| {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            for (entries) |entry| try measureArgument(total, entry.value, depth + 1);
+            const child_depth = try model.itemsDepth(depth);
+            for (entries) |entry| try measureArgument(total, entry.value, child_depth);
         },
         else => {},
     }
@@ -309,8 +309,8 @@ pub fn addArgumentSliceOwnedBytes(total: *usize, len: usize) void {
 
 /// The items of the container at `depth`.
 fn measureArgumentItems(total: *usize, items: []const model.Argument, depth: usize) MeasureError!void {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    for (items) |item| try measureArgument(total, item, depth + 1);
+    const child_depth = try model.itemsDepth(depth);
+    for (items) |item| try measureArgument(total, item, child_depth);
 }
 
 fn measureReference(total: *usize, reference: model.Reference) void {

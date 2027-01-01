@@ -18,10 +18,6 @@ const instanceFrom = Internal.instanceFrom;
 const operationOptionsCode = Internal.operationOptionsCode;
 const reentrancyCode = events.reentrancyCode;
 const operationErrorCode = events.operationErrorCode;
-const reserveOpenEventForObserver = events.reserveOpenEventForObserver;
-const releaseOpenEventForObserver = events.releaseOpenEventForObserver;
-const openSucceeded = events.openSucceeded;
-const openFailedEvent = events.openFailedEvent;
 
 // ── Transport providers ─────────────────────────────────────────────────────
 
@@ -137,19 +133,10 @@ fn beginExternalAdoption(
 ) !u64 {
     const bytes = shared.sliceFromC(transport, transport_len) catch return error.InvalidArgument;
     if (bytes.len == 0) return error.InvalidArgument;
-    const operation_id = inst.next_operation_id;
-    if (operation_id == std.math.maxInt(u64)) return error.IdentifierExhausted;
-    const observer: driver.HostRuntime.SessionOpenObserver = .{
-        .ctx = inst,
-        .reserve = reserveOpenEventForObserver,
-        .release = releaseOpenEventForObserver,
-        .abandoned = releaseOpenEventForObserver,
-        .opened = openSucceeded,
-        .failed = openFailedEvent,
-    };
+    const operation_id = inst.operation_ids.peek() orelse return error.IdentifierExhausted;
     const provider_subject = std.math.cast(usize, subject) orelse return error.InvalidArgument;
-    try inst.runtime.startAdoptExternal(bytes, provider_subject, role, operation_id, observer);
-    inst.next_operation_id += 1;
+    try inst.runtime.startAdoptExternal(bytes, provider_subject, role, operation_id, events.openObserver(inst));
+    inst.operation_ids.commit(operation_id);
     return operation_id;
 }
 
@@ -166,16 +153,8 @@ fn beginDial(
     };
     defer locator.deinit(inst.allocator);
     const options = try operationOptionsCode(options_raw);
-    const operation_id = inst.next_operation_id;
-    if (operation_id == std.math.maxInt(u64)) return error.IdentifierExhausted;
-    try inst.runtime.startDial(locator.value, options, operation_id, .{
-        .ctx = inst,
-        .reserve = reserveOpenEventForObserver,
-        .release = releaseOpenEventForObserver,
-        .abandoned = releaseOpenEventForObserver,
-        .opened = openSucceeded,
-        .failed = openFailedEvent,
-    });
-    inst.next_operation_id += 1;
+    const operation_id = inst.operation_ids.peek() orelse return error.IdentifierExhausted;
+    try inst.runtime.startDial(locator.value, options, operation_id, events.openObserver(inst));
+    inst.operation_ids.commit(operation_id);
     return operation_id;
 }

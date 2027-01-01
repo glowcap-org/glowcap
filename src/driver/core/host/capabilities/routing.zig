@@ -14,7 +14,6 @@ const host_mod = @import("../../host.zig");
 const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
 const host_admission = @import("../admission.zig");
-const itemsDepth = @import("../../value.zig").itemsDepth;
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -227,10 +226,10 @@ fn argumentIsForeign(
 ) error{ValueTooDeep}!bool {
     return switch (argument) {
         .reference => |ref| self.node.argIsForeign(peer_handle, ref),
-        .list, .set => |items| try anyForeign(self, peer_handle, items, try itemsDepth(depth)),
-        .tagged => |tagged| try anyForeign(self, peer_handle, tagged.value, try itemsDepth(depth)),
+        .list, .set => |items| try anyForeign(self, peer_handle, items, try model.itemsDepth(depth)),
+        .tagged => |tagged| try anyForeign(self, peer_handle, tagged.value, try model.itemsDepth(depth)),
         .@"struct" => |entries| blk: {
-            const items_depth = try itemsDepth(depth);
+            const items_depth = try model.itemsDepth(depth);
             break :blk for (entries) |entry| {
                 if (try argumentIsForeign(self, peer_handle, entry.value, items_depth)) break true;
             } else false;

@@ -3,9 +3,7 @@
 const std = @import("std");
 const foundation = @import("foundation");
 const model = @import("model");
-const value_leaf = @import("value.zig");
-const Value = value_leaf.Value;
-const itemsDepth = value_leaf.itemsDepth;
+const Value = @import("value.zig").Value;
 
 pub const Error = error{ ValueTooDeep, UnsupportedValue, OwningReplyRequired, MalformedView } || std.mem.Allocator.Error;
 
@@ -38,18 +36,18 @@ pub fn Copier(comptime From: type, comptime To: type, comptime Owner: type) type
                     .negative = big.negative,
                     .digits = try self.allocator.dupe(u8, big.digits),
                 } },
-                inline .list, .set => |items, tag| @unionInit(To, @tagName(tag), try self.sequence(To, items, try itemsDepth(depth))),
+                inline .list, .set => |items, tag| @unionInit(To, @tagName(tag), try self.sequence(To, items, try model.itemsDepth(depth))),
                 .tagged => |tagged| blk: {
-                    const items = try self.sequence(To, tagged.value, try itemsDepth(depth));
+                    const items = try self.sequence(To, tagged.value, try model.itemsDepth(depth));
                     break :blk .{ .tagged = .{ .tag = try self.allocator.dupe(u8, tagged.tag), .value = items } };
                 },
-                .@"struct" => |entries| .{ .@"struct" = try self.sequence(std.meta.Elem(@FieldType(To, "struct")), entries, try itemsDepth(depth)) },
+                .@"struct" => |entries| .{ .@"struct" = try self.sequence(std.meta.Elem(@FieldType(To, "struct")), entries, try model.itemsDepth(depth)) },
                 inline else => |payload, tag| if (From == Value) switch (tag) {
                     .capability => if (To != Value) error.OwningReplyRequired else .{
                         .capability = if (Owner == void) payload else try self.owner.retain(&value, depth),
                     },
                     .integers => blk: {
-                        _ = try itemsDepth(depth);
+                        _ = try model.itemsDepth(depth);
                         if (To == Value) break :blk .{ .integers = try self.allocator.dupe(i64, payload) };
                         const items = try self.allocator.alloc(To, payload.len);
                         for (payload, items) |word, *out| out.* = .{ .integer = word };
@@ -141,13 +139,13 @@ fn measureAt(value: *const Value, check: ?*Validation, depth: usize) error{ Over
         .@"error" => |reason| reason.message.len,
         .big_integer => |big| big.digits.len,
         .integers => |words| blk: {
-            _ = try itemsDepth(depth);
+            _ = try model.itemsDepth(depth);
             break :blk std.math.mul(usize, words.len, @sizeOf(i64));
         },
-        .list, .set => |items| measure(items, check, try itemsDepth(depth)),
-        .tagged => |tag| std.math.add(usize, tag.tag.len, try measure(tag.value, check, try itemsDepth(depth))),
+        .list, .set => |items| measure(items, check, try model.itemsDepth(depth)),
+        .tagged => |tag| std.math.add(usize, tag.tag.len, try measure(tag.value, check, try model.itemsDepth(depth))),
         .@"struct" => |items| blk: {
-            const child_depth = try itemsDepth(depth);
+            const child_depth = try model.itemsDepth(depth);
             var bytes = try std.math.mul(usize, items.len, @sizeOf(Value.StructEntry));
             for (items) |*item| {
                 bytes = try std.math.add(usize, bytes, item.key.len);

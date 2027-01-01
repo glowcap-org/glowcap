@@ -40,6 +40,7 @@ const opts = residents.opts;
 /// each is registered under.
 pub const ExternalAdoptionResident = struct {
     wake: net.wake_channel.WakeChannel,
+    claim_calls: usize = 0,
     close_calls: usize = 0,
     close_mode: ?net.multiplexed_resident.CloseMode = null,
     close_ready: bool = false,
@@ -68,6 +69,7 @@ pub const ExternalAdoptionResident = struct {
     close_failure: ?net.carrier_failure.Report = null,
     conn: usize = conn_id,
     key_seed: u8 = 0x5d,
+    missing_key: bool = false,
     /// A resident that declares `conn_abort`. An abort records its mode.
     abortable: bool = false,
     abort_calls: usize = 0,
@@ -211,6 +213,7 @@ pub const ExternalAdoptionResident = struct {
 
     fn claimExternal(ctx: *anyopaque, subject: usize) net.MultiplexedExternalClaimRawOutcome {
         const self = of(ctx);
+        self.claim_calls += 1;
         if (subject != self.conn) return .{ .failed = .init(error.InvalidAddress) };
         return .{ .claimed = self.conn };
     }
@@ -283,6 +286,7 @@ pub const ExternalAdoptionResident = struct {
     fn connRemoteKey(ctx: *anyopaque, conn: usize) net.multiplexed_resident.ContractError!?glowcap.crypto.PeerKey {
         const self = of(ctx);
         std.debug.assert(conn == self.conn);
+        if (self.missing_key) return null;
         return glowcap.crypto.SecretKey.fromSeed(@as([32]u8, @splat(self.key_seed))).publicKey();
     }
 };
@@ -318,11 +322,21 @@ pub const ObservedOpen = struct {
         return @ptrCast(@alignCast(ctx));
     }
 
-    pub fn reserve(ctx: *anyopaque, _: u64) anyerror!void {
+    pub fn observer(self: *ObservedOpen) driver.HostRuntime.SessionOpenObserver {
+        return .{
+            .ctx = self,
+            .reserve = reserve,
+            .release = release,
+            .opened = opened,
+            .failed = failed,
+        };
+    }
+
+    fn reserve(ctx: *anyopaque, _: u64) anyerror!void {
         of(ctx).reservations += 1;
     }
 
-    pub fn release(ctx: *anyopaque, _: u64) void {
+    fn release(ctx: *anyopaque, _: u64) void {
         const self = of(ctx);
         std.debug.assert(self.reservations != 0);
         self.reservations -= 1;
@@ -338,7 +352,7 @@ pub const ObservedOpen = struct {
         self.reservations -= 1;
     }
 
-    pub fn opened(ctx: *anyopaque, _: u64, session: *driver_core.HostSession) !void {
+    fn opened(ctx: *anyopaque, _: u64, session: *driver_core.HostSession) !void {
         const self = of(ctx);
         release(ctx, 0);
         self.did_open = true;
@@ -349,7 +363,7 @@ pub const ObservedOpen = struct {
         if (self.on_opened) |hook| hook(self.hook_ctx, session);
     }
 
-    pub fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
+    fn failed(ctx: *anyopaque, _: u64, failure: driver.OperationFailure) void {
         const self = of(ctx);
         release(ctx, 0);
         self.failure = failure.chain.cause;

@@ -352,7 +352,7 @@ effects are not saved.
 
 Receipt limits:
 
-- Each value holds at most <!-- value ../../src/loam/access/records/value_record.zig max_bytes bytes -->32 KiB<!-- /value -->, nests at most <!-- value ../../src/loam/access/records/value_record.zig max_depth -->64<!-- /value --> deep, and the request and
+- Each value holds at most <!-- value ../../src/loam/access/records/value_record.zig max_bytes bytes -->32 KiB<!-- /value -->, nests at most <!-- value ../../src/ocapn/model/mod.zig max_value_depth -->64<!-- /value --> deep, and the request and
   result together hold at most <!-- value ../../src/loam/access/records/mutation_record.zig max_edges -->64<!-- /value --> distinct capabilities.
 - A whole encoded receipt fits in <!-- value ../../src/loam/access/records/mutation_record.zig max_encoded_bytes bytes -->64 KiB<!-- /value -->.
 - Only capabilities need extra storage.

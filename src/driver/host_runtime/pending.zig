@@ -16,6 +16,16 @@ pub const OpenAdmission = struct {
     pending_work: ?driver_core.Host.PendingWorkLease,
     authority: lifecycle.OpenAdmissionAuthority,
 
+    /// A callback can start another open before this one publishes its row.
+    /// Count every admission, including those still inside callbacks.
+    pub fn reserveRow(self: *const OpenAdmission) std.mem.Allocator.Error!*Open {
+        const host = self.runtime;
+        const row = try host.allocator.create(Open);
+        errdefer host.allocator.destroy(row);
+        try host.pending_opens.ensureTotalCapacity(host.allocator, host.open_admissions);
+        return row;
+    }
+
     pub fn release(self: *OpenAdmission) void {
         std.debug.assert(self.runtime.open_admissions != 0);
         self.runtime.open_admissions -= 1;
@@ -39,6 +49,19 @@ pub const Open = struct {
     dial_locator: ?model.PeerLocator = null,
     /// The 1-based number of the attempt in flight.
     dial_attempt: u32 = 1,
+
+    /// Publish the owner before moving bytes. An immediate EOF belongs
+    /// to this open, before the application can own the session.
+    pub fn startHandshake(row: *Open, admission: OpenAdmission, session: *driver_core.HostSession, outcome: Outcome) void {
+        const host = admission.runtime;
+        row.* = .{
+            .admission = admission,
+            .stage = .{ .handshake = .{ .session = session, .deadline_ms = runtime.Internal.handshakeDeadline(host) } },
+            .outcome = outcome,
+        };
+        host.pending_opens.appendAssumeCapacity(row);
+        runtime.Internal.startAdoptedWire(host, session);
+    }
 
     /// Why a retained redeem report waits. `ready` waits for the next
     /// permitted attempt, `memory_refused` for the Host's memory retry

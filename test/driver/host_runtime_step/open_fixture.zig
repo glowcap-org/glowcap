@@ -168,13 +168,7 @@ pub const Fixture = struct {
     }
 
     pub fn startDial(self: *Fixture) !void {
-        try self.runtime.startDial(locator(), .inherit, 5, .{
-            .ctx = &self.observed,
-            .reserve = ObservedOpen.reserve,
-            .release = ObservedOpen.release,
-            .opened = ObservedOpen.opened,
-            .failed = ObservedOpen.failed,
-        });
+        try self.runtime.startDial(locator(), .inherit, 5, self.observed.observer());
     }
 };
 

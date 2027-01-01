@@ -9,13 +9,6 @@ const memory = @import("call_memory.zig");
 const Continuation = @import("continuation.zig").Continuation;
 const actors = @import("actors");
 
-/// The depth of the items of a container at `depth`, or `ValueTooDeep` when
-/// `model.mayHoldItems` refuses them.
-fn itemsDepth(depth: usize) error{ValueTooDeep}!usize {
-    if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-    return depth + 1;
-}
-
 pub const Scope = struct {
     /// Trusted content declares read verbs and the interface of every returned
     /// capability, in Value traversal order. An empty list forbids capabilities.
@@ -221,7 +214,7 @@ pub const Scope = struct {
                     .set => value.set,
                     else => value.tagged.value,
                 };
-                const items_depth = try itemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 const out = try call.arena().alloc(driver.Value, items.len);
                 for (out, items) |*destination, item| destination.* = try transform(method, call, item, index, items_depth);
                 return switch (value) {
@@ -231,7 +224,7 @@ pub const Scope = struct {
                 };
             },
             .@"struct" => |items| {
-                const items_depth = try itemsDepth(depth);
+                const items_depth = try model.itemsDepth(depth);
                 const out = try call.arena().alloc(driver.Value.StructEntry, items.len);
                 for (out, items) |*destination, item| destination.* = .{ .key = item.key, .value = try transform(method, call, item.value, index, items_depth) };
                 return .{ .@"struct" = out };

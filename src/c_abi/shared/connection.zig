@@ -17,64 +17,7 @@ const GLOWCAP_ERR_MALFORMED = result.GLOWCAP_ERR_MALFORMED;
 const GLOWCAP_ERR_FRAME_TOO_LARGE = result.GLOWCAP_ERR_FRAME_TOO_LARGE;
 const setLastError = last_error.set;
 
-/// Admission barrier for operations entered from foreign threads. Shutdown
-/// seals admission and waits for every call that already crossed the barrier.
-/// The foreign owner still prevents calls from racing final handle release.
-pub const ForeignCallBarrier = struct {
-    const closing_bit = @as(usize, 1) << (@bitSizeOf(usize) - 1);
-    const active_mask = closing_bit - 1;
-
-    gate: std.Io.Mutex = .init,
-    drained: std.Io.Condition = .init,
-    /// High bit seals admission. Low bits count calls that already crossed the
-    /// C boundary. Admission and shutdown never wait on the release barrier.
-    state: std.atomic.Value(usize) = .init(0),
-
-    pub fn acquire(self: *ForeignCallBarrier) bool {
-        var state = self.state.load(.acquire);
-        while (true) {
-            if (state & closing_bit != 0) return false;
-            std.debug.assert(state & active_mask != active_mask);
-            if (self.state.cmpxchgWeak(state, state + 1, .acquire, .monotonic)) |observed| {
-                state = observed;
-                continue;
-            }
-            return true;
-        }
-    }
-
-    /// Leave the barrier. The call that drains a sealed barrier counts down
-    /// while holding the gate, so the closer cannot observe zero, return from
-    /// `wait`, and free this barrier while that call still has the wake to
-    /// send. Every other release is one compare-and-swap and touches nothing
-    /// afterward.
-    pub fn release(self: *ForeignCallBarrier, io: std.Io) void {
-        var state = self.state.load(.acquire);
-        while (state != (closing_bit | 1)) {
-            std.debug.assert(state & active_mask != 0);
-            state = self.state.cmpxchgWeak(state, state - 1, .release, .acquire) orelse return;
-        }
-        // Admission is sealed and this is the only active call, so the state
-        // cannot change before the store below.
-        self.gate.lockUncancelable(io);
-        defer self.gate.unlock(io);
-        self.state.store(closing_bit, .release);
-        self.drained.signal(io);
-    }
-
-    /// Seal admission. True exactly once, so the caller that wins performs the
-    /// transport's idempotent wake without every concurrent closer repeating it.
-    pub fn beginShutdown(self: *ForeignCallBarrier) bool {
-        return self.state.fetchOr(closing_bit, .acq_rel) & closing_bit == 0;
-    }
-
-    pub fn wait(self: *ForeignCallBarrier, io: std.Io) void {
-        self.gate.lockUncancelable(io);
-        defer self.gate.unlock(io);
-        while (self.state.load(.acquire) & active_mask != 0)
-            self.drained.waitUncancelable(io, &self.gate);
-    }
-};
+pub const ForeignCallBarrier = @import("net_admission").Barrier;
 
 /// Per-direction serialization for one stream-shaped foreign connection.
 /// `ForeignCallBarrier` owns lifetime admission, not stream state: two reads
@@ -170,7 +113,7 @@ pub fn FramedConnection(comptime Stream: type) type {
             out_frame: *GlowcapManagedFrame,
             comptime onConnectionLost: fn (*Payload) void,
         ) i32 {
-            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+            payload.operations.acquire() catch |err| return last_error.failAdmission(err);
             defer payload.operations.release(payload.stream.io);
             payload.directions.read.lockUncancelable(payload.stream.io);
             defer payload.directions.read.unlock(payload.stream.io);
@@ -197,7 +140,7 @@ pub fn FramedConnection(comptime Stream: type) type {
             frame_in: *const GlowcapFrame,
             comptime onWriteErr: fn (*Payload, WriteError) void,
         ) i32 {
-            if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+            payload.operations.acquire() catch |err| return last_error.failAdmission(err);
             defer payload.operations.release(payload.stream.io);
             const bytes_ptr = frame_in.bytes orelse return GLOWCAP_ERR_NULL_POINTER;
             payload.directions.write.lockUncancelable(payload.stream.io);

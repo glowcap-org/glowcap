@@ -442,13 +442,7 @@ const Starter = struct {
         // The replacement dial is admitted and held, and the provider refuses
         // everything after it again.
         f.resident.dial_failure = null;
-        f.runtime.startDial(Fixture.locator(), .inherit, 9, .{
-            .ctx = &self.next,
-            .reserve = ObservedOpen.reserve,
-            .release = ObservedOpen.release,
-            .opened = ObservedOpen.opened,
-            .failed = ObservedOpen.failed,
-        }) catch |err| std.debug.panic("replacement dial refused: {s}", .{@errorName(err)});
+        f.runtime.startDial(Fixture.locator(), .inherit, 9, self.next.observer()) catch |err| std.debug.panic("replacement dial refused: {s}", .{@errorName(err)});
         f.resident.dial_failure = .init(error.ConnectionRefused);
     }
 

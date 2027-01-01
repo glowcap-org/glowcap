@@ -19,7 +19,6 @@ const capability = @import("../../capability.zig");
 const capability_promise = @import("../../capability_promise.zig");
 const value_mod = @import("../../value.zig");
 const identity = @import("identity.zig");
-const itemsDepth = @import("../../value.zig").itemsDepth;
 
 const Host = host_mod.Host;
 const HostSession = host_mod.HostSession;
@@ -499,24 +498,24 @@ fn lowerValueInner(
         .string => |v| .{ .string = v },
         .integer => |v| .{ .integer = v },
         .integers => |words| blk: {
-            _ = try itemsDepth(depth);
+            _ = try model.itemsDepth(depth);
             const lowered = try arena.alloc(model.Argument, words.len);
             for (words, lowered) |word, *item| item.* = .{ .integer = word };
             break :blk .{ .list = lowered };
         },
         .boolean => |v| .{ .boolean = v },
-        .list => |items| .{ .list = try lowerValuesInner(self, session, prepared, items, try itemsDepth(depth)) },
+        .list => |items| .{ .list = try lowerValuesInner(self, session, prepared, items, try model.itemsDepth(depth)) },
         .void => .{ .void = {} },
         .float64 => |v| .{ .float64 = v },
-        .set => |items| .{ .set = try lowerValuesInner(self, session, prepared, items, try itemsDepth(depth)) },
+        .set => |items| .{ .set = try lowerValuesInner(self, session, prepared, items, try model.itemsDepth(depth)) },
         .tagged => |tagged| .{ .tagged = .{
             .tag = tagged.tag,
-            .value = try lowerValuesInner(self, session, prepared, tagged.value, try itemsDepth(depth)),
+            .value = try lowerValuesInner(self, session, prepared, tagged.value, try model.itemsDepth(depth)),
         } },
         .keyword => |v| .{ .keyword = v },
         .big_integer => |v| .{ .big_integer = v },
         .@"struct" => |entries| blk: {
-            const items_depth = try itemsDepth(depth);
+            const items_depth = try model.itemsDepth(depth);
             const lowered = try arena.alloc(model.StructEntry, entries.len);
             for (entries, 0..) |*entry, i| {
                 lowered[i].key = entry.key;

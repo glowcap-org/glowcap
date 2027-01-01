@@ -110,18 +110,18 @@ pub fn fits(host: *Host, room: *Room, data: *const Value, depth: usize) FitRefus
             try room.read(inner);
             try fits(host, room, inner, depth);
         },
-        .integers => if (!model.mayHoldItems(depth)) return error.ValueTooDeep,
+        .integers => _ = try model.itemsDepth(depth),
         .list, .set => |items| {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            for (items) |*item| try fits(host, room, item, depth + 1);
+            const child_depth = try model.itemsDepth(depth);
+            for (items) |*item| try fits(host, room, item, child_depth);
         },
         .tagged => |tagged| {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            for (tagged.value) |*item| try fits(host, room, item, depth + 1);
+            const child_depth = try model.itemsDepth(depth);
+            for (tagged.value) |*item| try fits(host, room, item, child_depth);
         },
         .@"struct" => |entries| {
-            if (!model.mayHoldItems(depth)) return error.ValueTooDeep;
-            for (entries) |*entry| try fits(host, room, &entry.value, depth + 1);
+            const child_depth = try model.itemsDepth(depth);
+            for (entries) |*entry| try fits(host, room, &entry.value, child_depth);
         },
         .bytes, .symbol, .@"error", .string, .integer, .boolean, .void, .float64, .keyword, .big_integer => {},
     }

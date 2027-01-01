@@ -11,7 +11,6 @@ const runtime = @import("../runtime/state.zig");
 
 const GLOWCAP_OK = c.GLOWCAP_OK;
 const GLOWCAP_ERR_INTERNAL = c.GLOWCAP_ERR_INTERNAL;
-const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 
 const RawConn = struct {
     stream: net.onion.resident.RawStream,
@@ -48,12 +47,17 @@ fn rawConn(raw: ?*anyopaque) *RawConn {
     return @ptrCast(@alignCast(raw.?));
 }
 
+/// The onion provider reports a sealed handle as Closed.
+pub fn failAdmission(out: ?*c.GlowcapProviderFailure, err: error{ Closing, ConcurrencyUnavailable }) i32 {
+    return c.transport_provider.failProvider(out, c.taskStartCode(err), if (err == error.Closing) error.Closed else err);
+}
+
 pub fn providerTryRead(_: ?*anyopaque, conn_raw: ?*anyopaque, out: ?[*]u8, cap: usize, failure: ?*c.GlowcapProviderFailure) callconv(.c) isize {
     const conn = rawConn(conn_raw);
-    if (!conn.operations.acquire()) {
-        c.transport_provider.setProviderFailure(failure, GLOWCAP_ERR_CLOSED, error.Closed);
+    conn.operations.acquire() catch |err| {
+        _ = failAdmission(failure, err);
         return -1;
-    }
+    };
     defer conn.operations.release(conn.owner.io());
     const dest = (out orelse return c.transport_provider.failNullBuffer(failure))[0..cap];
     return c.transport_provider.tryOutcome(failure, net.socket.receiveNonblocking(@intCast(conn.stream.readinessFd()), dest));
@@ -61,10 +65,10 @@ pub fn providerTryRead(_: ?*anyopaque, conn_raw: ?*anyopaque, out: ?[*]u8, cap: 
 
 pub fn providerTryWrite(_: ?*anyopaque, conn_raw: ?*anyopaque, bytes: ?[*]const u8, len: usize, failure: ?*c.GlowcapProviderFailure) callconv(.c) isize {
     const conn = rawConn(conn_raw);
-    if (!conn.operations.acquire()) {
-        c.transport_provider.setProviderFailure(failure, GLOWCAP_ERR_CLOSED, error.Closed);
+    conn.operations.acquire() catch |err| {
+        _ = failAdmission(failure, err);
         return -1;
-    }
+    };
     defer conn.operations.release(conn.owner.io());
     const source = (bytes orelse return c.transport_provider.failNullBuffer(failure))[0..len];
     return c.transport_provider.tryOutcome(failure, net.socket.sendNonblocking(@intCast(conn.stream.readinessFd()), source));

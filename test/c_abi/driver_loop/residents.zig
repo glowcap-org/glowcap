@@ -224,7 +224,12 @@ pub const InvalidMultiplexedResident = struct {
         return c.GLOWCAP_OK;
     }
 
-    pub fn claimExternal(_: ?*anyopaque, _: u64, _: ?*u64, out_failure: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
+    pub fn claimExternal(_: ?*anyopaque, external_id: u64, _: ?*u64, out_failure: ?*cdrv.GlowcapProviderFailure) callconv(.c) i32 {
+        if (external_id == 8) {
+            const code = providerFailure(out_failure, c.GLOWCAP_ERR_CLOSED, "Closed");
+            if (out_failure) |failure| failure.carrier_phase = cdrv.GLOWCAP_CARRIER_PHASE_REGISTRATION;
+            return code;
+        }
         const code = providerFailure(out_failure, c.GLOWCAP_ERR_INVALID_ARGUMENT, "InvalidExternalSubject");
         const failure = out_failure orelse return code;
         const cleanup = "ExternalClaimCleanupFailed";

@@ -1,8 +1,7 @@
 //! `driver.HostRuntime` lifecycle over a multiplexed resident (ADR-0024):
-//! close and cancellation own their teardown consequences, external adoption
-//! commits its pending-open owner, a staged dial is read when the runtime
-//! adopts it, listener setup and profiles admit exactly one owner, and a
-//! failed remote-key contract retires its dial.
+//! close and cancellation own their teardown consequences, a staged dial
+//! starts reading at adoption, listener setup and profiles admit one owner,
+//! and a failed remote-key contract retires its dial.
 
 const std = @import("std");
 const glowcap = @import("glowcap");
@@ -17,13 +16,10 @@ const linux = std.os.linux;
 const fixtures = @import("residents.zig");
 const FakeResident = fixtures.FakeResident;
 const AcceptOwnershipResident = fixtures.AcceptOwnershipResident;
-const IgnoreSessionOpen = fixtures.IgnoreSessionOpen;
 const Treasure = fixtures.Treasure;
 const Introducer = fixtures.Introducer;
-const ExternalAdoptionResident = fixtures.ExternalAdoptionResident;
 const ObservedOpen = fixtures.ObservedOpen;
 const prepareAcceptOwnershipRuntime = fixtures.prepareAcceptOwnershipRuntime;
-const frame_cap = fixtures.frame_cap;
 const opts = fixtures.opts;
 
 const ListenerCapture = struct {
@@ -99,13 +95,7 @@ test "runtime close cancels a resident open after core reaches closed" {
         .transport = AcceptOwnershipResident.transport,
         .designator = "remote.test:1",
         .hints = model.Hints.emptyFalse(),
-    }, .inherit, 91, .{
-        .ctx = &observed,
-        .reserve = ObservedOpen.reserve,
-        .release = ObservedOpen.release,
-        .opened = ObservedOpen.opened,
-        .failed = ObservedOpen.failed,
-    });
+    }, .inherit, 91, observed.observer());
     try std.testing.expectEqual(@as(usize, 1), runtime.pending_opens.items.len);
     try std.testing.expect(resident.pending_connect != null);
 
@@ -149,13 +139,7 @@ test "a verb that leaves a resident holding a record raises the stepped readines
         .transport = AcceptOwnershipResident.transport,
         .designator = "remote.test:1",
         .hints = model.Hints.emptyFalse(),
-    }, .inherit, 91, .{
-        .ctx = &observed,
-        .reserve = ObservedOpen.reserve,
-        .release = ObservedOpen.release,
-        .opened = ObservedOpen.opened,
-        .failed = ObservedOpen.failed,
-    });
+    }, .inherit, 91, observed.observer());
     try std.testing.expect(try readableNow(ready_fd));
     try std.testing.expectEqual(@as(usize, 1), resident.before_wait_calls);
 
@@ -196,13 +180,7 @@ test "resident dial cancellation attaches exact teardown consequences to its own
         .transport = AcceptOwnershipResident.transport,
         .designator = "remote.test:1",
         .hints = model.Hints.emptyFalse(),
-    }, .inherit, 92, .{
-        .ctx = &observed,
-        .reserve = ObservedOpen.reserve,
-        .release = ObservedOpen.release,
-        .opened = ObservedOpen.opened,
-        .failed = ObservedOpen.failed,
-    });
+    }, .inherit, 92, observed.observer());
 
     runtime.beginClose(.cancel);
     _ = try runtime.stepAny(0);
@@ -238,13 +216,7 @@ test "a staged resident dial is read at adoption, with no readable record" {
         .transport = AcceptOwnershipResident.transport,
         .designator = "remote.test:1",
         .hints = model.Hints.emptyFalse(),
-    }, .inherit, 93, .{
-        .ctx = &observed,
-        .reserve = ObservedOpen.reserve,
-        .release = ObservedOpen.release,
-        .opened = ObservedOpen.opened,
-        .failed = ObservedOpen.failed,
-    });
+    }, .inherit, 93, observed.observer());
     try std.testing.expectEqual(@as(usize, 0), resident.read_calls);
 
     // The connect record is the only one this step drains.
@@ -258,102 +230,6 @@ test "a staged resident dial is read at adoption, with no readable record" {
     try std.testing.expect(!observed.did_open);
     try std.testing.expectEqual(error.ConnectionClosed, observed.failure.?);
     try std.testing.expectEqual(@as(usize, 1), resident.close_calls);
-}
-
-test "external adoption commits its pending-open owner before immediate EOF" {
-    const allocator = std.testing.allocator;
-    var threaded = std.Io.Threaded.init(allocator, .{});
-    defer threaded.deinit();
-
-    var resident = ExternalAdoptionResident{
-        .wake = try net.wake_channel.WakeChannel.open(),
-    };
-    defer resident.wake.deinit();
-
-    var observed = ObservedOpen{};
-    var runtime = try driver.HostRuntime.init(allocator, threaded.io(), .{}, .ephemeral, observed.steppedOpts());
-    defer runtime.deinit();
-    _ = try runtime.addResident(.{
-        .symbol = ExternalAdoptionResident.transport,
-        .designator_scheme = .key,
-    }, resident.multiplexedResident());
-
-    try runtime.startAdoptExternal(
-        ExternalAdoptionResident.transport,
-        ExternalAdoptionResident.conn_id,
-        .dialed,
-        41,
-        .{
-            .ctx = &observed,
-            .reserve = ObservedOpen.reserve,
-            .release = ObservedOpen.release,
-            .opened = ObservedOpen.opened,
-            .failed = ObservedOpen.failed,
-        },
-    );
-
-    // The operation outcome and the adopted wire's eventual close each own a
-    // publication seat before either transition can commit.
-    try std.testing.expectEqual(@as(usize, 2), observed.reservations);
-    try std.testing.expectEqual(@as(usize, 0), observed.close_events);
-    try std.testing.expect(!observed.did_open);
-    try std.testing.expect(observed.failure == null);
-
-    _ = try runtime.stepAny(0);
-    try std.testing.expectEqual(@as(usize, 2), observed.reservations);
-    try std.testing.expect(observed.failure == null);
-    try std.testing.expectEqual(@as(usize, 1), resident.close_calls);
-
-    resident.close_ready = true;
-    _ = try resident.wake.nudge();
-    _ = try runtime.stepAny(0);
-    try std.testing.expectEqual(@as(usize, 0), observed.reservations);
-    try std.testing.expectEqual(error.ResidentCloseFailed, observed.failure.?);
-    try std.testing.expectEqualStrings("ResidentCloseCleanupFailed", observed.failure_detail.?.chain.secondaryName().?);
-    try std.testing.expectEqual(@as(u16, 1), observed.failure_detail.?.chain.secondary_count);
-    try std.testing.expectEqual(@as(usize, 0), observed.close_events);
-    try std.testing.expectEqual(@as(usize, 2), resident.close_calls);
-}
-
-test "message resident adoption sizes reads from the transport packet cap" {
-    const allocator = std.testing.allocator;
-    var threaded = std.Io.Threaded.init(allocator, .{});
-    defer threaded.deinit();
-
-    var resident = ExternalAdoptionResident{
-        .wake = try net.wake_channel.WakeChannel.open(),
-    };
-    defer resident.wake.deinit();
-
-    var runtime = try driver.HostRuntime.init(allocator, threaded.io(), .{}, .ephemeral, opts);
-    defer runtime.deinit();
-    const packet_cap = frame_cap + 2048;
-    _ = try runtime.addResident(.{
-        .symbol = ExternalAdoptionResident.transport,
-        .designator_scheme = .key,
-        .wire_framing = .message,
-        .max_packet_bytes = packet_cap,
-    }, resident.multiplexedResident());
-
-    var observed = ObservedOpen{};
-    try runtime.startAdoptExternal(
-        ExternalAdoptionResident.transport,
-        ExternalAdoptionResident.conn_id,
-        .dialed,
-        41,
-        .{
-            .ctx = &observed,
-            .reserve = ObservedOpen.reserve,
-            .release = ObservedOpen.release,
-            .opened = ObservedOpen.opened,
-            .failed = ObservedOpen.failed,
-        },
-    );
-
-    // A message-framed wire can deliver a whole packet, so one read grows to
-    // the packet cap when it adopts one, and the shared scratch holds it.
-    try std.testing.expectEqual(packet_cap, runtime.resident_read_bytes);
-    try std.testing.expect(runtime.resident_read_scratch.len >= packet_cap);
 }
 
 test "bindListener cancels pending provider setup when readiness fails" {

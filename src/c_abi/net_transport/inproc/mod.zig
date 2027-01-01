@@ -66,7 +66,6 @@ const GLOWCAP_OK = c.GLOWCAP_OK;
 const GLOWCAP_ERR_NULL_POINTER = c.GLOWCAP_ERR_NULL_POINTER;
 const GLOWCAP_ERR_INVALID_ARGUMENT = c.GLOWCAP_ERR_INVALID_ARGUMENT;
 const GLOWCAP_ERR_INTERNAL = c.GLOWCAP_ERR_INTERNAL;
-const GLOWCAP_ERR_CLOSED = c.GLOWCAP_ERR_CLOSED;
 const GLOWCAP_ERR_IO = c.GLOWCAP_ERR_IO;
 
 /// The annotated symbol inventory (crossing semantics per export) the
@@ -173,7 +172,7 @@ fn inprocConnect(
     out_conn: ?*?*GlowcapInprocConn,
 ) i32 {
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
+    nl.calls.acquire() catch |err| return c.last_error.failAdmission(err);
     defer nl.calls.release(nl.io());
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const designator_ptr = designator orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -224,7 +223,7 @@ pub export fn glowcap_inproc_listen(
 ) i32 {
     c.lastErrorClear();
     const nl = netlayerFromOpaque(netlayer) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!nl.calls.acquire()) return GLOWCAP_ERR_CLOSED;
+    nl.calls.acquire() catch |err| return c.last_error.failAdmission(err);
     defer nl.calls.release(nl.io());
     const slot = out_listener orelse return GLOWCAP_ERR_NULL_POINTER;
     const designator_ptr = designator orelse return GLOWCAP_ERR_NULL_POINTER;
@@ -250,7 +249,7 @@ pub export fn glowcap_inproc_listen(
 pub export fn glowcap_inproc_listener_readiness_fd(listener: ?*GlowcapInprocListener, out_fd: ?*i32) i32 {
     c.lastErrorClear();
     const payload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!payload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+    payload.operations.acquire() catch |err| return c.last_error.failAdmission(err);
     defer payload.operations.release(payload.io);
     const slot = out_fd orelse return GLOWCAP_ERR_NULL_POINTER;
     slot.* = payload.listener.readinessFd();
@@ -266,7 +265,7 @@ fn inprocAccept(
     out_conn: ?*?*GlowcapInprocConn,
 ) i32 {
     const lpayload = listenerFromOpaque(listener) orelse return GLOWCAP_ERR_NULL_POINTER;
-    if (!lpayload.operations.acquire()) return GLOWCAP_ERR_CLOSED;
+    lpayload.operations.acquire() catch |err| return c.last_error.failAdmission(err);
     defer lpayload.operations.release(lpayload.io);
     const slot = out_conn orelse return GLOWCAP_ERR_NULL_POINTER;
     const codec_id = c.framingOptionsFromC(codec, max_frame_bytes, "inproc accept") catch

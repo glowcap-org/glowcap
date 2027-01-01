@@ -10,14 +10,12 @@ const carrier = @import("carrier.zig");
 const held_input = @import("held_input.zig");
 const lifecycle = @import("lifecycle.zig");
 const open_verdicts = @import("open_verdicts.zig");
-const pending_state = @import("pending.zig");
 const resident_state = @import("resident.zig");
 const host_runtime = @import("../host_runtime.zig");
 const OperationFailure = @import("../operation_failure.zig").OperationFailure;
 
 const HostRuntime = host_runtime.HostRuntime;
 const Internal = host_runtime.Internal;
-const PendingOpen = pending_state.Open;
 const ResidentRequestKey = resident_state.RequestKey;
 const SessionAcceptObservation = lifecycle.SessionAcceptObservation;
 const Wire = HostRuntime.Wire;
@@ -180,13 +178,7 @@ fn handleResidentEvent(
     }
     const key = resident_state.ConnectionKey{ .resident = resident_index, .conn = event.subject };
     const wire = self.resident_wires.get(key) orelse {
-        // CLOSED can predate the close request or outlive its result.
-        // Only a pending claim still owns a call into the resident.
-        if (event.events & er.ev_closed == 0 or !self.closing_claims.contains(key)) return 0;
-        const outcome = self.residents.items[resident_index].resident.connCloseOutcome(event.subject, .no_wait);
-        if (outcome == .pending) return 0;
-        std.debug.assert(self.closing_claims.remove(key));
-        if (outcome == .failed) @import("failures.zig").reportResidentTeardown(self, outcome.failed);
+        if (event.events & er.ev_closed != 0) self.closing_claims.complete(self, key);
         return 0;
     };
     if (wire.closed) {
@@ -249,9 +241,8 @@ fn startAcceptedConn(
         Internal.dropWire(self, session.peer_handle);
         rollback.cleanup = Internal.releaseCoreSession(self, session);
     }
-    const row = try self.allocator.create(PendingOpen);
+    const row = try admission.reserveRow();
     errdefer self.allocator.destroy(row);
-    try self.pending_opens.ensureUnusedCapacity(self.allocator, 1);
     const remote_key = resident.connRemoteKey(conn_id) catch |err| {
         ensureProviderCause(self);
         rollback.provider_latched = true;
@@ -261,13 +252,7 @@ fn startAcceptedConn(
         session.served.port.peer.bindVerifiedChannelKey(key);
     }
     try Internal.adoptResidentConn(self, session, resident_index, conn);
-    row.* = .{
-        .admission = admission,
-        .stage = .{ .handshake = .{ .session = session, .deadline_ms = Internal.handshakeDeadline(self) } },
-        .outcome = .{ .listener_accept = observation },
-    };
-    self.pending_opens.appendAssumeCapacity(row);
-    Internal.startAdoptedWire(self, session);
+    row.startHandshake(admission, session, .{ .listener_accept = observation });
 }
 
 /// Drain a resident connection until the runtime window refuses, feeding each

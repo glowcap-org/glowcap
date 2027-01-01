@@ -122,13 +122,7 @@ test "noise-tcp: a stepped dial whose partner ends mid-handshake reports a close
         .transport = model.transport.noise_tcp,
         .designator = &designator,
         .hints = model.Hints.forDirectAddresses(hint, &entries),
-    }, .inherit, 5, .{
-        .ctx = &observed,
-        .reserve = ObservedOpen.reserve,
-        .release = ObservedOpen.release,
-        .opened = ObservedOpen.opened,
-        .failed = ObservedOpen.failed,
-    });
+    }, .inherit, 5, observed.observer());
     for (0..20) |_| _ = try runtime.stepAny(5);
     const stream = try listener.accept(io);
     defer stream.close(io);

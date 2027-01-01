@@ -229,7 +229,11 @@ int32_t glowcap_driver_has_transport(GlowcapDriverLoop *loop, const uint8_t *tra
    GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS attempts within the handshake deadline;
    OPEN_FAILED carries a permanent fault or the exhausted budget. */
 int32_t glowcap_driver_dial(GlowcapDriverLoop *loop, const GlowcapLocatorView *locator, const GlowcapTransportOperationOptions *options, uint64_t *out_operation_id);
-/* Begin adoption of one externally established provider connection. Pre-admission failures return directly and mint no operation id. The subject is interpreted only by the provider registered under transport. role selects the Host/session half; after admission, OPENED or OPEN_FAILED carries the returned operation id. */
+/* Adopt one externally established connection. Only the registered provider
+   interprets subject. The role selects the Host/session half. A direct failure
+   leaves the provider untouched and issues no operation id. Once the driver
+   calls claim_external, OPENED or OPEN_FAILED carries the returned id, even
+   if the provider refuses the claim or the driver cannot use the connection. */
 int32_t glowcap_driver_adopt_external(GlowcapDriverLoop *loop, const uint8_t *transport, size_t transport_len, uint64_t subject, uint32_t role, uint64_t *out_operation_id);
 /* Begin listener construction through a registered provider. Null options inherit
    provider defaults; a payload is interpreted only by the selected provider.

@@ -163,13 +163,7 @@ pub const Rig = struct {
         errdefer rig.ids.deinit(allocator);
         try rig.takeFrames(&rig.opening);
         rig.hello_len = rig.opening.items.len;
-        try rig.runtime.startAdoptExternal(Fixture.transport, Fixture.conn_id, .accepted, 7, .{
-            .ctx = &rig.observed,
-            .reserve = residents.ObservedOpen.reserve,
-            .release = residents.ObservedOpen.release,
-            .opened = residents.ObservedOpen.opened,
-            .failed = residents.ObservedOpen.failed,
-        });
+        try rig.runtime.startAdoptExternal(Fixture.transport, Fixture.conn_id, .accepted, 7, rig.observed.observer());
         if (spec.opens_on_read) {
             _ = try rig.runtime.stepAny(0);
         } else {

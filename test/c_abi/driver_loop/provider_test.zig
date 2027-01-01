@@ -398,6 +398,14 @@ test "an external-claim-only resident routes adoption through the generic driver
     try std.testing.expectEqual(c.GLOWCAP_ERR_IO, event.secondary_result);
     try std.testing.expectEqual(@as(u32, 2), event.secondary_count);
     try std.testing.expectEqualStrings("ExternalClaimCleanupFailed", event.secondary_name.?[0..event.secondary_name_len]);
+
+    // A closed claim needs no dial retry. Keep the provider's own status and phase.
+    try expectOk(cdrv.glowcap_driver_adopt_external(loop, "external-only", 13, 8, cdrv.GLOWCAP_DRIVER_ADOPT_DIALED, &ticket));
+    try expectOk(cdrv.glowcap_driver_next_event(loop, &event));
+    try std.testing.expectEqual(cdrv.GLOWCAP_DRIVER_EVENT_OPEN_FAILED, event.kind);
+    try std.testing.expectEqual(ticket, event.operation_id);
+    try std.testing.expectEqual(c.GLOWCAP_ERR_CLOSED, event.primary_result);
+    try std.testing.expectEqual(cdrv.GLOWCAP_CARRIER_PHASE_REGISTRATION, event.carrier_phase);
 }
 
 test "the provider ABI preserves typed locators and holds one package lease" {
