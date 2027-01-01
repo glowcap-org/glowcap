@@ -33,32 +33,17 @@ stronger path than the one you hold.
 
 ## Where things stand
 
-- **Done.** Loam is the storage and access foundation Rooms runs on, and its
-  managed access module ships with everything this plan needs: grants,
-  scopes, ceilings, controls, receipts, and durable publication. The member
-  session, which is the workspace one person keeps across their rooms, is
-  already built on it. The [session guide](../rooms/session.md), the
-  [effect contract](../rooms/session-effects.md), and the
-  [page contract](../../apps/rooms/web/ui/README.md) describe it. Permission
-  groups and presets exist for the session kind only.
-- **Not built.** Room-owned grants and offers, the permission catalog for
-  every kind, the content model (collections, conversations, messages,
-  placements), reorganization, split directory access, the editor over every
-  kind, and the proofs. The [design contract](rooms-design.md) says what each
-  of these is.
-- **Still running.** The mechanisms this plan replaces are live and tested:
-  private room recovery keys, role generations, live invitations, nickname
-  vouchers, and the archive share ledger.
-  Each is deleted in the step that replaces it. The list is under [where the
-  code is](#where-the-code-is).
-- **Not needed from Loam.** Loam commits several managed changes to one
-  owner in one transaction, and every record this plan writes lives under one
-  owner. Admission commits a grant, an endpoint, a publication, and a receipt
-  for one room, and a move, split, or merge stays inside one owner. Content
-  changes that span owners and a general operation journal are not
-  implemented, and nothing here needs them. Placing an entry in another
-  owner's room is two acknowledged acts, as the design contract says. Search,
-  unread counts, and notifications read each owner's own change history.
+The [member session](../rooms/session.md) already has permission groups
+and presets. Start by sharing the catalog across resource kinds. Replace
+private room recovery keys, role generations, invitations, nickname
+vouchers and the archive share ledger as their replacements land.
+The [design contract](rooms-design.md) describes the resulting editor.
+
+Keep each [commit](../rooms/session-effects.md) under one Loam owner.
+Admission writes the grant, endpoint, publication and receipt together.
+A move within one owner can commit at once. Placing an entry in another
+owner’s room takes two acknowledged operations. Search, unread counts
+and notifications read each owner’s change history.
 
 ## The decision
 

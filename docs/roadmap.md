@@ -1,128 +1,129 @@
 ---
 type: living
-description: What to fix first, what each change costs, and which decisions or external evidence it needs.
+description: What to fix first, what to measure next and which decisions need outside evidence.
 sources: []
 ---
 
 # Remaining work
 
-## Development priorities
-
-Fix regressions in protocol behavior, access checks, installation and data
-recovery first. Follow the [release procedure](maintaining.md) and the
-[alpha policy](maintaining.md#release-status) for public changes.
-
-**First priority** is to keep an interrupted install recoverable and a
-failed commit from publishing authority. Verify that the tree promoted to
-users passed its checks. In Rooms, preserve a reader's place across reloads.
-
-**Next** measure where time and memory go before changing storage or the
-session loop. Use those results to guide the sealed scale run. Complete
-the Rooms access rules before sharing infrastructure between sessions.
-
-**Later** expand deployment options and generated interfaces where a real
-consumer verifies them. The [milestones](milestones.md) set the goals.
-[Stability](stability.md) records missing evidence and [known limitations](boundaries.md)
-records the effect on users.
-
 ## What starts next
 
-The list goes from least to most engineering work. Within each band, take
-the higher priority first. Estimates include tests, consumers and migration.
-A review or an external requirement can still block a small change.
+Start with the cost of opening a session. We know how long a client takes
+to connect, fetch one object and close. We don’t know how much of that time
+we can save, or how many encrypted sessions the same machine can hold.
+The first measurement guides the second.
 
-### Small and contained
+A regression in recovery, access checks or protocol behavior takes
+precedence over this list. Follow the [release procedure](maintaining.md)
+for changes that reach users.
 
-1. **Resume a followed agent line.** Reload a browser while it follows a
-   transcript. Require a fresh snapshot, the next update exactly once and
-   no extra hold after leaving. The process restart proof already exists.
-   See the [agent lines plan](planning/rooms-agent-lines.md).
+### Measure the cost of a connection and a grant
 
-### Several components
+- **Measure session opening.** Separate key derivation, socket setup,
+  accept wake and fetch round trip for both transports. In the
+  [session report](https://glowcap.org/performance/#live-sessions), explain
+  any total above twice the measured component costs or fix its source
+  ([session measurements](planning/session-cost.md)).
 
-2. **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
-   mismatched record for the exact tree entering `dev`. Prove that a valid
-   signed record passes. Build provenance on a published asset answers a
-   different question. Use the existing `ci/gates.py` records and integrator
-   ([plan to plan](planning/plan-to-plan.md)).
-3. **Measure session opening.** Separate key derivation, socket setup,
-   accept wake and fetch round trip for both transports. In the
-   [session report](https://glowcap.org/performance/#live-sessions), explain
-   any total above twice the measured component costs or fix its source
-   ([plan to plan](planning/plan-to-plan.md)).
-4. **Finish agent command handling.** Prove terminal resize and notification
-   when a background command ends. Compare the visible structure of a live
-   run with each harness recording. Keep model wording out of assertions.
-   See the [agent lines](planning/rooms-agent-lines.md) and
-   [agent threads](planning/rooms-agent-threads.md) plans and
-   [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).
+- **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
+  Give every load connection its own fresh identity and seal the stream
+  between its socket and raw peer. Keep the product's duplicate-session
+  refusal. Record the setup and completed run beside the
+  [cleartext result](https://glowcap.org/performance/#live-sessions)
+  ([session measurements](planning/session-cost.md)).
 
-5. **Run held calls after a partner closes.** A byte-fed session that loses
-   its transport discards received calls it had not run and reports
-   `ReceivedInputDiscarded`. Send calls to Goblins and to glowcap from a
-   partner that never reads and then closes, and compare how many run. If
-   Goblins runs them all, run them here before the session retires
-   ([plan to plan](planning/plan-to-plan.md)).
+- **Measure access under load.** Follow the
+  [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
+  and [missing load conditions](stability.md#measurement-coverage).
+  Measure warm reads by depth, scope selection, descendant growth, reads
+  under slow writes, churn and browser responsiveness. Revisit
+  [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
+  if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
 
-### Runtime and storage work
+### Check what survives a failure
 
-6. **Isolate a panic during commit.** Hold unrelated actors active while a
-   managed owner commits. Prove recovery or explicit refusal, no premature
-   publication and progress for independent owners. The retirement test
-   injects a known failed write. A process kill stops every actor. Neither
-   exercises this failure ([plan to plan](planning/plan-to-plan.md)).
-7. **Unix-socket Tor endpoints.** Carry Unix addresses through the public
-   completion backends. Publish an onion service and connect to it using
-   Unix sockets for both control and SOCKS. Preserve TCP operation
-   ([plan to plan](planning/plan-to-plan.md)).
-8. **Measure access under load.** Follow the
-    [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
-    and [missing load conditions](stability.md#measurement-coverage).
-    Measure warm reads by depth, scope selection, descendant growth, reads
-    under slow writes, churn and browser responsiveness. Revisit
-    [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
-    if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
-9. **Prove sealed scale.** Run 500,000 live sessions on `noise-tcp`.
-    Give every load connection its own fresh identity and seal the stream
-    between its socket and raw peer. Keep the product's duplicate-session
-    refusal. Record the setup and completed run beside the
-    [cleartext result](https://glowcap.org/performance/#live-sessions)
-    ([plan to plan](planning/plan-to-plan.md)).
-10. **Adjust a running Rooms service's memory limit.** Show operators how
-    much the Host uses and let them change its limit within the ceiling set
-    at startup. Keep a way back if the Host can no longer take a call
-    ([Rooms memory settings](planning/rooms-memory-settings.md)).
-11. **A browser store without Rust.** Loam in a browser links through the
-    Rust binding, which holds the IndexedDB transaction driver, the rows a
-    suspended batch waits on and the Web Lock. Loam already decides when
-    to measure storage again. Move the remaining driver responsibilities
-    behind the Loam C surface as a store companion for WebAssembly whose I/O
-    is one JavaScript module, as LMDB and SQLite have companions. Require
-    the TypeScript browser binding to open a store through it and the Rust
-    binding to call it as it calls the other engines
-    ([plan to plan](planning/plan-to-plan.md)).
+These checks can run alongside the measurements. In each case, establish
+what actually happened before changing what the system promises.
 
-### Product and interface changes
+- **Isolate a panic during commit.** Hold unrelated actors active while a
+  managed owner commits. Prove recovery or explicit refusal, no premature
+  publication and progress for independent owners. The retirement test
+  injects a known failed write. A process kill stops every actor. Neither
+  exercises this failure ([plan to plan](planning/plan-to-plan.md)).
 
-12. **Integrate Rooms content and access.** Deliver the shared access editor
-    with recursive rooms, directory access, branching conversations and
-    reorganization. Start with the policy catalog and room-owned grants.
-    The [Rooms plan](planning/rooms.md) and
-    [interaction contract](planning/rooms-design.md) define acceptance.
-    Preserve the [session](rooms/session.md) and
-    [committed effect](rooms/session-effects.md) guarantees.
-13. **Prove interface generation.** Generate clients and server checks from
-    one canonical Syrup description covering capabilities, promises,
-    ownership and retained mutations. Compare authoring options and their
-    costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig
-    consumer proofs before distribution. See the
-    [interface plan](planning/interface-definitions.md) and
-    [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md).
+- **Compare held calls after disconnect.** A byte-fed session that loses
+  its transport discards received calls it had not run and reports
+  `ReceivedInputDiscarded`. Send calls to Goblins and to glowcap from a
+  partner that never reads and then closes, and compare how many run. If
+  Goblins runs them all, run them here before the session retires
+  ([plan to plan](planning/plan-to-plan.md)).
+
+- **Tie CI evidence to the tree that lands.** Refuse a missing, forged or
+  mismatched record for the exact tree entering `dev`. Prove that a valid
+  signed record passes. Build provenance on a published asset answers a
+  different question. Use the existing `ci/gates.py` records and integrator
+  ([plan to plan](planning/plan-to-plan.md)).
+
+### Finish the Rooms operator and reader experience
+
+- **Resume a followed agent line.** Reload a browser while it follows a
+  transcript. Require a fresh snapshot, the next update exactly once and
+  no extra hold after leaving. The process restart proof already exists.
+  See the [agent lines plan](planning/rooms-agent-lines.md).
+
+- **Finish agent command handling.** Prove terminal resize and notification
+  when a background command ends. Check each harness against a live run, including
+  a signed-in Codex session. Resolve pending updates in the ACP manifest. Keep model wording out of assertions.
+  See the [agent lines](planning/rooms-agent-lines.md) and
+  [agent threads](planning/rooms-agent-threads.md) plans and
+  [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).
+
+- **Adjust a running Rooms service's memory limit.** Show operators how
+  much the Host uses and let them change its limit within the ceiling set
+  at startup. Keep a way back if the Host can no longer take a call
+  ([Rooms memory settings](planning/rooms-memory-settings.md)).
+
+- **Integrate Rooms content and access.** Deliver the shared access editor
+  with recursive rooms, directory access, branching conversations and
+  reorganization. Start with the policy catalog and room-owned grants.
+  The [Rooms plan](planning/rooms.md) and
+  [interaction contract](planning/rooms-design.md) define acceptance.
+  Preserve the [session](rooms/session.md) and
+  [committed effect](rooms/session-effects.md) guarantees.
+
+### Decide what to generate
+
+- **Prove interface generation.** Generate clients and server checks from
+  one canonical Syrup description covering capabilities, promises,
+  ownership and retained mutations. Compare authoring options and their
+  costs before migrating Tasks. Require the Rooms, TypeScript and no-Zig
+  consumer proofs before distribution. See the
+  [interface plan](planning/interface-definitions.md) and
+  [ADR-0069](decisions/adr/ADR-0069-proposed-interface-language.md).
+
+## Work that needs a consumer
+
+Take these on when a deployment needs Unix sockets or a browser client
+needs durable Loam storage without the Rust binding.
+
+- **Unix-socket Tor endpoints.** Carry Unix addresses through the public
+  completion backends. Publish an onion service and connect to it using
+  Unix sockets for both control and SOCKS. Preserve TCP operation
+  ([plan to plan](planning/plan-to-plan.md)).
+
+- **A browser store without Rust.** Loam in a browser links through the
+  Rust binding, which holds the IndexedDB transaction driver, the rows a
+  suspended batch waits on and the Web Lock. Loam already decides when
+  to measure storage again. Move the remaining driver responsibilities
+  behind the Loam C surface as a store companion for WebAssembly whose I/O
+  is one JavaScript module, as LMDB and SQLite have companions. Require
+  the TypeScript browser binding to open a store through it and the Rust
+  binding to call it as it calls the other engines
+  ([plan to plan](planning/plan-to-plan.md)).
 
 ## Waiting on the maintainer
 
-The short checks come first. The design decisions that follow carry
-progressively larger implementation costs.
+These need a repository owner, a product decision or access to the reporting machine.
 
 - **Verify repository protection.** Promotion to `main` is active. Confirm
   on GitHub that an unsigned or unchecked push to `main` is refused
