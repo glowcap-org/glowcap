@@ -102,7 +102,7 @@ fn population(init: std.process.Init, report: *std.ArrayList(u8), profile: Profi
         const before = try memory.snapshot();
         try memory.emitSnapshot(gpa, report, "scale-cold-before", count, picks.len, before);
         const commits = workload.writes;
-        var latency: r.Samples = .{};
+        var latency: r.Samples(full.samples) = .{};
         var read_counts: Counts = .{};
         var byte_counts: Counts = .{};
         var max_resident: usize = 0;

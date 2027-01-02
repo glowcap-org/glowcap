@@ -60,7 +60,8 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
         target.store.evict();
         try memory.emit(init.gpa, report, "foreign-startup", count, depth);
         try r.emit(init.gpa, report, "foreign_limits resources={d} ancestry={d} targets={d} source_cache_slots={d} source_max_leases={d} target_cache_slots={d} max_calls=8 call_bytes={d} pending_limit_bytes={d} reply_bytes_each=512 startup_zig_heap_bytes={d} publication_names={d} source_record_bytes={d} target_record_bytes={d}\n", .{ count, depth, targets, m.cache_slots, source.store.limits.max_leases, w.cache_slots, source.attachment.options.call_bytes, source.attachment.options.pending_bytes, bytes.liveBytes(), targets, source.store.metadata.record_bytes, target.store.metadata.record_bytes });
-        const samples: usize = if (smoke) 8 else 128;
+        const sample_count = 128;
+        const samples: usize = if (smoke) 8 else sample_count;
         for ([_]bool{ false, true }) |fresh| for ([_][]const u8{ "exact", "dependent" }) |phase| {
             const reads = source.reads;
             const target_reads = target.reads;
@@ -71,7 +72,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
             var frame_bytes: u64 = 0;
             var max_source_reads: u64 = 0;
             var max_target_reads: u64 = 0;
-            var timings: r.Samples = .{};
+            var timings: r.Samples(sample_count) = .{};
             const start = r.now(init.io);
             for (0..samples) |index| {
                 const which = index % targets;

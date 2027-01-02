@@ -42,7 +42,7 @@ const Meter = struct {
     before: tasks.Tally,
     allocs: usize,
     start: i128,
-    timings: r.Samples = .{},
+    timings: r.Samples(@max(full_shape.lists * full_shape.tasks - full_shape.headroom, full_shape.samples, 2 * full_shape.headroom)) = .{},
     max_reads: u64 = 0,
     min_reads: u64 = std.math.maxInt(u64),
 

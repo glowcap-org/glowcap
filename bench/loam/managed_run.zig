@@ -30,14 +30,14 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
             const reads = workload.reads;
             const writes = workload.writes;
             const allocs = allocations.allocs;
-            var timings: r.Samples = .{};
+            var timings: r.Samples(std.mem.max(usize, &w.populations)) = .{};
             const start = r.now(io);
             for (0..count) |i| {
                 const sample = r.now(io);
                 if (std.mem.eql(u8, phase, "create")) try workload.create(i) else try workload.share(i);
                 timings.add(r.elapsed(io, sample));
             }
-            try row(gpa, report, &workload, phase, depth, count, reads, writes, allocs, &allocations, &bytes, r.elapsed(io, start), &timings);
+            try row(gpa, report, &workload, phase, depth, count, reads, writes, allocs, &allocations, &bytes, r.elapsed(io, start), timings.items());
         }
         {
             var read: access.storage.Read = undefined;
@@ -58,13 +58,14 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
         try @import("managed_retention.zig").run(init, report, &workload, depth, smoke, &allocations, &bytes);
         if (references_only) break :population;
         try @import("managed_controls.zig").run(init, report, &workload, depth, smoke, &allocations, &bytes);
-        const samples = if (smoke) @as(usize, 8) else 128;
+        const sample_count = 128;
+        const samples: usize = if (smoke) 8 else sample_count;
         for ([_][]const u8{ "hot", "cold", "thrash", "edit-unrelated-read", "revoke" }) |phase| {
             for (0..4) |i| try (try workload.call(i, "read")).requireNumber(if (i == 0 and std.mem.eql(u8, phase, "revoke")) @intCast(samples) else 0);
             const reads = workload.reads;
             const writes = workload.writes;
             const allocs = allocations.allocs;
-            var timings: r.Samples = .{};
+            var timings: r.Samples(sample_count) = .{};
             var calls: usize = 0;
             var mutation_reads: u64 = 0;
             const start = r.now(io);
@@ -103,7 +104,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
                 }
                 timings.add(r.elapsed(io, sample));
             }
-            try row(gpa, report, &workload, phase, depth, calls, reads, writes, allocs, &allocations, &bytes, r.elapsed(io, start), &timings);
+            try row(gpa, report, &workload, phase, depth, calls, reads, writes, allocs, &allocations, &bytes, r.elapsed(io, start), timings.items());
             if (std.mem.eql(u8, phase, "hot") and workload.reads != reads) return error.UnnecessaryManagedReload;
             if (std.mem.eql(u8, phase, "edit-unrelated-read")) {
                 // Read-only warming does not load history. Only the first edit
@@ -132,10 +133,10 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
     if (bytes.live != 0) return error.LeakedManagedZigMemory;
 }
 
-fn row(gpa: std.mem.Allocator, report: *std.ArrayList(u8), workload: *m.Managed, phase: []const u8, depth: u16, calls: usize, reads: u64, writes: u64, allocs: usize, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator, elapsed_ns: u64, timings: *r.Samples) !void {
+fn row(gpa: std.mem.Allocator, report: *std.ArrayList(u8), workload: *m.Managed, phase: []const u8, depth: u16, calls: usize, reads: u64, writes: u64, allocs: usize, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator, elapsed_ns: u64, timings: []u64) !void {
     try memory.emit(gpa, report, phase, workload.items.len, depth);
-    const latency = timings.summarize();
+    const latency = r.distribution(timings);
     try r.emit(gpa, report, "managed phase={s} resources={d} ancestry={d} ops={d} groups={d} reads={d} writes={d} allocs={d} elapsed_ns={d} ops_per_second={d} p50_ns={d} p99_ns={d} live_zig_heap_bytes={d} resident_bytes={d}\n", .{
-        phase, workload.items.len, depth, calls, timings.count, workload.reads - reads, workload.writes - writes, allocations.allocs - allocs, elapsed_ns, @as(u128, calls) * std.time.ns_per_s / @max(1, elapsed_ns), latency.p50_ns, latency.p99_ns, bytes.liveBytes(), workload.store.cache.allocated_bytes,
+        phase, workload.items.len, depth, calls, timings.len, workload.reads - reads, workload.writes - writes, allocations.allocs - allocs, elapsed_ns, @as(u128, calls) * std.time.ns_per_s / @max(1, elapsed_ns), latency.p50_ns, latency.p99_ns, bytes.liveBytes(), workload.store.cache.allocated_bytes,
     });
 }

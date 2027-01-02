@@ -8,6 +8,7 @@ pub const driver = glowcap.driver.core;
 pub const Lmdb = @import("loam_lmdb").Lmdb;
 const actors = glowcap.actors;
 const executor = @import("executor.zig");
+pub const populations = [_]usize{ 64, 512, 2048 };
 pub const cache_slots = 16;
 pub const messages_per_conversation = 4;
 pub const schemas = [_]core.Schema{

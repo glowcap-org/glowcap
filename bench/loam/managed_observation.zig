@@ -55,8 +55,12 @@ pub fn cancel(self: anytype, id: g.loam.core.ObjectId) !void {
     try self.finish(try self.store.prepare());
 }
 
+const fanout_rounds = 16;
+const PollTimes = r.Samples(capacity * fanout_rounds);
+pub const round_count = 32;
+pub const RoundTimes = r.Samples(round_count);
 const Timing = enum { each, all };
-pub fn fanout(self: anytype, io: std.Io, contexts: []const g.loam.core.ObjectId, cursors: []access.storage.Observation.Cursor, pause: bool, comptime timing: Timing, timings: *r.Samples) !void {
+pub fn fanout(self: anytype, io: std.Io, contexts: []const g.loam.core.ObjectId, cursors: []access.storage.Observation.Cursor, pause: bool, comptime timing: Timing, timings: *(if (timing == .each) PollTimes else RoundTimes)) !void {
     _ = try setup.issue(self, if (pause) .{ .pause = self.parent_grant } else .{ .resume_access = self.parent_grant });
     self.store.evict();
     const start = if (timing == .all) r.now(io) else 0;
@@ -81,7 +85,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         const reads = self.reads;
         const writes = self.writes;
         const allocs = allocations.allocs;
-        var timings: r.Samples = .{};
+        var timings: PollTimes = .{};
         var operations: usize = 0;
         const start = r.now(init.io);
         if (std.mem.eql(u8, phase, "observe-register")) {
@@ -108,7 +112,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
             }
             if (self.writes != writes) return error.ObservationReadWrite;
         } else if (std.mem.eql(u8, phase, "observe-fanout")) {
-            for (0..if (smoke) @as(usize, 2) else 16) |round| {
+            for (0..if (smoke) @as(usize, 2) else fanout_rounds) |round| {
                 try fanout(self, init.io, &contexts, &cursors, round % 2 == 0, .each, &timings);
                 operations += contexts.len;
             }

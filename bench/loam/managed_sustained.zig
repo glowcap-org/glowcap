@@ -38,7 +38,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
             pool.stop();
         }
         try calls.calibrateManaged(&workload, &pool);
-        try calls.run(init, report, &workload, &pool, if (smoke) 64 else 1024, "managed", count, depth, &allocations, &bytes);
+        try calls.run(init, report, &workload, &pool, smoke, "managed", count, depth, &allocations, &bytes);
         metadata = workload.store.metadata;
     }
     if (bytes.live != 0) return error.LeakedManagedWorkerMemory;

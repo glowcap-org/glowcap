@@ -71,11 +71,13 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         const writes = self.writes;
         const allocs = allocations.allocs;
         const start = r.now(init.io);
-        var timings: r.Samples = .{};
+        const max_steps = 32768;
+        const stride = 16;
+        var timings: r.Samples((max_steps + stride - 1) / stride) = .{};
         var steps: usize = 0;
         var maximum_reads: u64 = 0;
         var first = true;
-        for (0..32768) |_| {
+        for (0..max_steps) |_| {
             self.store.evict();
             const prior_reads = self.reads;
             const sample = r.now(init.io);
@@ -83,7 +85,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
             first = false;
             maximum_reads = @max(maximum_reads, self.reads - prior_reads);
             sequence = answer.sequence.?;
-            if (steps % 16 == 0) timings.add(r.elapsed(init.io, sample));
+            if (steps % stride == 0) timings.add(r.elapsed(init.io, sample));
             steps += 1;
             if (answer.idle) {
                 if (answer.retired != std.mem.eql(u8, phase, "retire-owner")) return error.InvalidOwnerRetirement;
@@ -95,8 +97,8 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         if (maximum_reads > 32 + 2 * @as(u64, depth)) return error.MaintenanceReadBudget;
         try collect(self);
         const latency = timings.summarize();
-        try r.emit(gpa, report, "managed_retirement phase={s} resources={d} ancestry={d} steps={d} reads={d} max_step_reads={d} writes={d} allocs={d} elapsed_ns={d} step_sample_stride=16 p50_ns={d} p99_ns={d} before_objects={d} after_objects={d} before_record_bytes={d} after_record_bytes={d} live_zig_heap_bytes={d}\n", .{
-            phase, count, depth, steps, self.reads - reads, maximum_reads, self.writes - writes, allocations.allocs - allocs, r.elapsed(init.io, start), latency.p50_ns, latency.p99_ns, before_objects, self.store.metadata.objects, before_bytes, self.store.metadata.record_bytes, bytes.liveBytes(),
+        try r.emit(gpa, report, "managed_retirement phase={s} resources={d} ancestry={d} steps={d} reads={d} max_step_reads={d} writes={d} allocs={d} elapsed_ns={d} step_sample_stride={d} p50_ns={d} p99_ns={d} before_objects={d} after_objects={d} before_record_bytes={d} after_record_bytes={d} live_zig_heap_bytes={d}\n", .{
+            phase, count, depth, steps, self.reads - reads, maximum_reads, self.writes - writes, allocations.allocs - allocs, r.elapsed(init.io, start), stride, latency.p50_ns, latency.p99_ns, before_objects, self.store.metadata.objects, before_bytes, self.store.metadata.record_bytes, bytes.liveBytes(),
         });
         try memory.emit(gpa, report, phase, count, depth);
     }

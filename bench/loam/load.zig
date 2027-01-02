@@ -11,6 +11,7 @@ const r = @import("report.zig");
 const metrics = @import("alloc_metrics");
 const schemas = loam.access.records.profile.schemas ++ w.schemas;
 const key: core.Policy.Key = @fromBackingInt(1);
+const sample_count = 64;
 const held_turns = 8;
 
 fn Reader(comptime engine: Engine) type {
@@ -73,7 +74,7 @@ fn Reader(comptime engine: Engine) type {
 
 const Mode = enum { idle, shared, independent };
 const Result = struct {
-    latency: r.Samples = .{},
+    latency: r.Samples(sample_count) = .{},
     longest_turn_ns: u64 = 0,
     peak_queue: usize = 0,
     drain_turns: usize = 0,
@@ -136,7 +137,7 @@ fn trial(comptime engine: Engine, io: std.Io, writer: *Reader(engine), reader: *
 }
 
 fn runOn(comptime engine: Engine, init: std.process.Init, report: *std.ArrayList(u8), smoke: bool) !void {
-    const samples: usize = if (smoke) 2 else 64;
+    const samples: usize = if (smoke) 2 else sample_count;
     const first = try Temp.create(init.io);
     defer first.deinit();
     const other = try Temp.create(init.io);

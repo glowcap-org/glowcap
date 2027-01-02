@@ -90,7 +90,7 @@ pub fn main(init: std.process.Init) !void {
     try emit(init.gpa, &report, "workload_limits cache_slots={d} cache_slot_bytes={d} max_record_bytes=8192\n", .{
         w.cache_slots, @sizeOf(std.meta.Child(@TypeOf(@as(w.Workload, undefined).store.cache.slots))),
     });
-    const counts: []const usize = if (smoke) &.{16} else &.{ 64, 512, 2048 };
+    const counts: []const usize = if (smoke) &.{16} else &w.populations;
     const sizes: []const usize = if (smoke) &.{256} else &.{ 256, 4096 };
     if (suite == .all or suite == .ordinary) for (counts) |count| for (sizes) |size| try run(init, &report, count, size, smoke);
     if (suite == .ordinary) return write(init, &report, smoke, "zig-out/bench-reports/loam-ordinary.txt");
@@ -124,7 +124,8 @@ fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: u
     const store_id: w.core.StoreId = @fromBackingInt(72);
     var bytes: metrics.LiveBytesAllocator = .{ .backing = gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
-    const samples: usize = if (smoke) 8 else 128;
+    const sample_count = 128;
+    const samples: usize = if (smoke) 8 else sample_count;
     var first: w.core.ObjectId = undefined;
     {
         var db = try w.Lmdb.open(path, .{ .opening = .{ .id = store_id, .mode = .create } });
@@ -146,7 +147,7 @@ fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: u
             const reads = workload.reads;
             const writes = workload.writes;
             const allocs = allocations.allocs;
-            var timings: Samples = .{};
+            var timings: Samples(sample_count) = .{};
             profile.begin();
             const start = now(io);
             for (0..samples) |i| {
@@ -171,11 +172,12 @@ fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: u
             }
         }
         for ([_]bool{ false, true }) |fanout| {
-            var timings: Samples = .{};
+            const rounds = 16;
+            var timings: Samples(rounds) = .{};
             const reads = workload.reads;
             const burst = @min(count, 64);
             const start = now(io);
-            for (0..if (smoke) @as(usize, 2) else 16) |_| {
+            for (0..if (smoke) @as(usize, 2) else rounds) |_| {
                 workload.store.evict();
                 var answers: [64]w.Answer = @splat(.{});
                 const sample = now(io);

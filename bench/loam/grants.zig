@@ -12,13 +12,14 @@ const r = @import("report.zig");
 
 const read: core.Policy.Key = @fromBackingInt(1);
 const edit: core.Policy.Key = @fromBackingInt(2);
+const sample_count = 32;
 const population = 64;
 const splits = [_]usize{ 0, 1, population };
 const Phase = enum { issue, edit_policy, revoke };
 const Measure = struct {
     rows: usize = 0,
     bytes: usize = 0,
-    times: r.Samples = .{},
+    times: r.Samples(sample_count) = .{},
 };
 
 fn Work(comptime engine: Engine) type {
@@ -122,7 +123,7 @@ fn Work(comptime engine: Engine) type {
                     ids[registered] = id;
                     cursors[registered] = (try observers.poll(self, id, null)).cursor;
                 }
-                var times: r.Samples = .{};
+                var times: observers.RoundTimes = .{};
                 const writes = self.writes;
                 for (0..rounds) |i| try observers.fanout(self, self.io, ids[0..n], cursors[0..n], i % 2 == 0, .all, &times);
                 if (self.writes - writes != rounds) return error.ObservationReadWrite;
@@ -151,8 +152,8 @@ fn sample(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLis
 }
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), smoke: bool, engines: []const Engine) !void {
-    const count: usize = if (smoke) 1 else 32;
-    const rounds: usize = if (smoke) 2 else count;
+    const count: usize = if (smoke) 1 else sample_count;
+    const rounds: usize = if (smoke) 2 else observers.round_count;
     for (engines) |engine| {
         var results: [splits.len]std.EnumArray(Phase, Measure) = @splat(.initFill(.{}));
         for (0..count) |i| {
