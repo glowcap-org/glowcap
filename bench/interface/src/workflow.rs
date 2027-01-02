@@ -1,6 +1,7 @@
 //! Raw calls deliberately retain the same input and request as the generated
 //! wrapper. These are compared paths, not a second production receipt owner.
-use crate::peer::Pair;
+use crate::observation;
+use crate::peer::{Pair, State};
 #[cfg(feature = "generated-client")]
 use crate::{callbacks, creation};
 use glowcap::{Argument, Ref, Session};
@@ -14,8 +15,10 @@ pub enum Client {
 	#[cfg(feature = "generated-client")]
 	Generated,
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Row {
+	Observation,
+	Refusal,
 	Ordinary,
 	Preparation,
 	Submission,
@@ -28,8 +31,10 @@ impl Row {
 	pub fn has_generated_call(self) -> bool {
 		!matches!(self, Self::Wide | Self::WideReply)
 	}
-	pub const ALL: [Self; 6] = [
+	pub const ALL: [Self; 8] = [
 		Self::Ordinary,
+		Self::Observation,
+		Self::Refusal,
 		Self::Preparation,
 		Self::Submission,
 		Self::Replay,
@@ -38,6 +43,8 @@ impl Row {
 	];
 	pub fn name(self) -> &'static str {
 		match self {
+			Self::Observation => "observation",
+			Self::Refusal => "refusal",
 			Self::Ordinary => "ordinary",
 			Self::Preparation => "preparation",
 			Self::Submission => "submission",
@@ -143,9 +150,13 @@ impl Prepared {
 				let result = request
 					.session
 					.send(&request.target, "mutate", &request.arguments)
+					.with_owned_outcome()
 					.await
 					.unwrap();
-				Ref::try_from(&result).unwrap()
+				let Argument::Reference(child) = result else {
+					panic!("expected child")
+				};
+				child
 			}
 			#[cfg(feature = "generated-client")]
 			Self::Generated(request) => request.submit().await.unwrap(),
@@ -163,7 +174,12 @@ async fn prepare(pair: &Pair, client: Client) -> Prepared {
 		Client::Raw => {
 			assert!(!INPUT.is_empty() && INPUT.len() <= 4096);
 			let snapshot = INPUT.to_owned();
-			let reply = session.send(&target, "mutation-sequence", &[]).await.unwrap();
+			let target = target.retain_for(&session.host()).unwrap();
+			let reply = session
+				.send(&target, "mutation-sequence", &[])
+				.with_owned_outcome()
+				.await
+				.unwrap();
 			let sequence = reply.as_i64().filter(|n| *n > 0).unwrap();
 			Prepared::Raw(RawPrepared {
 				session,
@@ -175,6 +191,7 @@ async fn prepare(pair: &Pair, client: Client) -> Prepared {
 }
 
 pub enum ResultValue {
+	Observation(Option<observation::Reading>),
 	Void(Argument),
 	Reply(Argument),
 	Text(String),
@@ -185,6 +202,10 @@ pub enum ResultValue {
 // Preparation owns its result through the end snapshot before cleanup.
 pub async fn setup(pair: &Pair, client: Client, row: Row) -> Option<Prepared> {
 	match row {
+		Row::Observation | Row::Refusal => {
+			pair.effects.borrow_mut().refuse_poll = row == Row::Refusal;
+			None
+		}
 		Row::Ordinary | Row::Preparation | Row::WideReply => None,
 		Row::Wide => Some(Prepared::Wide(WideCall {
 			session: pair.connection.client.clone(),
@@ -202,6 +223,7 @@ pub async fn setup(pair: &Pair, client: Client, row: Row) -> Option<Prepared> {
 }
 pub async fn operation(pair: &Pair, client: Client, row: Row, request: Option<&Prepared>) -> ResultValue {
 	match row {
+		Row::Observation | Row::Refusal => ResultValue::Observation(observation::poll(pair, client).await),
 		Row::Ordinary => ResultValue::Text(match client {
 			#[cfg(feature = "raw-client")]
 			Client::Raw => {
@@ -209,6 +231,7 @@ pub async fn operation(pair: &Pair, client: Client, row: Row, request: Option<&P
 					.connection
 					.client
 					.send(&pair.target, None::<&str>, &[Argument::String(INPUT.to_owned())])
+					.with_owned_outcome()
 					.await
 					.unwrap();
 				let Argument::String(text) = result else {
@@ -239,38 +262,13 @@ pub async fn operation(pair: &Pair, client: Client, row: Row, request: Option<&P
 	}
 }
 
-pub type State = (usize, usize, usize, usize, usize, usize);
-
 pub fn verify(pair: &Pair, row: Row, before: State, result: &ResultValue) {
-	let state = pair.effects.borrow();
-	let after = (
-		state.ordinary,
-		state.queries,
-		state.submissions,
-		state.effects,
-		state.wide,
-		state.wide_replies,
-	);
-	let delta = (
-		after.0 - before.0,
-		after.1 - before.1,
-		after.2 - before.2,
-		after.3 - before.3,
-		after.4 - before.4,
-		after.5 - before.5,
-	);
-	assert_eq!(
-		delta,
-		match row {
-			Row::Ordinary => (1, 0, 0, 0, 0, 0),
-			Row::Preparation => (0, 1, 0, 0, 0, 0),
-			Row::Submission => (0, 0, 1, 1, 0, 0),
-			Row::Replay => (0, 0, 1, 0, 0, 0),
-			Row::Wide => (0, 0, 0, 0, 1, 0),
-			Row::WideReply => (0, 0, 0, 0, 0, 1),
-		}
-	);
+	let after = state(pair);
+	assert_eq!(after.calls - before.calls, 1);
+	assert_eq!(after.last_call, Some(row));
+	assert_eq!(after.effects - before.effects, usize::from(row == Row::Submission));
 	match result {
+		ResultValue::Observation(value) => observation::check(value, row == Row::Refusal),
 		ResultValue::Void(reply) => assert!(matches!(reply, Argument::Void)),
 		ResultValue::Reply(reply) => check_wide_reply(reply),
 		ResultValue::Text(text) => assert_eq!(text, "benchmark reply"),
@@ -283,13 +281,5 @@ pub fn verify(pair: &Pair, row: Row, before: State, result: &ResultValue) {
 	}
 }
 pub fn state(pair: &Pair) -> State {
-	let state = pair.effects.borrow();
-	(
-		state.ordinary,
-		state.queries,
-		state.submissions,
-		state.effects,
-		state.wide,
-		state.wide_replies,
-	)
+	pair.effects.borrow().state
 }

@@ -2,17 +2,20 @@
 use crate::meter::Meter;
 #[cfg(feature = "allocation-metrics")]
 use crate::meter::NativeAllocator;
+use crate::workflow::Row;
 use glowcap::{Argument, Host, HostOptions, HostProfile, Ref};
 use std::{cell::RefCell, rc::Rc, sync::Arc};
 
+#[derive(Default, Clone, Copy)]
+pub struct State {
+	pub calls: usize,
+	pub effects: usize,
+	pub last_call: Option<Row>,
+}
 #[derive(Default)]
 pub struct Effects {
-	pub queries: usize,
-	pub submissions: usize,
-	pub effects: usize,
-	pub ordinary: usize,
-	pub wide: usize,
-	pub wide_replies: usize,
+	pub state: State,
+	pub refuse_poll: bool,
 	last: Option<(i64, String)>,
 }
 pub struct Pair {
@@ -37,44 +40,55 @@ impl Pair {
 			let child = child.clone();
 			let received = received.clone();
 			Box::new(move |verb, args| {
-				let mut state = received.borrow_mut();
+				let mut actor = received.borrow_mut();
+				actor.state.calls += 1;
 				match verb {
 					None => {
 						assert_eq!(args.len(), 1);
 						assert_eq!(args[0].as_str(), Some("benchmark input"));
-						state.ordinary += 1;
+						actor.state.last_call = Some(Row::Ordinary);
 						Ok(Argument::String("benchmark reply".into()))
 					}
 					Some("mutation-sequence") => {
 						assert!(args.is_empty());
-						state.queries += 1;
-						Ok(((state.effects + 1) as i64).into())
+						actor.state.last_call = Some(Row::Preparation);
+						Ok(((actor.state.effects + 1) as i64).into())
 					}
 					Some("mutate") => {
 						assert_eq!(args.len(), 3);
 						let sequence = args[0].as_i64().unwrap();
 						assert_eq!(args[1].as_str(), Some("add"));
 						assert_eq!(args[2].as_str(), Some("benchmark input"));
-						state.submissions += 1;
-						if let Some((previous, text)) = &state.last
+						actor.state.last_call = Some(Row::Submission);
+						if let Some((previous, text)) = &actor.last
 							&& sequence == *previous
 						{
 							assert_eq!(args[2].as_str(), Some(text.as_str()));
+							actor.state.last_call = Some(Row::Replay);
 							return Ok((&child).into());
 						}
-						assert_eq!(sequence, (state.effects + 1) as i64);
-						state.effects += 1;
-						state.last = Some((sequence, args[2].as_str().unwrap().to_owned()));
+						assert_eq!(sequence, (actor.state.effects + 1) as i64);
+						actor.state.effects += 1;
+						actor.last = Some((sequence, args[2].as_str().unwrap().to_owned()));
 						Ok((&child).into())
+					}
+					Some("poll") => {
+						assert!(args.is_empty());
+						actor.state.last_call = Some(if actor.refuse_poll {
+							Row::Refusal
+						} else {
+							Row::Observation
+						});
+						Ok(crate::observation::reply(actor.refuse_poll))
 					}
 					Some("wide") => {
 						crate::workflow::check_wide(args);
-						state.wide += 1;
+						actor.state.last_call = Some(Row::Wide);
 						Ok(Argument::Void)
 					}
 					Some("wide-reply") => {
 						assert!(args.is_empty());
-						state.wide_replies += 1;
+						actor.state.last_call = Some(Row::WideReply);
 						Ok(crate::workflow::wide_reply())
 					}
 					_ => panic!("unexpected benchmark call"),
@@ -106,6 +120,7 @@ impl Pair {
 			observer,
 		}
 	}
+	#[cfg(feature = "allocation-metrics")]
 	pub fn start_wire(&self) {
 		self.observer.as_ref().unwrap().start();
 	}

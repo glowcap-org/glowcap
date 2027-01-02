@@ -18,6 +18,7 @@ compile_error!("select at least one interface benchmark client");
 ))]
 compile_error!("allocation diagnostics compare both clients");
 mod meter;
+mod observation;
 mod peer;
 mod wire;
 mod workflow;
@@ -110,8 +111,15 @@ async fn diagnostic(client: Client, row: Row, warmup: usize) -> wire::Counts {
 	let native_cost = native.stop(native_before);
 	let rust_cost = RUST.stop(rust_before);
 	workflow::verify(&pair, row, before, &result);
+	// Exclude setup and session teardown. A partial reply has already been
+	// dropped inside the operation, so dropping its refusal frees no payload.
+	let rust_before = RUST.start();
+	let native_before = native.start();
+	drop(result);
+	let native_drop = native.stop(native_before);
+	let rust_drop = RUST.stop(rust_before);
 	println!(
-		"interface_alloc client={} row={} native_scope=both_host_contexts rust_allocations={} rust_requested_bytes={} rust_live_delta={} native_allocations={} native_requested_bytes={} native_live_delta={}",
+		"interface_alloc client={} row={} native_scope=both_host_contexts rust_allocations={} rust_requested_bytes={} rust_live_delta={} native_allocations={} native_requested_bytes={} native_live_delta={} rust_drop_delta={} native_drop_delta={}",
 		client.name(),
 		row.name(),
 		rust_cost.allocations,
@@ -119,9 +127,10 @@ async fn diagnostic(client: Client, row: Row, warmup: usize) -> wire::Counts {
 		rust_cost.live,
 		native_cost.allocations,
 		native_cost.requested,
-		native_cost.live
+		native_cost.live,
+		rust_drop.live,
+		native_drop.live
 	);
-	drop(result);
 	drop(request);
 	assert!(pair.close().await.is_none());
 
@@ -149,8 +158,8 @@ async fn diagnostic(client: Client, row: Row, warmup: usize) -> wire::Counts {
 		row.name(),
 		frames,
 		bytes,
-		after.0 - before.0 + after.1 - before.1 + after.2 - before.2 + after.4 - before.4 + after.5 - before.5,
-		after.3 - before.3
+		after.calls - before.calls,
+		after.effects - before.effects
 	);
 	for (arm, count) in &wire.arms {
 		println!(
@@ -168,6 +177,10 @@ fn phase(client: Client, row: Row) -> &'static CStr {
 	match (client.name(), row) {
 		("raw", Row::Ordinary) => c"raw-ordinary",
 		("generated", Row::Ordinary) => c"generated-ordinary",
+		("raw", Row::Observation) => c"raw-observation",
+		("generated", Row::Observation) => c"generated-observation",
+		("raw", Row::Refusal) => c"raw-refusal",
+		("generated", Row::Refusal) => c"generated-refusal",
 		("raw", Row::Preparation) => c"raw-preparation",
 		("generated", Row::Preparation) => c"generated-preparation",
 		("raw", Row::Submission) => c"raw-submission",

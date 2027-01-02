@@ -59,6 +59,7 @@ impl Observer {
 			},
 		)
 	}
+	#[cfg(feature = "allocation-metrics")]
 	pub fn start(&self) {
 		let mut state = self.state.borrow_mut();
 		state.counts = Counts::default();
