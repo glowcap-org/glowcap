@@ -17,11 +17,14 @@ public struct Server: Sendable, CustomStringConvertible, CustomReflectable {
         self.handle = handle
     }
 
-    /// Publish before accepting calls. Return false from continueAfterSession to
-    /// stop the listener and retire all remaining sessions. Cancellation throws.
+    /// By default, keep listening after a clean close and throw on failure.
+    /// Return false from continueAfterSession to retire all sessions and stop.
     public func serve(at address: String? = nil,
                       ready: @Sendable (String) throws -> Void,
-                      continueAfterSession: @Sendable (CallError?) throws -> Bool) async throws {
+                      continueAfterSession: @Sendable (CallError?) throws -> Bool = { failure in
+                          if let failure { throw failure }
+                          return true
+                      }) async throws {
         try await Worker().run { worker in
             try listen(on: worker, at: address, ready: ready, continueAfterSession: continueAfterSession)
         }
@@ -49,7 +52,7 @@ public struct Server: Sendable, CustomStringConvertible, CustomReflectable {
                                ready: (String) throws -> Void,
                                continueAfterSession: (CallError?) throws -> Bool) throws {
         let _: Void = try driver.drive(behavior: behavior) { event in
-            let failure = driverError(event.primary_result, event)
+            let failure = event.failure
             if event.kind == GLOWCAP_DRIVER_EVENT_SESSION_CLOSED {
                 let release = ReleaseOutcome(glowcap_driver_session_release(driver.loop, event.session))
                 if let error = release.error {
@@ -111,7 +114,7 @@ final class Behavior {
 
     private func invoke(_ verb: UnsafePointer<UInt8>?, _ length: Int, _ values: UnsafeBufferPointer<GlowcapArgument>,
                         _ reply: UnsafeMutablePointer<GlowcapArgument>) -> Int32 {
-        guard releaseError == nil, let verb, length > 0, values.count <= 64,
+        guard releaseError == nil, let verb, length > 0, values.count <= Driver.maxArguments,
               let method = String(validating: UnsafeBufferPointer(start: verb, count: length), as: UTF8.self)
         else {
             discard(values)

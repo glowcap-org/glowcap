@@ -1,3 +1,4 @@
+import Dispatch
 import Glowcap
 import Synchronization
 import Testing
@@ -73,10 +74,48 @@ func cancellingIdleListenerReleasesDriver(after delay: Duration) async throws {
     let server = Server(name: [1]) { _, _ in "" }
     let worker = Task {
         defer { signal.finish() }
-        try await server.serve(ready: { _ in signal.yield(()) }, continueAfterSession: { _ in true })
+        try await server.serve(ready: { _ in signal.yield(()) })
     }
     for await _ in started { break }
     if delay > .zero { try await Task.sleep(for: delay) }
     worker.cancel()
     await #expect(throws: CancellationError.self) { try await worker.value }
+}
+
+@Test func cancellingCallDoesNotWaitForTheReply() async throws {
+    let (uris, ready) = AsyncStream<String>.makeStream()
+    let (arrivals, received) = AsyncStream<String>.makeStream()
+    let reply = DispatchSemaphore(value: 0)
+    let server = Server(name: [1]) { method, _ in
+        if method == "ping" { return "pong" }
+        received.yield(method)
+        // Only the server's private executor waits. Bound the test if the
+        // client misses cancellation and needs the reply to make progress.
+        #expect(reply.wait(timeout: .now() + 3) == .success)
+        return "late"
+    }
+    let listener = Task {
+        defer { ready.finish() }
+        try await server.serve(ready: { ready.yield($0) })
+    }
+    defer { listener.cancel() }
+    let uri = try #require(await uris.first { _ in true })
+    let publication = Publication(peer: uri, name: [1])
+    let pong = try await publication.withSession { call in try await call("ping", []) }
+    #expect(pong == .string("pong"))
+
+    let client = Task {
+        defer { received.finish() }
+        return try await publication.withSession { call in
+            try await call("wait", [])
+        }
+    }
+    defer { client.cancel() }
+    let arrival = await arrivals.first { _ in true }
+    #expect(arrival == "wait")
+    client.cancel()
+    await #expect(throws: CancellationError.self) { try await client.value }
+    listener.cancel()
+    reply.signal()
+    await #expect(throws: CancellationError.self) { try await listener.value }
 }

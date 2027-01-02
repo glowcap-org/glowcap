@@ -124,7 +124,7 @@ struct Driver: ~Copyable {
         try check(glowcap_driver_dial(loop, view, nil, &operation))
         let deadline = ContinuousClock.now + .milliseconds(Int(GLOWCAP_DRIVER_DEFAULT_HANDSHAKE_MS))
         return try drive(until: deadline) { event in
-            if let failure = driverError(event.primary_result, event) { throw failure }
+            if let failure = event.failure { throw failure }
             guard event.operation_id == operation, event.kind == GLOWCAP_DRIVER_EVENT_OPENED,
                   let peer = event.session else { throw CallError.invalidDriverFailure }
             try check(glowcap_driver_session_serve(loop, peer))
@@ -140,7 +140,7 @@ struct Driver: ~Copyable {
     func settle<T>(_ vow: UInt64, read: (GlowcapArgument) throws -> T) throws -> T {
         let deadline = ContinuousClock.now + .milliseconds(Int(GLOWCAP_DRIVER_DEFAULT_SETTLE_MS))
         return try drive(until: deadline) { event in
-            if let error = driverError(event.primary_result, event) { throw error }
+            if let error = event.failure { throw error }
             if event.kind == GLOWCAP_DRIVER_EVENT_SESSION_CLOSED { throw CallError.closed }
             guard event.kind == GLOWCAP_DRIVER_EVENT_COMPLETION,
                   event.action.ticket == vow else { return nil }

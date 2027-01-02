@@ -6,6 +6,7 @@ import Testing
     var names = Array("PrimaryCleanup".utf8)
     let error = names.withUnsafeBufferPointer { bytes -> CallError? in
         var raw = GlowcapDriverEvent()
+        raw.kind = UInt32(GLOWCAP_DRIVER_EVENT_OPEN_FAILED)
         raw.primary_result = GLOWCAP_ERR_IO
         raw.primary_name = bytes.baseAddress
         raw.primary_name_len = 7
@@ -18,7 +19,7 @@ import Testing
         raw.carrier_engine_code = -19
         raw.carrier_peer_alert = 42
         raw.carrier_verification_flags = 0x21
-        return driverError(raw.primary_result, raw)
+        return raw.failure
     }
     for index in names.indices { names[index] = 0 }
     guard case .driver(let failure) = error else {
@@ -87,5 +88,26 @@ import Testing
         raw.carrier_phase = .max
         raw.carrier_detail_flags = 0
         #expect(driverError(GLOWCAP_ERR_IO, raw) == .invalidDriverFailure)
+    }
+}
+
+@Test func failureMustMatchTheEventKind() {
+    var event = GlowcapDriverEvent()
+    for kind in [GLOWCAP_DRIVER_EVENT_OPEN_FAILED, GLOWCAP_DRIVER_EVENT_LISTENER_FAILED] {
+        event.kind = UInt32(kind)
+        #expect(event.failure == .invalidDriverFailure)
+    }
+    event.kind = .max
+    #expect(event.failure == .invalidDriverFailure)
+    event.kind = UInt32(GLOWCAP_DRIVER_EVENT_SESSION_CLOSED)
+    #expect(event.failure == nil)
+    event.kind = UInt32(GLOWCAP_DRIVER_EVENT_COMPLETION)
+    event.action.result = GLOWCAP_ERR_IO
+    #expect(event.failure == nil)
+    Array("IO".utf8).withUnsafeBufferPointer { bytes in
+        event.primary_result = GLOWCAP_ERR_IO
+        event.primary_name = bytes.baseAddress
+        event.primary_name_len = bytes.count
+        #expect(event.failure == .invalidDriverFailure)
     }
 }

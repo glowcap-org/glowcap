@@ -96,9 +96,11 @@ public struct Publication: Sendable, CustomStringConvertible, CustomReflectable 
 }
 
 extension Driver {
+    static let maxArguments = 64
+
     static func validate(_ method: String, _ arguments: [String]) throws(CallError) {
         var remaining = Int(GLOWCAP_DEFAULT_FRAME_CAP)
-        guard !method.isEmpty, method.utf8.count <= remaining, arguments.count <= 64 else {
+        guard !method.isEmpty, method.utf8.count <= remaining, arguments.count <= maxArguments else {
             throw CallError.invalidArgument
         }
         remaining -= method.utf8.count

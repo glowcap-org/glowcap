@@ -37,7 +37,24 @@ protocol DriverRecord {
 }
 
 extension GlowcapDriverFailure: DriverRecord {}
-extension GlowcapDriverEvent: DriverRecord {}
+extension GlowcapDriverEvent: DriverRecord {
+    // A completion's action has its own result. Only a close may carry
+    // either a clean result or a driver failure.
+    var failure: CallError? {
+        switch Int32(bitPattern: kind) {
+        case GLOWCAP_DRIVER_EVENT_OPEN_FAILED, GLOWCAP_DRIVER_EVENT_LISTENER_FAILED:
+            guard primary_result != GLOWCAP_OK else { return .invalidDriverFailure }
+            return driverError(primary_result, self)
+        case GLOWCAP_DRIVER_EVENT_SESSION_CLOSED:
+            return driverError(primary_result, self)
+        case GLOWCAP_DRIVER_EVENT_OPENED, GLOWCAP_DRIVER_EVENT_ACCEPTED,
+             GLOWCAP_DRIVER_EVENT_LISTENER_READY, GLOWCAP_DRIVER_EVENT_COMPLETION:
+            return driverError(GLOWCAP_OK, self)
+        default:
+            return .invalidDriverFailure
+        }
+    }
+}
 
 private func cause(_ code: Int32, _ pointer: UnsafePointer<UInt8>?, _ length: Int) -> DriverFailure.Cause? {
     guard length > 0, let pointer,
