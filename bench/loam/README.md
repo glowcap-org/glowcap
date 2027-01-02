@@ -1,9 +1,10 @@
 # Loam workloads
 
 Run `zig build bench-loam -Doptimize=fast` to measure the Host/Vat,
-record-backed actors, and storage engine together. The Tasks workload runs on
-each disk engine, and every other workload measures LMDB's own pages and file capacity. Output names the optimization
-mode, architecture, OS, and durability profile, then each workload's limits:
+record-backed actors, and storage engine together. The Tasks workload runs on both disk
+engines. The access checks run in memory. The full report names the
+optimization mode, architecture, OS and durability profile, then each
+workload's limits:
 `workload_limits` for the conversation, managed, and foreign populations, and
 `tasks_limits` and `scale_limits` for the two workloads below. The full run
 writes `zig-out/bench-reports/loam.txt`.
@@ -20,6 +21,7 @@ with any filter. Pass at most one of these filters:
 | `--tasks-only` | only the Tasks board phases below, on each disk engine | `loam-tasks.txt` |
 | `--scale-only` | only the cold-read scale populations below, with 10 thousand and 1 million stored resources | `loam-scale.txt` |
 | `--disk-fill=<directory>` | a 2 GB store in the directory, filled until an add is refused, then read, deleted from and added to again. It is for a directory on a small disk, runs on LMDB or with `--engine=sqlite`, and takes no `--smoke` | stdout |
+| `--access-only` | in-memory grant checks and policy intersection, optionally pinned with `--cpu=N` | `zig-out/bench-reports/loam-access.txt` |
 | `--collection-only` | only the collection counts below | stdout |
 
 Filtered reports land in `zig-out/bench-reports/`. With `--tasks-only`,

@@ -46,6 +46,11 @@ main thread and queue the next IndexedDB requests while the current request
 event is still active. No transaction stays open across a network or user
 wait.
 
+A TypeScript application that needs to open a store without Rust would
+need a driver for these callbacks and the Web Lock. Keep one driver for
+both bindings if that need arises. The Zig Store already owns the rules
+for committing a batch and recovering its outcome.
+
 ## Opening, closing, and failure
 
 - Each open takes an exclusive Web Lock, never steals it from another tab,

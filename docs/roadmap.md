@@ -18,24 +18,17 @@ for changes that reach users.
 
 ### Measure what a grant costs
 
-- **Measure access under load.** Follow the
-  [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
-  and [missing load conditions](stability.md#measurement-coverage).
-  Measure descendant growth, reads under slow writes, churn and browser
-  responsiveness. Revisit
-  [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
-  if a workload finds its limit ([access load plan](planning/access-load.md)).
+We know [how much work a permission check does in memory](../bench/loam/managed-results.md#permission-checks-january-1-2027).
+Next, measure how long unrelated readers wait during grant changes and
+how much storage a cycle of sharing and revoking leaves behind. The
+[access load plan](planning/access-load.md) covers both disk engines and
+IndexedDB. Revisit [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
+if the results warrant it.
 
 ### Check what survives a failure
 
 These checks can run alongside the measurements. In each case, establish
 what actually happened before changing what the system promises.
-
-- **Isolate a panic during commit.** Hold unrelated actors active while a
-  managed owner commits. Prove recovery or explicit refusal, no premature
-  publication and progress for independent owners. The retirement test
-  injects a known failed write. A process kill stops every actor. Neither
-  exercises this failure ([commit recovery plan](planning/commit-recovery.md)).
 
 - **Compare held calls after disconnect.** A byte-fed session that loses
   its transport discards received calls it had not run and reports
@@ -85,22 +78,9 @@ what actually happened before changing what the system promises.
 
 ## Work that needs a consumer
 
-Take these on when a deployment needs Unix sockets or a browser client
-needs durable Loam storage without the Rust binding.
-
 - **Unix-socket Tor endpoints.** Carry Unix addresses through the public
   completion backends. Publish an onion service and connect to it using
   Unix sockets for both control and SOCKS. Preserve TCP operation
-  ([plan to plan](planning/plan-to-plan.md)).
-
-- **A browser store without Rust.** Loam in a browser links through the
-  Rust binding, which holds the IndexedDB transaction driver, the rows a
-  suspended batch waits on and the Web Lock. Loam already decides when
-  to measure storage again. Move the remaining driver responsibilities
-  behind the Loam C surface as a store companion for WebAssembly whose I/O
-  is one JavaScript module, as LMDB and SQLite have companions. Require
-  the TypeScript browser binding to open a store through it and the Rust
-  binding to call it as it calls the other engines
   ([plan to plan](planning/plan-to-plan.md)).
 
 ## Waiting on the maintainer
