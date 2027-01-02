@@ -1,7 +1,7 @@
 // What a member's card says under their name: what is known about them, the
 // introduction they wrote, and what the reader can do about them.
 
-import { useRef, useState } from "react";
+import { useCallback, useState } from "react";
 import { SESSION_COMMAND_REQUIREMENTS } from "../../../lib/generated/session_content_data.ts";
 import { factThisIs, memberDirectMessages, memberProfileLabels } from "../../../lib/text/conversation.ts";
 import {
@@ -44,13 +44,17 @@ export function MemberBody({ view, presence }: {
 	const canEditProfile = useSessionPermission(SESSION_COMMAND_REQUIREMENTS.setRoomProfile[0]);
 	// A form being written stays up while the room is out of reach, and a save
 	// tried then says why it could not.
-	const [writing, setWriting] = useState(false);
-	const offered = useRef({ member: view.key, room: view.profileEditorRoom });
-	if (view.profileEditorRoom !== null) offered.current = { member: view.key, room: view.profileEditorRoom };
-	const writingRoom = writing && offered.current.member === view.key && offered.current.room?.name === view.room
-		? offered.current.room
+	const [writing, setWriting] = useState<{ member: string; room: { key: string; name: string } } | null>(null);
+	const writingRoom = writing?.member === view.key && writing.room.name === view.room &&
+			(view.profileEditorRoom == null || writing.room.key === view.profileEditorRoom.key)
+		? writing.room
 		: null;
 	const editorRoom = writingRoom ?? (canEditProfile ? view.profileEditorRoom : null);
+	const key = editorRoom?.key;
+	const name = editorRoom?.name;
+	const onWriting = useCallback((dirty: boolean) => {
+		setWriting(dirty && key != null && name != null ? { member: view.key, room: { key, name } } : null);
+	}, [view.key, key, name]);
 	const profile = view.room === null ? undefined : view.standing.profile;
 	return (
 		<>
@@ -174,7 +178,7 @@ export function MemberBody({ view, presence }: {
 					key={editorRoom.key}
 					room={editorRoom.name}
 					profile={profile}
-					onWriting={setWriting}
+					onWriting={onWriting}
 					onSave={(kind, about) => acts.setRoomProfile(editorRoom.key, kind, about)}
 				/>
 			)}

@@ -6,7 +6,7 @@
 // dms.tsx holds the same for the direct lines, and the rail itself only decides
 // which sections there are.
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import type { DirId } from "../rust/directory_id.ts";
 import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../state/chat/conversation.ts";
 import { dirMarkIn, type DirView, saidSession } from "../state/rooms/directory.ts";
@@ -109,15 +109,13 @@ export function YourRooms(
 				/>
 			))}
 			{open.map((conv) => (
-				<RoomRow
+				<ListedRoom
 					key={conv.key}
 					conv={conv}
 					unread={unreadCount(unreadOf(conv.key))}
 					here={activeKey === conv.key}
-					where={dirWhere(conv.dir, home, dirs)}
+					dirs={dirs}
 					home={home}
-					phase={saidSession(dirs.get(conv.dir))}
-					bridgedFrom={bridgedOrigin(dirs.get(conv.dir), conv.publicationId)}
 					onPick={onPick}
 					onAbout={onAbout}
 				/>
@@ -145,3 +143,26 @@ export function YourRooms(
 		</>
 	);
 }
+
+// Derive the directory label and bridge details inside the memoized row.
+// Filtering the rail leaves the inputs of every surviving row unchanged.
+const ListedRoom = memo(function ListedRoom({ dirs, ...row }: {
+	dirs: ReadonlyMap<DirId, DirView>;
+	conv: RoomConv;
+	home: DirId | null;
+	unread: number;
+	here: boolean;
+	onPick: (conv: RoomConv) => void;
+	onAbout: (dir: DirId) => void;
+}) {
+	const { conv, home } = row;
+	const dir = dirs.get(conv.dir);
+	return (
+		<RoomRow
+			{...row}
+			where={dirWhere(conv.dir, home, dirs)}
+			phase={saidSession(dir)}
+			bridgedFrom={bridgedOrigin(dir, conv.publicationId)}
+		/>
+	);
+});

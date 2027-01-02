@@ -22,7 +22,7 @@
 // here rather than closing the card the question sits in, and keeping hands
 // focus back to the act that asked, which is where the reader was.
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Button } from "./Button.tsx";
 import { focusHomeOf, returnFocus } from "../behavior/focus.ts";
 import { still } from "../behavior/motion.ts";
@@ -87,8 +87,7 @@ export function Confirm(
 	// as the question leaves, while it is still on the page: focus a reader took
 	// elsewhere stays theirs. The frame lets the control that asked come back.
 	const question = useRef<HTMLDivElement>(null);
-	const gone = useRef(onOpenerGone);
-	gone.current = onOpenerGone;
+	const gone = useEffectEvent(() => onOpenerGone?.());
 	const declined = useRef(false);
 	useLayoutEffect(() => {
 		const leaving = question.current;
@@ -96,7 +95,7 @@ export function Confirm(
 			const active = document.activeElement;
 			if (active !== null && active !== document.body && leaving?.contains(active) !== true) return;
 			requestAnimationFrame(() => {
-				if (!returnFocus(home, declined.current)) gone.current?.();
+				if (!returnFocus(home, declined.current)) gone();
 			});
 		};
 	}, [home]);

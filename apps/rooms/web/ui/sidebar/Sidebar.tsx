@@ -133,23 +133,46 @@ const SidebarPane = memo(function SidebarPane(
 	const store = useRoomsStore();
 	const leavePage = useLeavePage();
 	const navigate = useNavigate();
-	/** Move to a conversation, asking first what the page would drop. The one
-	 * already on the page drops nothing. */
-	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
-	const show = (key: string, open: () => Promise<boolean | void>) =>
-		void goTo(key, () => void app.showActiveConversation(open()));
-	const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
-	/** Open the join card on what was pressed. The address, not the identity: an
-	 * act's address is something to dial, and an identity is what is left after
-	 * the routing hints have been taken off it. */
-	const reach = (dir: DirId, room?: string) =>
-		leavePage(() =>
-			app.reachFor({
-				source: "press",
-				address: named(rooms.dirAddress(dir)),
-				...(room != null && { room: named(room) }),
-			})
-		);
+	// Keep the row actions stable across filter changes. A row that stays
+	// visible can keep its render and still receive its own store updates.
+	const { show, about, reach, pickRoom } = useMemo(() => {
+		/** Move to a conversation, asking first what the page would drop. The one
+		 * already on the page drops nothing. */
+		const goTo = (key: string, move: () => void | Promise<void>) =>
+			standsIn(key, activeKey) ? move() : leavePage(move);
+		const show = (key: string, open: () => Promise<boolean | void>) =>
+			void goTo(key, () => void app.showActiveConversation(open()));
+		const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
+		/** Open the join card on what was pressed. The address, not the identity: an
+		 * act's address is something to dial, and an identity is what is left after
+		 * the routing hints have been taken off it. */
+		const reach = (dir: DirId, room?: string) =>
+			leavePage(() =>
+				app.reachFor({
+					source: "press",
+					address: named(rooms.dirAddress(dir)),
+					...(room != null && { room: named(room) }),
+				})
+			);
+		const pickRoom = (conv: RoomConv) => {
+			// A public room whose directory is not connected, with nothing of
+			// it to show, goes to the join form holding its name and directory:
+			// retry there, or pick a directory that answers. A room with lines
+			// opens, since its history is what the reader came for, and a
+			// private room's name alone gets nobody in.
+			if (
+				!conv.held && conv.membership.state !== "joined" &&
+				dirs.get(conv.dir)?.session === "disconnected" &&
+				!(store.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
+					false)
+			) {
+				reach(conv.dir, conv.id);
+				return;
+			}
+			show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
+		};
+		return { show, about, reach, pickRoom };
+	}, [activeKey, leavePage, app, rooms, dirs, store]);
 	const criteria = useMemo(() => railCriteria(dirs, homeDirectory), [dirs, homeDirectory]);
 	// Match each row once for both the count and the two lists. The
 	// objects come from this render's snapshot, so no second key is needed.
@@ -418,23 +441,7 @@ const SidebarPane = memo(function SidebarPane(
 							shows={matches?.shows}
 							onTake={rooms.acceptInvite}
 							onDrop={rooms.declineInvite}
-							onPick={(conv) => {
-								// A public room whose directory is not connected, with nothing of
-								// it to show, goes to the join form holding its name and directory:
-								// retry there, or pick a directory that answers. A room with lines
-								// opens, since its history is what the reader came for, and a
-								// private room's name alone gets nobody in.
-								if (
-									!conv.held && conv.membership.state !== "joined" &&
-									dirs.get(conv.dir)?.session === "disconnected" &&
-									!(store.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
-										false)
-								) {
-									reach(conv.dir, conv.id);
-									return;
-								}
-								show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
-							}}
+							onPick={pickRoom}
 							onAbout={about}
 							onJoinOn={(dir) => reach(dir)}
 						/>

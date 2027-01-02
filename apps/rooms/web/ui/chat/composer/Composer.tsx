@@ -11,7 +11,7 @@ import { ActionFeedback, useActionCooldown } from "../../controls/ActionFeedback
 // is inside this component. With one owner they are ordinary writes. With the
 // draft held locally they would each need a handle reaching in.
 
-import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	composerAttachedFiles,
@@ -56,6 +56,13 @@ import { DraftLinkPreviews } from "../LinkPreviews.tsx";
 import { useComposerReconnect } from "./ComposerReconnect.tsx";
 import { useFolded } from "../writing.tsx";
 
+// These controls change with availability, not with each draft character.
+const Mentions = memo(SavedMentions);
+const SendButton = memo(IconButton);
+const Availability = memo(Said);
+const SendFeedback = memo(ActionFeedback);
+const keepFocus = (event: React.PointerEvent<HTMLButtonElement>) => event.preventDefault();
+
 export function Composer(
 	{
 		conv,
@@ -98,12 +105,13 @@ export function Composer(
 	const draftFailure = interrupts ? undefined : syncFailure;
 	const bar = useRef<HTMLDivElement>(null);
 	const field = useRef<HTMLTextAreaElement>(null);
+	const focusDraft = useCallback(() => field.current?.focus(), []);
 	const filePick = useRef<HTMLInputElement>(null);
 	const join = useComposerReconnect(conv, field);
 	const { open, tall, drafts } = join.writing;
 	const [sessions, setSessions] = useState<HTMLElement | null>(null);
-	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
 	const [state, dispatch] = useReducer(composerReducer, initialComposerState);
+	const closeEmoji = useCallback(() => dispatch({ kind: "tray", open: false }), []);
 	const { emojiOpen, focused, caret, recalled } = state;
 	// While the field stands it takes words, so a connection that drops under a
 	// sentence stops the send and nothing else.
@@ -296,7 +304,7 @@ export function Composer(
 				)}
 				{conv?.type === "room" && conv.membershipKind === "participant" && !folded &&
 					canInteract && changing === undefined && thread == null &&
-					<SavedMentions key={conv.key} room={conv} focusDraft={() => field.current?.focus()} />}
+					<Mentions key={conv.key} room={conv} focusDraft={focusDraft} />}
 				<form
 					id={id("composer")}
 					data-arrival="fade"
@@ -338,7 +346,7 @@ export function Composer(
 							))}
 						</div>
 					)}
-					{draftSlot != null && conv?.type !== "directory" && (
+					{draftSlot != null && conv?.type !== "directory" && draftPreviews.length > 0 && (
 						<DraftLinkPreviews draft={draftSlot} previews={draftPreviews} />
 					)}
 					{draftFailure != null && draftId != null && draftSlot != null && (
@@ -351,7 +359,7 @@ export function Composer(
 						/>
 					)}
 					{join.wait}
-					<ActionFeedback action={sendKey} />
+					<SendFeedback action={sendKey} />
 					<CompletionField candidates={candidates} token={triggerId} onAccept={accept}>
 						{(pick, step) => (
 							<div className="composer-input" data-folded={folded || undefined}>
@@ -519,7 +527,7 @@ export function Composer(
 							/* Where the tools stood, beside whatever there is to press.
 							   Mounted while empty, so a reason is announced as it lands. */
 						}
-						<Said
+						<Availability
 							id={id("composerAvailability")}
 							className="composer-availability guidance"
 							kind="warning"
@@ -527,10 +535,10 @@ export function Composer(
 							copies={join.why !== "" || join.writing.failed}
 						>
 							{unavailable}
-						</Said>
+						</Availability>
 						<div className="composer-sessions" ref={setSessions} />
 						{join.press ?? (folded ? null : (
-							<IconButton
+							<SendButton
 								id={id("sendBtn")}
 								icon={emptiesLine ? "close" : "send"}
 								label={emptiesLine ? composerTakeBack : composerSend}
@@ -540,7 +548,7 @@ export function Composer(
 								shape="circle"
 								type="submit"
 								disabled={!open || !canSend || sendWaits || draftFailure?.conflict}
-								onPointerDown={(e) => e.preventDefault()}
+								onPointerDown={keepFocus}
 							/>
 						))}
 					</div>

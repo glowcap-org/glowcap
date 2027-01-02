@@ -344,7 +344,10 @@ export function useCommitments(): CommitmentBoundary {
  * leaves "everything". With no provider there is nobody to ask. */
 export function useLeavePage(leaving: "page" | "everything" = "page"): (move: () => void | Promise<void>) => void {
 	const boundary = useContext(CommitmentContext);
-	return (move) => boundary == null ? void move() : boundary.request(move, { leaving });
+	return useCallback(
+		(move: () => void | Promise<void>) => boundary == null ? void move() : boundary.request(move, { leaving }),
+		[boundary, leaving],
+	);
 }
 
 /** Whether moving the page would ask about its forms, or wait for one. */

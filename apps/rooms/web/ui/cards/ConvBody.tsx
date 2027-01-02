@@ -4,7 +4,7 @@
 // once and a slow or failed load is explained within it.
 
 import { SurfaceScope } from "../controls/Menu.tsx";
-import { Fragment, type ReactNode, useRef, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import type { BridgeGateway } from "../../../lib/bridge/gateway.ts";
 import type { AdministeredBridge } from "../state/operations/capabilities.ts";
@@ -211,18 +211,19 @@ function RoomCardBody(
 	const [chosen, setChosen] = useState<RoomPane>(initialPane);
 	// A form being filled in stays up while the room is out of reach, until the
 	// reader is seated again and the roster says whether it still applies.
-	const lastSeat = useRef<{ key: string; seat: NonNullable<typeof seated>["seat"]; stateKey: string }>(null);
-	if (seated !== undefined) {
-		const { seat } = seated;
-		lastSeat.current = {
-			key: conv.key,
-			seat,
-			stateKey: `${joined?.key}\u0000${seat?.state}\u0000${seat?.nick}`,
-		};
+	// RoomCardBody is keyed by room and request. Retain a seat only for
+	// the bridge editor, and drop it when the session loses access.
+	const [heldSeat, setHeldSeat] = useState<{ seat: NonNullable<typeof seated>["seat"]; stateKey: string } | null>(
+		null,
+	);
+	const seat = seated?.seat;
+	const stateKey = `${joined?.key}\u0000${seat?.state}\u0000${seat?.nick}`;
+	if (!canInteract || chosen !== "bridge" || (seated !== undefined && seat == null)) {
+		if (heldSeat !== null) setHeldSeat(null);
+	} else if (seat != null && (heldSeat?.seat !== seat || heldSeat.stateKey !== stateKey)) {
+		setHeldSeat({ seat, stateKey });
 	}
-	const ownSeat = seated !== undefined || (canInteract && chosen === "bridge" && lastSeat.current?.key === conv.key)
-		? lastSeat.current?.seat
-		: undefined;
+	const ownSeat = seated !== undefined ? seat : canInteract && chosen === "bridge" ? heldSeat?.seat : undefined;
 	const bridge = ownSeat == null ? null : bridgeTab(roomBridgeName(conv.bridge));
 	const tabs: TabFace<RoomPane>[] = [
 		ABOUT_TAB,
@@ -297,7 +298,7 @@ function RoomCardBody(
 							conv.bridge,
 						)}
 						connected={roomAvailable && seated !== undefined}
-						stateKey={lastSeat.current?.stateKey ?? ""}
+						stateKey={seated !== undefined ? stateKey : heldSeat?.stateKey ?? ""}
 					/>
 				</Panel>
 			)}
