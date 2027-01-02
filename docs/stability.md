@@ -80,6 +80,12 @@ tests simulate a missing result once the backend has stopped using the
 batch. A timeout alone cannot establish that. A process abort stops all
 actors, including those using other Stores.
 
+The [churn test](../test/loam/access/maintenance_cases.zig) repeats 32
+cycles of creating, sharing, deleting and revoking. After cleanup, the
+parent stays active with no children, the removed grant reports `Gone`
+and the next identifiers keep advancing. SQLite and LMDB repeat those
+checks after closing and reopening the store.
+
 The [C/Rust guide](loam/c-and-rust.md#tests) owns foreign-interface test
 coverage, including the browser. Rooms additionally checks cold session
 graph reopening on both disk engines and page reload under Chromium.

@@ -149,7 +149,7 @@ test "access maintenance aborted steps and stale preparations cannot advance pro
 test "access maintenance repeated create share revoke delete cycles reclaim payload and index storage" {
     var fixture = try f.Fixture.init(h.a, h.limits);
     defer fixture.deinit();
-    try @import("maintenance_cases.zig").churn(&fixture.store, &fixture.backend, @import("../core/fixture.zig").collect);
+    _ = try @import("maintenance_cases.zig").churn(&fixture.store, &fixture.backend, @import("../core/fixture.zig").collect);
 }
 
 test "access maintenance retired mutation results refuse replay while issuer control remains live" {

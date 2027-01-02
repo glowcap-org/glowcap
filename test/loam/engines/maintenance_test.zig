@@ -31,11 +31,18 @@ test "loam engine maintenance terminal receipts and publication barriers share t
 test "loam engine maintenance churn reclaims payload while preserving delegation and allocation floors" {
     var tmp = try fixture.Temp.init();
     defer tmp.deinit();
-    var db = try fixture.open(tmp.path, .create, h.f.store_id);
+    const state = seeded: {
+        var db = try fixture.open(tmp.path, .create, h.f.store_id);
+        defer db.close() catch unreachable;
+        var store = try h.loam.core.Store.init(h.a, db.metadata, &h.schemas, h.limits);
+        defer store.deinit() catch unreachable;
+        break :seeded try @import("../access/maintenance_cases.zig").churn(&store, &db, @import("loam_test_support").collect);
+    };
+    var db = try fixture.open(tmp.path, .open, h.f.store_id);
     defer db.close() catch unreachable;
     var store = try h.loam.core.Store.init(h.a, db.metadata, &h.schemas, h.limits);
     defer store.deinit() catch unreachable;
-    try @import("../access/maintenance_cases.zig").churn(&store, &db, @import("loam_test_support").collect);
+    try state.verify(&store, &db);
 }
 
 test "loam engine maintenance refuses a retired mutation result without retiring issuer control" {

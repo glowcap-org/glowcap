@@ -6,7 +6,7 @@ const c = h.c;
 const r = @import("resource_fixture.zig");
 const native = @import("maintenance_fixture.zig");
 
-pub fn churn(store: *h.loam.core.Store, backend: anytype, collect: anytype) !void {
+pub fn churn(store: *h.loam.core.Store, backend: anytype, collect: anytype) !AfterCleanup {
     const policy = try c.core.Policy.init(f.vocabulary.descriptor);
     try store.begin();
     const owner = try c.storage.stage.createOwner(store, @fromBackingInt(73), policy, .{ .max_grant_children = 1 });
@@ -22,6 +22,7 @@ pub fn churn(store: *h.loam.core.Store, backend: anytype, collect: anytype) !voi
     var sequence: u64 = 0;
     var steady_objects: ?u64 = null;
     var steady_bytes: ?u64 = null;
+    var state: AfterCleanup = undefined;
     for (0..32) |cycle| {
         const leaf = try f.resource(store, backend, owner, root);
         const terms = try f.vocabulary.terms(.{ .object = leaf }, &.{ f.vocabulary.read, f.vocabulary.post }, null);
@@ -65,18 +66,33 @@ pub fn churn(store: *h.loam.core.Store, backend: anytype, collect: anytype) !voi
             try std.testing.expectEqual(steady_objects.?, store.metadata.objects);
             try std.testing.expect(store.metadata.record_bytes <= steady_bytes.? + 512);
         }
+        state = .{ .owner = owner, .parent = parent, .removed = child, .cycles = cycle + 1 };
+        try state.verify(store, backend);
+    }
+    return state;
+}
+
+pub const AfterCleanup = struct {
+    owner: h.loam.core.ObjectId,
+    parent: f.core.GrantId,
+    removed: f.core.GrantId,
+    cycles: u64,
+
+    pub fn verify(self: @This(), store: *h.loam.core.Store, backend: anytype) !void {
         var read: c.storage.Read = undefined;
-        try read.init(store.allocator, store, owner, 4, null);
+        try read.init(store.allocator, store, self.owner, 4, null);
         defer read.deinit() catch unreachable;
         _ = try f.pump(&read, backend);
-        try std.testing.expectEqual(@as(u64, cycle + 2), read.header.next_resource);
-        try std.testing.expectEqual(@as(u64, cycle + 2), read.header.next_grant);
-        try std.testing.expectEqual(@as(u64, 2 * (cycle + 1) + 1), read.header.next_identity);
+        try std.testing.expectEqual(@as(u64, self.cycles + 1), read.header.next_resource);
+        try std.testing.expectEqual(@as(u64, self.cycles + 1), read.header.next_grant);
+        try std.testing.expectEqual(@as(u64, 2 * self.cycles + 1), read.header.next_identity);
         var grants = try read.grantView();
         {
-            const record = try f.loaded(&read, backend, f.core.GrantView.borrow, .{ &grants, parent });
+            const record = try f.loaded(&read, backend, f.core.GrantView.borrow, .{ &grants, self.parent });
             defer grants.release();
+            try std.testing.expectEqual(.active, record.status);
             try std.testing.expectEqual(@as(u32, 0), record.child_count);
         }
+        try std.testing.expectError(error.Gone, f.loaded(&read, backend, f.core.GrantView.borrow, .{ &grants, self.removed }));
     }
-}
+};

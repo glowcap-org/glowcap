@@ -35,7 +35,8 @@ on the same host. Only correctness and work counts belong in CI.
 2. Repeat sharing, release, eviction, deletion and revocation with a
    fixed live population. After each cleanup record live and peak bytes,
    deletion markers, cleanup turns and engine file sizes. Count reusable
-   space separately from file size. Reopen and verify the surviving grants.
+   space separately from file size. Use the existing churn test for
+   the grant and identity checks after reopening.
 
 ## Where the code is
 
