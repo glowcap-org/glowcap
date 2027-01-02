@@ -18,7 +18,8 @@ for changes that reach users.
 
 ### Measure what a grant costs
 
-We know [how much work a permission check does in memory](../bench/loam/managed-results.md#permission-checks-january-1-2027).
+We’ve measured [permission checks in memory](../bench/loam/managed-results.md#permission-checks-january-1-2027)
+and [parent grant changes on disk](../bench/loam/managed-results.md#parent-grants-january-1-2027).
 Next, measure how long unrelated readers wait during grant changes and
 how much storage a cycle of sharing and revoking leaves behind. The
 [access load plan](planning/access-load.md) covers both disk engines and

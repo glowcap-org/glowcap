@@ -16,7 +16,7 @@ const read_key: core.Policy.Key = @fromBackingInt(10);
 const edit_key: core.Policy.Key = @fromBackingInt(20);
 const descriptor: core.Policy.Descriptor = .{ .id = @fromBackingInt(1), .permissions = &.{ read_key, edit_key } };
 const schemas = access.records.profile.schemas ++ [_]loam.core.Schema{ .{ .id = 7, .version = 1, .max_payload = 128, .max_edges = 1 }, loam.hosting.publication.schema, loam.hosting.references.schema };
-const max_record_edges = blk: {
+pub const max_record_edges = blk: {
     var maximum: usize = 0;
     for (schemas) |schema| maximum = @max(maximum, schema.max_edges);
     break :blk maximum;

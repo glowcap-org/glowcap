@@ -9,6 +9,42 @@ These entries state the OS, architecture and software configuration, but
 omit the hardware model, storage device and CPU placement. Use their timings
 within each stated study, without assuming they describe another host.
 
+## Parent grants, January 1, 2027
+
+Revoking the parent changed five records on both engines. The last child
+lost access immediately, without waiting for a receiver. The parent
+record holds a child count and a reference to the child index when one
+exists. Its encoded length can change even when the row count stays flat.
+
+The [workload](README.md#parent-grants-on-disk) split 64 children between
+two parents. Each row below covers 32 fresh stores per engine. The counts
+are per commit. Times are median / p95 in milliseconds inside the engine.
+
+| Change | Children | Rows | Staged bytes | LMDB (ms) | SQLite (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Remove edit | 0 | 5 | 2,316 | 2.440 / 3.227 | 3.395 / 4.479 |
+| Remove edit | 1 | 5 | 2,378 | 2.370 / 3.094 | 3.486 / 4.171 |
+| Remove edit | 64 | 5 | 2,379 | 2.527 / 3.158 | 3.496 / 4.006 |
+| Revoke | 0 | 5 | 2,337 | 2.433 / 3.528 | 3.407 / 4.392 |
+| Revoke | 1 | 5 | 2,399 | 2.376 / 2.956 | 3.459 / 4.105 |
+| Revoke | 64 | 5 | 2,400 | 2.247 / 3.213 | 3.444 / 4.117 |
+
+Issuing the first root grant before adding children changed eight
+records and staged 2,008 bytes. In a separate pass, each pause or resume
+committed once. Reading the change through every receiver added the
+following time after evicting Loam's record cache.
+
+| Receivers | LMDB (ms) | SQLite (ms) |
+| ---: | ---: | ---: |
+| 1 | 0.092 / 0.130 | 0.181 / 0.209 |
+| 32 | 1.293 / 1.343 | 1.424 / 1.500 |
+
+Run `zig build bench-loam -Doptimize=fast -- --grants-only` to repeat
+the study. This Linux aarch64 run used ext4 and default synchronous
+commits. Other builds shared the host. Use the record counts to check
+for regressions and repeat the timings on your own storage before
+choosing an engine.
+
 ## Permission checks, January 1, 2027
 
 At grant and resource depth 64, a check against a subtree took about

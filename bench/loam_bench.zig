@@ -19,7 +19,7 @@ const row = reporting.row;
 
 pub fn main(init: std.process.Init) !void {
     var smoke = false;
-    const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access };
+    const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access, grants };
     var suite: Suite = .all;
     const Engine = @import("loam/tasks.zig").Engine;
     var engine: ?Engine = null;
@@ -51,7 +51,7 @@ pub fn main(init: std.process.Init) !void {
     if (disk_fill) |dir| return switch (engine orelse .lmdb) {
         inline else => |known| @import("loam/disk_fill.zig").run(known, init, &report, dir, 2 << 30),
     };
-    if (engine != null and suite != .tasks) return error.InvalidArguments;
+    if (engine != null and suite != .tasks and suite != .grants) return error.InvalidArguments;
     if (cpu != null and suite != .tasks and suite != .access) return error.InvalidArguments;
     if (suite == .access) {
         if (cpu) |selected| try memory.pinCpu(selected);
@@ -73,6 +73,10 @@ pub fn main(init: std.process.Init) !void {
         try @import("loam/tasks.zig").run(init, &report, smoke, engines);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-tasks.txt");
     }
+    if (suite == .grants) {
+        try @import("loam/grants.zig").run(init, &report, smoke, engines);
+        return write(init, &report, smoke, "zig-out/bench-reports/loam-grants.txt");
+    }
     if (suite == .scale) {
         try @import("loam/scale.zig").run(init, &report, smoke);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-scale.txt");
@@ -85,7 +89,10 @@ pub fn main(init: std.process.Init) !void {
     const sizes: []const usize = if (smoke) &.{256} else &.{ 256, 4096 };
     if (suite == .all or suite == .ordinary) for (counts) |count| for (sizes) |size| try run(init, &report, count, size, smoke);
     if (suite == .ordinary) return write(init, &report, smoke, "zig-out/bench-reports/loam-ordinary.txt");
-    if (smoke and suite == .all) try @import("loam/access.zig").run(init, &report, true);
+    if (smoke and suite == .all) {
+        try @import("loam/access.zig").run(init, &report, true);
+        try @import("loam/grants.zig").run(init, &report, true, engines);
+    }
     if (suite != .foreign) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try managed.run(init, &report, count, depth, smoke, suite == .references);
     if (suite == .all or suite == .managed) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/managed_sustained.zig").run(init, &report, count, depth, smoke);
     if (suite != .references) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/foreign_references.zig").run(init, &report, count, depth, smoke);
