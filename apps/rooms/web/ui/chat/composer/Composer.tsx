@@ -341,12 +341,15 @@ export function Composer(
 					{draftSlot != null && conv?.type !== "directory" && (
 						<DraftLinkPreviews draft={draftSlot} previews={draftPreviews} />
 					)}
-					<DraftSync
-						id={draftId}
-						draft={draftSlot}
-						failure={draftFailure}
-						files={draftFiles.length > 0}
-					/>
+					{draftFailure != null && draftId != null && draftSlot != null && (
+						<DraftSync
+							key={draftSlot}
+							id={draftId}
+							draft={draftSlot}
+							failure={draftFailure}
+							files={draftFiles.length > 0}
+						/>
+					)}
 					{join.wait}
 					<ActionFeedback action={sendKey} />
 					<CompletionField candidates={candidates} token={triggerId} onAccept={accept}>

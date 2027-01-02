@@ -4,6 +4,7 @@
 // closes. The form (`SessionIssueForm.tsx`) loads as its own part.
 import { useState } from "react";
 import { accessText as text } from "../../../lib/text/access.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { useCloseForm } from "../behavior/commitment.tsx";
 import { SHARE_GROUP } from "../behavior/change_groups.ts";
@@ -34,24 +35,19 @@ export function SessionIssueModal(
 	const [finishing, setFinishing] = useState<PendingIssue | null>(null);
 	const issue = management.issue ?? finishing;
 	const source = issue?.source ?? control;
-	const [busy, setBusy] = useState(false);
+
 	// The share from `source` is part of what its view shows.
 	const { said: refused, press: ask, clear } = useAccessPress(source, open);
-	const [, redraw] = useState(0);
+
 	const gestures = shareGestures(management, source);
 	/** Run `press` through the owner. Its refusal is the card's answer. */
-	const act = async (press: () => Promise<void>) => {
-		if (busy) return;
-		setBusy(true);
+	const { busy, run: act } = useAsyncAction(async (_signal, press: () => Promise<void>) => {
 		try {
 			await ask(press);
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
-		} finally {
-			setBusy(false);
-			redraw((value) => value + 1);
 		}
-	};
+	});
 	// Closing lets go of a share as `closeFinishes` says, and the card closes
 	// once that press succeeds or stays to say its answer. Otherwise closing
 	// takes effect at once.

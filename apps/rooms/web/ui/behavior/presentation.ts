@@ -70,12 +70,31 @@ export class PresentationRun {
 	}
 }
 
+// A burst of messages, a reconnect and a form can all be waiting at
+// once. The document only needs one listener while they wait.
+const watchers = new WeakMap<EventTarget, { listeners: Set<() => void>; wake: () => void }>();
+
 /** A tab that slept past the delay shows a pending wait on return, so only a
  * pending wait listens for the tab becoming visible. Returns the cleanup. */
 export function watchVisibility(pending: boolean, wake: () => void, target: EventTarget | undefined): () => void {
 	if (!pending || target == null) return () => {};
-	target.addEventListener("visibilitychange", wake);
-	return () => target.removeEventListener("visibilitychange", wake);
+	let group = watchers.get(target);
+	if (group == null) {
+		const listeners = new Set<() => void>();
+		const wakeAll = () => {
+			for (const listener of listeners) listener();
+		};
+		group = { listeners, wake: wakeAll };
+		watchers.set(target, group);
+		target.addEventListener("visibilitychange", wakeAll);
+	}
+	const { listeners, wake: wakeAll } = group;
+	listeners.add(wake);
+	return () => {
+		if (!listeners.delete(wake) || listeners.size !== 0) return;
+		target.removeEventListener("visibilitychange", wakeAll);
+		watchers.delete(target);
+	};
 }
 
 export function useProgress(pending: boolean, delay: number = PRESENTATION.busy, identity: unknown = pending): boolean {
@@ -86,7 +105,9 @@ export function useProgress(pending: boolean, delay: number = PRESENTATION.busy,
 	useEffect(() => {
 		if (run == null) return;
 		run.start(identity, delay);
-		const unwatch = watchVisibility(pending, redraw, (globalThis as { document?: EventTarget }).document);
+		const unwatch = watchVisibility(pending, () => {
+			if (!document.hidden && run.visible(identity, delay)) redraw();
+		}, (globalThis as { document?: EventTarget }).document);
 		return () => {
 			run.close();
 			unwatch();

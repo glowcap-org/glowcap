@@ -201,16 +201,19 @@ for (const { change, refused } of LATE) {
 		const tab = new RoomsTab();
 		const operations = operationsActs(tab, session);
 		const old = operations.refreshOpsCap("listeners");
+		assertEquals(tab.store.get().opsReading.listeners, true);
 		if (change === "replace") current.intent.operations[0].handle.key = "replacement";
 		else if (change === "drop") current.intent.operations = [];
 		else {
 			const latest = operations.refreshOpsCap("listeners");
 			second.resolve([]);
 			await latest;
+			assertEquals(tab.store.get().opsReading.listeners, false, "a replaced read must not hold Refresh");
 		}
 		if (refused) first.reject(new Error("unknown swissnum"));
 		else first.resolve([{ id: 1 }]);
 		await Promise.allSettled([old]);
+		assertEquals(tab.store.get().opsReading.listeners, false);
 		assertEquals(tab.store.get().listeners, change === "newer" ? [] : null);
 		assertEquals(tab.store.get().opsRefused.listeners, undefined, "an old refusal is not the pane's news");
 		assertEquals(freed, change === "newer" ? 2 : 1);

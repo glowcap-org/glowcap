@@ -264,13 +264,18 @@ Deno.test("only a pending wait listens for the tab becoming visible", () => {
 	watchVisibility(false, () => woken++, target)();
 	assertEquals([added, removed], [0, 0]);
 	const stop = watchVisibility(true, () => woken++, target);
+	const other = watchVisibility(true, () => woken++, target);
 	assertEquals(added, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
-	assertEquals(woken, 1);
+	assertEquals(woken, 2);
 	stop();
+	assertEquals(removed, 0);
+	target.dispatchEvent(new Event("visibilitychange"));
+	assertEquals(woken, 3);
+	other();
 	assertEquals(removed, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
-	assertEquals(woken, 1);
+	assertEquals(woken, 3);
 });
 
 Deno.test("a busy control refuses its press and keeps it from submitting, and an idle one hands over the caller's own", () => {

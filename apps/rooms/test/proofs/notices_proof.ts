@@ -170,6 +170,8 @@ try {
 		await minutePasses();
 		await page.waitForFunction(() => document.querySelector(".toast") == null);
 	};
+	// A touch contact can enter a notice without a matching hover exit.
+	await page.locator(".toast-slot").first().dispatchEvent("pointerenter", { pointerType: "touch" });
 	await gone();
 	// An act whose reason is drawn on another tab says it in a notice too.
 	await show({ surface: "closed" });

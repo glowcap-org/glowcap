@@ -18,7 +18,9 @@
 // here rather than at each caller, so no site can half-handle them and leave a
 // press unanswered.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { busyPress, useProgress } from "../behavior/presentation.ts";
 import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
@@ -51,18 +53,23 @@ export async function copyText(app: AppActs, text: string, from: Element | null)
  * than on the inert document underneath it. */
 function useCopy(text: string | null) {
 	const app = useAppActs();
-	const [copied, setCopied] = useState(false);
-	const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	useEffect(() => () => clearTimeout(back.current), []);
-
-	const copy = async ({ currentTarget }: { currentTarget: Element }) => {
-		if (text === null || !await copyText(app, text, currentTarget)) return;
-		clearTimeout(back.current);
-		setCopied(true);
-		back.current = setTimeout(() => setCopied(false), replyMs);
-	};
-
-	return { copied, copy };
+	const [reply, setReply] = useState<{ text: string } | null>(null);
+	const write = useAsyncAction(async (signal, from: Element) => {
+		setReply(null);
+		if (text != null && await copyText(app, text, from) && !signal.aborted) setReply({ text });
+	});
+	// The control can stay in place while its address or subject changes.
+	useEffect(() => {
+		if (reply == null) return;
+		if (reply.text !== text) {
+			setReply(null);
+			return;
+		}
+		const back = setTimeout(() => setReply(null), replyMs);
+		return () => clearTimeout(back);
+	}, [reply, text]);
+	const copy = ({ currentTarget }: MouseEvent<HTMLButtonElement>) => void write.run(currentTarget);
+	return { copied: reply != null && reply.text === text, copy, writing: write.busy };
 }
 
 const SAID = "Copied";
@@ -84,7 +91,7 @@ type CopyButtonProps =
 
 /** A control beside the thing it copies. */
 export function CopyButton({ text, label, ...button }: CopyButtonProps) {
-	const { copied, copy } = useCopy(text);
+	const { copied, copy, writing } = useCopy(text);
 	return (
 		<span className="copy">
 			<IconButton
@@ -93,6 +100,7 @@ export function CopyButton({ text, label, ...button }: CopyButtonProps) {
 				label={label}
 				tone={copied ? "teal" : button.tone}
 				disabled={text === null}
+				busy={writing || button.busy}
 				onClick={copy}
 			/>
 			<Said copied={copied} />
@@ -141,7 +149,8 @@ type CopyFieldProps = {
  * padding, so a value that wraps to three lines stops short of the mark on
  * every one of them, and a value that fits on one sits beside it. */
 export function CopyField({ text, drawn, label, id, compact = true, reading = false }: CopyFieldProps) {
-	const { copied, copy } = useCopy(text);
+	const { copied, copy, writing } = useCopy(text);
+	const waiting = useProgress(writing);
 	return (
 		<button
 			type="button"
@@ -151,12 +160,13 @@ export function CopyField({ text, drawn, label, id, compact = true, reading = fa
 			data-copied={copied ? "" : undefined}
 			data-compact={compact || undefined}
 			aria-busy={reading || undefined}
-			disabled={text === null}
-			onClick={copy}
+			{...busyPress(writing, text === null, copy)}
 		>
 			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? factPending}</span>
 			<span className="copy-field-mark" aria-hidden="true">
-				{reading ? <span className="progress-ring" /> : <Icon name={copied ? "check" : "copy"} size={15} />}
+				{reading || waiting
+					? <span className="progress-ring" />
+					: <Icon name={copied ? "check" : "copy"} size={15} />}
 			</span>
 			<Said copied={copied} />
 		</button>

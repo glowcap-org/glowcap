@@ -23,19 +23,17 @@ export function useDraftFailure(id: string | null): DraftFailure | undefined {
 /** The notice for a draft the session could not keep. `id` is the key the
  * session keeps the draft under, and `draft` the page's key of it. */
 export function DraftSync({ id, draft, failure, files }: {
-	id: string | null;
-	draft: string | null;
-	failure: DraftFailure | undefined;
+	id: string;
+	draft: string;
+	failure: DraftFailure;
 	files: boolean;
 }) {
 	const session = useSession();
 	const canRetry = useSessionPermission("interactWorkspace");
 	const composer = useSessionActs();
-	const retry = useAsyncAction(async () => {
-		if (id != null) await session.drafts.flush(id);
-	});
-	if (failure == null) return null;
-	if (failure.conflict && draft != null) {
+	// The session keeps the latest failure through background retries too.
+	const retry = useAsyncAction(() => session.drafts.flush(id));
+	if (failure.conflict) {
 		return (
 			<div className="draft-sync">
 				<Said kind="warning">{composerDraftConflict}{files ? ` ${composerDraftConflictFiles}` : ""}</Said>

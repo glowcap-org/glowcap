@@ -21,6 +21,7 @@ import * as state from "../state/all.ts";
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Icon, type IconName } from "./icons.tsx";
+import { watchVisibility } from "../behavior/presentation.ts";
 import { CopyButton } from "./Copy.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { NoticeStay, type ToastKind, type ToastNotice, toastTime } from "../state/view/toast.ts";
@@ -221,8 +222,10 @@ function ToastSlot(
 			holds,
 		);
 		const visibility = () => document.hidden ? stay.hold("hidden") : stay.resume("hidden");
-		document.addEventListener("visibilitychange", visibility);
-		const pointerIn = () => stay.hold("pointer");
+		const unwatch = watchVisibility(true, visibility, document);
+		const pointerIn = (event: PointerEvent) => {
+			if (event.pointerType !== "touch") stay.hold("pointer");
+		};
 		const pointerOut = () => stay.resume("pointer");
 		// A dialog removed under the pointer takes the notice drawn in it out from
 		// there without a leave, so what the pointer meets next says it left.
@@ -247,7 +250,7 @@ function ToastSlot(
 		node?.addEventListener("focusout", focusOut);
 		return () => {
 			stay.stop();
-			document.removeEventListener("visibilitychange", visibility);
+			unwatch();
 			document.removeEventListener("pointerover", pointerElsewhere);
 			node?.removeEventListener("pointerenter", pointerIn);
 			node?.removeEventListener("pointerleave", pointerOut);
