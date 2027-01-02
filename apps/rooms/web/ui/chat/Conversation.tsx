@@ -3,14 +3,16 @@
 
 import { jumpToLatest, subjectChange, subjectClear, subjectCopyLink } from "../../../lib/text/controls.ts";
 import { dropToAttach, latestMessages } from "../../../lib/text/page.ts";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CAUGHT_UP, type Conv, conversationTakesFiles, NO_HISTORY } from "../state/chat/conversation.ts";
 import { Log } from "./Log.tsx";
 import { Composer } from "./composer/Composer.tsx";
 import { useColumnTakesFiles } from "./writing.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
 import { ConversationSessions } from "../live/ConversationSessions.tsx";
-import { JoinCard } from "../cards/JoinCard.tsx";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { LatePart } from "../controls/Loading.tsx";
+import { joinTitleJoinOrOpen } from "../../../lib/text/join.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { RichText } from "../message/RichText.tsx";
 import { useSessionActs } from "../session/acts.ts";
@@ -19,10 +21,10 @@ import { JumpToLatest } from "../controls/JumpToLatest.tsx";
 import { CopyButton } from "../controls/Copy.tsx";
 import type { Subject } from "../../../lib/room/subject.ts";
 import { Icon } from "../controls/icons.tsx";
-import { useConversationDirectory, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
+import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
-import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
+import { useEndScroll } from "../behavior/end_scroll.ts";
 import { filesOver, useFileDrop } from "./composer/files.ts";
 import { ScrollMemory } from "../behavior/scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
@@ -39,17 +41,20 @@ import {
 import { ConversationPartsContext } from "../message/conversation_parts.ts";
 import { PublishedSessionsProvider } from "../live/published_sessions.tsx";
 
+// A return to an open conversation needs no join form.
+const loadJoin = kept(() => import("../cards/JoinCard.tsx"));
+const JoinCard = arriving(loadJoin, (module) => module.JoinCard);
+
 const parts = { Log, Composer };
 
-export function Conversation({ conv }: { conv: Conv | null }) {
+export const Conversation = memo(function Conversation({ conv }: { conv: Conv | null }) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const accessBlocked = useSessionPaused();
 	const acts = useSessionActs();
 	// Only the line being changed is read here. The rest of the draft changes on every keystroke and is
 	// the composer's to read.
 	const changing = useRoomsState((state) => conv == null ? undefined : state.drafts.get(conv.key)?.changing);
-	const dir = useConversationDirectory(conv);
-	const nick = dir?.saidNick ?? "";
+	const nick = useRoomsState((state) => conv == null ? "" : state.dirs.get(conv.dir)?.saidNick ?? "");
 	const ignored = useRoomsState((state) => state.ignored);
 	const mobile = useRoomsState((state) => state.mobile);
 	const takesFiles = useColumnTakesFiles(conv);
@@ -79,14 +84,12 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 		conv?.key,
 	);
 
-	// Where the reader is in the log. The conversation heard about is the one
-	// last arrived at, which a scroll told during a switch still belongs to.
-	const heard = useCallback((where: Left | undefined) => {
-		if (seen.current.key != null) positions.current.remember(seen.current.key, where);
-	}, []);
 	const key = conv?.key ?? null;
-	const scroll = useEndScroll(region, logRows, key != null, heard);
-	const { arrive, landed, hold } = scroll.acts;
+	const scroll = useEndScroll(region, logRows, key != null);
+	const { arrive, landed, hold, leave } = scroll.acts;
+	const remember = useCallback((outgoing: string) => {
+		positions.current.remember(outgoing, leave());
+	}, [leave]);
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one
@@ -107,7 +110,6 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 		seen.current = { key, count, lastId: last?.id };
 		if (before.key !== key) {
 			arrive(positions.current.recall(key));
-			landed(false);
 			// The new log fades and rises at its final width. The roster control
 			// is the only action that animates the conversation's width.
 			const lines = log.current;
@@ -125,10 +127,11 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 			// A new tail can replace old lines when scrollback is full.
 			const oldTail = history.findLastIndex((item) => item.id === before.lastId);
 			// A line only a thread shows leaves nothing new below the reader.
-			if (anyInMain(history.slice(oldTail + 1))) landed(ownPost(last));
+			const appended = history.slice(oldTail + 1);
+			if (anyInMain(appended)) landed(ownPost(last));
 			else hold();
 			if (log.current != null && (oldTail >= 0 || before.count === 0)) {
-				fadeAppendedMessages(log.current, history.slice(oldTail + 1));
+				fadeAppendedMessages(log.current, appended);
 			}
 		}
 	}, [key, count, history, arrive, landed, hold]);
@@ -139,6 +142,14 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 	// The welcome card is the main chat's own, so it stands before the lines
 	// from here. Made once per conversation object so the log keeps its memo.
 	const intro = useMemo(() => conv == null ? null : <ConvIntro conv={conv} />, [conv]);
+
+	// Scroll controls and incoming history change independently of the field.
+	const composer = useMemo(() => (
+		<Composer
+			conv={conv}
+			beside={<ConversationSessions conv={conv} mobile={mobile} />}
+		/>
+	), [conv, mobile]);
 
 	const { stood, answer, row } = useRowTravel(
 		scroll.acts,
@@ -242,7 +253,7 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 							)}
 						</div>
 					)}
-					<LogStood log={log} conversation={key} drawn={drawn} into={stood} />
+					<LogStood log={log} conversation={key} leave={remember} drawn={drawn} into={stood} />
 					{
 						/* The region the log scrolls in, then the composer below it. The
 				   region ends where the composer's band begins, so the last line
@@ -255,7 +266,11 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 							</LogRowContext.Provider>
 						</ErrorBoundary>
 						{conv === null && accessBlocked && <SessionPausedNotice card />}
-						{conv === null && !accessBlocked && <JoinCard />}
+						{conv === null && !accessBlocked && (
+							<LatePart what={joinTitleJoinOrOpen} layout="page">
+								<JoinCard />
+							</LatePart>
+						)}
 					</div>
 					<div className="scroll-foot">
 						<JumpToLatest
@@ -266,16 +281,13 @@ export function Conversation({ conv }: { conv: Conv | null }) {
 							stream={log}
 							onJump={scroll.acts.toEnd}
 						/>
-						<Composer
-							conv={conv}
-							beside={<ConversationSessions conv={conv} mobile={mobile} />}
-						/>
+						{composer}
 					</div>
 				</div>
 			</PublishedSessionsProvider>
 		</ConversationPartsContext.Provider>
 	);
-}
+});
 
 /** The log, whose children are the rows a reader reads. */
 function logRows(region: HTMLElement): Element | null {

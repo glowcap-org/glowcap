@@ -37,6 +37,18 @@ import { type MouseEvent, type ReactNode, type RefObject, useCallback, useLayout
 import { classNames } from "./classes.ts";
 import { clampEllipsis, clampLess, clampMore } from "../../../lib/text/controls.ts";
 
+// One delivery for all labels whose boxes changed together. The ref that
+// attaches a label also removes it when the control or its text is replaced.
+const measurements = new WeakMap<Element, () => void>();
+let sizes: ResizeObserver | undefined;
+function observeSize(node: HTMLElement, measure: () => void) {
+	sizes ??= new ResizeObserver((entries) => {
+		for (const entry of entries) measurements.get(entry.target)?.();
+	});
+	measurements.set(node, measure);
+	sizes.observe(node);
+}
+
 /** Whether the held text is being cut, measured on the element itself and
  * again whenever its content or box width changes. A node with no layout, the card it
  * sits on is closed under another layer, says nothing, so the answer it gave
@@ -49,7 +61,6 @@ export function useClamped(
 	whole = false,
 ): { ref: (node: HTMLElement | null) => void; clamped: boolean; element: RefObject<HTMLElement | null> } {
 	const [clamped, setClamped] = useState(false);
-	const watched = useRef<ResizeObserver | null>(null);
 	const element = useRef<HTMLElement | null>(null);
 	const measure = useCallback(() => {
 		const current = element.current;
@@ -63,24 +74,16 @@ export function useClamped(
 		);
 	}, [whole]);
 	const ref = useCallback((node: HTMLElement | null) => {
-		watched.current?.disconnect();
-		watched.current = null;
-		element.current = node;
-		if (node === null) return;
-		// The rendered element can change from text to the control. Keep the
-		// exact current clamp owner so a later content update remeasures it even
-		// when its box size did not move.
-		measure();
-		if (typeof ResizeObserver !== "undefined") {
-			watched.current = new ResizeObserver(measure);
-			watched.current.observe(node);
+		if (element.current != null) {
+			sizes?.unobserve(element.current);
+			measurements.delete(element.current);
 		}
+		element.current = node;
+		if (node == null || typeof ResizeObserver === "undefined") return;
+		observeSize(node, measure);
 	}, [measure]);
+	// Content can change without a resize. Read the current node before paint.
 	useLayoutEffect(measure, [content, measure]);
-	useLayoutEffect(() => () => {
-		watched.current?.disconnect();
-		element.current = null;
-	}, []);
 	return { ref, clamped, element };
 }
 
@@ -145,7 +148,7 @@ export function ClampLabel(
 	useLayoutEffect(() => {
 		const node = element.current;
 		if (node == null) return;
-		if (clamped) node.title = node.textContent ?? "";
+		if (clamped) node.setAttribute("title", node.textContent ?? "");
 		else node.removeAttribute("title");
 	}, [clamped, children, element]);
 	return <Tag ref={ref} className={className} data-cut={cut ? "" : undefined}>{children}</Tag>;

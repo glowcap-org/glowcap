@@ -34,6 +34,7 @@ import { memo, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo,
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import type { TurnPlace } from "../../../lib/live/thread.ts";
 import { liveProgressWords, liveSessionsLabel } from "../../../lib/text/live.ts";
+import { SessionWait } from "./line_places.tsx";
 import { useChipEntrances } from "./chip_entrance.ts";
 import { useRoomsStore } from "../state/use_state.ts";
 import { useConversationPosting } from "./posting.ts";
@@ -373,7 +374,7 @@ export function SessionChips(
 		setPicked((was) => [poster, ...was.filter((other) => other !== poster)]);
 		setOpening({ poster, from });
 	}, []);
-	let drawn: ReactNode = null;
+	let drawn: ReactNode = listed.length === 0 && followed.length > 0 ? <SessionWait /> : null;
 	if (listed.length > 0) {
 		drawn = (
 			<div className="live-sessions" role="group" aria-label={liveSessionsLabel}>

@@ -27,8 +27,8 @@ Deno.test("using the session draft starts fresh preview choices for an immediate
 		);
 		state.addDraftFiles(store, [new File(["private"], "local.txt")]);
 		const accepted = `Session words ${url}`;
-		f.session.drafts.useSessionDraft = () => accepted;
-		f.actions.useSessionDraft(f.first.key);
+		f.session.drafts.acceptSessionDraft = () => accepted;
+		f.actions.acceptSessionDraft(f.first.key);
 		const draft = state.draftFor(store);
 		assertEquals([draft.text, draft.files.length, draft.previews.map((p) => p.state)], [accepted, 0, ["offered"]]);
 		assertEquals(f.drafts, []);

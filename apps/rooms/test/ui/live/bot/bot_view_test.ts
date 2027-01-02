@@ -36,9 +36,9 @@ const settles: LiveCall = () => Promise.resolve("");
 function reaching(asked: Opened[]): LiveUnder {
 	return {
 		draws: () => true,
-		useStanding: (opened) => {
+		drawStanding: (opened, draw) => {
 			asked.push(opened);
-			return null;
+			return draw(null);
 		},
 		open: () => {},
 	};

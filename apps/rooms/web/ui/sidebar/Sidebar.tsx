@@ -24,7 +24,17 @@ import { homeDirectoryName } from "../../../lib/text/directory.ts";
 import { frontPage, yourRooms } from "../../../lib/text/controls.ts";
 import { filterCount, railCreateOrOpenIn, railRoomNameNoun } from "../../../lib/text/rail.ts";
 import { brandRooms } from "../../../lib/text/page.ts";
-import { memo, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	createContext,
+	memo,
+	use,
+	useDeferredValue,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { useAppActs } from "../state/app_acts.ts";
 import { SurfaceScope } from "../controls/Menu.tsx";
@@ -41,14 +51,14 @@ import {
 import { useJoinPlace } from "../rooms/join_form.tsx";
 import { policyForRoomPreset } from "../state/rooms/room_policy.ts";
 import { type RoomPreset, roomPreset, standingOffered } from "../../../lib/room/policy.ts";
-import { CAUGHT_UP } from "../state/chat/conversation.ts";
-import { liveRoomNamed, liveRoomNames } from "../state/rooms/directory.ts";
+import { CAUGHT_UP, type DmConv, type Invitation, type RoomConv } from "../state/chat/conversation.ts";
+import { type DirView, liveRoomNamed, liveRoomNames } from "../state/rooms/directory.ts";
 import { DirectMessages } from "./dms.tsx";
 import { RefusedJoinRow } from "./RefusedJoinRow.tsx";
 import { YourRooms } from "./rooms.tsx";
 import { useRailSelectionMotion } from "./selection_motion.ts";
 import { ListFilter } from "../controls/ListFilter.tsx";
-import { askedNothing, type FilterAnswers, rowShows } from "../controls/list_filter.ts";
+import { anyAsked, askedNothing, type FilterAnswers, rowShows } from "../controls/list_filter.ts";
 import { dirRow, dmRow, inviteRow, railCriteria, type RailRow, roomRow } from "./filter.ts";
 import { DirectoryPicks, typeAnotherAddress } from "../rooms/DirectoryPicks.tsx";
 import { Wordmark } from "../controls/icons.tsx";
@@ -63,14 +73,36 @@ import { standsIn } from "../state/operations/address.ts";
 import { pagePath } from "../browser/base_path.ts";
 import { actingDir, emptyDirs, existingRoom } from "../state/all.ts";
 
-function SidebarPane(
-	{
-		activeKey,
-		railShown,
-	}: {
-		/** The conversation on the page, or null for none and on Operations. */
-		activeKey: string | null;
-		railShown: boolean;
+type RailItem = RoomConv | DmConv | Invitation | DirView;
+
+interface SidebarProps {
+	/** The conversation on the page, or null for none and on Operations. */
+	activeKey: string | null;
+	railShown: boolean;
+}
+
+// Only the field needs each keystroke immediately. The lists can skip
+// intermediate searches. Conversation changes and access still apply at once.
+const Answers = createContext(askedNothing);
+
+const RailFilter = memo(function RailFilter(props: Omit<ComponentProps<typeof ListFilter>, "answers">) {
+	return <ListFilter {...props} answers={use(Answers)} />;
+});
+
+export const Sidebar = memo(function Sidebar(props: SidebarProps) {
+	const [answers, setAnswers] = useState(askedNothing);
+	const filter = useDeferredValue(answers);
+	return (
+		<Answers value={answers}>
+			<SidebarPane {...props} filter={filter} setFilter={setAnswers} />
+		</Answers>
+	);
+});
+
+const SidebarPane = memo(function SidebarPane(
+	{ activeKey, railShown, filter, setFilter }: SidebarProps & {
+		filter: FilterAnswers;
+		setFilter: (answers: FilterAnswers) => void;
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
@@ -84,10 +116,10 @@ function SidebarPane(
 	const unreads = useRoomsState((state) => state.unreads);
 	/** Directories this tab holds with nothing open, which get a row of their
 	 * own: holding one is a session and a registered name whatever is open on it. */
-	const empty = emptyDirs({ convs, dirs });
+	const empty = useMemo(() => emptyDirs({ convs, dirs }), [convs, dirs]);
 	// The direct-message section needs to know whether this tab is in any room:
 	// a direct line starts from a roster, and any room's roster will do.
-	const inARoom = [...convs.values()].some((conv) => conv.type === "room");
+	const inARoom = useMemo(() => [...convs.values()].some((conv) => conv.type === "room"), [convs]);
 	// Which directory the section's "+" names a room on: the one the page is
 	// acting on, which the store answers once for everything that asks. Reaching
 	// a room on a directory this tab has not opened is the join card's job, and
@@ -101,42 +133,68 @@ function SidebarPane(
 	const store = useRoomsStore();
 	const leavePage = useLeavePage();
 	const navigate = useNavigate();
-	/** Move to a conversation, asking first what the page would drop. The one
-	 * already on the page drops nothing. */
-	const goTo = (key: string, move: () => void | Promise<void>) => standsIn(key, activeKey) ? move() : leavePage(move);
-	const show = (key: string, open: () => Promise<boolean | void>) =>
-		void goTo(key, () => void app.showActiveConversation(open()));
-	const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
-	/** Open the join card on what was pressed. The address, not the identity: an
-	 * act's address is something to dial, and an identity is what is left after
-	 * the routing hints have been taken off it. */
-	const reach = (dir: DirId, room?: string) =>
-		leavePage(() =>
-			app.reachFor({
-				source: "press",
-				address: named(rooms.dirAddress(dir)),
-				...(room != null && { room: named(room) }),
-			})
-		);
-	// How much of the rail this reader is looking at. It is a view and it is
-	// theirs, so it is held here rather than in the store: nothing outside the
-	// rail reads it, and no other tab is looking through this reader's eyes.
-	const [filter, setFilter] = useState<FilterAnswers>(askedNothing);
+	// Read the destination at the press. Switching rooms or filtering the list
+	// leaves the actions of every unchanged row alone.
+	const { pickDirect, about, reach, pickRoom } = useMemo(() => {
+		/** Move to a conversation, asking first what the page would drop. The one
+		 * already on the page drops nothing. */
+		const goTo = (key: string, move: () => void | Promise<void>) =>
+			standsIn(key, store.get().activeKey) ? move() : leavePage(move);
+		const show = (key: string, open: () => Promise<boolean | void>) =>
+			void goTo(key, () => void app.showActiveConversation(open()));
+		const pickDirect = (key: string) => show(key, () => rooms.showConv(key));
+		const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
+		/** Open the join card on what was pressed. The address, not the identity: an
+		 * act's address is something to dial, and an identity is what is left after
+		 * the routing hints have been taken off it. */
+		const reach = (dir: DirId, room?: string) =>
+			leavePage(() =>
+				app.reachFor({
+					source: "press",
+					address: named(rooms.dirAddress(dir)),
+					...(room != null && { room: named(room) }),
+				})
+			);
+		const pickRoom = (conv: RoomConv) => {
+			const { dirs, histories } = store.get();
+			// A public room whose directory is not connected, with nothing of
+			// it to show, goes to the join form holding its name and directory:
+			// retry there, or pick a directory that answers. A room with lines
+			// opens, since its history is what the reader came for, and a
+			// private room's name alone gets nobody in.
+			if (
+				!conv.held && conv.membership.state !== "joined" &&
+				dirs.get(conv.dir)?.session === "disconnected" &&
+				!(histories.get(conv.key)?.some((item) => item.kind === "chat") ??
+					false)
+			) {
+				reach(conv.dir, conv.id);
+				return;
+			}
+			show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
+		};
+		return { pickDirect, about, reach, pickRoom };
+	}, [leavePage, app, rooms, store]);
 	const criteria = useMemo(() => railCriteria(dirs, homeDirectory), [dirs, homeDirectory]);
-	const shows = (row: RailRow) => rowShows(criteria, filter, row);
-	// Counted over every row the rail holds, in one place, because the filter is
-	// one control over both lists and has to answer for both. Each list still
-	// decides its own rows, so nothing here says which list a row landed in.
-	const railRows = [
-		...invites.map(inviteRow),
-		...[...convs.values()].flatMap((conv) => {
-			if (conv.type === "directory") return [];
+	// Match each row once for both the count and the two lists. The
+	// objects come from this render's snapshot, so no second key is needed.
+	const matches = useMemo(() => {
+		if (!anyAsked(criteria, filter)) return null;
+		const visible = new Set<RailItem>();
+		let total = invites.length + empty.length;
+		const check = (item: RailItem, row: RailRow) => {
+			if (rowShows(criteria, filter, row)) visible.add(item);
+		};
+		for (const invite of invites) check(invite, inviteRow(invite));
+		for (const conv of convs.values()) {
+			if (conv.type === "directory") continue;
+			total++;
 			const unread = unreads.get(conv.key) ?? CAUGHT_UP;
-			return [conv.type === "room" ? roomRow(conv, unread) : dmRow(conv, unread)];
-		}),
-		...empty.map((dir) => dirRow(dir, homeDirectory)),
-	];
-	const shown = railRows.filter(shows).length;
+			check(conv, conv.type === "room" ? roomRow(conv, unread) : dmRow(conv, unread));
+		}
+		for (const dir of empty) check(dir, dirRow(dir, homeDirectory));
+		return { shows: (item: RailItem) => visible.has(item), count: filterCount(visible.size, total) };
+	}, [criteria, filter, invites, convs, unreads, empty, homeDirectory]);
 	// With the join card up, this panel is a second view of it: one room name,
 	// one lock, and one destination. So where a room lands is the card's address
 	// field, resolved exactly as the card resolves it, rather than the directory
@@ -199,7 +257,9 @@ function SidebarPane(
 	// somewhere else would open a different room. Direct-line names are the
 	// other field's, and they subscribe there so a join does not rebuild this
 	// list.
-	const roomOffers = join == null
+	const roomOffers = open !== "newRoom"
+		? undefined
+		: join == null
 		? liveRoomNames(dirs.get(here)?.liveRooms ?? new Map())
 		: joinRoomOffers(join.address.value, join.room.value, dirs, destinations, rooms.directoryId);
 	const roomHeld = (name: string) => existingRoom({ convs }, here, name);
@@ -318,6 +378,7 @@ function SidebarPane(
 		where: aimed,
 	};
 
+	const roomHeading = useRef<HTMLDivElement>(null);
 	const railBody = useRef<HTMLDivElement>(null);
 	useRailSelectionMotion(railBody, activeKey);
 
@@ -363,17 +424,17 @@ function SidebarPane(
 						title={yourRooms}
 						listId="roomList"
 						field={roomField}
-						heading={(title, head) => (
-							<ListFilter
+						head={roomHeading}
+						heading={
+							<RailFilter
 								id="railFilter"
-								title={title}
-								anchor={head}
+								title={yourRooms}
+								anchor={roomHeading}
 								criteria={criteria}
-								answers={filter}
-								count={filterCount(shown, railRows.length)}
+								count={matches?.count}
 								onAnswers={setFilter}
 							/>
-						)}
+						}
 					>
 						<YourRooms
 							convs={convs}
@@ -383,28 +444,12 @@ function SidebarPane(
 							activeKey={activeKey}
 							empty={empty}
 							invites={invites}
-							shows={shows}
+							shows={matches?.shows}
 							onTake={rooms.acceptInvite}
 							onDrop={rooms.declineInvite}
-							onPick={(conv) => {
-								// A public room whose directory is not connected, with nothing of
-								// it to show, goes to the join form holding its name and directory:
-								// retry there, or pick a directory that answers. A room with lines
-								// opens, since its history is what the reader came for, and a
-								// private room's name alone gets nobody in.
-								if (
-									!conv.held && conv.membership.state !== "joined" &&
-									dirs.get(conv.dir)?.session === "disconnected" &&
-									!(store.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
-										false)
-								) {
-									reach(conv.dir, conv.id);
-									return;
-								}
-								show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
-							}}
+							onPick={pickRoom}
 							onAbout={about}
-							onJoinOn={(dir) => reach(dir)}
+							onJoinOn={reach}
 						/>
 						<RefusedJoinRow onCard={onCard} />
 					</RailSection>
@@ -416,15 +461,13 @@ function SidebarPane(
 						inARoom={inARoom}
 						dirs={dirs}
 						home={homeDirectory}
-						shows={shows}
+						shows={matches?.shows}
 						open={open === "newDm"}
 						onOpen={opener("newDm")}
 						onSubmit={(name) => {
 							void app.showActiveConversation(rooms.startDm(name));
 						}}
-						onSelect={(key) => {
-							show(key, () => rooms.showConv(key));
-						}}
+						onSelect={pickDirect}
 						onAbout={about}
 					/>
 				</div>
@@ -432,7 +475,4 @@ function SidebarPane(
 			</nav>
 		</SurfaceScope>
 	);
-}
-
-// Memoised: see `useRoomsState`. Composer keystrokes change none of these props.
-export const Sidebar = memo(SidebarPane);
+});

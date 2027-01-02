@@ -5,7 +5,8 @@ import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../../lib/generated/applicat
 import { sameName } from "../../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../../lib/live/thread.ts";
 import { type Item, NO_HISTORY, roomSeat } from "../../state/chat/conversation.ts";
-import { noSubscription, useRoomsState } from "../../state/use_state.ts";
+import { noSubscription } from "../../state/subscription.ts";
+import { useRoomsState } from "../../state/use_state.ts";
 import { useFollowed, useSessionOrNull } from "../../session/context.tsx";
 import { conversationById } from "../../session/conversation_lookup.ts";
 import type { Wanted } from "../../session/following.ts";

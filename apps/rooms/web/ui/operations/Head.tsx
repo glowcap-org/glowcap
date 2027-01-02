@@ -4,7 +4,7 @@
 // belongs to the whole pane and a button under a table reads as acting on the
 // table's last row.
 
-import { type ReactNode, useLayoutEffect, useState } from "react";
+import { type ReactNode, useLayoutEffect } from "react";
 import { useLocation } from "react-router";
 import { IconButton } from "../controls/IconButton.tsx";
 import { Said } from "../controls/Said.tsx";
@@ -31,7 +31,7 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 }) {
 	const acts = useSessionActs();
 	const why = useRoomsState((state) => state.opsRefused[cap]);
-	const [asking, setAsking] = useState(false);
+	const asking = useRoomsState((state) => state.opsReading[cap] === true);
 	const refresh = `opsRefresh-${cap}`;
 	const at = useLocation().key;
 	useLayoutEffect(() => {
@@ -60,9 +60,8 @@ export function OpsHead({ cap, held = false, status = false, children }: {
 				busy={asking}
 				disabled={held}
 				onClick={() => {
-					setAsking(true);
 					// tolerant: the read records its own refusal, drawn above.
-					void acts.refreshOpsCap(cap).catch(() => {}).finally(() => setAsking(false));
+					void acts.refreshOpsCap(cap).catch(() => {});
 				}}
 			/>
 		</div>

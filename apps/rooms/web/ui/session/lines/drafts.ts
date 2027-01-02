@@ -301,7 +301,7 @@ export class SessionDrafts {
 	/** Replace this one refused local edit with the accepted session text.
 	 * The conflicting write never reached the session. A pending or uncertain
 	 * write keeps its own recovery. */
-	useSessionDraft(id: string): string | undefined {
+	acceptSessionDraft(id: string): string | undefined {
 		if (!this.#failures.get(id)?.conflict || this.#jobs.has(id) || this.#writes.has(id)) return;
 		const row = rowOf(this.#session.current, id);
 		if (row == null) return;

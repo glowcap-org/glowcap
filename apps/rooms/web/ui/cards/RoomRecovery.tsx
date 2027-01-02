@@ -69,7 +69,9 @@ export function RoomRecovery({ conv, blocked }: { conv: RoomConv; blocked: boole
 		},
 		settling,
 	});
-	if (returning && !overdue && link === "") return null;
+	if (returning && !overdue && link === "") {
+		return <p className="hint" role="status">{away ? conversationRoomDirectoryAway : conversationJoiningRoom}</p>;
+	}
 	return (
 		<>
 			<h3 className="well-title overline" id="convcardRecoveryTitle">{roomRecoveryTitle}</h3>

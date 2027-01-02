@@ -11,7 +11,7 @@
 // `OpsRoute` is the navigation logic and draws nothing. This module is what
 // `Layout` puts in the content cell, loaded when the address stands in /ops.
 
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from "react";
+import { type FunctionComponent, useEffect, useLayoutEffect, useRef } from "react";
 import {
 	opsEditCapabilitySet,
 	opsIndex,
@@ -29,15 +29,14 @@ import {
 	opsVisualizerStatusLoading,
 } from "../../../lib/text/ops.ts";
 import { Link, useNavigate } from "react-router";
-import { useShallow } from "zustand/react/shallow";
+import type { State } from "../state/store.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { Button } from "../controls/Button.tsx";
 import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
 import { OpsUnread } from "./Head.tsx";
 import { operationsTitle } from "../../../lib/text/settings.ts";
-import { arriving, type Kept, kept, prefetch } from "../behavior/lazy.ts";
-import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
+import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { OPS_CATALOG } from "../state/operations/catalog.ts";
 export { OpsPlace } from "./Nav.tsx";
 import {
@@ -52,54 +51,48 @@ import {
 import { OperatorPane } from "./OperatorPane.tsx";
 import { LatePart } from "../controls/Loading.tsx";
 
-const loadTracePane = kept(() => import("./Trace.tsx"));
-const loadPeeringPane = kept(() => import("./Peering.tsx"));
-const loadIrcPane = kept(() => import("./Gateway.tsx"));
-const loadListenersPane = kept(() => import("./Listeners.tsx"));
-
-/** The chunk that draws one capability's pane. */
-const PANE_LOADS: Record<OperationsCapability, Kept<unknown>> = {
-	listeners: loadListenersPane,
-	irc: loadIrcPane,
-	peering: loadPeeringPane,
-	trace: loadTracePane,
-	operator: loadOperatorBody,
-	diagnostics: loadDiagnosticsPane,
-};
-
-const ListenersPane = arriving(loadListenersPane, (module) => module.ListenersPane);
-const GatewayPane = arriving(loadIrcPane, (module) => module.GatewayPane);
-const PeeringPane = arriving(loadPeeringPane, (module) => module.PeeringPane);
-const TracePane = arriving(loadTracePane, (module) => module.TracePane);
-
-/** A held pane's body: start its chunk as soon as the address stands here,
- * keep the same sheen whether the wait is the chunk or the first answer, and
- * say why when that answer was refused. */
-function HeldPane(
-	{ id, what, panelId, ready, children }: {
-		id: OperationsCapability;
-		what: string;
-		panelId: string;
-		ready: boolean;
-		children: ReactNode;
-	},
+/** A single-capability pane follows its own answer. Start loading its code
+ * at the same time and keep one placeholder until both are ready. */
+function heldPane<K extends Exclude<OperationsCapability, "operator" | "diagnostics">, M>(
+	id: K,
+	what: string,
+	fetch: () => Promise<M>,
+	body: (module: M) => FunctionComponent<{ state: State[K] }>,
 ) {
-	const unread = useRoomsState((state) => state.opsRefused[id] != null);
-	useEffect(() => {
-		prefetch(PANE_LOADS[id]);
-	}, [id]);
-	return (
-		<div id={panelId} className="card-plane">
-			{!ready && unread
-				? <OpsUnread cap={id} what={what} />
-				: (
-					<LatePart what={what} part={opsPanePart(paneForCap(id).label)} waiting={!ready}>
-						<div data-arrival="fade">{children}</div>
-					</LatePart>
-				)}
-		</div>
-	);
+	const load = kept(fetch);
+	const Body = arriving(load, body);
+	return function HeldPane() {
+		const state = useRoomsState((page) => page[id]);
+		const ready = state !== null;
+		const unread = useRoomsState((state) => state.opsRefused[id] != null);
+		useEffect(() => {
+			prefetch(load);
+		}, []);
+		return (
+			<div id={`${id}OpsPanel`} className="card-plane">
+				{!ready && unread
+					? <OpsUnread cap={id} what={what} />
+					: (
+						<LatePart what={what} part={opsPanePart(paneForCap(id).label)} waiting={!ready}>
+							<div data-arrival="fade">
+								<Body state={state} />
+							</div>
+						</LatePart>
+					)}
+			</div>
+		);
+	};
 }
+
+const ListenersPane = heldPane(
+	"listeners",
+	opsListenersLoading,
+	() => import("./Listeners.tsx"),
+	(m) => m.ListenersPane,
+);
+const GatewayPane = heldPane("irc", opsIrcBridgesWhat, () => import("./Gateway.tsx"), (m) => m.GatewayPane);
+const PeeringPane = heldPane("peering", opsPeeredRoomsLoading, () => import("./Peering.tsx"), (m) => m.PeeringPane);
+const TracePane = heldPane("trace", opsVisualizerStatusLoading, () => import("./Trace.tsx"), (m) => m.TracePane);
 
 /** A pane this tab cannot open: what each capability behind it would give,
  * and the one route to the capability set, standing where the pane will. A
@@ -154,18 +147,8 @@ function GateCard({ pane, canEdit }: {
  * `segment` is the address's word for which pane, null on the index, and
  * `page` its word for a page under that pane. */
 export function OpsMain({ segment, page }: { segment: string | null; page: string | null }) {
-	const s = useRoomsState(useShallow((state) => ({
-		opsHeld: state.opsHeld,
-		listeners: state.listeners,
-		diagnostics: state.diagnostics,
-		irc: state.irc,
-		operator: state.operator,
-		peering: state.peering,
-		trace: state.trace,
-		trouble: state.trouble,
-	})));
+	const held = useRoomsState((state) => state.opsHeld);
 	const navigate = useNavigate();
-	const held = s.opsHeld;
 	const place = segment === null ? null : opsPlaceOf(segment, page);
 	const pane = place?.pane ?? null;
 	const under = place?.page;
@@ -213,16 +196,7 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 					</>
 				)}
 				{pane !== null && !open && <GateCard pane={pane} canEdit={canEdit} />}
-				{open && pane?.id === "listeners" && (
-					<HeldPane
-						id="listeners"
-						what={opsListenersLoading}
-						panelId="listenersOpsPanel"
-						ready={s.listeners !== null}
-					>
-						<ListenersPane rows={s.listeners} />
-					</HeldPane>
-				)}
+				{open && pane?.id === "listeners" && <ListenersPane />}
 				{open && pane?.id === "operator" && (
 					<div
 						id="operatorOpsPanel"
@@ -234,38 +208,13 @@ export function OpsMain({ segment, page }: { segment: string | null; page: strin
 						<OperatorPane
 							page={under}
 							operatorHeld={held.operator}
-							operator={s.operator}
 							inspectHeld={held.diagnostics}
-							rows={s.diagnostics}
-							trouble={s.trouble}
 						/>
 					</div>
 				)}
-				{open && pane?.id === "irc" && (
-					<HeldPane id="irc" what={opsIrcBridgesWhat} panelId="ircOpsPanel" ready={s.irc !== null}>
-						<GatewayPane state={s.irc} />
-					</HeldPane>
-				)}
-				{open && pane?.id === "peering" && (
-					<HeldPane
-						id="peering"
-						what={opsPeeredRoomsLoading}
-						panelId="peeringOpsPanel"
-						ready={s.peering !== null}
-					>
-						<PeeringPane state={s.peering} />
-					</HeldPane>
-				)}
-				{open && pane?.id === "trace" && (
-					<HeldPane
-						id="trace"
-						what={opsVisualizerStatusLoading}
-						panelId="traceOpsPanel"
-						ready={s.trace !== null}
-					>
-						<TracePane state={s.trace} />
-					</HeldPane>
-				)}
+				{open && pane?.id === "irc" && <GatewayPane />}
+				{open && pane?.id === "peering" && <PeeringPane />}
+				{open && pane?.id === "trace" && <TracePane />}
 			</div>
 		</section>
 	);

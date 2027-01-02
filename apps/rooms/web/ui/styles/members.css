@@ -107,10 +107,15 @@
    press. A wash that stopped short of the mark said the mark was somewhere
    else, and it is not: it is on this person's row. Focus lights it too, so a
    reader arriving by keyboard sees the same row a pointer would. */
-#members li:hover,
+@media (hover: hover) {
+	#members li:hover {
+		background: color-mix(in srgb, var(--accent) 7%, transparent);
+	}
+}
 #members li:has(:focus-visible) {
 	background: color-mix(in srgb, var(--accent) 7%, transparent);
-} /* The person lockup inside the row: the chip and the two lines of text, aimed
+}
+/* The person lockup inside the row: the chip and the two lines of text, aimed
 at as one piece. It carries the row's own two-column geometry, so a name here
 still starts on the same vertical as a name in the other rail, and the
 direct-line mark stays outside it as its own target.

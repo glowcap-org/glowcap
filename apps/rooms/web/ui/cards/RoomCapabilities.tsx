@@ -6,7 +6,7 @@
 
 import { Link, useLocation, useNavigate } from "react-router";
 import { useRoomBearer } from "../rooms/session_fact.ts";
-import { useSession } from "../session/context.tsx";
+import { useSessionPermission } from "../state/use_state.ts";
 import { opsAddress, paneForCap } from "../state/operations/panes.ts";
 import { Input } from "../controls/Input.tsx";
 import {
@@ -149,7 +149,7 @@ export function RoomCapabilities(
 	// with no link text behind it, so the room link well draws from the string
 	// the session can read, not from the access the row holds. The well has its
 	// full shape while that read is on its way, since most answer with a link.
-	const sharing = useSession().permits("shareCustody");
+	const sharing = useSessionPermission("shareCustody");
 	const roomLinkHeld = conv.linkToken != null && (!sharing || !roomLink.none);
 	const notShown = <p className="hint guidance">{linksNotShownHere}</p>;
 

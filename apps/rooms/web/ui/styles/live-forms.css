@@ -153,7 +153,7 @@
 }
 /* On the request's wash a choice stands on the card's paper, so it reads
    as a control in both themes and not as words. */
-.live-request-acts > .button[data-variant="quiet"]:not(:hover, :focus-visible) {
+.live-request-acts > :where(.button)[data-variant="quiet"]:not(:focus-visible) {
 	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
 	background: var(--paper-raised);
 	color: var(--ink);
@@ -168,7 +168,12 @@
 .live-request-acts[role="group"] > .live-act {
 	margin-inline-start: var(--gap-line);
 }
-.live-request-acts > .live-act:is(:hover, :focus-visible) {
+@media (hover: hover) {
+	.live-request-acts > .live-act:hover {
+		color: var(--ink);
+	}
+}
+.live-request-acts > .live-act:focus-visible {
 	color: var(--ink);
 }
 .live-request-written {

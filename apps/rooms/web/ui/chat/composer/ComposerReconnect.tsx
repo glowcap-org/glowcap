@@ -98,14 +98,15 @@ export function useComposerReconnect(
 	const refused = room == null ? "" : watcherRefused(room);
 	const issue = room == null ? "" : refused || roomIssue(room);
 	const shown = useRef<string | null>(null);
-	const surface = useRef(true);
-	surface.current = useContext(SurfaceShown);
+	const visible = useContext(SurfaceShown);
+	const surface = useRef(visible);
 	useLayoutEffect(() => {
+		surface.current = visible;
 		shown.current = room?.key ?? null;
 		return () => {
 			shown.current = null;
 		};
-	}, [room?.key]);
+	}, [room?.key, visible]);
 	// A join under way answers the refusal before it, whoever started it.
 	useEffect(() => {
 		if (joiningNow) setRefusal(null);

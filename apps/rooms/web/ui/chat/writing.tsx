@@ -1,7 +1,7 @@
 // Whether the reader can write in the conversation on screen, and what its
 // message box says when they cannot. One provider follows it for the page, so
 // the title, the welcome card and the message box move together.
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
 import { DIRECT_UNCERTAIN } from "../../../lib/generated/failure_codes.ts";
 import {
 	cannotSendBridgeReadOnly,
@@ -101,19 +101,15 @@ export function useColumnTakesFiles(conv: Conv | null): boolean {
 	return conv != null && conv.type !== "directory" && drafts && (tall || holds);
 }
 
-/** A join or an opening says nothing until it has run long enough to be a
- * wait. */
+/** Keep the field steady through a quick switch. A longer wait is visible
+ * here even when a phone has closed the rail over the joining row. */
 function useFollowedWriting(conv: Conv | null): Writing {
 	const phase = useRoomsState((state) => conv == null ? "closed" : writingPhase(state, conv));
 	const headed = useRoomsState((state) => conv != null && headedToWrite(state, conv));
 	const permitted = useSessionPermission("interactWorkspace");
 	const place = useRoomPlace(conv);
 	const between = phase === "between";
-	const waitShown = useProgress(
-		between,
-		conv?.type === "dm" ? PRESENTATION.busy : PRESENTATION.connection,
-		conv?.key,
-	);
+	const waitShown = useProgress(between, PRESENTATION.busy, conv?.key);
 	const why = useRoomsState((state) => {
 		if (conv == null || (between && !waitShown)) return "";
 		return said(state, conv) ||
@@ -121,14 +117,19 @@ function useFollowedWriting(conv: Conv | null): Writing {
 	});
 	const failed = useRoomsState((state) => why !== "" && conv != null && why === reported(state, conv));
 	const [settled, setSettled] = useState<Settled | null>(null);
-	const now: Settled = { key: conv?.key ?? "", tall: between ? headed : phase === "open", place, why, failed };
-	if (
-		!between &&
-		(settled?.key !== now.key || settled.tall !== now.tall || settled.place !== place || settled.why !== why ||
-			settled.failed !== failed)
-	) setSettled(now);
-	const look = writingLook(settled, now, between, waitShown);
-	return { ...look, open: phase === "open", drafts: permitted || between, held: between && !waitShown };
+	// The shell also renders when a rail opens. Publish a new value only
+	// when the conversation or what it allows the reader to do changes.
+	const key = conv?.key ?? "";
+	const open = phase === "open";
+	const tall = between ? headed : open;
+	const now = useMemo(() => ({ key, tall, place, why, failed }), [key, tall, place, why, failed]);
+	if (!between && settled !== now) setSettled(now);
+	return useMemo(() => ({
+		...writingLook(settled, now, between, waitShown),
+		open,
+		drafts: permitted || between,
+		held: between && !waitShown,
+	}), [settled, now, between, waitShown, open, permitted]);
 }
 
 /** What went wrong with the way to `conv`, or nothing. */

@@ -6,8 +6,8 @@ import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router";
 import { flushSync } from "react-dom";
-import { ActionFeedback } from "../../web/ui/controls/ActionFeedback.tsx";
-import { keepRefusedJoin, rememberJoinRefusal } from "../../web/ui/state/joining/refused_joins.ts";
+import { ActionFeedback, useActionWait } from "../../web/ui/controls/ActionFeedback.tsx";
+import { joinRefusalKeys, keepRefusedJoin, rememberJoinRefusal } from "../../web/ui/state/joining/refused_joins.ts";
 import { rememberRefusal } from "../../web/ui/state/action_refusals.ts";
 import { loadApplication } from "../../web/ui/rust/application.ts";
 import { useAsyncAction } from "../../web/ui/behavior/async_action.ts";
@@ -171,7 +171,7 @@ const acts = fakeHandle<Parameters<typeof SessionActsProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
 	setKeepHistory: ask,
 	setRoomProfile: ask,
-	useOwnedArchive: ask,
+	selectOwnedArchive: ask,
 	clearRoomsState: () => answered(ask()),
 	importRoomsState: () => answered(ask()),
 	leaveDirectory: ask,
@@ -310,6 +310,16 @@ function Moderation({ listed }: { listed: boolean }) {
 	);
 }
 
+function ProbeWait() {
+	return <ActionFeedback {...useActionWait("probe")} />;
+}
+
+function CardWait() {
+	const target = { directory: "directory", room: "plans" };
+	const wait = useActionWait(joinRefusalKeys(target.directory, target.room));
+	return <JoinFeedback {...wait} target={target} answered={false} />;
+}
+
 function Page() {
 	const [view, setView] = useState<View>({
 		surface: "shown",
@@ -360,7 +370,7 @@ function Page() {
 			{view.directs && <DirectCard store={store} directory={directory} peers={[direct, other]} />}
 			{view.joinCard && (
 				<div id="joinCard">
-					<JoinFeedback target={{ directory: "directory", room: "plans" }} answered={false} />
+					<CardWait />
 				</div>
 			)}
 			{view.ownCard && <OwnCard store={store} directory={directory} />}
@@ -382,7 +392,7 @@ function Page() {
 			{view.returned != null && <ReturnedTo {...view.returned} />}
 			{view.left != null && <LeftSaves shown={view.left} room={room} ask={ask} />}
 			<div id="wait">
-				<ActionFeedback action="probe" />
+				<ProbeWait />
 			</div>
 			{view.moderation != null && <Moderation listed={view.moderation === "listed"} />}
 			{view.card && <RoomCard store={store} directory={directory} />}

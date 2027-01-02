@@ -152,7 +152,7 @@ export function createAppActs(
 			if (current.kind === "attached" && current.sturdyref === uri) return "";
 			return await moveTo(uri, true, false);
 		},
-		useLocalRoomsSession: () => selectLocal(true),
+		selectLocalRoomsSession: () => selectLocal(true),
 		server: serverInUse,
 		serverHeld: () => tab.session != null,
 		leaveRoomsSession: () => selectLocal(false),

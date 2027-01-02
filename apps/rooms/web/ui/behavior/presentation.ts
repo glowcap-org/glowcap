@@ -1,16 +1,7 @@
 // Delays govern decoration only. Admission, refusal and settled controls never wait.
 import { type AfterClock, realTimers } from "../browser/after_clock.ts";
 import { CONNECTION_DROP_MS } from "../state/rooms/directory.ts";
-import {
-	Children,
-	createElement,
-	isValidElement,
-	type ReactNode,
-	useEffect,
-	useMemo,
-	useReducer,
-	useState,
-} from "react";
+import { Children, createElement, isValidElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { controlInProgress } from "../../../lib/text/controls.ts";
 
 export const BUSY_DELAY_MS = 400;
@@ -70,27 +61,53 @@ export class PresentationRun {
 	}
 }
 
+// A burst of messages, a reconnect and a form can all be waiting at
+// once. The document only needs one listener while they wait.
+const watchers = new WeakMap<EventTarget, { listeners: Set<() => void>; wake: () => void }>();
+
 /** A tab that slept past the delay shows a pending wait on return, so only a
  * pending wait listens for the tab becoming visible. Returns the cleanup. */
 export function watchVisibility(pending: boolean, wake: () => void, target: EventTarget | undefined): () => void {
 	if (!pending || target == null) return () => {};
-	target.addEventListener("visibilitychange", wake);
-	return () => target.removeEventListener("visibilitychange", wake);
+	let group = watchers.get(target);
+	if (group == null) {
+		const listeners = new Set<() => void>();
+		const wakeAll = () => {
+			for (const listener of listeners) listener();
+		};
+		group = { listeners, wake: wakeAll };
+		watchers.set(target, group);
+		target.addEventListener("visibilitychange", wakeAll);
+	}
+	const { listeners, wake: wakeAll } = group;
+	listeners.add(wake);
+	return () => {
+		if (!listeners.delete(wake) || listeners.size !== 0) return;
+		target.removeEventListener("visibilitychange", wakeAll);
+		watchers.delete(target);
+	};
 }
 
 export function useProgress(pending: boolean, delay: number = PRESENTATION.busy, identity: unknown = pending): boolean {
-	const [, redraw] = useReducer((value: number) => value + 1, 0);
-	const run = useMemo(() => new PresentationRun(redraw), []);
+	// Each new wait starts hidden, even if a previous request with the
+	// same identity showed progress. A timer publishes the elapsed wait
+	// into React so a memoized render never has to read a changing clock.
+	const wait = useMemo(() => pending ? { identity, delay } : null, [pending, identity, delay]);
+	const [elapsed, show] = useState<typeof wait>(null);
 	useEffect(() => {
-		if (pending) run.start(identity, delay);
-		else run.close();
-		const unwatch = watchVisibility(pending, redraw, (globalThis as { document?: EventTarget }).document);
+		if (wait == null) return;
+		const reveal = () => show(wait);
+		const run = new PresentationRun(reveal);
+		run.start(wait, wait.delay);
+		const unwatch = watchVisibility(true, () => {
+			if (!document.hidden && run.visible(wait, wait.delay)) reveal();
+		}, (globalThis as { document?: EventTarget }).document);
 		return () => {
 			run.close();
 			unwatch();
 		};
-	}, [run, pending, delay, identity]);
-	return pending && run.visible(identity, delay);
+	}, [wait]);
+	return wait != null && wait === elapsed;
 }
 
 /** `value` as it stood when `running` began, until it ends. The words over a

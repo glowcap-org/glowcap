@@ -1,5 +1,5 @@
 import { retryCountdown } from "../../../lib/text/admission.ts";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 import { type ActionRefusal, activeRefusal, type JoinTarget, remaining } from "../state/action_refusals.ts";
 import { joinHeld, joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
@@ -12,26 +12,32 @@ export function saidFor(refusal: ActionRefusal | undefined, target: JoinTarget |
 		refusal.target.room.toLowerCase() === target.room.toLowerCase());
 }
 
-/** Seconds left on an action's wait, or on the wait said for `target` alone. */
-export function useActionCooldown(action: string | readonly string[], target?: JoinTarget): number {
-	const refusal = activeRefusal(useRoomsState((state) => state.actionRefusals), action);
-	const [now, setNow] = useState(() => performance.now());
-	// A new wait is counted from its own arrival, before anything is drawn.
-	const [counted, setCounted] = useState(refusal);
-	if (counted !== refusal) {
-		setCounted(refusal);
-		setNow(performance.now());
-	}
-	useEffect(() => {
-		if (refusal?.until == null) return;
-		const timer = setInterval(() => {
-			const now = performance.now();
-			setNow(now);
-			if (now >= refusal.until!) clearInterval(timer);
-		}, 250);
-		return () => clearInterval(timer);
+/** A button and its explanation share one wait. Only the row that says
+ * a directory's refusal follows its clock. The deadline stays with the act. */
+export function useActionWait(action: string | readonly string[] | null, target?: JoinTarget) {
+	const refusal = useRoomsState((state) => {
+		if (action == null || state.actionRefusals.size === 0) return;
+		const wait = activeRefusal(state.actionRefusals, action);
+		return saidFor(wait, target) ? wait : undefined;
+	});
+	const seconds = () => remaining(refusal);
+	const subscribe = useCallback((changed: () => void) => {
+		const until = refusal?.until;
+		if (until == null) return () => {};
+		let timer: ReturnType<typeof setTimeout>;
+		function schedule(deadline: number) {
+			const left = deadline - performance.now();
+			if (left <= 0) return;
+			// Wake at the next change of the displayed second, including zero.
+			timer = setTimeout(() => {
+				schedule(deadline);
+				changed();
+			}, Math.ceil(left) % 1000 || 1000);
+		}
+		schedule(until);
+		return () => clearTimeout(timer);
 	}, [refusal]);
-	return saidFor(refusal, target) ? remaining(refusal, now) : 0;
+	return { refusal, seconds: useSyncExternalStore(subscribe, seconds, seconds) };
 }
 
 /** A refusal, with the seconds left on its wait. */
@@ -48,14 +54,8 @@ export function RefusalSaid({ text, seconds, timed }: {
 	);
 }
 
-export function ActionFeedback({ action, target }: {
-	action: string | readonly string[];
-	target?: JoinTarget;
-}) {
-	const refusal = activeRefusal(useRoomsState((state) => state.actionRefusals), action);
-	const seconds = useActionCooldown(action);
+export function ActionFeedback({ refusal, seconds }: ReturnType<typeof useActionWait>) {
 	if (refusal == null || (refusal.dismissed && seconds === 0)) return null;
-	if (!saidFor(refusal, target)) return null;
 	return <RefusalSaid text={refusal.text} seconds={seconds} timed={refusal.until != null} />;
 }
 
@@ -70,10 +70,10 @@ export function useJoinWait(directory: string, room: string): {
 	const store = useRoomsStore();
 	const target = { directory, room };
 	const waits = joinRefusalKeys(directory, room);
-	const seconds = useActionCooldown(waits, target);
+	const wait = useActionWait(waits, target);
 	return {
-		seconds,
-		said: seconds > 0 ? <ActionFeedback action={waits} target={target} /> : null,
+		seconds: wait.seconds,
+		said: wait.seconds > 0 ? <ActionFeedback {...wait} /> : null,
 		holds: () => joinHeld(store, directory, room) != null,
 	};
 }

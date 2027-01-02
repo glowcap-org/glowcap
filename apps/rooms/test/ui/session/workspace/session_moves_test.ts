@@ -74,7 +74,7 @@ Deno.test("a page sent to the front starts there, over the address its last sess
 	});
 });
 
-for (const move of ["leaveRoomsSession", "useLocalRoomsSession", "attachRoomsSession"] as const) {
+for (const move of ["leaveRoomsSession", "selectLocalRoomsSession", "attachRoomsSession"] as const) {
 	Deno.test(`a committed ${move} reloads even when the session's teardown refuses`, async () => {
 		await withPageGlobals(async (reloads) => {
 			const tab = new RoomsTab();
@@ -146,7 +146,7 @@ Deno.test("a selection that does not land puts the tab's choice back", async () 
 			const { session } = brokenAttachedSession();
 			tab.session = session;
 			const app = createAppActs(tab, () => {}, () => "/", () => Promise.reject(new Error("unused")));
-			assertEquals(await app.useLocalRoomsSession(), "");
+			assertEquals(await app.selectLocalRoomsSession(), "");
 			assertEquals(workspaceChosen(), true);
 			session.selection.select = () => Promise.reject(new Error("the session refused"));
 			assert((await app.leaveRoomsSession()) !== "", "the refusal is the move's own");
@@ -158,7 +158,7 @@ Deno.test("a selection that does not land puts the tab's choice back", async () 
 const unreadable = () => browserFailure(-12, "unreadable", SESSION_STATE_UNREADABLE);
 /** Each setup press that opens this browser's saved session. */
 const opening: Record<string, (app: AppActs) => Promise<string>> = {
-	"Use this browser": (app) => app.useLocalRoomsSession(),
+	"Use this browser": (app) => app.selectLocalRoomsSession(),
 	"Attach": (app) => app.attachRoomsSession("ocapn://other"),
 };
 for (const [press, run] of Object.entries(opening)) {

@@ -226,7 +226,7 @@
 	background: var(--accent);
 }
 @media (prefers-reduced-motion: no-preference) {
-	.switch:active:not(:disabled):not([data-busy="true"])::after {
+	.switch:active:not(:disabled, [aria-disabled="true"])::after {
 		transform: scaleX(1.12);
 	}
 }
@@ -242,8 +242,8 @@
 /* A switch whose verb is in flight: the thumb pulses while the server is
    asked, so a slow up or down reads as working rather than stuck, parked,
    but not faded the way a press that is off the table is. */
-.switch[data-busy="true"] {
-	opacity: 1;
+:is(.switch, .checkbox)[aria-disabled="true"] {
+	opacity: .7;
 	cursor: progress;
 }
 .switch[data-busy="true"]::after {

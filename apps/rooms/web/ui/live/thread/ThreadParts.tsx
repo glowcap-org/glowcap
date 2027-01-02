@@ -8,6 +8,7 @@
 // turn's card in the session's lines tells a reader of each change, so the
 // foot's words are quiet, and they speak once the session itself ended or
 // lost contact.
+import type { Frame } from "../frame.ts";
 import type { ReactNode } from "react";
 import type { Thread, ThreadContext } from "../../../../lib/live/thread.ts";
 import { QUESTION } from "../../../../lib/live/transcript.ts";
@@ -108,8 +109,11 @@ export function ThreadStatus({ value, under }: LiveDrawn<Thread>) {
 	);
 }
 
-function NewestStatus({ value, newest, under }: { value: Thread; newest: Opened; under: LiveUnder }) {
-	const standing = under.useStanding(newest);
+type Newest = { value: Thread; newest: Opened; under: LiveUnder };
+function NewestStatus(props: Newest) {
+	return props.under.drawStanding(props.newest, (standing) => <TurnStatus {...props} standing={standing} />);
+}
+function TurnStatus({ value, newest, under, standing }: Newest & { standing: Frame | null }) {
 	const progress = standing?.form === "reading" ? standing.reading.progress : null;
 	// The newest turn's brief copy names the step it waits on, and the session
 	// names who asked it.

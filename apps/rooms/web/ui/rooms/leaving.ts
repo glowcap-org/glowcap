@@ -1,7 +1,7 @@
 // The × that leaves a conversation or a directory, on its row in the sidebar
 // and beside its title. It leaves at once, unless that would lose something,
 // and then its card opens and asks.
-import { type ActionRun, useAsyncAction } from "../behavior/async_action.ts";
+import { type ActionView, useAsyncAction } from "../behavior/async_action.ts";
 import { useLeavePage, usePageHolds } from "../behavior/commitment.tsx";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { useOpenModal } from "../behavior/modal.ts";
@@ -17,7 +17,7 @@ import { closeDmRefused, leaveRefused } from "../../../lib/text/controls.ts";
 
 /** A press of the ×. It takes the control pressed, where focus returns once
  * the card it opened has closed. */
-export type Leaving = ActionRun<[opener: HTMLElement]>;
+export type Leaving = ActionView<[opener: HTMLElement]>;
 
 /** What a refused leave says away from its control. */
 export function leaveConversationRefused(conv: SessionConv, why: string): string {

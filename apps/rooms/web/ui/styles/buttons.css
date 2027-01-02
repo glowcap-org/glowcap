@@ -91,19 +91,23 @@
 .button[data-variant="danger"]:focus-visible {
 	outline-color: var(--danger);
 }
-.button[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]),
-.button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
-	filter: brightness(1.05);
+@media (hover: hover) {
+	.button[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]),
+	.button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
+		filter: brightness(1.05);
+	}
 }
 .button[data-variant="quiet"] {
 	border-color: var(--rule);
 	color: var(--ink-soft);
 	background: transparent;
 }
-.button[data-variant="quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
-	border-color: color-mix(in srgb, var(--teal) 48%, var(--rule));
-	color: var(--teal-ink);
-	background: color-mix(in srgb, var(--teal) 7%, transparent);
+@media (hover: hover) {
+	.button[data-variant="quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
+		border-color: color-mix(in srgb, var(--teal) 48%, var(--rule));
+		color: var(--teal-ink);
+		background: color-mix(in srgb, var(--teal) 7%, transparent);
+	}
 }
 .button[data-variant="quiet"]:focus-visible {
 	border-color: var(--teal);
@@ -131,7 +135,7 @@
 	font-weight: 600;
 	color: var(--teal-ink);
 	border-radius: var(--radius-inline);
-	transition: color var(--motion-state) ease;
+	transition: color var(--motion-state) ease, opacity var(--motion-state) ease;
 }
 .button[data-variant="link"].inline-link {
 	display: inline;
@@ -188,8 +192,11 @@
 	   are in. */
 	--caption-plate: color-mix(in srgb, var(--paper) 78%, transparent);
 	background: var(--caption-plate);
-	transition: background-color var(--motion-state) ease, color var(--motion-state) ease, border-color
-		var(--motion-state) ease;
+	transition:
+		background-color var(--motion-state) ease,
+		color var(--motion-state) ease,
+		border-color var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 @media (hover: hover) {
 	.button[data-variant="link"]:hover:not(:disabled, [aria-disabled="true"]) {
@@ -307,4 +314,61 @@
 	overflow: hidden;
 	clip-path: inset(50%);
 	white-space: nowrap;
+}
+
+/* Two ways to move the same light. Disabling cancels a pending entrance
+   so an action that becomes available early never gets a second sweep. */
+@property --shine-entry {
+	syntax: "<percentage>";
+	inherits: false;
+	initial-value: 0%;
+}
+@property --shine-enable {
+	syntax: "<percentage>";
+	inherits: false;
+	initial-value: 0%;
+}
+@media (prefers-reduced-motion: no-preference) {
+	:where(:root[data-boot="done"]) :is(.button, .icon-button, .title-about, .copy-field[data-compact], .standing-say):not(
+		[data-variant="danger"], [data-tone="danger"], .room-leave, .leave-x, .has-unread,
+		.join-prefix:not(.join-prefix-action), .line-acts *, [inert] *
+	) {
+		--shine-strength: .15;
+		&:is(.icon-button, .title-about) {
+			--shine-strength: .32;
+		}
+		/* The opposite side holds the expanded touch target. */
+		&:not(.icon-button, [data-busy])::before,
+		&.icon-button:not([data-busy])::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			pointer-events: none;
+			opacity: var(--shine-strength);
+			background: linear-gradient(110deg, transparent calc(50% - 14px), currentColor, transparent calc(50% + 8px))
+				calc(var(--shine-entry) + var(--shine-enable)) 50% / calc(200% + 48px) 100% no-repeat;
+			--shine-delay: 1s;
+			@supports (transition-delay: random(1s, 3.5s)) {
+				--shine-delay: random(1s, 3.5s);
+			}
+			transition: --shine-entry .42s ease-in-out var(--shine-delay), --shine-enable .42s ease-in-out;
+			@starting-style {
+				--shine-entry: 100%;
+			}
+		}
+		/* A brief wait should not rearm every neighboring action. */
+		&:not(.icon-button, [data-busy]):is(:disabled, [aria-disabled="true"])::before,
+		&.icon-button:not([data-busy]):is(:disabled, [aria-disabled="true"])::after {
+			visibility: hidden;
+			--shine-entry: 0%;
+			--shine-enable: 100%;
+			transition: --shine-enable 0s var(--wait-shown);
+		}
+		/* The spinner already waited, and occupies the same slot. */
+		&.button[data-busy]::before,
+		&.icon-button[data-busy]::after {
+			--shine-enable: 100%;
+		}
+	}
 }

@@ -25,6 +25,23 @@ export async function run(tab: Page, second: Page): Promise<void> {
 	if (helped !== "composerFormatting") {
 		fail(`Tab from the composer's last control reached "${helped}", not the way to the writing help`);
 	}
+	// The tray stays mounted while typing. A pick replaces the selection
+	// in the latest draft and returns the caret after the whole glyph.
+	await tab.fill("#line", "one two three");
+	await tab.locator("#line").evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(4, 7));
+	await tab.click("#emojiBtn");
+	const glyph = tab.locator("#emojiPop button").first();
+	const symbol = await glyph.innerText();
+	await glyph.click();
+	const picked = await tab.locator("#line").evaluate((field: HTMLTextAreaElement) => ({
+		text: field.value,
+		start: field.selectionStart,
+		end: field.selectionEnd,
+	}));
+	if (picked.text !== `one ${symbol} three` || picked.start !== 4 + symbol.length || picked.end !== picked.start) {
+		fail(`the emoji tray replaced the wrong selection: ${JSON.stringify(picked)}`);
+	}
+	await tab.fill("#line", "");
 	// ── Inline completion ────────────────────────────────────────────────
 	// `@` plus a prefix raises the list with the roster's match; Enter accepts
 	// into the draft instead of sending, which is the regression this guards:
@@ -132,12 +149,27 @@ export async function run(tab: Page, second: Page): Promise<void> {
 		} else if (!offered.scrolls) {
 			fail(`the completion list holds all ${offered.rows} commands without scrolling, so it has grown unbounded`);
 		}
-		// That the pick scrolls with the arrows is held by the effect in
-		// Composer.tsx and is not walked here. This scene is one long
-		// conversation on a thirty second deadline, and pressing arrows in the
-		// composer moves state the rest of it reads: the draft, the recalled line,
-		// and which row Enter would take. A check that costs the scene its budget is
-		// not a check, it is a second defect.
+		// Leave half the second row visible. Touch scrolling must not pick it,
+		// mouse movement can pick it without scrolling, and Up reveals the first.
+		const pop = tab.locator("#completePop");
+		const held = await pop.evaluate((box) => {
+			const row = box.children[1] as HTMLElement;
+			box.scrollTop = row.offsetTop + row.offsetHeight / 2;
+			row.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "touch" }));
+			return box.scrollTop;
+		});
+		const active = () => tab.getAttribute("#line", "aria-activedescendant");
+		if (await active() !== "complete-0") fail("touch scrolling picked a command");
+		await pop.evaluate((box) => {
+			box.children[1].dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse" }));
+		});
+		await tab.waitForSelector('#line[aria-activedescendant="complete-1"]');
+		if (await pop.evaluate((box) => box.scrollTop) !== held) fail("hover scrolled the command list");
+		await tab.keyboard.press("ArrowUp");
+		if (
+			await active() !== "complete-0" ||
+			!await pop.evaluate((box) => (box.children[0] as HTMLElement).offsetTop >= box.scrollTop)
+		) fail("Up left the selected command above the list");
 
 		const mute = said.filter((row) => row.hint === "");
 		if (mute.length > 0) fail(`a command was offered with nothing said about it: ${JSON.stringify(mute)}`);

@@ -37,6 +37,34 @@ async function closeCard(content: Locator, close: () => Promise<void>) {
 	}
 }
 
+// Opening Advanced changes the scroll height even when the card is already
+// full. The first answer should move the actions only by the field it adds.
+async function checkAdvancedMotion(card: Locator) {
+	const fold = card.locator("details.fold");
+	await fold.locator("summary").click();
+	await card.page().waitForFunction(() => {
+		const details = document.querySelector(".session-issue-modal details.fold[open]");
+		return details != null &&
+			details.getBoundingClientRect().bottom + 1 >=
+				details.querySelector(".well")!.getBoundingClientRect().bottom;
+	});
+	const depth = fold.locator('input[name="sessionSharingDepthLabel"]');
+	const actions = card.getByRole("button", { name: text.create, exact: true }).locator("..");
+	const before = await actions.evaluate((node) => (node as HTMLElement).offsetTop);
+	await depth.and(card.locator('[value="count"]')).locator("..").click();
+	const { shift, starts } = await actions.evaluate((node, before) => ({
+		shift: before - (node as HTMLElement).offsetTop,
+		starts: node.getAnimations().flatMap(({ effect }) => {
+			const from = effect instanceof KeyframeEffect && effect.getKeyframes()[0]?.transform;
+			return typeof from === "string" ? [new DOMMatrix(from).m42] : [];
+		}),
+	}), before);
+	if (shift >= 0 || starts.some((start) => Math.abs(start - shift) > 2)) {
+		fail(`Advanced moved the actions from ${starts} for a field shift of ${shift}px`);
+	}
+	await depth.and(card.locator('[value="none"]')).locator("..").click();
+}
+
 export async function proveManagedAccessEditor(browser: Browser, owner: Page, httpPort: number, control: string) {
 	await owner.click("#settingsBtn");
 	await owner.click("#sessionTab");
@@ -60,9 +88,10 @@ export async function proveManagedAccessEditor(browser: Browser, owner: Page, ht
 		})
 	);
 	if (escaped.length !== 0) fail(`access actions escape their row on a phone: ${escaped.join(", ")}`);
-	if (viewport != null) await owner.setViewportSize(viewport);
 	await held.getByRole("button", { name: text.issueAsk, exact: true }).click();
 	const issuing = owner.locator(".session-issue-modal");
+	await checkAdvancedMotion(issuing);
+	if (viewport != null) await owner.setViewportSize(viewport);
 	await owner.fill("#sessionAccessLabel", "Page observer");
 	// The issuer keeps full management of what it creates; nothing here has to
 	// be ticked for the new access to stay inspectable, editable and revocable.

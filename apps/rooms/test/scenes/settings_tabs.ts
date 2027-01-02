@@ -153,6 +153,27 @@ export async function proveOpenedPartsFetched(page: Page, open: () => Promise<vo
 	await cross("dialog[open] .tabs");
 	await cross("dialog[open] .settings-toggles");
 	for (const tab of await page.locator("dialog[open] .tabs [role=tab]").all()) await tab.focus();
+	// Manage opens another dialog. Its own body needs to answer the press,
+	// even while the Settings page behind it is already complete.
+	const list = /\/SessionAccessList-[\w-]+\.js$/;
+	const release = Promise.withResolvers<void>();
+	await page.route(list, async (route) => {
+		await release.promise;
+		await route.continue();
+	});
+	try {
+		await page.click("#sessionAccessOpen");
+		await page.locator("dialog[open] .session-access-modal [role=status] .lead-line")
+			.waitFor({ timeout: 300 })
+			.catch(() => fail("Manage opened without a visible wait inside Session access"));
+	} finally {
+		release.resolve();
+	}
+	await page.locator("#sessionControlsTitle").waitFor();
+	if (await page.locator(".session-access-modal .ops-loading").count()) fail("Manage kept its wait over the list");
+	await page.unroute(list);
+	await page.keyboard.press("Escape");
+	await page.locator("#sessionAccessTitle").waitFor({ state: "detached" });
 	/** Press `what` with its part held back. The press is answered at once, and
 	 * the card stays where it was until the part comes. */
 	const slowly = async (what: string, part: RegExp, waiting: string, there: string) => {
@@ -179,7 +200,7 @@ export async function proveOpenedPartsFetched(page: Page, open: () => Promise<vo
 	await slowly(
 		"#connectionTab",
 		/\/Connection-[\w-]+\.js$/,
-		"#connectionPanel .ops-loading:not([data-quiet])",
+		"#connectionPanel .ops-loading .lead-line",
 		"#serverLegend",
 	);
 	fetched("Connection", "crossing the tabs and opening one");
@@ -192,7 +213,7 @@ export async function proveOpenedPartsFetched(page: Page, open: () => Promise<vo
 	await slowly(
 		"#glossarySecret",
 		/\/KitchenBundle-[\w-]+\.js$/,
-		"dialog[open] .chunk-loading:not([data-quiet])",
+		"dialog[open] .chunk-loading .lead-line",
 		"#kitchenSink",
 	);
 	fetched("KitchenBundle", "opening the parts catalog");

@@ -113,16 +113,18 @@ function SettingsDialog(
 		// Its reason is drawn on the connection tab alone.
 		pane === "connection",
 	);
+	const requestClose = () => {
+		commitments.request(() => app.closeLayer("settings"));
+	};
 	useModalDialog(
 		dialog,
-		() => requestCloseRef.current(),
+		requestClose,
 		chosenTab,
 		open,
 		onExited,
 		retain,
 	);
 
-	const requestCloseRef = useRef(() => {});
 	const dirty = dm !== savedDm;
 	const showConnection = () => {
 		setPane("connection");
@@ -146,10 +148,6 @@ function SettingsDialog(
 			app.setSettingsTab(next);
 		}, { only: [BOT_LINK_GROUP, SERVER_ADDRESS_GROUP] });
 	};
-	const requestClose = () => {
-		commitments.request(() => app.closeLayer("settings"));
-	};
-	requestCloseRef.current = requestClose;
 	const save = async (next: DmMode) => {
 		if (next === savedDm) {
 			app.closeLayer("settings");
@@ -206,7 +204,7 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="sessionTab"
 						>
-							<LatePart what={settingsSessionTab} now>
+							<LatePart what={settingsSessionTab}>
 								<SessionSettings />
 							</LatePart>
 						</div>
@@ -217,7 +215,7 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="holdingsTab"
 						>
-							<LatePart what={settingsHoldingsTab} now>
+							<LatePart what={settingsHoldingsTab}>
 								<Holdings />
 							</LatePart>
 						</div>
@@ -228,7 +226,7 @@ function SettingsDialog(
 							role="tabpanel"
 							aria-labelledby="connectionTab"
 						>
-							<LatePart what={settingsConnectionTab} now>
+							<LatePart what={settingsConnectionTab}>
 								<ConnectionSettings
 									home={{ why: home.why, busy: homeBusy, choose: chooseHome }}
 									dm={{

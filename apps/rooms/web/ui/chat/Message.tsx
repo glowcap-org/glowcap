@@ -7,7 +7,7 @@
 
 import { messageEditing, messageWithdrawing } from "../../../lib/text/controls.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
-import { Fragment, memo, useMemo, useState } from "react";
+import { Fragment, memo, useMemo } from "react";
 import { messageRetry, messageSendAgain } from "../../../lib/text/controls.ts";
 import { sendsAgain } from "../session/lines/send_again.ts";
 import {
@@ -41,7 +41,8 @@ import type { LineAside } from "../message/conversation_parts.ts";
 import { LineRow } from "../message/LineRow.tsx";
 
 import { IconButton } from "../controls/IconButton.tsx";
-import { CopyError, useCopy } from "../controls/Copy.tsx";
+import { useAppActs } from "../state/app_acts.ts";
+import { CopyError, copyText } from "../controls/Copy.tsx";
 import { MenuLayer, MenuList, MenuRow, useMenu } from "../controls/Menu.tsx";
 import { LineFiles } from "../message/LineFiles.tsx";
 /** Everything else one message can be asked to do.
@@ -65,10 +66,8 @@ function LineMenu(
 		onMention?: (who: string) => void;
 	},
 ) {
-	const [above, setAbove] = useState(false);
-	const [inward, setInward] = useState(false);
+	const app = useAppActs();
 	const { open, setOpen, holder, trigger, layer } = useMenu({ dismissOnDragOut: true });
-	const { copy } = useCopy(item.pendingEdit?.text ?? item.text);
 	// Copying is about the words; there are none on a line that was taken back.
 	const words = !item.withdrawn && item.withdrawal == null && item.text !== "";
 	// Changing and taking back are the reference this tab holds, not authorship.
@@ -97,21 +96,16 @@ function LineMenu(
 					// A mouse press that drags away should leave no focus behind.
 					if (event.pointerType === "mouse" && event.button === 0) event.preventDefault();
 				}}
-				onClick={() => {
-					const at = trigger.current?.getBoundingClientRect();
-					if (at !== undefined) {
-						const place = placeLineMenu(at, item.mine);
-						setAbove(place.above);
-						setInward(place.inward);
-					}
-					setOpen((was) => !was);
-				}}
+				onClick={() => setOpen((was) => !was)}
 			/>
 			{open && (
-				<MenuLayer holder={holder} layer={layer} className={item.mine ? undefined : "from-them"}>
-					<MenuList
-						className={"line-menu" + (above ? " above" : "") + (inward ? " inward" : "")}
-					>
+				<MenuLayer
+					holder={holder}
+					layer={layer}
+					direction={placeLineMenu}
+					className={item.mine ? undefined : "from-them"}
+				>
+					<MenuList className="line-menu message-menu">
 						{words && (
 							<MenuRow
 								icon="copy"
@@ -119,7 +113,7 @@ function LineMenu(
 								first
 								onPick={() => {
 									setOpen(false);
-									void copy(holder.current);
+									void copyText(app, item.pendingEdit?.text ?? item.text, holder.current);
 								}}
 							>
 								{messageCopyText}
@@ -191,25 +185,33 @@ const MENU_ROOM_PX = 130;
  * bubble, away from the words) runs off the screen. */
 const MENU_WIDTH_PX = 168;
 
-function placeLineMenu(at: DOMRect, mine: boolean): { above: boolean; inward: boolean } {
-	// Below the mark, unless it would open over the composer. Measured against
-	// the composer's own top rather than the log's foot: the log runs underneath
-	// the composer to the bottom of the window, so a menu asking the log whether
-	// it had room was told yes every time and opened across the field a reader
-	// types in.
-	const floor = document.querySelector(".composer")?.getBoundingClientRect().top ??
-		globalThis.innerHeight;
-	const view = globalThis.visualViewport;
-	const left = view?.offsetLeft ?? 0;
-	const right = left + (view?.width ?? globalThis.innerWidth);
-	const pad = 8;
-	// Own lines grow left of the mark; everyone else's grow right. Flip toward
-	// the bubble when that growth would leave the viewport.
-	const inward = mine ? at.right - MENU_WIDTH_PX < left + pad : at.left + MENU_WIDTH_PX > right - pad;
-	return { above: at.bottom + MENU_ROOM_PX > floor, inward };
+function placeLineMenu(host: HTMLElement) {
+	// The column and speaker stay fixed while the menu is open. Only their
+	// geometry needs to be read again on scroll or keyboard movement.
+	const composer = host.closest(".stream, dialog")?.querySelector(".composer");
+	const mine = host.closest(".row.mine") != null;
+	return (at: DOMRect) => {
+		// Below the mark, unless it would open over the composer. Measured against
+		// the composer's own top rather than the log's foot: the log runs underneath
+		// the composer to the bottom of the window, so a menu asking the log whether
+		// it had room was told yes every time and opened across the field a reader
+		// types in.
+		const floor = composer?.getBoundingClientRect().top ??
+			globalThis.innerHeight;
+		const view = globalThis.visualViewport;
+		const left = view?.offsetLeft ?? 0;
+		const right = left + (view?.width ?? globalThis.innerWidth);
+		const pad = 8;
+		// Own lines grow left of the mark; everyone else's grow right. Flip toward
+		// the bubble when that growth would leave the viewport.
+		const inward = mine ? at.right - MENU_WIDTH_PX < left + pad : at.left + MENU_WIDTH_PX > right - pad;
+		return { above: at.bottom + MENU_ROOM_PX > floor, inward };
+	};
 }
 
-function Bubble(
+// A new line joins the previous speaker's stack. Only the new or
+// changed bubble needs to render its text, files and menu again.
+const Bubble = memo(function Bubble(
 	{ item, nick, convKey, onRetry, onEdit, onWithdraw, onMention, changing }: {
 		item: ChatItem;
 		nick: string;
@@ -336,7 +338,7 @@ function Bubble(
 			)}
 		</div>
 	);
-}
+});
 
 // A group is rebuilt on every pass over the history, so identity says nothing.
 // What matters is whether it holds the same lines, and a line is only replaced

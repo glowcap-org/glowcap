@@ -170,7 +170,7 @@ const sessions: readonly (readonly [string, SessionStanding])[] = [
 /** Beneath the sample record, a command that still runs. */
 const beneath: LiveUnder = {
 	draws: () => true,
-	useStanding: () => frameOf(terminal, command(terminalSamples.TERMINAL_RUNNING_BRIEF), settles),
+	drawStanding: (_, draw) => draw(frameOf(terminal, command(terminalSamples.TERMINAL_RUNNING_BRIEF), settles)),
 	open: noop,
 };
 

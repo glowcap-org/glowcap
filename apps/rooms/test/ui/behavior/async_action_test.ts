@@ -4,7 +4,7 @@
 import "../../support/match_media.ts";
 import { assert, assertEquals } from "../../support/assert.ts";
 import { deferred } from "../../support/viewer.ts";
-import { ActionRun } from "../../../web/ui/behavior/async_action.ts";
+import { ActionRun, withCleanup } from "../../../web/ui/behavior/async_action.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../../../web/ui/controls/Button.tsx";
@@ -264,13 +264,18 @@ Deno.test("only a pending wait listens for the tab becoming visible", () => {
 	watchVisibility(false, () => woken++, target)();
 	assertEquals([added, removed], [0, 0]);
 	const stop = watchVisibility(true, () => woken++, target);
+	const other = watchVisibility(true, () => woken++, target);
 	assertEquals(added, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
-	assertEquals(woken, 1);
+	assertEquals(woken, 2);
 	stop();
+	assertEquals(removed, 0);
+	target.dispatchEvent(new Event("visibilitychange"));
+	assertEquals(woken, 3);
+	other();
 	assertEquals(removed, 1);
 	target.dispatchEvent(new Event("visibilitychange"));
-	assertEquals(woken, 1);
+	assertEquals(woken, 3);
 });
 
 Deno.test("a busy control refuses its press and keeps it from submitting, and an idle one hands over the caller's own", () => {
@@ -446,4 +451,55 @@ Deno.test("a field in flight keeps its resting look and only a disabled one look
 		!css.includes('.field:is(:disabled, [aria-disabled="true"])'),
 		"the refused look leaves a field in flight alone",
 	);
+});
+
+Deno.test("closing uses the late refusal handler that belonged to the press", async () => {
+	const answer = deferred<string>();
+	const said: string[] = [];
+	let report: ((why: string) => void) | undefined = (why) => said.push(why);
+	const run = new ActionRun(() => () => answer.promise, () => {}, () => report);
+	const pending = run.run();
+	report = undefined;
+	run.close();
+	answer.resolve("failed after navigation");
+	await pending;
+	assertEquals(said, ["failed after navigation"]);
+});
+
+Deno.test("action views keep render status separate from the outcome a continuation reads", async () => {
+	const answer = deferred<string>();
+	const owner = new ActionRun<[]>(() => () => answer.promise, () => {});
+	const idle = owner.view();
+	const pending = idle.run();
+	const busy = owner.view();
+	assert(!idle.busy && busy.busy, "the old render stays idle");
+	assert(idle.run === busy.run && idle.cancel === busy.cancel && idle.clear === busy.clear, "stable handlers");
+	assert(busy.run() === pending, "one work owner across renders");
+	answer.resolve("refused");
+	await pending;
+	const ended = owner.view();
+	assertEquals([idle.why, busy.why, ended.why, busy.owner.why], ["", "", "refused", "refused"]);
+	ended.clear();
+	assertEquals([ended.why, owner.view().why], ["refused", ""]);
+});
+
+Deno.test("cleanup releases once on synchronous throws, rejection and a refusal handler that throws", async () => {
+	const fault = new Error("failed");
+	for (
+		const work of [() => {
+			throw fault;
+		}, () => Promise.reject(fault)]
+	) {
+		let releases = 0;
+		const release = () => {
+			releases++;
+		};
+		assertEquals(await withCleanup<string>(work, release, () => "refused"), "refused");
+		assertEquals(releases, 1);
+		const result = await withCleanup(work, release, () => {
+			throw fault;
+		}).catch((error) => error);
+		assert(result === fault, "the refusal is preserved");
+		assertEquals(releases, 2);
+	}
 });

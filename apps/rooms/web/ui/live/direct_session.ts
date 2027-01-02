@@ -4,7 +4,8 @@ import { useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } f
 import { realTimers } from "../browser/after_clock.ts";
 import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
-import { noSubscription, useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { noSubscription } from "../state/subscription.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
 import { noteTrouble } from "../state/all.ts";
 import { sessionNotices } from "../../../lib/text/session_notices.ts";
 import { useFollowed, useSessionOrNull } from "../session/context.tsx";
@@ -95,7 +96,8 @@ export function useDirectSession(conversation: string | undefined): {
 	);
 	const follow = useFollowed(wanted);
 	const ended = follow?.phase === "stopped" && (follow.stopped === "closed" || follow.stopped === "gone");
-	const recovered = continued?.owner === route?.recovery ? continued : undefined;
+	const recoveryOwner = route?.recovery;
+	const recovered = continued != null && continued.owner === recoveryOwner ? continued : undefined;
 	const checking = recovered?.phase === "checking";
 	const recoveryCompleted = recovered?.phase === "completed";
 	const recovery = recovered == null || recovered.phase === "quiet" || recoveryCompleted ? null : {

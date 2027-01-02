@@ -13,22 +13,25 @@
 // than hidden: a hidden input takes no press and no focus, and driving one
 // from a label's click handler loses the keyboard.
 
+import { useProgress } from "../behavior/presentation.ts";
 import { Icon } from "./icons.tsx";
 import { chooseAFile } from "../../../lib/text/page.ts";
 
 export function FilePick(
-	{ id, accept, name, disabled = false, describedBy, invalid, onChoose }: {
+	{ id, accept, name, reading = false, disabled = false, describedBy, invalid, onChoose }: {
 		/** The field's own id, so its label names this control. */
 		id: string;
 		accept: string;
 		/** The chosen file's name, or null while none is chosen. */
 		name: string | null;
+		reading?: boolean;
 		disabled?: boolean;
 		describedBy?: string;
 		invalid?: true;
 		onChoose(file: File | null): void;
 	},
 ) {
+	const waiting = useProgress(reading);
 	return (
 		<div className="file-pick" data-chosen={name === null ? undefined : ""} data-disabled={disabled || undefined}>
 			<input
@@ -39,11 +42,12 @@ export function FilePick(
 				disabled={disabled}
 				aria-describedby={describedBy}
 				aria-invalid={invalid}
+				aria-busy={reading || undefined}
 				onChange={(event) =>
 					onChoose(event.currentTarget.files?.[0] ?? null)}
 			/>
 			<span className="file-pick-face" aria-hidden="true">
-				<Icon name="file" size={16} />
+				{waiting ? <span className="progress-ring" /> : <Icon name="file" size={16} />}
 				<span className="file-pick-name">{name ?? chooseAFile}</span>
 			</span>
 		</div>

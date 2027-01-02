@@ -259,12 +259,35 @@ export async function run(tab: Page, httpPort: number, browser: Browser): Promis
 	await tab.evaluate(() => {
 		Reflect.set(window, "__roomsExecCommand", document.execCommand.bind(document));
 		document.execCommand = () => false;
+		const write = Promise.withResolvers<void>();
+		let calls = 0;
+		Reflect.set(window, "__roomsRefuseWrite", () => {
+			write.reject(new Error("denied"));
+			return calls;
+		});
 		Object.defineProperty(navigator.clipboard, "writeText", {
 			configurable: true,
-			value: () => Promise.reject(new Error("denied")),
+			value: () => {
+				calls++;
+				return write.promise;
+			},
 		});
 	});
-	await tab.click("#directoryLocator");
+	const copying = tab.locator("button:has(#directoryLocator)");
+	await copying.focus();
+	await tab.keyboard.press("Enter");
+	await tab.keyboard.press("Enter");
+	await copying.locator(".progress-ring").waitFor({ timeout: 5000 });
+	if (
+		!await copying.evaluate((field) =>
+			field === document.activeElement && field.getAttribute("aria-disabled") === "true"
+		)
+	) fail("a pending copy lost focus or offered a second write");
+	const calls = await tab.evaluate(() => {
+		const refuse = Reflect.get(window, "__roomsRefuseWrite");
+		if (typeof refuse === "function") return refuse();
+	});
+	if (calls !== 1) fail("a pending copy wrote twice");
 	await tab.waitForFunction(() => {
 		const toast = document.querySelector<HTMLElement>("dialog.modal[open] #toasts .toast");
 		return toast?.dataset.kind === "failure";

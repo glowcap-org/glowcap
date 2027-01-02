@@ -156,6 +156,7 @@ export function ServerCard({ relay }: { relay: RelayReach | null }) {
 										<CopyField
 											id={directory == null ? undefined : "directoryLocator"}
 											text={directory}
+											reading={directory == null && server.read == null}
 											label={settingsCopyDirectory}
 										/>
 										<span className="hint guidance">{settingsShareDirectory}</span>

@@ -23,18 +23,19 @@ export function withinOf(value: Transcript, under: LiveUnder | null): Opened | n
 
 /** The chip of the object a record runs within, opening it over the record. */
 export function WithinChip({ opened, under }: { opened: Opened; under: LiveUnder }) {
-	const standing = under.useStanding(opened);
-	// An object the view will not read, gone or out of reach with no copy,
-	// gives up its place rather than holding an empty one on the status line.
-	if (standing?.form === "gone" || standing?.form === "note") return null;
-	const reading = standing?.form === "reading" ? standing.reading : null;
-	const holds = standing?.form === "reading" && !standing.dim && OPEN_WORDS.has(standing.reading.progress);
-	const onOpen = (opener: HTMLElement) => under.open(opened, opener);
-	return (
-		<div className="live-within" data-dim={reading == null || holds ? undefined : ""}>
-			{reading != null && <LiveChip onOpen={onOpen}>{reading.line.card}</LiveChip>}
-		</div>
-	);
+	return under.drawStanding(opened, (standing) => {
+		// An object the view will not read, gone or out of reach with no copy,
+		// gives up its place rather than holding an empty one on the status line.
+		if (standing?.form === "gone" || standing?.form === "note") return null;
+		const reading = standing?.form === "reading" ? standing.reading : null;
+		const holds = standing?.form === "reading" && !standing.dim && OPEN_WORDS.has(standing.reading.progress);
+		const onOpen = (opener: HTMLElement) => under.open(opened, opener);
+		return (
+			<div className="live-within" data-dim={reading == null || holds ? undefined : ""}>
+				{reading != null && <LiveChip onOpen={onOpen}>{reading.line.card}</LiveChip>}
+			</div>
+		);
+	});
 }
 
 /** The top line's identity for a record that runs within nothing the view

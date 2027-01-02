@@ -107,6 +107,31 @@ export async function phoneJoins(browser: Browser, url: string, errors: string[]
 	}
 	const sent = await card.evaluate(() => phone.sent);
 	if (sent !== 1) fail(`the card asked ${sent} times over one wait`);
+	// With the keyboard taking most of the screen the card has more below.
+	// Its edge must clear at the end and disappear when the card fits again.
+	await card.addStyleTag({ url: "/page.css" });
+	await card.evaluate(() => {
+		const region = document.querySelector<HTMLElement>("#work")!;
+		region.classList.add("log-scroll");
+		region.style.height = "100dvh";
+	});
+	const edge = (position: "start" | "end" | "fits") =>
+		card.waitForFunction((position) => {
+			const body = document.querySelector(".join-wrap")!;
+			const opacity = Number(getComputedStyle(body.parentElement!, "::after").opacity);
+			const more = body.scrollHeight - body.clientHeight;
+			if (position === "fits") return more === 0 && opacity === 0;
+			if (more <= 32) return false;
+			// The refusal can still be expanding while the viewport changes.
+			body.scrollTop = position === "start" ? 0 : more;
+			return position === "start" ? opacity > .9 : opacity < .01;
+		}, position);
+	await card.setViewportSize({ width: 390, height: 300 });
+	await edge("start");
+	await edge("end");
+	await edge("start");
+	await card.setViewportSize({ width: 390, height: 1200 });
+	await edge("fits");
 	await card.close();
 	// A server too busy to say when says so on the address, since there is no
 	// wait to count down.

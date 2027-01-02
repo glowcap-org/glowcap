@@ -85,19 +85,12 @@ export function CrashCard(
 export class ErrorBoundary extends Component<Props, Boundary> {
 	override state: Boundary = { failed: null, part: this.props.part, over: this.props.over };
 
-	/** Stops watching for lost downloads being asked for again. */
-	private unwatch = () => {};
-
-	/** One download can be missing from several parts. When a reader asks for
-	 * it again from any card, every part it is missing from is drawn again. */
-	override componentDidMount() {
-		this.unwatch = watchForgotten(() => {
-			if (this.state.failed !== null && lostLoad(this.state.failed)) this.setState({ failed: null });
-		});
-	}
+	// A healthy boundary has nothing to retry. Only subscribe when a
+	// missing download could also be retried from another part of the page.
+	private unwatch?: () => void;
 
 	override componentWillUnmount() {
-		this.unwatch();
+		this.unwatch?.();
 		if (this.state.failed !== null) forgetLostLoad(this.state.failed);
 	}
 
@@ -115,6 +108,13 @@ export class ErrorBoundary extends Component<Props, Boundary> {
 
 	override componentDidCatch(failed: Error, info: ErrorInfo) {
 		if (coveringReload()) return;
+		if (lostLoad(failed)) {
+			this.unwatch ??= watchForgotten(() => {
+				this.unwatch?.();
+				this.unwatch = undefined;
+				if (lostLoad(this.state.failed)) this.setState({ failed: null });
+			});
+		}
 		console.error(
 			`rooms: the ${this.props.part} ran into a problem:`,
 			failed,

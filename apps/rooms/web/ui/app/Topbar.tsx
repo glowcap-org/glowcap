@@ -31,7 +31,7 @@ import {
 	titleMembersHere,
 	titleNoRoomYet,
 } from "../../../lib/text/conversation.ts";
-import { awayOf, awayWords, type Conv, type DmConv, peopleHere, type SessionConv } from "../state/chat/conversation.ts";
+import { type Conv, type DmConv, peopleHere, type SessionConv } from "../state/chat/conversation.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Icon } from "../controls/icons.tsx";
 import { type Leaving, useLeaveConversation, useLeaveDirectory } from "../rooms/leaving.ts";
@@ -47,7 +47,7 @@ import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useOpenModal } from "../behavior/modal.ts";
 import { useLayerOpen } from "../behavior/use_layer.ts";
-import { useRoomsState, useSessionPermission } from "../state/use_state.ts";
+import { usePeerAway, useRoomsState, useSessionPermission } from "../state/use_state.ts";
 import { standingFor } from "../state/all.ts";
 import { useWriting } from "../chat/writing.tsx";
 import { NO_MEMBERS } from "../state/store.ts";
@@ -158,9 +158,7 @@ function TopbarPane(
 	const memberCount = conv?.type === "room" ? peopleHere(conv, roster) : 0;
 	// A room that has not said who is in it has no count yet.
 	const counted = roster.size > 0 || memberCount > 0;
-	const away = useRoomsState((state) =>
-		conv?.type === "dm" ? awayOf(awayWords(state.convs, state.members), conv.dir, conv.id) : null
-	);
+	const away = usePeerAway(conv);
 	const railSpace = <span className="rail-toggle-space" aria-hidden="true" />;
 	const settings = (
 		<span className="topbar-settings" data-revealed={!railShown || undefined} inert={railShown}>

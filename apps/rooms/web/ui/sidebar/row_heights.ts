@@ -56,14 +56,21 @@ export function animateRowHeights(list: HTMLUListElement | null): (() => void) |
 	};
 
 	const resized = new ResizeObserver((entries) => {
+		// Starting a height animation changes layout. Measure the entire
+		// batch before any row moves the ones below it.
+		const changes: [HTMLElement, number, number][] = [];
 		for (const { target: row } of entries) {
 			if (!(row instanceof HTMLElement) || !row.isConnected || sizing.has(row)) continue;
 			const before = rooms.get(row);
 			const now = roomOf(row);
 			rooms.set(row, now);
 			// Rows that wrap because the rail changed width follow it at once.
-			if (before != null && before.width === now.width && !still()) size(row, before.height, now.height);
+			if (before != null && before.width === now.width && before.height !== now.height) {
+				changes.push([row, before.height, now.height]);
+			}
 		}
+		if (still()) return;
+		for (const change of changes) size(...change);
 	});
 	const hold = (row: HTMLElement) => {
 		rooms.set(row, roomOf(row));
@@ -92,7 +99,9 @@ export function animateRowHeights(list: HTMLUListElement | null): (() => void) |
 		if (still() || filtering()) return replacing.clear();
 		// Rows with none to come in among are shown and do not move.
 		if (come.length === list.children.length) {
-			for (const row of come) if (row.getAnimations().length === 0) fillIn(row);
+			// getAnimations flushes pending style changes, including each fade.
+			const fresh = come.filter((row) => row.getAnimations().length === 0);
+			for (const row of fresh) fillIn(row);
 			return;
 		}
 		for (const row of come) {

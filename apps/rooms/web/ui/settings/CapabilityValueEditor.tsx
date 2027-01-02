@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
 	capabilitySetMintedSaid,
 	capabilitySetSaveTo,
@@ -33,12 +33,11 @@ export function CapabilityValueEditor() {
 	const { held, onExited } = useHeldModal(open);
 	// The field starts from the draft when the card opens. A draft read again
 	// under the open card leaves what is being typed.
-	const opening = useRef(draft);
-	opening.current = draft;
+	const initialUri = useEffectEvent((key: OperationsCapability) => draft.get(key) ?? "");
 	useLayoutEffect(() => {
 		if (capability == null) return;
 		setShowing(capability);
-		setUri(opening.current.get(capability) ?? "");
+		setUri(initialUri(capability));
 		setWhy("");
 	}, [capability]);
 	useChangeGroup("settings-capability-value", {

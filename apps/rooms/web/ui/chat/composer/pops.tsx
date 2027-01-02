@@ -2,13 +2,8 @@
 // completion list. Each is a row of buttons that puts something into the
 // draft, and each keeps the caret where it is, so pressing a row never
 // collapses the selection the row is about to replace.
-//
-// Beside the composer rather than inside it because neither holds state of
-// its own: what is open, what is picked, and what a press does are the
-// composer's, handed in as props, and the composer stays the one owner of
-// the caret these rows must not move.
-
-import { createContext, useContext } from "react";
+import { createContext, memo, type ReactNode, useContext } from "react";
+import { CompletionOption, useCompletionPick } from "../../controls/Suggest.tsx";
 import type { Candidate } from "../../content/complete.ts";
 import { PICKER } from "../../content/text.ts";
 import { completionsLabel, emojiLabel } from "../../../../lib/text/controls.ts";
@@ -18,7 +13,7 @@ import { completionsLabel, emojiLabel } from "../../../../lib/text/controls.ts";
 export const ComposerScope = createContext("");
 
 /** The emoji tray: the picker's glyphs, one button each. */
-export function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: string) => void }) {
+export const EmojiTray = memo(function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: string) => void }) {
 	return (
 		<div
 			id={`emojiPop${useContext(ComposerScope)}`}
@@ -40,58 +35,51 @@ export function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: str
 			))}
 		</div>
 	);
-}
+});
 
-/** The completion list under a half-typed token: commands, names, rooms,
- * shortcodes. `pick` is the row the keyboard is on. A pointer moving onto
- * a row takes the pick, and a press accepts the row under it. */
-export function CompletionList(
-	{ candidates, pick, onPick, onAccept }: {
+/** Only the list and the field's active descendant follow the highlight.
+ * Keep the field mounted across tokens so the caret stays with the reader. */
+export function CompletionField(
+	{ candidates, token, children, onAccept }: {
 		candidates: readonly Candidate[];
-		pick: number;
-		onPick: (index: number) => void;
+		token: string | null;
+		children: (pick: number, step: (delta: number) => void) => ReactNode;
 		onAccept: (candidate: Candidate) => void;
 	},
 ) {
 	const scope = useContext(ComposerScope);
+	const { list, pick, point, step } = useCompletionPick(candidates.length, 0, token);
 	return (
-		<div
-			id={`completePop${scope}`}
-			className="complete-pop"
-			data-arrival="rise"
-			role="listbox"
-			aria-label={completionsLabel}
-		>
-			{candidates.map((candidate, i) => (
-				<button
-					key={candidate.kind + candidate.label}
-					id={`complete${scope}-${i}`}
-					type="button"
-					role="option"
-					tabIndex={-1}
-					aria-selected={i === pick}
-					// Said the way a reader would say it. The row draws its three
-					// parts with space between them, and space drawn by a layout is
-					// nothing to software that reads the text: without this the
-					// option announces as "/awaysay you have stepped away".
-					aria-label={[candidate.label, candidate.hint].filter(Boolean).join(", ")}
-					className={i === pick ? "complete-row picked" : "complete-row"}
-					// Keep the field focused, same rule as the emoji tray.
-					onMouseDown={(e) => e.preventDefault()}
-					// A pointer that moves onto a row picks it. Entering is not
-					// enough: the list opens under wherever the pointer last
-					// came to rest, and a row arriving under a parked pointer
-					// would steal the pick from the row the typing narrowed to.
-					onMouseMove={() => {
-						if (i !== pick) onPick(i);
-					}}
-					onClick={() => onAccept(candidate)}
+		<>
+			{candidates.length > 0 && (
+				<div
+					ref={list}
+					id={`completePop${scope}`}
+					className="complete-pop"
+					data-arrival="rise"
+					role="listbox"
+					aria-label={completionsLabel}
 				>
-					{candidate.glyph ? <span className="complete-glyph">{candidate.glyph}</span> : null}
-					<span className="complete-label">{candidate.label}</span>
-					{candidate.hint === undefined ? null : <span className="complete-hint">{candidate.hint}</span>}
-				</button>
-			))}
-		</div>
+					{candidates.map((candidate, i) => (
+						<CompletionOption
+							key={candidate.kind + candidate.label}
+							id={`complete${scope}-${i}`}
+							selected={i === pick}
+							// Keep the label and hint separate for a screen reader.
+							label={[candidate.label, candidate.hint].filter(Boolean).join(", ")}
+							onPick={() => point(i)}
+							onAccept={() => onAccept(candidate)}
+						>
+							{candidate.glyph ? <span className="complete-glyph">{candidate.glyph}</span> : null}
+							<span className="complete-label">{candidate.label}</span>
+							{candidate.hint === undefined
+								? null
+								: <span className="complete-hint">{candidate.hint}</span>}
+						</CompletionOption>
+					))}
+				</div>
+			)}
+			{children(pick, step)}
+		</>
 	);
 }

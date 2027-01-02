@@ -1,11 +1,22 @@
 // Controls for the notices proof that change something kept elsewhere, each
 // drawn by itself so its card or row can go before the answer.
 import type { DirId } from "../../web/ui/rust/directory_id.ts";
-import { type ComponentProps, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+	type ComponentProps,
+	type ReactNode,
+	startTransition,
+	Suspense,
+	use,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { MemoryRouter } from "react-router";
 import type { BridgeForm } from "../../lib/bridge/form.ts";
 import { OPEN_ROOM_POLICY } from "../../lib/room/policy.ts";
-import { Surface } from "../../web/ui/behavior/async_action.ts";
+import { kept } from "../../web/ui/behavior/lazy.ts";
+import { Surface, useAsyncAction } from "../../web/ui/behavior/async_action.ts";
 import { BridgeIdentityForm } from "../../web/ui/cards/BridgeIdentityForm.tsx";
 import { BridgeFormView } from "../../web/ui/cards/BridgeFormView.tsx";
 import { ConvCard } from "../../web/ui/cards/ConvCard.tsx";
@@ -73,6 +84,7 @@ export type LateControl =
 	| "shareLink"
 	| "history"
 	| "archive"
+	| "suspended"
 	| "sessionData"
 	| "operator"
 	| "deployment"
@@ -123,6 +135,50 @@ function NamedAccess() {
 }
 
 const peer = { kind: "peer", status: "connected", error: "" } as const;
+
+// The old controls stay interactive while React prepares their replacements.
+function SuspendedEdit() {
+	const [next, setNext] = useState(false);
+	const [gate] = useState(() => {
+		const ready = Promise.withResolvers<void>();
+		const read = kept(() => {
+			queueMicrotask(() => document.getElementById("replaceEdit")?.setAttribute("data-waiting", ""));
+			return ready.promise;
+		});
+		return { read, resolve: ready.resolve };
+	});
+	const [answer, setAnswer] = useState("");
+	return (
+		<>
+			<button type="button" id="replaceEdit" onClick={() => startTransition(() => setNext(true))}>Replace</button>
+			<button type="button" id="finishEdit" onClick={() => gate.resolve()}>Finish</button>
+			<Suspense fallback="Waiting">
+				<Edit next={next} gate={gate.read} answer={setAnswer} />
+			</Suspense>
+			<output id="editAnswer">{answer}</output>
+		</>
+	);
+}
+
+function Edit({ next, gate, answer }: { next: boolean; gate: () => Promise<void>; answer: (result: string) => void }) {
+	const commitments = useCommitments();
+	useChangeGroup("edit", { dirty: next, discard: () => {} });
+	const action = useAsyncAction(() => {
+		answer([next ? "new" : "old", commitments.holds({ only: ["edit"] }) ? "dirty" : "clean"].join(" "));
+		return Promise.resolve();
+	});
+	return (
+		<>
+			<button type="button" id="pressEdit" onClick={() => void action.run()}>{next ? "New" : "Old"}</button>
+			{next && <WaitingEdit gate={gate} />}
+		</>
+	);
+}
+
+function WaitingEdit({ gate }: { gate: () => Promise<void> }) {
+	use(gate());
+	return null;
+}
 
 /** The session's data card, which its own Close puts away. */
 function SessionData() {
@@ -198,12 +254,17 @@ const HOST_REFUSED = "The deployment changed before this was sent. Check the lat
 
 /** The deployment page over one bot the host offers to restore. A press on its
  * way back to the operator page leaves the request running, and another returns. */
-function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
+function DeploymentPane({ ask, store }: { store: RoomsStore; ask: () => Promise<void> }) {
 	const [open, setOpen] = useState(true);
 	const [covered, setCovered] = useState(false);
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
 	const [looks, setLooks] = useState(false);
+	useLayoutEffect(() => {
+		const previous = store.get().opsSelections;
+		store.set({ opsSelections: { ...previous, operator: looks ? null : selection }, deploymentAsked: null });
+		return () => store.set({ opsSelections: previous, deploymentAsked: null });
+	}, [store, looks, selection]);
 	const verified = useRef(false);
 	const failing = useRef(false);
 	const approved = useRef(false);
@@ -472,13 +533,14 @@ export function LateControls({ shown, store, direct, ask }: {
 		shareLink: () => <ShareControl control={reachable} />,
 		history: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
 		archive: () => <HistorySettings canConfigure canRead keepHistory archiveTarget={peer} />,
+		suspended: () => <SuspendedEdit />,
 		sessionData: () => <SessionData />,
 		operator: () => (
 			<OperatorActivityProvider>
 				<OperatorRow request={() => ask().then(() => "")} />
 			</OperatorActivityProvider>
 		),
-		deployment: () => <DeploymentPane ask={ask} />,
+		deployment: () => <DeploymentPane ask={ask} store={store} />,
 		recovery: () => <Recovery ask={ask} changes={["change"]} />,
 		recoverySeveral: () => <Recovery ask={ask} changes={["first", "stuck", "third"]} />,
 		search: () => <Search ask={ask} />,

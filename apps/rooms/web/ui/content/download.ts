@@ -16,3 +16,12 @@ export function saveAs(url: string, name: string): void {
 	link.download = name;
 	link.click();
 }
+
+export function saveBlob(blob: Blob, name: string): void {
+	const url = URL.createObjectURL(blob);
+	try {
+		saveAs(url, name);
+	} finally {
+		URL.revokeObjectURL(url);
+	}
+}

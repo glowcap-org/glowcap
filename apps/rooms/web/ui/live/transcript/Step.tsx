@@ -10,7 +10,7 @@
 // on the voice axis, with room around it. A step that links an object opened
 // beneath the record opens that object instead (`Beneath.tsx`). What a
 // person asked reads as their line in the conversation (`Asked.tsx`).
-import { type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useClamped } from "../../controls/Clamp.tsx";
 import { flattened } from "../../../../lib/limits.ts";
 import { liveDuration } from "../../../../lib/text/live.ts";
@@ -117,22 +117,22 @@ function Row({ entry, arrived, endedOn }: { entry: TranscriptEntry; arrived: boo
 	const tail = chosen == null && !open && fold != null && lingering;
 	// A fold that showed its tail keeps the tail's shape while it closes, so
 	// it folds from the height it stood at. Opening it whole drops the shape.
-	const tailed = useRef(false);
-	if (open) tailed.current = false;
-	else if (tail) tailed.current = true;
+	const [tailed, setTailed] = useState(!open && tail);
+	if (open && tailed) setTailed(false);
+	else if (!open && tail && !tailed) setTailed(true);
 	const name = open ? line : entry.title;
 	const { ref, clamped } = useClamped(name, open);
 	// A label held to its column is a cut too, so it opens the row as a long
 	// name does, and an opened row shows it whole.
-	const label = useClamped(entry.label, open);
+	const { ref: labelRef, clamped: labelClamped } = useClamped(entry.label, open);
 	const foldId = useId();
 	const path = open ? null : pathParts(entry.title);
-	const opens = fold != null || clamped || label.clamped || open || line !== entry.title;
+	const opens = fold != null || clamped || labelClamped || open || line !== entry.title;
 	const took = entry.ended == null ? null : liveDuration(entry.ended - entry.began);
 	const cells = (
 		<>
 			<StatusMark status={entry.status} />
-			<span ref={label.ref} className="live-label">{entry.label}</span>
+			<span ref={labelRef} className="live-label">{entry.label}</span>
 			{path == null
 				? (
 					<span ref={ref} className="clamp live-entry-title" data-whole={open ? "" : undefined}>
@@ -163,7 +163,7 @@ function Row({ entry, arrived, endedOn }: { entry: TranscriptEntry; arrived: boo
 			data-code={holdsCode(entry) ? "" : undefined}
 			data-status={entry.status}
 			data-open={open ? "" : undefined}
-			data-tail={tail ? "shown" : tailed.current ? "" : undefined}
+			data-tail={tail ? "shown" : tailed ? "" : undefined}
 		>
 			{opens
 				? (

@@ -1,7 +1,7 @@
 // How the page reaches the session a turn ran in: the turn's own whole copy
 // names the session by the number its head links, and the session's copy is
 // asked for through that turn. Chips and acts read the session's state here.
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { THREAD_KIND, TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { sameName } from "../../../lib/limits.ts";
 import { parseThread, type Thread } from "../../../lib/live/thread.ts";
@@ -9,7 +9,7 @@ import { parseTranscript, type Transcript } from "../../../lib/live/transcript.t
 import type { DisplayStamp, Followed, Wanted } from "../session/following.ts";
 import { useFollowed } from "../session/context.tsx";
 import { copyOf, unanswered } from "./followed.ts";
-import { noSubscription } from "../state/use_state.ts";
+import { noSubscription } from "../state/subscription.ts";
 import type { RoomsStore } from "../state/store.ts";
 
 /** The copy a follow holds, kept or live, or null before one arrives. */
@@ -38,6 +38,11 @@ export function namedSession(
 ): NamedSession | null {
 	if (link == null) return null;
 	if (within?.kind === THREAD_KIND) {
+		if (
+			was?.link === link && was.reference === within.reference &&
+			was.parentDisplay?.generation === parentDisplay?.generation &&
+			was.parentDisplay?.token === parentDisplay?.token
+		) return was;
 		return { link, reference: within.reference, ...(parentDisplay == null ? {} : { parentDisplay }) };
 	}
 	return waiting ? was : null;
@@ -78,8 +83,9 @@ export function useThread(
 	const turnState = stateOf(followed);
 	const turn = useMemo(() => turnState == null ? null : parseTranscript(turnState), [turnState]);
 	const within = turn?.head.within ?? null;
-	const named = useRef<NamedSession | null>(null);
-	const previous = named.current;
+	const [previous, setPrevious] = useState<NamedSession | null>(null);
+	// Only a pending handoff needs to watch the previous turn's visibility.
+	const watching = turnPending && previous != null && previous.link !== link ? chip : undefined;
 	const previousVisible = (): boolean => {
 		if (!turnPending || previous == null) return false;
 		if (previous.link === link) return true;
@@ -90,12 +96,12 @@ export function useThread(
 		) ?? false;
 	};
 	const keepPrevious = useSyncExternalStore(
-		chip?.store.api.subscribe ?? noSubscription,
+		watching?.store.api.subscribe ?? noSubscription,
 		previousVisible,
 		previousVisible,
 	);
-	named.current = namedSession(previous, link, within, keepPrevious, copyOf(followed)?.children);
-	const at = named.current;
+	const at = namedSession(previous, link, within, keepPrevious, copyOf(followed)?.children);
+	if (at !== previous) setPrevious(at);
 	const atLink = at?.link ?? null;
 	const atReference = at?.reference ?? null;
 	const session = useMemo(() => atLink == null ? null : sessionWanted(atLink, atReference).session, [

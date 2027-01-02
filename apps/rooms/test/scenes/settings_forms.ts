@@ -343,6 +343,14 @@ export async function run(browser: Browser, httpPort: number): Promise<void> {
 		if ((await page.textContent("#sessionDataTitle"))?.trim() !== "Local session data") {
 			fail("the state modal did not identify its local authority owner");
 		}
+		// Including saved links is a choice for this visit only.
+		await page.locator("#stateIncludeCapabilities").check();
+		await page.locator(".session-data-modal").getByRole("button", { name: "Close", exact: true }).click();
+		await page.waitForSelector("#sessionDataTitle", { state: "hidden" });
+		await page.click("#sessionDataOpen");
+		if (await page.locator("#stateIncludeCapabilities").isChecked()) {
+			fail("a new export inherited the previous visit's saved-link choice");
+		}
 		const download = page.waitForEvent("download");
 		await page.click("#stateDownload");
 		const saved = await download;

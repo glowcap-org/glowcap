@@ -74,12 +74,14 @@ const noop = () => {};
 function reaching(state: string | null, asked: Opened[] = [], calls = false): LiveUnder {
 	return {
 		draws: () => true,
-		useStanding: (opened) => {
-			if (opened.kind !== THREAD_KIND) return null;
+		drawStanding: (opened, draw) => {
+			if (opened.kind !== THREAD_KIND) return draw(null);
 			asked.push(opened);
-			return state == null
-				? null
-				: frameOf(thread, { phase: "following", copy: { revision: "1", state }, calls }, settles);
+			return draw(
+				state == null
+					? null
+					: frameOf(thread, { phase: "following", copy: { revision: "1", state }, calls }, settles),
+			);
 		},
 		open: noop,
 	};
@@ -240,7 +242,7 @@ Deno.test("a session chip holds its place before the copy, and a turn with no se
 	assert(within(status(linked, reaching(THREAD_CLOSED))).includes("data-dim"), "an ended session dims its chip");
 	const unread: Frame[] = [{ form: "gone" }, { form: "note", note: "out of reach", retry: true }];
 	for (const frame of unread) {
-		const held: LiveUnder = { draws: () => true, useStanding: () => frame, open: noop };
+		const held: LiveUnder = { draws: () => true, drawStanding: (_, draw) => draw(frame), open: noop };
 		assert(!status(linked, held).includes("live-within"), `a ${frame.form} session leaves no empty place`);
 	}
 });
@@ -355,10 +357,12 @@ Deno.test("a session whose newest turn waits on this reader opens that turn from
 	);
 	const under: LiveUnder = {
 		draws: () => true,
-		useStanding: (opened) =>
-			opened.kind === TRANSCRIPT_KIND && opened.number === newest.transcript.reference
-				? frameOf(transcript, following(waits, "1", false), settles)
-				: null,
+		drawStanding: (opened, draw) =>
+			draw(
+				opened.kind === TRANSCRIPT_KIND && opened.number === newest.transcript.reference
+					? frameOf(transcript, following(waits, "1", false), settles)
+					: null,
+			),
 		open: noop,
 	};
 	const at = (reader: string) =>

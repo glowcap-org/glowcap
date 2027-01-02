@@ -1,5 +1,8 @@
-// The three acts on the session's data, each in its own well. The card around
-// them (`SessionData.tsx`) holds what is chosen and what is under way.
+// Choices belong to the open dialog. SessionData keeps the shared busy flag
+// for work that can continue after the dialog closes.
+import { useFormSave } from "../behavior/form_save.ts";
+import { saveBlob } from "../content/download.ts";
+import { useAnswer } from "../behavior/answer.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
 	sessionDataClearLocalAsk,
@@ -15,11 +18,13 @@ import {
 	sessionDataExport,
 	sessionDataExportTitle,
 	sessionDataImport,
+	sessionDataImported,
 	sessionDataImportLocalHint,
 	sessionDataImportSharedHint,
 	sessionDataImportTitle,
 	sessionDataIncludeCapabilitiesSaid,
 	sessionStateFile,
+	sessionStateSaved,
 } from "../../../lib/text/session_settings.ts";
 import { sessionDataIncludeCapabilities } from "../../../lib/text/session_places.ts";
 import { Button } from "../controls/Button.tsx";
@@ -28,34 +33,88 @@ import { Confirm } from "../controls/Confirm.tsx";
 import { Field } from "../controls/Field.tsx";
 import { FilePick } from "../controls/FilePick.tsx";
 import { Said } from "../controls/Said.tsx";
+import { useCallback, useEffect, useState } from "react";
+import { useSessionActs } from "../session/acts.ts";
+import { pressRefused } from "../../../lib/text/controls.ts";
+import { useChangeGroup, useConfirmedAct } from "../behavior/commitment.tsx";
 import type { SessionDataWork } from "./SessionData.tsx";
 
-export function SessionDataForm({ work, sharedSession, canAdminister }: {
+const STATE_FILE = "glowcap-rooms-state.json";
+
+export function SessionDataForm({ work, sharedSession, canAdminister, open }: {
+	open: boolean;
 	work: SessionDataWork;
 	sharedSession: boolean;
 	canAdminister: boolean;
 }) {
 	const {
-		includeCapabilities,
-		setIncludeCapabilities,
-		file,
+		alone,
+		exporting,
 		exported,
 		setExported,
-		importError,
-		imported,
 		cleared,
 		setCleared,
 		confirming,
 		setConfirming,
 		commitments,
-		confirmed,
 		clearCommit,
-		exporting,
-		importing,
 		clearing,
-		busy,
-		choose,
 	} = work;
+	const acts = useSessionActs();
+	const confirmed = useConfirmedAct();
+	const [includeCapabilities, setIncludeCapabilities] = useState(false);
+	const [chosen, setChosen] = useState<File | null>(null);
+	const readFile = useCallback(async () => {
+		if (chosen === null) return null;
+		return { name: chosen.name, text: await chosen.text() };
+	}, [chosen]);
+	const read = useAnswer(open && canAdminister && chosen != null ? readFile : null);
+	const file = read.value ?? null;
+
+	const [imported, setImported] = useState("");
+	const { save: importing, settling } = useFormSave(
+		(chosen: { name: string; text: string }) =>
+			alone(async () => {
+				setImported("");
+				const why = await acts.importRoomsState(chosen.text);
+				if (why === "") {
+					setChosen(null);
+					setImported(sessionDataImported(chosen.name));
+				}
+				return why;
+			}),
+		(why) => pressRefused(sessionDataImport, why),
+		open,
+	);
+	const busy = exporting.busy || importing.busy || clearing.busy;
+	// An opt-in to export capabilities belongs to one visit with access.
+	useEffect(() => {
+		if (open && canAdminister) return;
+		setIncludeCapabilities(false);
+		setConfirming(false);
+		setChosen(null);
+	}, [open, canAdminister, setConfirming]);
+	useChangeGroup("settings-session-data", {
+		dirty: file !== null,
+		discard: () => {
+			setChosen(null);
+			importing.clear();
+			setConfirming(false);
+		},
+		settling,
+	});
+	const choose = (next: File | null) => {
+		importing.clear();
+		setImported("");
+		setChosen(next);
+	};
+	const download = async () => {
+		const blob = new Blob([await acts.exportRoomsState(canAdminister && includeCapabilities)], {
+			type: "application/json",
+		});
+		saveBlob(blob, STATE_FILE);
+		return sessionStateSaved(STATE_FILE);
+	};
 	return (
 		<>
 			<h3 className="well-title overline" id="stateExportLegend">{sessionDataExportTitle}</h3>
@@ -69,6 +128,7 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 						<Checkbox
 							id="stateIncludeCapabilities"
 							checked={includeCapabilities}
+							disabled={busy}
 							onChange={(event) => {
 								setIncludeCapabilities(event.currentTarget.checked);
 								setExported("");
@@ -86,7 +146,7 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 						type="button"
 						busy={exporting.busy}
 						disabled={busy}
-						onClick={() => void exporting.run()}
+						onClick={() => void exporting.run(download)}
 					>
 						{sessionDataExport}
 					</Button>
@@ -112,7 +172,7 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 							id="stateImport"
 							label={sessionStateFile}
 							hint={sharedSession ? sessionDataImportSharedHint : sessionDataImportLocalHint}
-							said={importError || importing.why}
+							said={read.refused || importing.why}
 						>
 							{(wiring) => (
 								<FilePick
@@ -121,7 +181,8 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 									describedBy={wiring.describedBy}
 									invalid={wiring.invalid}
 									disabled={busy}
-									name={file?.name ?? null}
+									name={file?.name ?? (read.reading ? chosen?.name ?? null : null)}
+									reading={read.reading}
 									onChoose={choose}
 								/>
 							)}

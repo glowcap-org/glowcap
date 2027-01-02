@@ -25,3 +25,18 @@ export function showOwnDraft(
 	}
 	state.draftKept(store, key, kept);
 }
+
+/** Include threads dropped by another tab so their local composer clears.
+ * Index the draft keys once for all rooms in this snapshot. */
+export function localThreads(keys: Iterable<string>): Map<string, Map<string, string>> {
+	const threads = new Map<string, Map<string, string>>();
+	for (const key of keys) {
+		const word = state.draftThread(key);
+		if (word == null) continue;
+		const conv = state.draftConv(key);
+		const words = threads.get(conv) ?? new Map<string, string>();
+		words.set(word, "");
+		threads.set(conv, words);
+	}
+	return threads;
+}

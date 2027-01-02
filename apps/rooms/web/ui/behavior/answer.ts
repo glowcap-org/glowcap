@@ -8,7 +8,7 @@
 // How the wait looks is the surface's own: a link's field holds its place, a
 // list says it is being read, a form draws its shape.
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { refusalText } from "../../../lib/text/failure.ts";
 
 export interface Answer<T> {
@@ -33,8 +33,8 @@ interface Heard<T> {
 /** The answer to `ask`, asked when it is drawn. Another `ask` is another
  * question, so nothing the last one said is shown under it. Another `version`
  * is the same question over something that changed, so its answer stands until
- * the new one lands. A null `ask` has nobody to put it to. `refusing` is
- * one function for as long as the question stands. */
+ * the new one lands. A null `ask` has nobody to put it to. Changing
+ * who hears a refusal does not restart a read. */
 export function useAnswer<T>(
 	ask: (() => Promise<T>) | null,
 	version = "",
@@ -42,22 +42,32 @@ export function useAnswer<T>(
 ): Answer<T> {
 	const [asked, setAsked] = useState(0);
 	const [heard, setHeard] = useState<Heard<T> | null>(null);
+	const report = useEffectEvent((why: string) => refusing?.(why));
 	const turn = `${asked} ${version}`;
 	useEffect(() => {
-		if (ask == null) return;
+		if (ask == null) {
+			// A closed surface can stay mounted. Release its answer and the
+			// question's captured inputs, including imported session files.
+			setHeard(null);
+			return;
+		}
 		let current = true;
-		ask().then((value) => {
-			if (current) setHeard({ ask, turn, value, refused: null });
-		}, (error) => {
-			if (!current) return;
-			const refused = refusalText(error);
-			setHeard((prior) => ({ ask, turn, value: prior?.ask === ask ? prior.value : undefined, refused }));
-			refusing?.(refused);
-		});
+		const read = async () => {
+			try {
+				const value = await ask();
+				if (current) setHeard({ ask, turn, value, refused: null });
+			} catch (error) {
+				if (!current) return;
+				const refused = refusalText(error);
+				setHeard((prior) => ({ ask, turn, value: prior?.ask === ask ? prior.value : undefined, refused }));
+				report(refused);
+			}
+		};
+		void read();
 		return () => {
 			current = false;
 		};
-	}, [ask, turn, refusing]);
+	}, [ask, turn]);
 	const held = heard?.ask === ask ? heard : null;
 	return {
 		value: held?.value,

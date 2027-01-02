@@ -2,6 +2,7 @@
 import { useLayoutEffect, useState } from "react";
 import { TRANSCRIPT_KIND } from "../../../lib/generated/application_data.ts";
 import { liveSessionsPart } from "../../../lib/text/live_parts.ts";
+import { SessionWait } from "./line_places.tsx";
 import { LatePart } from "../controls/Loading.tsx";
 import { arriving, kept } from "../behavior/lazy.ts";
 import type { Conv } from "../state/chat/conversation.ts";
@@ -59,7 +60,11 @@ export function SessionRow(
 	if (!available && loaded !== conv.key) return null;
 	// Loading the chip list must leave an open record and its Escape handler mounted.
 	return (
-		<LatePart key={conv.key} what={liveSessionsPart} wait={null}>
+		<LatePart
+			key={conv.key}
+			what={liveSessionsPart}
+			wait={available && <SessionWait />}
+		>
 			<SessionChips
 				rows={rows}
 				standing={standing}

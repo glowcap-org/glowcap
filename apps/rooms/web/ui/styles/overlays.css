@@ -152,32 +152,31 @@
 	outline: var(--focus-ring);
 	outline-offset: var(--focus-gap);
 }
-/* A rectangle that is going to become a picture says so with the space it is
-   already holding: light travels across it while the bytes are on the way. */
-.shimmer {
-	background-image: linear-gradient(
-		100deg,
-		transparent 20%,
-		color-mix(in srgb, var(--ink) 7%, transparent) 40%,
-		transparent 60%
-	);
-	background-size: 240% 100%;
-	background-repeat: no-repeat;
-	animation: attach-shimmer 1.4s ease-in-out infinite;
+/* Keep the light behind the percentage, independent of the tile's paper.
+   The tile already clips the sweep. Rasterize only the width it can show. */
+@media (prefers-reduced-motion: no-preference) {
+	.shimmer {
+		isolation: isolate;
+	}
+	.shimmer::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		z-index: -1;
+		/* Skew the strip so both edges reach transparent even on a tall tile. */
+		background: linear-gradient(to right, transparent, color-mix(in srgb, var(--ink) 7%, transparent), transparent);
+		transform: skewX(-10deg);
+		animation: attach-shimmer var(--progress-sweep);
+	}
 }
+/* The center of the original 240% gradient crossed from -128% to 180%
+   of the tile. Move the center of the smaller strip along the same path. */
 @keyframes attach-shimmer {
 	from {
-		background-position: 160% 0;
+		translate: -178% 0;
 	}
 	to {
-		background-position: -60% 0;
-	}
-}
-/* Motion is decoration here: the percentage in the middle of the box carries
-   the same fact, and the shape is already reserved either way. */
-@media (prefers-reduced-motion: reduce) {
-	.shimmer {
-		animation: none;
+		translate: 130% 0;
 	}
 }
 /* Progress rides the bottom edge of the box it belongs to, so an upload shows
@@ -194,7 +193,8 @@
 	display: block;
 	height: 100%;
 	background: var(--accent);
-	transition: width var(--motion-travel) linear;
+	transform-origin: left;
+	transition: transform var(--motion-travel) linear;
 }
 .attach-audio {
 	display: flex;
@@ -336,7 +336,12 @@
 	background: color-mix(in srgb, var(--accent) 6%, var(--paper-raised));
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
-.composer-file:hover,
+@media (hover: hover) {
+	.composer-file:hover {
+		background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
+		border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
+	}
+}
 .composer-file:has(:focus-visible) {
 	background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
 	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
@@ -367,7 +372,11 @@
 	transition: opacity var(--motion-state) ease, color var(--motion-state) ease, background-color var(--motion-state)
 		ease;
 }
-.composer-file:hover .composer-file-remove,
+@media (hover: hover) {
+	.composer-file:hover .composer-file-remove {
+		opacity: 1;
+	}
+}
 .composer-file:has(:focus-visible) .composer-file-remove {
 	opacity: 1;
 }
@@ -408,9 +417,26 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
-.standing-said:hover {
-	background: var(--paper-raised);
-	color: var(--ink);
+@media (hover: hover) {
+	.standing-said:hover:not(:disabled, [aria-disabled="true"]) {
+		background: var(--paper-raised);
+		color: var(--ink);
+	}
+}
+/* Keep the name and the mark's footprint while the change is sent. */
+.standing > button[aria-disabled="true"] {
+	opacity: .7;
+	cursor: progress;
+}
+.standing > button[data-busy] > :is(.standing-pip, .avatar-presence) {
+	position: relative;
+	visibility: hidden;
+}
+.standing > button[data-busy] > :is(.standing-pip, .avatar-presence)::before {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	visibility: visible;
 }
 /* The word itself gives up room before the pip does: the pip is the part that
    reads at a glance, and a long reason is worth truncating to keep it. */
@@ -527,6 +553,7 @@
 }
 .standing-say {
 	all: unset;
+	position: relative;
 	flex: none;
 	padding: 5px 9px;
 	border-radius: var(--radius-chip);

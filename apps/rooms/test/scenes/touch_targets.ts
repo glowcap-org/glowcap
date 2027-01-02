@@ -113,6 +113,19 @@ async function coveredOnPhone(tab: Page): Promise<string[]> {
 	await tab.waitForSelector(listed);
 	await waitForFiniteAnimations(tab);
 	await measure("rooms list", "body");
+	// The count and the leave mark have separate slots on touch screens,
+	// including when a keyboard is attached.
+	await tab.keyboard.press("Tab");
+	await tab.locator("#roomList .room-open").first().focus();
+	await waitForFiniteAnimations(tab);
+	await tab.locator("#roomList li.here").evaluate((row) => {
+		if (!row.matches(":has(:focus-visible)")) throw new Error("the rail did not take keyboard focus");
+		for (const part of [".rcount", ".room-leave"]) {
+			if (getComputedStyle(row.querySelector(part)!).opacity !== "1") {
+				throw new Error(`touch rail lost ${part} under keyboard focus`);
+			}
+		}
+	});
 	await tab.click("#cover");
 	await tab.waitForSelector(listed, { state: "detached" });
 	await tab.click("#membersToggle");
@@ -157,6 +170,15 @@ async function sendByTouch(tab: Page) {
 	) {
 		fail("tapping Send must post once, clear the draft and keep the caret in the composer");
 	}
+	await line.fill(":s");
+	const option = tab.locator("#completePop [role=option]").nth(1);
+	await option.waitFor();
+	await option.dispatchEvent("pointermove", { pointerType: "touch" });
+	if (await option.getAttribute("aria-selected") === "true") fail("touch movement picked a completion");
+	const glyph = await option.locator(".complete-glyph").innerText();
+	await option.tap();
+	if (await line.inputValue() !== glyph) fail("a tap did not accept the touched completion");
+	await line.fill("");
 	await line.blur();
 	await tab.setViewportSize(screen);
 	await tab.waitForFunction(() => document.querySelector(".app")!.clientHeight === innerHeight);

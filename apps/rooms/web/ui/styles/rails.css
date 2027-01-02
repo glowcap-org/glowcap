@@ -57,9 +57,11 @@
 	min-width: 0;
 	overflow: hidden;
 }
+/* Only the grid reads this track. Inheriting each animation step would
+   recalculate styles throughout the conversation. */
 @property --rooms-rail-size {
 	syntax: "<length>";
-	inherits: true;
+	inherits: false;
 	initial-value: 0px;
 }
 .sidebar-slot {
@@ -295,8 +297,10 @@
    that never picks up the product's own colour, and a list of rooms, the thing
    the whole page is for, is where it should. Faint enough that the room being
    read still wins on its own ground. */
-#roomList li:hover {
-	background: color-mix(in srgb, var(--accent) 7%, transparent);
+@media (hover: hover) {
+	#roomList li:hover {
+		background: color-mix(in srgb, var(--accent) 7%, transparent);
+	}
 }
 /* The reader's own seat under the rail: one lockup saying who they are and how
    they stand, and pressing it is how they change it. */
@@ -340,8 +344,10 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease;
 }
-.foot-lockup:hover {
-	background: color-mix(in srgb, var(--accent) 7%, transparent);
+@media (hover: hover) {
+	.foot-lockup:hover:not(:disabled, [aria-disabled="true"]) {
+		background: color-mix(in srgb, var(--accent) 7%, transparent);
+	}
 }
 /* The person lockup the two rails share: a chip sized to span two small rows,
    the name over what is said about them being here. Stated here for both,
@@ -521,7 +527,7 @@
 	   is what distinguishes this from connecting, so a reader who has asked for
 	   less motion loses the spin and keeps the fact. */
 	border-top-color: transparent;
-	animation: turn .75s linear infinite;
+	animation: var(--progress-turn);
 }
 .dot.disconnected {
 	background: var(--danger);

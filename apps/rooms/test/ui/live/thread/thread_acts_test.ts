@@ -147,7 +147,7 @@ function actPress(
 	place: LivePlace | null,
 	acts: Partial<SessionActs>,
 	confirms?: (taken: string) => boolean,
-): ControlPress | null {
+): ControlPress["owner"] | null {
 	const held: { press: ControlPress | null } = { press: null };
 	function Probe() {
 		held.press = useAct(verb, true, undefined, { confirms });
@@ -158,7 +158,8 @@ function actPress(
 		return h(LivePlaceProvider, { value: place ?? at }, h(Probe));
 	}
 	onPage(h(Placed), at("bo"), HISTORY, acts);
-	return held.press;
+	// This server-rendered probe has no React re-render between presses.
+	return held.press?.owner ?? null;
 }
 
 Deno.test("the turn chosen in a session resolves its own public transcript line", () => {

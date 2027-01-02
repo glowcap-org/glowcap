@@ -13,11 +13,11 @@
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { homeDirectoryName } from "../../../lib/text/directory.ts";
-import { awayOf, awayWords, type SessionConv } from "../state/chat/conversation.ts";
+import type { SessionConv } from "../state/chat/conversation.ts";
 import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
-import { useRoomsState } from "../state/use_state.ts";
+import { usePeerAway, useRoomsState } from "../state/use_state.ts";
 import { activeConvOf } from "../state/store.ts";
 import { peerHere } from "../state/chat/writing.ts";
 import { useAppActs } from "../state/app_acts.ts";
@@ -50,10 +50,17 @@ export const ConvCard = memo(function ConvCard() {
 	);
 	const online = useRoomsState((state) => conv?.type === "dm" && peerHere(state, conv));
 	// The card leaves the way it stood, so what it showed is kept until it is gone.
-	const shown = useLast(layer === null || conv === null ? null : { layer, conv, dir, homeDirectory, mark, online });
-	const away = useRoomsState((state) =>
-		shown?.conv.type === "dm" ? awayOf(awayWords(state.convs, state.members), shown.conv.dir, shown.conv.id) : null
+	const shown = useLast(
+		useMemo(() => layer === null || conv === null ? null : { layer, conv, dir, homeDirectory, mark, online }, [
+			layer,
+			conv,
+			dir,
+			homeDirectory,
+			mark,
+			online,
+		]),
 	);
+	const away = usePeerAway(shown?.conv);
 	// Asked for with the page, so the first card that opens finds its body.
 	useEffect(() => prefetch(loadConvBody), []);
 	if (!held || shown === null) return null;

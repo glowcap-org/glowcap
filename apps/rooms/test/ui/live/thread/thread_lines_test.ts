@@ -54,7 +54,7 @@ Deno.test("a session opens retained turns missing from the reader's conversation
 		settles,
 		{
 			draws: () => true,
-			useStanding: () => turn,
+			drawStanding: (_, draw) => draw(turn),
 			open: () => {},
 		},
 	);
@@ -90,7 +90,7 @@ Deno.test("a linked turn that cannot be read still opens and says what happened"
 		settles,
 		{
 			draws: () => true,
-			useStanding: () => ({ form: "note", note: "Host refused the turn", retry: true }),
+			drawStanding: (_, draw) => draw({ form: "note", note: "Host refused the turn", retry: true }),
 			open: () => {},
 		},
 	);

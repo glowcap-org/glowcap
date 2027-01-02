@@ -32,5 +32,12 @@ export function KeptLink({ link, id, label }: { link: SessionFact; id: string; l
 	const again = useAskAgain(link, () => document.getElementById(id)?.closest("button"));
 	if (link.refused != null) return <ReadRefused why={link.refused} reading={link.reading} again={again} />;
 	if (link.none) return null;
-	return <CopyField id={link.value == null ? undefined : id} text={link.value} label={label} />;
+	return (
+		<CopyField
+			id={link.value == null ? undefined : id}
+			text={link.value}
+			reading={link.reading && link.value == null}
+			label={label}
+		/>
+	);
 }

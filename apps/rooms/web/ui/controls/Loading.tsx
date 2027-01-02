@@ -5,20 +5,9 @@
 // kind of pause. `pane` stands in for an operations pane, `page` for the
 // content cell, `catalog` for the parts catalog inside Help.
 
-import {
-	createContext,
-	type ReactNode,
-	type RefObject,
-	Suspense,
-	useContext,
-	useLayoutEffect,
-	useMemo,
-	useRef,
-	useState,
-} from "react";
+import { createContext, type ReactNode, Suspense, useContext, useLayoutEffect, useState } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { loadingWhat } from "../../../lib/text/page.ts";
-import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 
 const SURFACES = {
 	pane: "ops-pane ops-loading",
@@ -27,43 +16,33 @@ const SURFACES = {
 };
 type LoadingLayout = keyof typeof SURFACES;
 
-/** `since` is when the wait on screen began, or null while nothing here is
- * waiting. `pressed` once the reader has gone from one place inside to another. */
-const WaitContext = createContext<{ since: RefObject<number | null>; pressed: boolean } | null>(null);
+/** A chunk and its first answer can replace one another in one commit.
+ * Fade in once across that handoff, even when the next surface mounts
+ * before the previous one's cleanup. */
+function waitGroup() {
+	let count = 0;
+	return {
+		active: () => count > 0,
+		enter() {
+			count++;
+			return () => {
+				count--;
+			};
+		},
+	};
+}
+const WaitContext = createContext<ReturnType<typeof waitGroup> | null>(null);
 
-/** Makes one wait of the steps inside it. A page that loads its code and then
- * its first answer draws a new surface for each, and the reader has waited
- * since the first. `at` is where the reader is. The wait for the first place
- * stays quiet while it is short, and a press for another shows its wait at once,
- * as a tab does. */
-export function OneWait({ at, children }: { at: string; children: ReactNode }) {
-	const since = useRef<number | null>(null);
-	const [entered, setEntered] = useState<string | null>(at);
-	if (entered !== null && entered !== at) setEntered(null);
-	const pressed = entered === null;
-	return <WaitContext value={useMemo(() => ({ since, pressed }), [pressed])}>{children}</WaitContext>;
+export function OneWait({ children }: { children: ReactNode }) {
+	const [active] = useState(waitGroup);
+	return <WaitContext value={active}>{children}</WaitContext>;
 }
 
-/** Whether to show the wait, and whether the surface before this one already
- * did. */
-function useNoticed(now: boolean): { shown: boolean; already: boolean } {
-	const wait = useContext(WaitContext);
-	const pressed = now || wait?.pressed === true;
-	const [takenOver] = useState(() => wait?.since.current != null);
-	const [since] = useState(() => wait?.since.current ?? performance.now());
-	const [left] = useState(() => PRESENTATION.busy - (performance.now() - since));
-	// The surface before this one lets go in the same commit, ahead of this.
-	useLayoutEffect(() => {
-		if (wait == null) return;
-		wait.since.current = since;
-		return () => {
-			// oxlint-disable-next-line react/exhaustive-deps -- the wait is a value both surfaces write, not a node
-			wait.since.current = null;
-		};
-	}, [wait, since]);
-	const noticed = left <= 0;
-	const late = useProgress(!noticed && !pressed, left);
-	return { shown: pressed || noticed || late, already: takenOver && (pressed || noticed) };
+function useContinuation() {
+	const active = useContext(WaitContext);
+	const [continued] = useState(() => active?.active() === true);
+	useLayoutEffect(() => active?.enter(), [active]);
+	return continued;
 }
 
 /** One line standing in for words on their way, inside a card or a row already
@@ -77,36 +56,21 @@ export function LoadingLine({ said }: { said: string }) {
 	);
 }
 
-/** A list whose first answer is on its way, inside a part that is already here.
- * Its rows show only once the wait is long enough to notice. */
+/** Hold the space immediately. The normal entrance fade keeps fast answers quiet. */
 export function LoadingRows({ said }: { said: string }) {
-	const shown = useProgress(true);
 	return (
-		<div className="loading-rows" role="status" data-quiet={!shown || undefined}>
-			<LoadingLine said={shown ? said : ""} />
+		<div className="loading-rows" role="status" data-arrival="appear">
+			<LoadingLine said={said} />
 			<span className="loading-line" aria-hidden="true" />
 		</div>
 	);
 }
 
-/** Holds the place of what is coming. Its lines show only once the wait is
- * long enough to notice, so a quick load draws nothing that then leaves. A tab
- * its reader pressed shows them `now`, fading in from nothing: the press is
- * answered, and a quick load has hardly drawn them. */
-export function LoadingSurface({ what, layout, now = false }: {
-	what: string;
-	layout: LoadingLayout;
-	now?: boolean;
-}) {
-	const { shown, already } = useNoticed(now);
+export function LoadingSurface({ what, layout }: { what: string; layout: LoadingLayout }) {
+	const continued = useContinuation();
 	return (
-		<div
-			className={SURFACES[layout]}
-			data-quiet={!shown || undefined}
-			data-arrival={shown && !already ? "appear" : undefined}
-			role="status"
-		>
-			<span className="unseen">{shown ? loadingWhat(what) : ""}</span>
+		<div className={SURFACES[layout]} data-arrival={continued ? undefined : "appear"} role="status">
+			<span className="unseen">{loadingWhat(what)}</span>
 			<span className="loading-line lead-line" aria-hidden="true" />
 			<div className="group well" aria-hidden="true">
 				<span className="loading-line title-line" />
@@ -122,7 +86,7 @@ export function LoadingSurface({ what, layout, now = false }: {
  * such as a press under way or how it closes. This holds its place until the
  * code is here, and says so with a way to try again if it never comes.
  * `behavior/lazy.ts` keeps the downloads. */
-export function LatePart({ what, part = what, over, layout = "pane", now, waiting = false, wait, broke, children }: {
+export function LatePart({ what, part = what, over, layout = "pane", waiting = false, wait, broke, children }: {
 	/** What is coming, as its wait names it. */
 	what: string;
 	/** What it is, as its failure names it. */
@@ -130,8 +94,6 @@ export function LatePart({ what, part = what, over, layout = "pane", now, waitin
 	/** What the part is showing, as `ErrorBoundary` takes it. */
 	over?: string | null;
 	layout?: LoadingLayout;
-	/** Its reader pressed for it in place, so the wait shows at once. */
-	now?: boolean;
 	/** The code may be here, and its first answer is not. */
 	waiting?: boolean;
 	/** What holds the place, where the lines would not fit it. */
@@ -140,7 +102,7 @@ export function LatePart({ what, part = what, over, layout = "pane", now, waitin
 	broke?: (card: ReactNode) => ReactNode;
 	children: ReactNode;
 }) {
-	const pending = wait === undefined ? <LoadingSurface what={what} layout={layout} now={now} /> : wait;
+	const pending = wait === undefined ? <LoadingSurface what={what} layout={layout} /> : wait;
 	return (
 		<ErrorBoundary part={part} over={over} fallback={broke}>
 			<Suspense fallback={pending}>{waiting ? pending : children}</Suspense>

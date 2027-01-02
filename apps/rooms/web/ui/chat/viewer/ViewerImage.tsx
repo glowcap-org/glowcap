@@ -12,27 +12,29 @@ import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "
 import { fillIn, still, TRAVEL } from "../../behavior/motion.ts";
 
 export function ViewerImage(
-	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, image, zoomFrom, onToggle, onBackdrop }: {
-		src: string;
-		alt: string;
-		dimensions?: { readonly width: number; readonly height: number };
-		/** Actual size (scrolling) rather than fitted. Owned by the viewer, so
-		 * the bar's zoom button and this stage cannot disagree. */
-		actual: boolean;
-		/** Whether the file has more pixels than the fitted stage shows: the
-		 * one condition under which actual size is a different picture. */
-		oversized: boolean;
-		/** Report `oversized`, measured here because the stage is here. The
-		 * viewer keeps the answer beside the button that depends on it. */
-		onMeasure: (oversized: boolean) => void;
-		/** How much width this stage's own scrollbar takes, measured for the
-		 * same reason. Nought where scrollbars float over the content. */
-		onGutter: (px: number) => void;
-		image: RefObject<HTMLImageElement | null>;
-		zoomFrom: RefObject<{ src: string; rect: DOMRect } | null>;
-		onToggle: () => void;
-		onBackdrop: () => void;
-	},
+	{ src, alt, dimensions, actual, oversized, onMeasure, onGutter, image, zoomFrom, clearZoom, onToggle, onBackdrop }:
+		{
+			src: string;
+			alt: string;
+			dimensions?: { readonly width: number; readonly height: number };
+			/** Actual size (scrolling) rather than fitted. Owned by the viewer, so
+			 * the bar's zoom button and this stage cannot disagree. */
+			actual: boolean;
+			/** Whether the file has more pixels than the fitted stage shows: the
+			 * one condition under which actual size is a different picture. */
+			oversized: boolean;
+			/** Report `oversized`, measured here because the stage is here. The
+			 * viewer keeps the answer beside the button that depends on it. */
+			onMeasure: (oversized: boolean) => void;
+			/** How much width this stage's own scrollbar takes, measured for the
+			 * same reason. Nought where scrollbars float over the content. */
+			onGutter: (px: number) => void;
+			image: RefObject<HTMLImageElement | null>;
+			clearZoom(): void;
+			zoomFrom: RefObject<{ src: string; rect: DOMRect } | null>;
+			onToggle: () => void;
+			onBackdrop: () => void;
+		},
 ) {
 	const stage = useRef<HTMLDivElement>(null);
 	const zoom = useRef<Animation | null>(null);
@@ -115,7 +117,7 @@ export function ViewerImage(
 		// A viewport resize in actual mode can make the remembered fit stale.
 		// Wait for the fitted layout to commit before measuring the endpoint.
 		if (snapshot?.src === src && !actual && fit !== measuredFit.current) return;
-		zoomFrom.current = null;
+		clearZoom();
 		zoom.current?.cancel();
 		zoom.current = null;
 		if (pic == null || snapshot?.src !== src || still()) return;
@@ -133,7 +135,7 @@ export function ViewerImage(
 			],
 			TRAVEL,
 		);
-	}, [actual, fit, image, src, zoomFrom]);
+	}, [actual, fit, image, src, zoomFrom, clearZoom]);
 
 	return (
 		<div

@@ -85,24 +85,25 @@ export function OpensStep(
 		under: LiveUnder;
 	},
 ) {
-	const standing = under.useStanding(opened);
-	const reading = readingOf(standing);
-	return (
-		<li
-			className="live-entry"
-			data-form="opens"
-			data-status={entry.status}
-		>
-			<OpensHead
-				mark={reading != null
-					? <OpenedMark word={reading.progress} stands={reading.stands} />
-					: <StatusMark status={standing == null ? entry.status : "pending"} />}
-				label={entry.label}
-				title={reading?.title ?? entry.title}
-				opens={standing == null ? null : (opener) => under.open(opened, opener)}
-			/>
-		</li>
-	);
+	return under.drawStanding(opened, (standing) => {
+		const reading = readingOf(standing);
+		return (
+			<li
+				className="live-entry"
+				data-form="opens"
+				data-status={entry.status}
+			>
+				<OpensHead
+					mark={reading != null
+						? <OpenedMark word={reading.progress} stands={reading.stands} />
+						: <StatusMark status={standing == null ? entry.status : "pending"} />}
+					label={entry.label}
+					title={reading?.title ?? entry.title}
+					opens={standing == null ? null : (opener) => under.open(opened, opener)}
+				/>
+			</li>
+		);
+	});
 }
 
 /** The foot's list of the objects `value` opened beneath itself that still
@@ -128,18 +129,19 @@ export function StillRunning({ value, under }: { value: Transcript; under: LiveU
 }
 
 function Running({ entry, opened, under }: { entry: TranscriptEntry; opened: Opened; under: LiveUnder }) {
-	const standing = under.useStanding(opened);
-	const reading = readingOf(standing);
-	if (reading == null || !OPEN_WORDS.has(reading.progress)) return null;
-	return (
-		<li className="live-under-row">
-			<OpensHead
-				mark={<OpenedMark word={reading.progress} stands={reading.stands} />}
-				label={entry.label}
-				title={reading.title}
-				now={reading.now}
-				opens={(opener) => under.open(opened, opener)}
-			/>
-		</li>
-	);
+	return under.drawStanding(opened, (standing) => {
+		const reading = readingOf(standing);
+		if (reading == null || !OPEN_WORDS.has(reading.progress)) return null;
+		return (
+			<li className="live-under-row">
+				<OpensHead
+					mark={<OpenedMark word={reading.progress} stands={reading.stands} />}
+					label={entry.label}
+					title={reading.title}
+					now={reading.now}
+					opens={(opener) => under.open(opened, opener)}
+				/>
+			</li>
+		);
+	});
 }

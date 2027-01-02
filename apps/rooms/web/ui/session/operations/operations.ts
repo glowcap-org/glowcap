@@ -188,6 +188,11 @@ export function operationsActs(tab: RoomsTab, session: OperationsSession): Opera
 		const selection = operationSelection(session.current?.intent, cap);
 		const request = (refreshes.get(cap) ?? 0) + 1;
 		refreshes.set(cap, request);
+		// A newer search owns its own indicator. Only a pane read holds Refresh.
+		const askingPane = !answered && unasked == null;
+		if (Boolean(store.get().opsReading[cap]) !== askingPane) {
+			store.set({ opsReading: { ...store.get().opsReading, [cap]: askingPane } });
+		}
 		// A sweep owns the lists from its start, so a read begun before one
 		// keeps nothing once it runs.
 		const swept = operatorActivity.snapshot().sweeping;
@@ -210,7 +215,10 @@ export function operationsActs(tab: RoomsTab, session: OperationsSession): Opera
 			}
 			throw error;
 		} finally {
-			if (cap === "operator" && refreshes.get(cap) === request) asking = null;
+			if (refreshes.get(cap) === request) {
+				if (cap === "operator") asking = null;
+				if (askingPane) store.set({ opsReading: { ...store.get().opsReading, [cap]: false } });
+			}
 		}
 	}
 	async function readInventory(

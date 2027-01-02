@@ -4,7 +4,7 @@
 // never by the link this page follows it through. A reader whose copy holds
 // the object's own control calls that instead (`control.tsx`).
 import { liveAnswerRefused, liveSettingRefused, liveStopRefused } from "../../../lib/text/live.ts";
-import { createContext, useContext, useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { distinctNames } from "../../../lib/live/thread.ts";
 import type { Transcript } from "../../../lib/live/transcript.ts";
 import { liveAnswerUnconfirmed, liveSettingUnconfirmed, liveStopUnconfirmed } from "../../../lib/text/live_opened.ts";
@@ -76,6 +76,8 @@ export function askedTurn(transcript: Transcript, place: LivePlace | null): bool
 	return askedBy(transcript.head.room_askers, place);
 }
 
+const unchanged = (taken: string) => taken;
+
 /** The press that posts `verb` on the view's object as an act, with the body
  * `body` makes of what the control takes, or null when the reader may not:
  * `allowed` says no, or the view stands under no line in a conversation.
@@ -83,7 +85,7 @@ export function askedTurn(transcript: Transcript, place: LivePlace | null): bool
 export function useAct(
 	verb: LineAct["verb"],
 	allowed: boolean,
-	body: (taken: string) => string = (taken) => taken,
+	body: (taken: string) => string = unchanged,
 	{ confirms, confirmation, onLate }: {
 		confirms?: (taken: string) => boolean;
 		confirmation?: { ms: number; message: string };
@@ -104,9 +106,12 @@ export function useAct(
 	const line = place?.line;
 	const ready = active && acts != null && conv != null && line != null && (place?.room == null || word != null);
 	const drawn = useRef(ready);
-	drawn.current = ready;
-	const surface = useRef(true);
-	surface.current = useContext(SurfaceShown);
+	const visible = useContext(SurfaceShown);
+	const surface = useRef(visible);
+	useLayoutEffect(() => {
+		drawn.current = ready;
+		surface.current = visible;
+	}, [ready, visible]);
 	const target = useRef<string | null>(null);
 	const current = useRef(confirms);
 	const late = useLateRefusal(refused[verb]);
@@ -135,21 +140,22 @@ export function useAct(
 	// old wait while the view remains mounted. An answer waits on through a break
 	// in the connection: the question is still open after it, and a control that
 	// came back as if nothing was sent would send the answer twice.
+	const { clear, cancel } = press;
 	const asks = verb === "answer" || ready;
 	const through = verb === "answer" ? null : word;
 	useEffect(() => {
-		press.clear();
+		clear();
 		return () => {
 			target.current = null;
-			press.cancel();
+			cancel();
 		};
-	}, [press, asks, acts, conv, line, verb, through]);
+	}, [clear, cancel, asks, acts, conv, line, verb, through]);
 	useEffect(() => {
 		current.current = confirms;
 		if (target.current == null || !confirms?.(target.current)) return;
 		target.current = null;
-		press.clear();
-		press.cancel();
-	}, [confirms, press]);
+		clear();
+		cancel();
+	}, [confirms, clear, cancel]);
 	return ready ? press : null;
 }

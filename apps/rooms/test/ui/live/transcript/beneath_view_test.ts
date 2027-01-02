@@ -43,7 +43,7 @@ function command(state: string): Followed {
 function beneath(state: string | null, opens: Opened[] = [], kind = terminal): LiveUnder {
 	return {
 		draws: () => true,
-		useStanding: () => state == null ? null : frameOf(kind, command(state), settles),
+		drawStanding: (_, draw) => draw(state == null ? null : frameOf(kind, command(state), settles)),
 		open: (opened) => opens.push(opened),
 	};
 }

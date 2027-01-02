@@ -6,6 +6,7 @@
 // and listing held locks takes none. Deleting takes that same lock, so a
 // workspace a tab holds refuses and keeps everything.
 
+import { refreshing } from "../refresh.ts";
 import { useEffect, useRef, useState } from "react";
 import * as application from "../../rust/application.ts";
 import { useRoomsStore } from "../../state/use_state.ts";
@@ -133,33 +134,10 @@ export function useWorkspaceInventory(active: boolean) {
 			const snapshot = workspaceInventory(browser, owners);
 			setInventory({ ...snapshot, ids: snapshot.ids.filter((id) => !retired.has(id)) });
 		};
-		const read = <T>(load: () => Promise<T>, accept: (next: T) => boolean) => {
-			let reading = false;
-			let again = false;
-			return async function refresh() {
-				if (reading) {
-					again = true;
-					return;
-				}
-				reading = true;
-				try {
-					const next = await load();
-					if (present && !again && accept(next)) publish();
-				} catch (error) {
-					report(error);
-				} finally {
-					reading = false;
-					if (present && again) {
-						again = false;
-						void refresh();
-					}
-				}
-			};
-		};
-		const readBrowser = read(() => browserInventory(report), (next) => {
+		const browserRead = refreshing(() => browserInventory(report), (next) => {
 			browser = next;
-			return true;
-		});
+			publish();
+		}, report);
 		const reader: OwnerReader = {
 			accept(next) {
 				stopOwners = undefined;
@@ -174,8 +152,8 @@ export function useWorkspaceInventory(active: boolean) {
 		};
 		let stopOwners: (() => void) | undefined;
 		const focused = () => {
-			void readBrowser();
-			stopOwners ??= readWorkspaceOwners(reader);
+			browserRead.refresh();
+			if (!stopOwners) stopOwners = readWorkspaceOwners(reader);
 		};
 		const visible = () => {
 			if (document.visibilityState === "visible") focused();
@@ -189,6 +167,7 @@ export function useWorkspaceInventory(active: boolean) {
 		document.addEventListener("visibilitychange", visible);
 		return () => {
 			present = false;
+			browserRead.close();
 			stopOwners?.();
 			refresh.current = null;
 			removeEventListener("focus", focused);

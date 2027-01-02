@@ -1,5 +1,6 @@
 // Intent names durable field coordinates. Activity describes live facts.
 // Writing neither to the store constructs capabilities or holds a bearer string.
+import { displayAccess } from "../state/access.ts";
 import { applyTyping } from "./lines/peer_typing.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { invariant } from "../../../lib/invariant.ts";
@@ -20,7 +21,6 @@ import {
 	roomIssue,
 	type SessionConv,
 } from "../state/chat/conversation.ts";
-import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../lib/generated/application_data.ts";
 import type { ArchiveShareView } from "../state/chat/archive_model.ts";
 import type { RoomsSession } from "./session.ts";
 import type { SessionOperation } from "./changes/operation.ts";
@@ -33,8 +33,7 @@ import {
 	type WorkspaceSnapshot,
 } from "./model.ts";
 import { releaseActivity } from "./activity.ts";
-import { keptDraft } from "./lines/drafts.ts";
-import { showOwnDraft } from "./lines/own_draft.ts";
+import { localThreads, showOwnDraft } from "./lines/own_draft.ts";
 import { resolveDirectoryConnectionStatus } from "./rooms/directory_connection.ts";
 import { IncomingLines } from "./lines/incoming_lines.ts";
 import { type PresentedFile, presentFile } from "./lines/files.ts";
@@ -44,7 +43,7 @@ import { ignoredButYou, sharedHistoryOffered } from "../../../lib/text/attached.
 import { sayUnsentGone, sayUnsentGoneInPause, sayUnsentGoneWithAccess } from "./lines/unsent_gone.ts";
 import { dropRefusedJoin, dropRefusedJoins, joinLanded } from "../state/joining/refused_joins.ts";
 import { occupancyPolicy } from "../state/rooms/room_policy.ts";
-import { operationSelection, operationsHeld } from "./operations/operations_selection.ts";
+import { projectOperations } from "./operations/operations_selection.ts";
 import { changedDirectPresentation } from "./rooms/direct_presentation.ts";
 import { changedRoomPresentation } from "./rooms/room_presentation.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
@@ -69,7 +68,6 @@ export class StateWriter {
 		{ conversation: string; inbox?: string; seat?: string; endedSeat?: string }
 	>();
 	readonly #announcedShares = new Set<string>();
-	readonly #operationSelections = new Map<OperationsCapability, string | null>();
 	readonly #presentedCommits = new WeakSet<SessionOperation>();
 	readonly #rosters: ActivityRosters;
 	constructor(
@@ -173,25 +171,29 @@ export class StateWriter {
 			(committed ??= new Set()).add(operation.id);
 		}
 		if (committed != null) state.confirmSentOperations(store, committed);
-		for (const cap of OPERATIONS_CAPABILITIES) {
-			const selection = operationSelection(current?.intent, cap);
-			if (this.#operationSelections.get(cap) !== selection) {
-				this.#operationSelections.set(cap, selection);
-				store.set({
-					[cap]: null,
-					opsSelections: { ...store.get().opsSelections, [cap]: selection },
-				});
-				state.setOpsRefused(store, cap, "");
-			}
-		}
-		store.set({ access: this.#session.access });
+		// Session notifications also cover events that change no page state.
+		// Publish related fields together and leave an unchanged store alone.
+		const now = store.get();
+		const patch: Partial<state.State> = {};
+		projectOperations(now, current?.intent, patch);
+		const access = displayAccess(now.access, this.#session.access);
+		if (now.access !== access) patch.access = access;
 		const opening = this.#session.openings.underWay;
-		if (store.get().opening !== opening) store.set({ opening });
+		if (now.opening !== opening) patch.opening = opening;
 		const effects = [...this.#session.recoverable, ...this.#session.requests.recoverable];
-		const previous = store.get().sessionEffects;
-		if (effects.length !== previous.length || effects.some((id, i) => id !== previous[i])) {
-			store.set({ sessionEffects: effects });
+		if (effects.length !== now.sessionEffects.length || effects.some((id, i) => id !== now.sessionEffects[i])) {
+			patch.sessionEffects = effects;
 		}
+		if (current == null) {
+			if (now.homeDirectory != null) patch.homeDirectory = null;
+			if (now.invites.length) patch.invites = [];
+			if (now.archiveShares.length) patch.archiveShares = [];
+			if (now.ignored.size) patch.ignored = new Set();
+			if (now.standing !== "") patch.standing = "";
+			// A pause may end, so what a join asked for waits it out.
+			if (this.#session.withdrawn && now.refusedJoins.size) patch.refusedJoins = new Map();
+		}
+		if (Object.keys(patch).length) store.set(patch);
 		if (current == null) {
 			// Access paused or withdrawn.
 			const shown = [...store.get().convs.values()];
@@ -204,9 +206,6 @@ export class StateWriter {
 			this.#cancelled = [];
 			this.#identities.clear();
 			this.#announcedShares.clear();
-			store.set({ homeDirectory: null, opsHeld: operationsHeld() });
-			// A pause may end, so what a join asked for waits it out.
-			if (this.#session.withdrawn) store.set({ refusedJoins: new Map() });
 			return;
 		}
 		if (
@@ -282,6 +281,7 @@ export class StateWriter {
 				...connectionPatch,
 			});
 		}
+		const threads = localThreads(store.get().drafts.keys());
 		for (const row of intent.conversations) {
 			// Server admission can precede cancellation cleanup. The retained
 			// owner still exposes its diagnostic, but its new room is not a join.
@@ -359,25 +359,23 @@ export class StateWriter {
 			if (row.kind !== "room") continue;
 			// Each thread draft the session keeps reaches its composer, and one
 			// it let go, because another tab sent it, empties there.
-			const words = (row.threadDrafts ?? []).map((kept) => kept.word);
-			for (const key of store.get().drafts.keys()) {
-				const word = state.draftThread(key);
-				if (word != null && state.draftConv(key) === conversation.key) words.push(word);
-			}
-			for (const word of new Set(words)) {
+			const local = threads.get(conversation.key);
+			if (local == null && !row.threadDrafts?.length) continue;
+			const words = local ?? new Map<string, string>();
+			for (const draft of row.threadDrafts ?? []) words.set(draft.word, draft.draft);
+			for (const [word, text] of words) {
 				const kept = state.draftKey(row.id, word);
 				const key = state.draftKey(conversation.key, word);
-				showOwnDraft(store, drafts, kept, key, drafts.value(kept, keptDraft(row, kept)));
+				showOwnDraft(store, drafts, kept, key, drafts.value(kept, text));
 			}
 		}
 		const now = store.get();
-		const opsHeld = operationsHeld(intent);
-		if (OPERATIONS_CAPABILITIES.some((cap) => now.opsHeld[cap] !== opsHeld[cap])) store.set({ opsHeld });
-		if (now.keepHistory !== intent.keepHistory) store.set({ keepHistory: intent.keepHistory });
+		const patch: Partial<state.State> = {};
+		if (now.keepHistory !== intent.keepHistory) patch.keepHistory = intent.keepHistory;
 		const standing = this.#session.effects.standing("setStanding", null, intent.standing) ?? "";
-		if (now.standing !== standing) store.set({ standing });
+		if (now.standing !== standing) patch.standing = standing;
 		if (now.ignored.size !== intent.ignored.length || intent.ignored.some((value) => !now.ignored.has(value))) {
-			store.set({ ignored: new Set(intent.ignored) });
+			patch.ignored = new Set(intent.ignored);
 		}
 		const invites = intent.invitations.map((row) => ({
 			id: row.id,
@@ -385,8 +383,8 @@ export class StateWriter {
 			label: row.label,
 			from: row.from,
 		}));
-		if (!sameRows(now.invites, invites)) store.set({ invites });
-		const priorShares = store.get().archiveShares;
+		if (!sameRows(now.invites, invites)) patch.invites = invites;
+		const priorShares = now.archiveShares;
 		const sharesById = new Map<string, ArchiveShareView>();
 		for (const row of priorShares) sharesById.set(row.id, row);
 		const archiveShares = (intent.archiveShares ?? []).map((row) => ({
@@ -399,7 +397,8 @@ export class StateWriter {
 			status: sharesById.get(row.id)?.status ?? "offered",
 			error: sharesById.get(row.id)?.error ?? "",
 		}));
-		if (!sameRows(priorShares, archiveShares)) store.set({ archiveShares });
+		if (!sameRows(priorShares, archiveShares)) patch.archiveShares = archiveShares;
+		if (Object.keys(patch).length) store.set(patch);
 		// A share that arrives while this page watches is announced once in its
 		// conversation. The first pass only records what was already held.
 		for (const share of archiveShares) {

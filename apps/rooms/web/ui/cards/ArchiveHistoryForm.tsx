@@ -39,7 +39,7 @@ import {
 	archiveWhatTitle,
 } from "../../../lib/text/archive.ts";
 import type { ArchiveShareView } from "../state/chat/archive_model.ts";
-import type { ActionRun } from "../behavior/async_action.ts";
+import type { ActionView } from "../behavior/async_action.ts";
 import type { ArchiveDraft, Lasting } from "./ArchiveHistory.tsx";
 import { useRoomsState } from "../state/use_state.ts";
 import { useArchiveShareBearer } from "../rooms/session_fact.ts";
@@ -207,7 +207,7 @@ interface HandedOver {
 	/** Whether an archive peer is here to mint a link somebody else keeps. */
 	canKeep: boolean;
 	keeping: boolean;
-	hand: ActionRun<[]>;
+	hand: ActionView<[]>;
 	/** Who the history last went to, or empty. */
 	shared: string;
 }

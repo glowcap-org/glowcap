@@ -4,7 +4,7 @@
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
 import type { ReactNode } from "react";
-import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { ActionFeedback, useActionWait } from "../controls/ActionFeedback.tsx";
 import { joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { Said } from "../controls/Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../behavior/presentation.ts";
@@ -201,14 +201,13 @@ export function RoomRow(
 	const canInteract = useSessionPermission("interactWorkspace");
 	const directory = where.name;
 	const leaving = useLeaveConversation(conv);
-	const feedback = joinRefusalKeys(conv.dir, conv.id);
-	// A directory's wait holds the row it is said on. Another room's row stays
-	// open, and pressing it brings the wait there.
-	const target = { directory: conv.dir, room: conv.id };
-	const cooldown = useActionCooldown(feedback, target);
 	const place = useRoomPlace(conv);
 	const way = place == null ? null : roomWay(place);
-	const waiting = cooldown > 0 && way != null;
+	// A joined room has no retry control. Of the rows sharing a directory
+	// wait, only the room it names should count down.
+	const feedback = way == null ? null : joinRefusalKeys(conv.dir, conv.id);
+	const wait = useActionWait(feedback, { directory: conv.dir, room: conv.id });
+	const waiting = wait.seconds > 0;
 	const people = peopleHere(conv, useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
@@ -216,7 +215,8 @@ export function RoomRow(
 	// with nothing wrong with it.
 	const standing = dirStanding(phase);
 	const joiningNow = way === "joining";
-	const joining = useProgress(joiningNow, PRESENTATION.connection, conv.key);
+	// The active room is a destination. Background reconnects can stay quiet longer.
+	const joining = useProgress(joiningNow, here ? PRESENTATION.busy : PRESENTATION.connection, conv.key);
 	// The row opens the room and carries a second control beside it to leave.
 	// Both are real buttons: an interactive control nested inside another is a
 	// structure no assistive software can read out.
@@ -312,7 +312,7 @@ export function RoomRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{way != null && <ActionFeedback action={feedback} target={target} />}
+			{way != null && <ActionFeedback {...wait} />}
 			{canInteract && (
 				<RowClose
 					title={railLeave}
@@ -347,7 +347,6 @@ export function InviteRow(
 	const canInteract = useSessionPermission("interactWorkspace");
 	// The row says one refusal at a time: the last act's.
 	const take = useAsyncAction(() => {
-		drop.clear();
 		return onTake(invite.id);
 	}, useLateRefusal((why) => invitationTakeRefused(invite.label, why)));
 	const drop = useAsyncAction(() => {
@@ -356,7 +355,14 @@ export function InviteRow(
 	}, useLateRefusal((why) => invitationDeclineRefused(invite.label, why)));
 	// The room opens once it answers, so what that drops is asked about first.
 	const leavePage = useLeavePage();
-	const accept = () => onOperations() ? void take.run() : leavePage(() => void take.run());
+	const accept = () => {
+		const proceed = () => {
+			drop.clear();
+			void take.run();
+		};
+		if (onOperations()) proceed();
+		else leavePage(proceed);
+	};
 	const taking = take.busy;
 	const progress = useProgress(taking);
 	const onDir = where.name === null ? "" : " on " + where.name;

@@ -104,7 +104,7 @@ function HelpDialog(
 										{helpKitchenBack}
 									</Button>
 								</div>
-								<LatePart what={helpPartsCatalog} layout="catalog" now>
+								<LatePart what={helpPartsCatalog} layout="catalog">
 									<div data-arrival="fade">
 										<KitchenSink />
 									</div>
@@ -117,7 +117,7 @@ function HelpDialog(
 								role="tabpanel"
 								aria-labelledby={shown.domId}
 							>
-								<LatePart what={shown.label} now>
+								<LatePart what={shown.label}>
 									<HelpPanel tab={pane} onSecret={() => setSink(true)} />
 								</LatePart>
 							</div>

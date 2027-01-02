@@ -323,3 +323,46 @@ Deno.test("a non-2xx typed preview refusal keeps the service's retry policy", as
 		globalThis.fetch = saved;
 	}
 });
+
+Deno.test("delivered links share only the pending read and cancel at the last departure", async () => {
+	const { watchPreview } = await import("../../../web/ui/chat/message_preview.ts");
+	const { store } = setup("delivered");
+	const service = "https://rooms.example/";
+	const url = "https://example.com/";
+	const saved = globalThis.fetch;
+	const requests: { signal: AbortSignal; reply: (r: Response) => void }[] = [];
+	globalThis.fetch = (_address, options) => {
+		const signal = options?.signal;
+		if (signal == null) throw new Error("missing preview cancellation");
+		return new Promise<Response>((reply) => requests.push({ signal, reply }));
+	};
+	try {
+		const seen: string[] = [];
+		const watch = (name: string) => watchPreview(store, service, url, () => seen.push(name));
+		const first = watch("first");
+		const second = watch("second");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert(requests.length === 1, "one link started two requests");
+		first();
+		assert(!requests[0].signal.aborted, "the second message lost its read");
+		second();
+		assert(requests[0].signal.aborted, "an offscreen read continued");
+		const ready = Promise.withResolvers<void>();
+		watchPreview(store, service, url, () => ready.resolve());
+		const answer = () => Response.json({ ok: true, metadata: { requestedUrl: url, title: "Example", images: [] } });
+		requests[0].reply(answer());
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		watch("last");
+		assert(Number(requests.length) === 2, "a stale completion evicted the retry");
+		requests[1].reply(answer());
+		await ready.promise;
+		assert(seen.join() === "last", "a departed message repainted or a subscriber missed its answer");
+		const leave = watch("fresh");
+		await new Promise((resolve) => setTimeout(resolve, 0));
+		assert(Number(requests.length) === 3, "the read cached a settled answer");
+		leave();
+		requests[2].reply(answer());
+	} finally {
+		globalThis.fetch = saved;
+	}
+});

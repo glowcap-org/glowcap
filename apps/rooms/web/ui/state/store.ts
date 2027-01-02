@@ -302,6 +302,8 @@ export interface State {
 	/** Why each capability's pane could not be read, while its newest read
 	 * stands refused. The pane says it beside its Refresh. */
 	opsRefused: Readonly<Partial<Record<OperationsCapability, string>>>;
+	/** The newest pane reads, including ones started by navigation. */
+	opsReading: Readonly<Partial<Record<OperationsCapability, boolean>>>;
 	/** Which held link each capability's pane reads through. A pane reads again
 	 * when this moves, because replacing the link clears its rows. */
 	opsSelections: Readonly<Partial<Record<OperationsCapability, string | null>>>;
@@ -414,6 +416,7 @@ export function initialState(): State {
 		deploymentShown: null,
 		opsDirs: {},
 		opsRefused: {},
+		opsReading: {},
 		opsSelections: {},
 		sessionEffects: [],
 		access: { status: "outOfScope" },

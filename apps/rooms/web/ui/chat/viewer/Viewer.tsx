@@ -15,7 +15,7 @@
 // natively; `ViewerImage` says why there is no third. The stage loads with the
 // first file opened.
 
-import { type CSSProperties, memo, type MouseEvent, useRef, useState } from "react";
+import { type CSSProperties, memo, type MouseEvent, useCallback, useRef, useState } from "react";
 import { useAppActs } from "../../state/app_acts.ts";
 import { useSessionActs } from "../../session/acts.ts";
 import { IconButton } from "../../controls/IconButton.tsx";
@@ -57,6 +57,9 @@ export const Viewer = memo(function Viewer() {
 	const [actual, setActual] = useState(false);
 	const image = useRef<HTMLImageElement>(null);
 	const zoomFrom = useRef<{ src: string; rect: DOMRect } | null>(null);
+	const clearZoom = useCallback(() => {
+		zoomFrom.current = null;
+	}, []);
 	const toggleZoom = () => {
 		zoomFrom.current = picture == null || image.current == null || still()
 			? null
@@ -154,6 +157,7 @@ export const Viewer = memo(function Viewer() {
 							onGutter={setGutter}
 							image={image}
 							zoomFrom={zoomFrom}
+							clearZoom={clearZoom}
 							onToggle={toggleZoom}
 							onBackdrop={() => app.closeViewer()}
 						/>

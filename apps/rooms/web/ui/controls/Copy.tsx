@@ -18,11 +18,13 @@
 // here rather than at each caller, so no site can half-handle them and leave a
 // press unanswered.
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { busyPress, useProgress } from "../behavior/presentation.ts";
 import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
-import { useAppActs } from "../state/app_acts.ts";
+import { type AppActs, useAppActs } from "../state/app_acts.ts";
 import { copyError, factPending } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
@@ -31,39 +33,46 @@ import { refusalText } from "../../../lib/text/failure.ts";
  * reader wants a second copy. */
 const replyMs = 1600;
 
+/** Menu items disappear on selection. They share the write and failure
+ * handling with persistent controls without keeping a reply timer. */
+export async function copyText(app: AppActs, text: string, from: Element | null): Promise<boolean> {
+	try {
+		await writeClipboard(text, from ?? document.body);
+		return true;
+	} catch (error) {
+		app.toast("failure", refusalText(error));
+		return false;
+	}
+}
+
 /** The act itself: write, answer, and go back to offering.
  *
  * The timer can outlive the control that set it, because closing the settings
  * dialog or repainting the log unmounts one mid-reply. `from` is the control
  * that was pressed, so the write can take a selection inside a modal rather
  * than on the inert document underneath it. */
-export function useCopy(text: string | null) {
+function useCopy(text: string | null) {
 	const app = useAppActs();
-	const [copied, setCopied] = useState(false);
-	const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-	useEffect(() => () => clearTimeout(back.current), []);
-
-	// Structural rather than `Event`, because a React handler passes its own
-	// synthetic event, which carries `currentTarget` without being a DOM Event.
-	const copy = async (from?: { currentTarget?: unknown } | Element | null) => {
-		if (text === null) return;
-		const root = from instanceof Element
-			? from
-			: from != null && from.currentTarget instanceof Element
-			? from.currentTarget
-			: document.body;
-		try {
-			await writeClipboard(text, root);
-		} catch (error) {
-			app.toast("failure", refusalText(error));
+	// A reply needs an identity, never a retained copy of a capability.
+	// oxlint-disable-next-line react/exhaustive-deps -- a different text starts a new reply lifetime
+	const subject = useMemo(() => Symbol(), [text]);
+	const [reply, setReply] = useState<symbol | null>(null);
+	const write = useAsyncAction(async (signal, from: Element) => {
+		setReply(null);
+		if (text != null && await copyText(app, text, from) && !signal.aborted) setReply(subject);
+	});
+	// The control can stay in place while its address or subject changes.
+	useEffect(() => {
+		if (reply == null) return;
+		if (reply !== subject) {
+			setReply(null);
 			return;
 		}
-		clearTimeout(back.current);
-		setCopied(true);
-		back.current = setTimeout(() => setCopied(false), replyMs);
-	};
-
-	return { copied, copy };
+		const back = setTimeout(() => setReply(null), replyMs);
+		return () => clearTimeout(back);
+	}, [reply, subject]);
+	const copy = ({ currentTarget }: MouseEvent<HTMLButtonElement>) => void write.run(currentTarget);
+	return { copied: reply === subject, copy, writing: write.busy };
 }
 
 const SAID = "Copied";
@@ -85,7 +94,7 @@ type CopyButtonProps =
 
 /** A control beside the thing it copies. */
 export function CopyButton({ text, label, ...button }: CopyButtonProps) {
-	const { copied, copy } = useCopy(text);
+	const { copied, copy, writing } = useCopy(text);
 	return (
 		<span className="copy">
 			<IconButton
@@ -94,6 +103,7 @@ export function CopyButton({ text, label, ...button }: CopyButtonProps) {
 				label={label}
 				tone={copied ? "teal" : button.tone}
 				disabled={text === null}
+				busy={writing || button.busy}
 				onClick={copy}
 			/>
 			<Said copied={copied} />
@@ -109,6 +119,8 @@ export function CopyError(
 }
 
 type CopyFieldProps = {
+	/** The value is being read. An unavailable value alone says nothing about progress. */
+	reading?: boolean;
 	/** What the field shows and what lands on the clipboard, or null while it is
 	 * not known yet. A locator this window has not settled on has nothing to
 	 * copy, and the field says so by being unpressable rather than by copying
@@ -139,8 +151,9 @@ type CopyFieldProps = {
  * the text run to any length. The corner is held open by the field's own
  * padding, so a value that wraps to three lines stops short of the mark on
  * every one of them, and a value that fits on one sits beside it. */
-export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldProps) {
-	const { copied, copy } = useCopy(text);
+export function CopyField({ text, drawn, label, id, compact = true, reading = false }: CopyFieldProps) {
+	const { copied, copy, writing } = useCopy(text);
+	const waiting = useProgress(writing);
 	return (
 		<button
 			type="button"
@@ -149,12 +162,14 @@ export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldP
 			title={compact && text !== null ? `${label}: ${text}` : label}
 			data-copied={copied ? "" : undefined}
 			data-compact={compact || undefined}
-			disabled={text === null}
-			onClick={copy}
+			aria-busy={reading || undefined}
+			{...busyPress(writing, text === null, copy)}
 		>
 			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? factPending}</span>
 			<span className="copy-field-mark" aria-hidden="true">
-				<Icon name={copied ? "check" : "copy"} size={15} />
+				{reading || waiting
+					? <span className="progress-ring" />
+					: <Icon name={copied ? "check" : "copy"} size={15} />}
 			</span>
 			<Said copied={copied} />
 		</button>

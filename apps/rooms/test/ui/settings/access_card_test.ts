@@ -8,6 +8,7 @@ import { lostForGood, type Page, page } from "../../support/held_access_page.ts"
 import { closedClean, refused, relink } from "../../support/held_access_gestures.ts";
 import { made, makeUnsaved, prepareShare } from "../../support/share_gestures.ts";
 import { createElement as h } from "react";
+import type { SessionFact } from "../../../web/ui/rooms/session_fact.ts";
 import { drawnWith } from "../../support/session_markup.ts";
 
 const { HeldCard } = await import("../../../web/ui/settings/access_door.tsx");
@@ -65,5 +66,37 @@ Deno.test("a card on a share's new access draws nothing once holding it again fa
 		await f.moved();
 	});
 	assertEquals(f.management.issue?.phase, "lost");
+	await closedClean(f);
+});
+
+Deno.test("a kept link only shows progress while waiting for its first value", async () => {
+	const { KeptLink } = await import("../../../web/ui/rooms/KeptLink.tsx");
+	const f = await page();
+	const link = { reading: true, value: null, refused: null, none: false, again() {} };
+	const draw = (change: Partial<SessionFact>) =>
+		drawnWith(f.session, h(KeptLink, { label: "Copy", id: "link", link: { ...link, ...change } }));
+	const waiting = draw({});
+	assert(
+		waiting.includes("progress-ring") && waiting.includes('aria-busy="true"') && waiting.includes("disabled"),
+		"a pending link has no visible wait or can be copied",
+	);
+	assert(!draw({ value: "ready" }).includes("progress-ring"), "a refresh covered the usable link");
+	assertEquals(draw({ reading: false, none: true }), "");
+	const failed = draw({ reading: false, refused: "unavailable" });
+	assert(failed.includes("unavailable") && !failed.includes("progress-ring"), "a refused link kept waiting");
+	await closedClean(f);
+});
+
+Deno.test("a first access listing shows progress and an empty answer clears it", async () => {
+	const { DescendantsSection } = await import("../../../web/ui/settings/SessionGrantRows.tsx");
+	const f = await page();
+	const inspect = { busy: true, refused: null, again: false, run() {} };
+	const waiting = drawnWith(f.session, h(DescendantsSection, { descendants: null, inspect }));
+	assert(waiting.includes("loading-rows") && !waiting.includes("data-quiet"), "the first page left the list blank");
+	const empty = drawnWith(
+		f.session,
+		h(DescendantsSection, { descendants: { rows: [], cursor: null }, inspect: { ...inspect, busy: false } }),
+	);
+	assertEquals(empty, "");
 	await closedClean(f);
 });

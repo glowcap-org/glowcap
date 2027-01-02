@@ -373,6 +373,18 @@ Deno.test("a chip keeps its session while the newer turn has not named one, so t
 	);
 });
 
+Deno.test("the session chip reuses only the same turn, thread and display authority", () => {
+	const thread = { kind: "thread", reference: 9 };
+	const stamp = { generation: 1, token: "first" };
+	const first = namedSession(null, "turn", thread, false, stamp);
+	assert(first != null, "thread named");
+	assert(namedSession(first, "turn", { ...thread }, false, { ...stamp }) === first, "same session");
+	assert(namedSession(first, "turn", thread, false, { ...stamp, token: "next" }) !== first, "new token");
+	assert(namedSession(first, "turn", thread, false, { ...stamp, generation: 2 }) !== first, "new generation");
+	assert(namedSession(first, "next", thread, false, stamp) !== first, "new turn");
+	assert(namedSession(first, "turn", { ...thread, reference: 10 }, false, stamp) !== first, "new thread");
+});
+
 const source = (path: string) => Deno.readTextFileSync(new URL(`../../../web/ui/${path}`, import.meta.url));
 
 /** The declarations of the one rule whose selector is exactly `selector`. */

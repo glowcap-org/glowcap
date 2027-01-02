@@ -41,7 +41,8 @@ interface Held {
 	onClose: () => void;
 }
 
-export function HeldView({ word, kind = word === THREAD_KIND ? session : UNDRAWN, whole, open, onClose }: Held) {
+export function HeldView({ word, kind: supplied, whole, open, onClose }: Held) {
+	const kind = supplied ?? (word === THREAD_KIND ? session : UNDRAWN);
 	return (
 		<ErrorBoundary
 			part={liveOpenedPart}
@@ -104,7 +105,9 @@ function OpenedView({ word, kind, whole, open, onClose }: Required<Held>) {
 					? <here.PublishedWithin turn={whole} onOpen={openPublication} />
 					: null,
 				draws: (linked) => here.openedKind(linked) != null,
-				useStanding: (opened) => here.useStanding(whole, opened, open),
+				drawStanding: (opened, draw) => (
+					<here.Standing parent={whole} opened={opened} on={open}>{draw}</here.Standing>
+				),
 				open: openBeneath,
 			},
 		[here, whole, open, openBeneath, openPublication],

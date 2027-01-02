@@ -377,6 +377,10 @@ Deno.test("a direct row relays the rooms' word on who is away", () => {
 		["c", roster({ Cy: { online: true, away: "" } })],
 	]);
 	const words = types.awayByPeer(convs, members);
+	const elsewhere = new Map(members);
+	types.awayByPeer(convs, elsewhere);
+	assert(types.awayByPeer(convs, members) === words, "another page displaced the shared presence reading");
+	assert(types.awayByPeer(new Map(), members).size === 0, "a departed room still answered for its peers");
 	assert(types.awayOf(words, dir, "bo") === null, "present in one room did not beat away in another");
 	assert(types.awayOf(words, dir, "BO") === null, "the nick was not matched the way dmable names are");
 	assert(types.awayOf(words, dir, "cy") === "brb", "away everywhere online did not carry its reason");

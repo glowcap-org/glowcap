@@ -125,6 +125,25 @@ function rowTravels(tab: Page): Promise<number[]> {
 	);
 }
 
+/** A wrapped draft grows in place and clearing it gives the log its space back. */
+async function wrapDraft(phone: Page): Promise<void> {
+	const field = phone.locator("#line");
+	const height = () => field.evaluate((box) => box.clientHeight);
+	const empty = await height();
+	await field.fill("a draft that wraps across the phone ".repeat(3));
+	await twoFrames(phone);
+	const wrapped = await height();
+	if (wrapped <= empty) fail("the phone clipped a wrapped draft");
+	if (await field.evaluate((box) => CSS.supports("field-sizing", "content") && box.style.height !== "")) {
+		fail("the composer overrode the browser's draft height");
+	}
+	await atFoot(phone, READER);
+	await field.fill("");
+	await twoFrames(phone);
+	if (await height() !== empty) fail("clearing the draft left the composer expanded");
+	await atFoot(phone, READER);
+}
+
 /** A phone covered by a sheet shows the same place when the sheet goes. */
 export async function run(browser: Browser, port: number): Promise<void> {
 	const phone = await joinAs(browser, port, READER, { room: PHONE_ROOM, viewport: { width: 360, height: 640 } });
@@ -139,6 +158,7 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		}
 		await phone.evaluate(() => document.querySelector(".log-scroll")!.scrollTo(0, Number.MAX_SAFE_INTEGER));
 		await atFoot(phone, READER);
+		await wrapDraft(phone);
 
 		// Lines that land under a sheet keep the page at its end there, so it
 		// is already where the reader left it when the sheet goes.
@@ -276,6 +296,32 @@ export async function run(browser: Browser, port: number): Promise<void> {
 		if (back?.line !== left.line || Math.abs(back.above - left.above) > .05) {
 			fail(`a room left at ${JSON.stringify(left)} came back at ${JSON.stringify(back)}`);
 		}
+
+		// Switch in the same task, before the browser dispatches scroll.
+		const lastTop = await phone.evaluate(() => {
+			const log = document.querySelector(".log-scroll")!;
+			const before = log.scrollTop;
+			log.scrollBy(0, 120);
+			const top = log.scrollTop;
+			if (top === before) throw new Error("the room did not scroll before switching");
+			document.querySelector<HTMLElement>("#dmList .dm-open")!.click();
+			return top;
+		});
+		await shows(phone, TALKER);
+		await showRoom(phone);
+		const restored = await phone.locator(".log-scroll").evaluate((log) => log.scrollTop);
+		if (Math.abs(restored - lastTop) > 1) fail(`the room switched at ${lastTop} and returned at ${restored}`);
+
+		// The log element is shared. A jump still drawing the room must never
+		// carry the next conversation below the screen.
+		await holdMoves(phone, true);
+		await phone.click("#jump");
+		const gliding = () => phone.locator("#log").evaluate((log) => getComputedStyle(log).transform !== "none");
+		if (!await gliding()) fail("the jump did not start a glide");
+		await showDirect(phone);
+		if (await gliding()) fail("the direct line inherited the room's unfinished glide");
+		await holdMoves(phone, false);
+		await showRoom(phone);
 
 		// A phone turned on its side has room for the wide layout, where the
 		// conversation scrolls in a region of its own. A reader at the end is

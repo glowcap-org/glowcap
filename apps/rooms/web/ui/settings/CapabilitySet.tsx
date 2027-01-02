@@ -30,16 +30,16 @@ import { useServerGate } from "../state/use_state.ts";
 import { linkNeedsServer } from "../rust/application.ts";
 import { serverNeedAddress } from "../../../lib/text/session.ts";
 
+function draftOf({ mode, draft, text }: ReturnType<typeof useCapabilitySetModel>) {
+	const bundle = mode === "controls" ? draft : parseOpsBundleDraft(text);
+	if (bundle.size > 0 && !opsBundleReady(bundle)) throw new LocalRefusal("capability-set-incomplete");
+	return bundle;
+}
 export function CapabilitySetForm() {
 	const model = useCapabilitySetModel();
 	const serverGate = useServerGate();
-	const { drawn, mode, text, setMode, setText } = model;
-	useLayoutEffect(() => {
-		drawn.current = true;
-		return () => {
-			drawn.current = false;
-		};
-	}, [drawn]);
+	const { showForm, mode, text, setMode, setText } = model;
+	useLayoutEffect(showForm, [showForm]);
 	// Save and Discard switch off when nothing is left to save. The one that
 	// held focus hands it to the control that edits the links.
 	const actions = useRef<HTMLDivElement>(null);
@@ -55,33 +55,26 @@ export function CapabilitySetForm() {
 		model.setError("");
 		setMode("text");
 	};
-	const showControls = () => {
+	const withDraft = (apply: (draft: typeof model.draft) => void) => {
 		try {
-			const parsed = parseOpsBundleDraft(text);
-			if (parsed.size > 0 && !opsBundleReady(parsed)) {
-				throw new LocalRefusal("capability-set-incomplete");
-			}
+			const draft = draftOf(model);
+			apply(draft);
+		} catch (cause) {
+			model.setError(refusalText(cause));
+		}
+	};
+	const showControls = () =>
+		withDraft((parsed) => {
 			model.setDraft(parsed);
 			model.setError("");
 			setMode("controls");
-		} catch (cause) {
-			model.setError(refusalText(cause));
-		}
-	};
-	const save = () => {
-		try {
-			const wanted = mode === "controls" ? model.draft : parseOpsBundleDraft(text);
-			if (wanted.size > 0 && !opsBundleReady(wanted)) {
-				throw new LocalRefusal("capability-set-incomplete");
-			}
-			// A capability is acquired from the address it names, so one this
-			// browser cannot open on its own needs the Rooms server first.
+		});
+	const save = () =>
+		withDraft((wanted) => {
+			// A capability whose address needs a server must have one before committing.
 			if ([...wanted.values()].some(linkNeedsServer) && serverGate(serverNeedAddress) == null) return;
 			void model.commit(wanted);
-		} catch (cause) {
-			model.setError(refusalText(cause));
-		}
-	};
+		});
 	const dirty = model.dirty;
 	const actionable = dirty || model.retryPending;
 

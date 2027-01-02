@@ -56,5 +56,6 @@ export function typist(press: TypingPress): (typed: string) => void {
 
 /** How to type through `press`, or null when there is nothing to type into. */
 export function useTyping(press: ControlPress | null): ((typed: string) => void) | null {
-	return useMemo(() => press == null ? null : typist(press), [press]);
+	const owner = press?.owner;
+	return useMemo(() => owner == null ? null : typist(owner), [owner]);
 }

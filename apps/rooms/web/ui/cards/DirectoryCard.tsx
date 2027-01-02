@@ -10,7 +10,7 @@
 
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
-import { memo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { dirMarkIn, type DirView } from "../state/rooms/directory.ts";
 import { useRoomsState } from "../state/use_state.ts";
@@ -55,7 +55,7 @@ export const DirectoryCard = memo(function DirectoryCard() {
 	// The whole painted answer shares the card's held lifetime. Retaining only
 	// the directory while occupancy has already zeroed rewrites the card as
 	// it leaves, so the reverse transition would show facts that were never true.
-	const shown = useLast(
+	const shown = useLast(useMemo(() =>
 		dir === null ? null : {
 			dir,
 			rooms: occupancy.rooms,
@@ -63,8 +63,7 @@ export const DirectoryCard = memo(function DirectoryCard() {
 			mark: dirMarkIn(dir.id, homeDirectory, dirs),
 			standing,
 			homeDirectory,
-		},
-	);
+		}, [dir, occupancy, homeDirectory, dirs, standing]));
 	if (!held || shown === null) return null;
 	return (
 		<Surface shown={open}>

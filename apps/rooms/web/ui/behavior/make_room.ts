@@ -98,11 +98,14 @@ export function watchParts(root: HTMLElement): () => void {
 		const drawn = new Map<HTMLElement, number>();
 		for (const [part, motion] of resizing) {
 			if (motion.playState === "running") drawn.set(part, part[wayOf(part)[0]]);
-			motion.cancel();
 		}
+		// Cancelling changes layout. Read every in-flight size from the same
+		// frame before releasing any of them.
+		for (const motion of resizing.values()) motion.cancel();
 		resizing.clear();
 		stood = placesIn(root);
 		if (was.size === 0 || still() || hardlyShown(root.closest("dialog"))) return;
+		const arrivals: HTMLElement[] = [];
 		const moved = new Map<Element | null, Omit<Place, "size">>();
 		for (const [part, now] of stood) {
 			const before = was.get(part);
@@ -111,9 +114,8 @@ export function watchParts(root: HTMLElement): () => void {
 				// tab's panel is shown whole.
 				const within = part.parentElement;
 				if (
-					within != null && (within === root || was.has(within)) && part.role !== "tabpanel" &&
-					part.getAnimations().length === 0
-				) arrive(part);
+					within != null && (within === root || was.has(within)) && part.role !== "tabpanel"
+				) arrivals.push(part);
 				continue;
 			}
 			const from = drawn.get(part) ?? before.size;
@@ -132,6 +134,9 @@ export function watchParts(root: HTMLElement): () => void {
 				composite: "add",
 			});
 		}
+		// Read the whole batch before any arrival invalidates style again.
+		const fresh = arrivals.filter((part) => part.getAnimations().length === 0);
+		for (const part of fresh) arrive(part);
 	};
 	const changes = new MutationObserver(settle);
 	changes.observe(root, {
@@ -142,9 +147,21 @@ export function watchParts(root: HTMLElement): () => void {
 	});
 	// A window or a field that changes size moves parts under the reader's own
 	// hand, so they go there at once.
-	const size = new ResizeObserver(() => stood = placesIn(root));
+	const size = new ResizeObserver((entries) => {
+		for (const { target } of entries) {
+			if (!root.contains(target)) size.unobserve(target);
+		}
+		stood = placesIn(root);
+	});
 	size.observe(root);
+	// A disclosure can grow inside a full scroller without resizing it. Follow
+	// its CSS motion so the next answer never replays the whole expansion.
+	const toggle = (event: Event) => {
+		if (event.target instanceof HTMLDetailsElement) size.observe(event.target);
+	};
+	root.addEventListener("toggle", toggle, true);
 	return () => {
+		root.removeEventListener("toggle", toggle, true);
 		changes.disconnect();
 		size.disconnect();
 	};

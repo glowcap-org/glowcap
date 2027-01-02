@@ -6,6 +6,7 @@
 // dms.tsx holds the same for the direct lines, and the rail itself only decides
 // which sections there are.
 
+import { memo, useMemo } from "react";
 import type { DirId } from "../rust/directory_id.ts";
 import { CAUGHT_UP, type Conv, type Invitation, type RoomConv, type Unread } from "../state/chat/conversation.ts";
 import { dirMarkIn, type DirView, saidSession } from "../state/rooms/directory.ts";
@@ -13,7 +14,7 @@ import { dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { useRoomsState, useSessionPaused } from "../state/use_state.ts";
 import { useAppActs } from "../state/app_acts.ts";
-import { dirRow, inviteRow, type RailRow, roomRow, unreadCount } from "./filter.ts";
+import { unreadCount } from "./filter.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
 import { Empty, EmptyDirRow, InviteRow, PendingRow, RoomRow } from "./rows.tsx";
 import { bridgedOrigin } from "../state/all.ts";
@@ -64,13 +65,13 @@ export function YourRooms(
 		empty: DirView[];
 		/** Whether the reader is looking at this row. Every kind of row in the
 		 * rail is asked the same way. */
-		shows: (row: RailRow) => boolean;
+		shows?: (row: RoomConv | Invitation | DirView) => boolean;
 		onPick: (conv: RoomConv) => void;
 		onAbout: (dir: DirId) => void;
 		onJoinOn: (dir: DirId) => void;
 	},
 ) {
-	const rooms = [...convs.values()].filter((conv) => conv.type === "room");
+	const rooms = useMemo(() => [...convs.values()].filter((conv) => conv.type === "room"), [convs]);
 	const target = useRoomsState((state) => state.opening.get(null)?.target ?? null);
 	const app = useAppActs();
 	// A typed name is still discovery, even if a saved room has the same name.
@@ -79,9 +80,9 @@ export function YourRooms(
 	const paused = useSessionPaused();
 	const openingDirectory = useRoomsState((state) => state.openingDirectory);
 	const unreadOf = (key: string) => unreads.get(key) ?? CAUGHT_UP;
-	const held = invites.filter((invite) => shows(inviteRow(invite)));
-	const open = rooms.filter((conv) => shows(roomRow(conv, unreadOf(conv.key))));
-	const bare = empty.filter((dir) => shows(dirRow(dir, home)));
+	const held = shows ? invites.filter(shows) : invites;
+	const open = shows ? rooms.filter(shows) : rooms;
+	const bare = shows ? empty.filter(shows) : empty;
 	const shown = activeKey == null ? undefined : convs.get(activeKey);
 	const total = invites.length + rooms.length + empty.length;
 	const hidden = total - held.length - open.length - bare.length;
@@ -108,15 +109,13 @@ export function YourRooms(
 				/>
 			))}
 			{open.map((conv) => (
-				<RoomRow
+				<ListedRoom
 					key={conv.key}
 					conv={conv}
 					unread={unreadCount(unreadOf(conv.key))}
 					here={activeKey === conv.key}
-					where={dirWhere(conv.dir, home, dirs)}
+					dirs={dirs}
 					home={home}
-					phase={saidSession(dirs.get(conv.dir))}
-					bridgedFrom={bridgedOrigin(dirs.get(conv.dir), conv.publicationId)}
 					onPick={onPick}
 					onAbout={onAbout}
 				/>
@@ -144,3 +143,26 @@ export function YourRooms(
 		</>
 	);
 }
+
+// Derive the directory label and bridge details inside the memoized row.
+// Filtering the rail leaves the inputs of every surviving row unchanged.
+const ListedRoom = memo(function ListedRoom({ dirs, ...row }: {
+	dirs: ReadonlyMap<DirId, DirView>;
+	conv: RoomConv;
+	home: DirId | null;
+	unread: number;
+	here: boolean;
+	onPick: (conv: RoomConv) => void;
+	onAbout: (dir: DirId) => void;
+}) {
+	const { conv, home } = row;
+	const dir = dirs.get(conv.dir);
+	return (
+		<RoomRow
+			{...row}
+			where={dirWhere(conv.dir, home, dirs)}
+			phase={saidSession(dir)}
+			bridgedFrom={bridgedOrigin(dir, conv.publicationId)}
+		/>
+	);
+});

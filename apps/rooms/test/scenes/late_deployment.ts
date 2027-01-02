@@ -141,6 +141,17 @@ export async function lateDeployment(
 	if (await page.locator(".toast").count() > 0) fail("a repair the host verified was announced as refused");
 	await show({ late: null });
 
+	// Replacing the operator link ends its pending request in this view.
+	await show({ late: "deployment" });
+	await restore();
+	await page.click("#deploymentLook");
+	await refuse();
+	await page.waitForTimeout(100);
+	if (await page.locator(".toast").count() > 0) fail("a previous operator link announced a late refusal");
+	await page.click("#deploymentLook");
+	await page.getByRole("button", { name: copy.reviewFor(copy.review, "scout") }).waitFor();
+	await show({ late: null });
+
 	// A diagnostics link reads the same page, before and after an approval, with
 	// nothing on it that would act.
 	const acts = page.locator("#late .deployment").getByRole("button", {

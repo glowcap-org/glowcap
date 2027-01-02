@@ -3,7 +3,7 @@
 // cannot see it where it was pressed, so it is
 // raised as a notice that names what it was about.
 import { useContext, useEffect, useRef, useState } from "react";
-import { type ActionRun, SurfaceShown, useAsyncAction } from "./async_action.ts";
+import { type ActionView, SurfaceShown, useAsyncAction } from "./async_action.ts";
 import { useRoomsStore } from "../state/use_state.ts";
 import { toast } from "../state/view/chrome.ts";
 
@@ -22,7 +22,7 @@ export function useAskedAction(
 ): {
 	readonly asking: boolean;
 	readonly ask: (asked: boolean) => void;
-	readonly act: ActionRun<[]>;
+	readonly act: ActionView<[]>;
 	readonly question: { busy: boolean; onKeep(): void; onCommit(): void };
 } {
 	const [asking, setAsking] = useState(false);

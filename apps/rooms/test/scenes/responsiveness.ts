@@ -93,6 +93,30 @@ async function proveMobileComposer(page: Page): Promise<void> {
 			// Scroll events are delivered before animation frames.
 			await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 		}, end);
+	// A menu opened in the middle of the log must switch sides when a
+	// scroll brings its mark close to the composer.
+	const bubble = page.locator("#log .bubble").filter({ hasText: "responsive-burst-30" });
+	await bubble.evaluate((node) => node.scrollIntoView({ block: "center" }));
+	await openLineMenu(bubble);
+	const menu = page.locator(".message-menu");
+	await menu.waitFor();
+	const below = await menu.evaluate((node) =>
+		node.getBoundingClientRect().top > document.querySelector(".line-acts.open")!.getBoundingClientRect().bottom
+	);
+	if (!below) fail("the scroll proof needs a menu opening below its message");
+	await composer.evaluate((band) => {
+		const mark = document.querySelector(".line-acts.open")!.getBoundingClientRect();
+		document.querySelector(".log-scroll")!.scrollBy(0, mark.bottom - band.getBoundingClientRect().top + 50);
+	});
+	await page.waitForFunction(
+		() => {
+			const mark = document.querySelector(".line-acts.open")!.getBoundingClientRect();
+			return document.querySelector(".message-menu")!.getBoundingClientRect().bottom < mark.top;
+		},
+		undefined,
+		{ timeout: 3000 },
+	).catch(() => fail("scrolling carried the message menu across the composer"));
+	await page.keyboard.press("Escape");
 	await scrollLog(true);
 	const latest = await measure();
 	if (latest.above < 100) fail("mobile composer proof needs overflowing history");
@@ -470,6 +494,20 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 			fail(`responsiveness budgets exceeded: ${JSON.stringify(result)}`);
 		}
 		if (result.focus !== "line") fail("a background arrival moved composer focus");
+		// Leave from the introduction and from a message. On the second pass,
+		// switch before the browser delivers the pending scroll event.
+		for (const top of [10, 350]) {
+			await alice.evaluate(async (top) => {
+				document.querySelector(".log-scroll")!.scrollTop = top;
+				if (top === 10) await new Promise(requestAnimationFrame);
+				document.querySelector<HTMLElement>(".wordmark-link")!.click();
+			}, top);
+			await alice.waitForSelector("#joinBtn");
+			await alice.locator("#roomList .room-open").filter({ hasText: "responsiveness" }).click();
+			await alice.waitForSelector("[data-sendable] #line");
+			const restored = await alice.locator(".log-scroll").evaluate((region) => region.scrollTop);
+			if (Math.abs(restored - top) > 1) fail(`returning to the room moved the reader: ${top} -> ${restored}`);
+		}
 		await proveMobileComposer(alice);
 		console.log(
 			`RESPONSIVENESS ${

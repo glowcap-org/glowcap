@@ -28,7 +28,7 @@ export function MemberProfileEditor({ room, profile, onWriting, onSave }: {
 	}, [editing]);
 	if (editing) {
 		return (
-			<LatePart what={memberProfileText.title(room)} now>
+			<LatePart what={memberProfileText.title(room)}>
 				<IntroductionForm
 					room={room}
 					profile={profile}

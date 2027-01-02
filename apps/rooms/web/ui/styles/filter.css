@@ -257,6 +257,8 @@
 }
 /* The wait stands at the row's end, where nothing makes room for it. */
 .filter-wait {
+	display: flex;
+	flex: none;
 	margin-inline-start: auto;
 }
 .filter-refused {

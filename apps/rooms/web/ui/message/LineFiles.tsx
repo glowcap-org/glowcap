@@ -251,7 +251,7 @@ export function AttachedMedia(
 					aria-valuemin={0}
 					aria-valuemax={100}
 				>
-					<span className="bar" style={{ width: `${pct}%` }} />
+					<span className="bar" style={{ transform: `scaleX(${pct / 100})` }} />
 				</span>
 			)}
 		</button>

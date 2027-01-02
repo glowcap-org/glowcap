@@ -8,6 +8,7 @@
 // left. A row that is refused does not stop the rows after it, and the first
 // reason is said at the end. A directory that cannot do the act at all does.
 
+import { withCleanup } from "../behavior/async_action.ts";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
 	type RetiringWords,
@@ -83,7 +84,7 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 			setEnded({ said: retired > 0 ? words.done(retired) : "", why: sweepKept(why, remaining) });
 			sayLate(why, (refusal) => sweepRefused(refusal, words, retired, remaining));
 		};
-		try {
+		return await withCleanup(async () => {
 			while (!stopped.current) {
 				const answer = await plan.retireBatch(MAX_OPERATOR_RETIRE_BATCH);
 				if (typeof answer === "string") {
@@ -101,7 +102,7 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 					firstRefusal = answer.refused;
 					break;
 				}
-				firstRefusal ||= answer.refused;
+				if (!firstRefusal) firstRefusal = answer.refused;
 				if (answer.next === "done") break;
 			}
 			setTurn(null);
@@ -114,12 +115,12 @@ export function useOperatorRun(words: RetiringWords, askId: string): OperatorRun
 				setEnded({ said: words.done(retired), why: "" });
 			}
 			await plan.refresh();
-		} catch (error) {
-			refused(refusalText(error));
-		} finally {
+		}, () => {
 			setTurn(null);
 			activity.endSweep();
-		}
+		}, (error) => {
+			refused(refusalText(error));
+		});
 	};
 
 	// The count moves with every row. A screen reader hears it in quarters.

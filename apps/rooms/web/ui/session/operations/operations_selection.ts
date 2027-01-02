@@ -1,6 +1,6 @@
 // Custody intent owns possession. Loaded inventory is only a pane's last answer.
-import type { OpsHeld } from "../../state/operations/capabilities.ts";
-import type { OperationsCapability } from "../../../../lib/generated/application_data.ts";
+import type { State } from "../../state/store.ts";
+import { OPERATIONS_CAPABILITIES, type OperationsCapability } from "../../../../lib/generated/application_data.ts";
 import type { Committed } from "../changes/committed.ts";
 import type { Coordinate, WorkspaceIntent, WorkspaceSnapshot } from "../model.ts";
 
@@ -35,15 +35,37 @@ export function operationHolding(
 	return row == null ? null : { coordinate: row.handle, kind: row.kind };
 }
 
-export function operationsHeld(intent?: WorkspaceIntent): OpsHeld {
-	return {
-		listeners: operationHolding(intent, "listeners") != null,
-		diagnostics: operationHolding(intent, "diagnostics") != null,
-		irc: operationHolding(intent, "irc") != null,
-		operator: operationHolding(intent, "operator") != null,
-		peering: operationHolding(intent, "peering") != null,
-		trace: operationHolding(intent, "trace") != null,
-	};
+/** Replace the selection and everything read through it in one publication.
+ * A reader must never pair the incoming link with the previous inventory. */
+export function projectOperations(
+	now: Readonly<State>,
+	intent: WorkspaceIntent | undefined,
+	patch: Partial<State>,
+): void {
+	for (const cap of OPERATIONS_CAPABILITIES) {
+		const selection = operationSelection(intent, cap);
+		if (now.opsSelections[cap] === selection) continue;
+		patch.opsSelections = { ...patch.opsSelections ?? now.opsSelections, [cap]: selection };
+		if (now.opsHeld[cap] !== (selection !== null)) {
+			patch.opsHeld = { ...patch.opsHeld ?? now.opsHeld, [cap]: selection !== null };
+		}
+		patch[cap] = null;
+		if (cap === "operator") {
+			patch.deploymentAsked = null;
+			patch.deploymentShown = null;
+		}
+		if (now.opsDirs[cap] != null) {
+			const dirs = { ...patch.opsDirs ?? now.opsDirs };
+			delete dirs[cap];
+			patch.opsDirs = dirs;
+		}
+		if (now.opsRefused[cap] != null) {
+			const refused = { ...patch.opsRefused ?? now.opsRefused };
+			delete refused[cap];
+			patch.opsRefused = refused;
+		}
+		if (now.opsReading[cap]) patch.opsReading = { ...patch.opsReading ?? now.opsReading, [cap]: false };
+	}
 }
 
 /** A connection's selection ends with the act on it. The retire is the act's

@@ -6,7 +6,7 @@ import { directoryName } from "../state/rooms/directory_name.ts";
 import { useEffect } from "react";
 import { brandRoomsTitle } from "../../../lib/text/page.ts";
 import { operationsTitle } from "../../../lib/text/settings.ts";
-import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { useRoomsState, useRoomsStore, useUnreadTotal } from "../state/use_state.ts";
 import * as state from "../state/all.ts";
 import type { State } from "../state/store.ts";
 import { roomCalled } from "../content/text.ts";
@@ -31,7 +31,7 @@ function placeCalled(now: State): string {
 
 /** The window title: unread lines, where the reader is, and whose page it is. */
 export function DocumentTitle({ ops }: { ops: boolean }) {
-	const unread = useRoomsState(state.unreadTotal);
+	const unread = useUnreadTotal();
 	const place = useRoomsState(placeCalled);
 	const where = ops ? operationsTitle : place;
 	useEffect(() => {

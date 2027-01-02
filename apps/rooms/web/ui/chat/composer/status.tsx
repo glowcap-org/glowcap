@@ -16,7 +16,7 @@
 // Its own component, and its own subscription to who is typing, so a peer's
 // keystroke repaints this row and not the whole composer around it.
 
-import { Fragment, useContext } from "react";
+import { Fragment, memo, useContext } from "react";
 import { useTypingSaid } from "./bits.tsx";
 import { ComposerScope } from "./pops.tsx";
 import { keyLabel } from "./keys.ts";
@@ -25,7 +25,7 @@ import { useAppActs } from "../../state/app_acts.ts";
 import { useOpenModal } from "../../behavior/modal.ts";
 import { composerHint, composerHintFormatting } from "../../../../lib/text/writing.ts";
 
-export function ComposerStatus(
+export const ComposerStatus = memo(function ComposerStatus(
 	{ enabled, capSaid, convKey, nick, mobile, directory, commands }: {
 		/** Whether the field takes words, which is when a reminder of its keys helps. */
 		enabled: boolean;
@@ -119,4 +119,4 @@ export function ComposerStatus(
 			</div>
 		</div>
 	);
-}
+});

@@ -126,6 +126,7 @@
    takes the ring away, and this class is only ever in the topbar. */
 .title-about {
 	all: unset;
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: inherit;
@@ -153,7 +154,11 @@
 	opacity: 0;
 	transition: opacity var(--motion-state) ease;
 }
-#roomTitle:hover .leave-x,
+@media (hover: hover) {
+	#roomTitle:hover .leave-x {
+		opacity: 1;
+	}
+}
 #roomTitle:has(:focus-visible) .leave-x,
 .leave-x[data-busy] {
 	opacity: 1;
