@@ -174,3 +174,83 @@
 .clamp-more:focus-visible .clamp-show {
 	text-decoration: underline;
 }
+
+/* More below. Each pane names its own scroll range. Its stationary edge
+   draws a single gradient and only the opacity tracks the final 32px.
+   A pane that fits has no active timeline and keeps the hint invisible. */
+@supports (timeline-scope: --more-below) and (animation-range: calc(100% - 32px) 100%) {
+	:is(.modal-card, .sidebar, .members, .stream, .live-record, .log-scroll:not(.end-scroll),
+		.content:has(> .ops-main), .workspace-choices) {
+		timeline-scope: --more-below;
+	}
+	:is(.modal-body, .sidebar-body, .members-body, .end-scroll, .join-wrap, .ops-main, .workspace-choices > .choices) {
+		scroll-timeline: --more-below;
+	}
+	.sidebar-foot,
+	.workspace-choices,
+	.content:has(> .ops-main) {
+		position: relative;
+	}
+	:where(.modal-card:not(.live-opened), .members, .log-scroll:not(.end-scroll), .content:has(> .ops-main),
+		.workspace-choices, .sidebar:not(:has(> .sidebar-foot)), .sidebar-foot, .end-scroll + .scroll-foot)::after {
+		content: "";
+		position: absolute;
+		inset: auto 0 0;
+		height: 32px;
+		pointer-events: none;
+		background: linear-gradient(transparent, var(--hint-paper, var(--page-foot)));
+		opacity: 0;
+		animation: more-below linear both;
+		animation-timeline: --more-below;
+		animation-range: calc(100% - 32px) 100%;
+		@media (prefers-reduced-motion: reduce) {
+			animation-duration: auto !important;
+			animation-delay: 0s !important;
+		}
+	}
+	.modal-card::after {
+		--hint-paper: var(--raised-foot);
+	}
+	.workspace-choices::after {
+		--hint-paper: var(--paper);
+		inset: auto 1px 1px;
+		border-radius: 0 0 var(--radius-well) var(--radius-well);
+	}
+	/* The Join card sits above the empty log. */
+	.log-scroll:not(.end-scroll)::after {
+		z-index: 4;
+	}
+	.members::after,
+	.sidebar::after,
+	.sidebar-foot::after {
+		--hint-paper: var(--rail-tone);
+	}
+	/* Keep the sheet's safe-area padding outside the hint. */
+	.members::after,
+	.sidebar:not(:has(> .sidebar-foot))::after {
+		position: relative;
+		flex: none;
+		margin-top: -32px;
+	}
+	.sidebar-foot::after,
+	.end-scroll + .scroll-foot::after {
+		bottom: 100%;
+	}
+	.end-scroll + .scroll-foot::after {
+		right: var(--scroll-gutter, 12px);
+		--hint-paper: var(--paper-raised);
+	}
+	/* The composer overlaps the scroller. Meet its foreground at the
+	   field edge, behind the controls and clear of the scrollbar. */
+	.log-scroll.end-scroll + .scroll-foot::after,
+	.live-scroll + .scroll-foot:has(> .live-compose)::after {
+		--hint-paper: var(--page-foot);
+		z-index: -1;
+		bottom: calc(100% - var(--composer-clear));
+		height: calc(32px + var(--composer-clear));
+	}
+	@keyframes more-below {
+		from { opacity: .95; }
+		to { opacity: 0; }
+	}
+}

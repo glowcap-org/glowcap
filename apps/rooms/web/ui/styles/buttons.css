@@ -330,7 +330,7 @@
 }
 @media (prefers-reduced-motion: no-preference) {
 	:where(:root[data-boot="done"]) :is(.button, .icon-button, .title-about, .copy-field[data-compact], .standing-say):not(
-		[data-variant="danger"], [data-tone="danger"], .room-leave, .leave-x,
+		[data-variant="danger"], [data-tone="danger"], .room-leave, .leave-x, .has-unread,
 		.join-prefix:not(.join-prefix-action), .line-acts *, [inert] *
 	) {
 		--shine-strength: .15;
@@ -348,9 +348,9 @@
 			opacity: var(--shine-strength);
 			background: linear-gradient(110deg, transparent calc(50% - 14px), currentColor, transparent calc(50% + 8px))
 				calc(var(--shine-entry) + var(--shine-enable)) 50% / calc(200% + 48px) 100% no-repeat;
-			--shine-delay: .84s;
-			@supports (transition-delay: random(.84s, 1.44s)) {
-				--shine-delay: random(.84s, 1.44s);
+			--shine-delay: 1s;
+			@supports (transition-delay: random(1s, 3.5s)) {
+				--shine-delay: random(1s, 3.5s);
 			}
 			transition: --shine-entry .42s ease-in-out var(--shine-delay), --shine-enable .42s ease-in-out;
 			@starting-style {
