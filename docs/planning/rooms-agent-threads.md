@@ -1,167 +1,49 @@
-# Agent threads in Rooms
+# Checking the bot adapters
 
-Status: active plan.
-Delete this plan when its last step lands and its
-[roadmap item](../roadmap.md#what-starts-next) closes.
+Status: active plan. Delete it once the signed-in recording is checked
+and no [ACP manifest](../rooms/acp-conformance.md) row depends on it.
 
 ## What this is for
 
-A Rooms bot keeps one thread for each conversation: the harness's memory of
-everything said there. A person can reach that thread only by posting a line
-and waiting for the answer. They cannot run the agent's own commands, such
-as compacting its context or changing its model, and they cannot see what
-the agent offers. The bot also speaks three harnesses in three private
-dialects, so every harness release can break it.
-
-This plan makes a bot conversation's dialog the thread itself. The dialog
-shows the thread's turns, its model and mode, and how full its context is.
-It has a composer that sends straight to the agent, with autocomplete for
-the slash commands the agent offers. The bot learns all of that from the
-harness through one shared protocol, so Rooms names no harness's commands
-and keeps no harness's dialect. The plan also puts every harness behind
-the bot's own ACP adapter, so a harness runs with everything the bot needs
-whether or not its published adapter offers it.
+When an adapter changes what it sends, catch the difference before a
+reader loses a question, a file change or a progress update.
 
 ## Where things stand
 
-Every harness runs a turn through the bot's own adapter,
-`rooms-bot adapter claude`, `codex`, or `pi`, which speaks the profile the
-bot's version 2 client speaks. Any ACP client can run the adapter. The Pi
-plug runs Pi's RPC mode. The Claude Code plug and the Codex plug each run
-their agent's published ACP adapter through one relay they share, and each
-names its program, the mode a session opens in, and the options that
-adapter takes. The bot's tests run one more plug, `scripted`, which only a
-test build has. It runs the tests' scripted agent through the same relay,
-so every process test drives the path a published adapter takes.
-
-The relay hands the published adapter the bot's instructions and the Rooms
-tools as an MCP server, and passes on its updates, state, and requests, so
-a bot in bot session scope keeps one shared process with it. Claude Code
-holds a `safe` run with permission rules it takes through the session's
-options, and Codex and Pi need `--permission full`. A scheduled check-in of
-Claude Code or Pi opens a fresh session through the same adapter, with no
-tools, no saved session, and the bot's instructions in place of the
-agent's own. Codex runs no check-in, because its adapter cannot replace
-Codex's instructions or drop its tools.
-The [ACP manifest](../rooms/acp-conformance.md) records each message
-the client speaks.
-
-The bot displays context usage when the harness sends both token counts
-together. ACP v2 beta 8 lets the harness update either count separately
-or clear it with `null`. Until the bot tracks those changes per session,
-the displayed counts can be out of date. A missing field must keep its
-previous value, and clearing either count must hide the ratio until both
-are known again.
-
-One adapter process holds each conversation's thread across turns. Stop,
-and a halt when the bot's access stops working, cancel the turn's work
-with `session/cancel` and keep the process. The bot closes the
-session with `session/close` when it lets the process go: at shutdown, after
-the thread waits idle past a bound, or when too many threads wait. A process
-that ended takes no next turn, so the next turn starts one that resumes the
-session. Words said while the agent works steer that work.
-
-A permission request reaches the bot's ceiling, which allows it for a
-`full` bot. A request the ceiling leaves open waits as an approval for the
-operator, who reaches every open turn through the bot's operator link. A
-question the agent asks waits in the turn's card for whoever asked the
-turn, who answers it by an act in the agent's thread.
-
-A turn's card shows one turn and links the agent's session, which lists
-the turns it ran, its settings, and its commands. A member says something
-to the agent with a line in its thread, from the session's composer. A
-setting changes through `session/set_config_option`, so a mode an adapter
-offers only through `session/set_mode` does not show.
-
-Pi's subagent tool hands each task to a child session and reports none of
-the child's own steps, so its subagents show the task and the answer.
-
-The [Agent Client Protocol](https://agentclientprotocol.com) (ACP) is an
-open protocol between an editor and a coding agent. The agent runs as a
-child process and both sides speak JSON-RPC. The editor starts or reloads
-what ACP calls a session, sends prompts, and cancels a turn. The agent
-streams the turn: its message, its reasoning, each tool call, its plan, and
-its context use. It lists its slash commands and its settings, such as the
-model, and the editor changes a setting by name. The agent asks before an
-action that needs permission, with the options to choose from.
-
-An adapter is a small program that speaks ACP on one side and a harness on
-the other. Claude Code and Codex have adapters published by the protocol's
-own organization, and both speak version 2. Pi has none of its own, so the
-bot's adapter runs Pi through the Pi plug.
+The Codex recordings use a local model service. They show how the bot
+handles a turn, but cannot tell us what a signed-in run will send.
+Five update types in the manifest still need evidence or a decision.
 
 ## The decision
 
-[ADR-0078](../decisions/adr/ADR-0078-agent-threads.md) records it. The bot
-speaks ACP to its own adapter, which plugs in each harness, and keeps one
-adapter process for each conversation's thread. The thread becomes a live
-object the dialog follows.
-
-The adapter speaks one profile: ACP version 2 with the proposals the bot
-adopts. Behind it, a plug speaks one harness. The Pi plug speaks Pi's RPC
-mode. The Claude Code plug and the Codex plug each run a published adapter
-through one relay they share, which carries what that adapter lacks up to
-the profile. Each harness's knowledge lives in its plug. The version 2
-client is the bot's one client.
-
-ACP runs only between the bot and its adapter, so rooms, the page, and the wire
-never see it. A bot shows only what its plug passes on, and the `safe`
-ceiling is the bot's answers to permission requests, held by a plug with
-its harness's own flags where the harness asks nothing.
-
-ACP itself has no way yet to add to a turn that is working. An open
-proposal, [prompt delivery](https://github.com/agentclientprotocol/agent-client-protocol/pull/1261),
-lets a prompt say whether it steers the running turn or waits for the next.
-The Claude Code and Codex adapters advertise no prompt delivery, and each
-steers a plain prompt sent while its agent works into that work. The bot's
-adapter offers prompt delivery's `steer` wherever its harness can take
-words while it works: the Pi plug through Pi's own steering, and the Claude
-Code and Codex plugs by sending the adapter a plain prompt. The recorded
-`initialize` answers hold what each published adapter offers.
-
-What the composer sends is a line in the agent's thread that every member
-reads, and a setting change is an act posted there, because a command such
-as compacting or a model change touches the agent for everyone in the
-conversation ([ADR-0079](../decisions/adr/ADR-0079-thread-lines.md)).
+Keep the [adapter boundary](../decisions/adr/ADR-0078-agent-threads.md).
+The bot owns one Agent Client Protocol client. Only an adapter needs to
+know how a particular agent delivers a prompt during an active turn.
+[Thread lines](../decisions/adr/ADR-0079-thread-lines.md) describe what
+participants see and who can act.
 
 ## Steps
 
-1. **Codex signed in.** Codex's recorded turns ran against a local stand-in
-   for its model service. One recorded exchange with Codex signed in covers
-   its reasoning, a file change, and a permission request.
+1. Record a signed-in Codex turn in a disposable project. Exercise a
+   progress summary, file change and permission request. Keep the public
+   event structure, remove credentials and private content, and replay
+   the fixture through the same client as the other recordings.
+2. Resolve the pending manifest rows for plan removal, session information,
+   usage and the two compaction updates. For each one, prove what a reader
+   sees or document the decision to defer it. Update its evidence and
+   decision in the manifest before removing this plan.
+3. Check the live adapters against their recordings with the
+   [agent lines proof](rooms-agent-lines.md). Include steering while a
+   turn runs, since published adapters can accept it without advertising
+   prompt delivery.
 
-## Questions for you
+## Parallel work
 
-None open.
+One owner updates the recordings, their replay tests and the manifest.
+The browser reload test can proceed without a signed-in adapter.
 
 ## Where the code is
 
-- The bot's harnesses: `apps/rooms/rust/product/src/bin/rooms-bot/harness/`
-  (`mod.rs` for the table of names, `own.rs` for every agent run through
-  the bot's adapter, `step.rs`).
-- The turn runner and its process: `apps/rooms/rust/product/src/bin/rooms-bot/runner.rs`
-  and `runner/`, with `runner/thread.rs` holding an adapter process across
-  turns.
-- The bot's adapter: `apps/rooms/rust/product/src/bin/rooms-bot/adapter/`
-  (`agent.rs` for the profile's session, `io.rs` for the processes,
-  `agent/origins.rs` for which prompt each piece of work came from,
-  `plug.rs` for what a plug does, `pi.rs` with `pi/records.rs` for the
-  Pi plug, `claude.rs`, `codex.rs`, and `scripted.rs` for those plugs, and
-  `published.rs` with `published/` for the relay they share),
-  with its process tests in
-  `apps/rooms/rust/product/tests/bot_process/adapter.rs`.
-- The ACP client: `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`
-  (`v2.rs`, `run.rs` for what one run asks of its adapter, `rpc.rs`,
-  `handshake.rs`, `updates.rs`, `asked.rs` for the questions it holds, and
-  `bounds.rs` for how much it holds).
-- The adapters' recorded answers: `apps/rooms/rust/product/tests/bot_harness/acp/`.
-- The scripted agent: `apps/rooms/rust/product/src/bin/rooms-bot-scripted-agent/`,
-  which the process tests in
-  `apps/rooms/rust/product/tests/bot_process/` drive.
-- Live kinds: `apps/rooms/rust/application/src/live/` (`kind.rs`,
-  `transcript.rs`, `terminal.rs`).
-- The page's live views: `apps/rooms/web/ui/live/`.
-- The bot image: `apps/rooms/web/deploy/bot.Dockerfile.example`.
-- The design: ADR-0078's
-  [thread](../decisions/adr/ADR-0078-agent-threads.md#the-thread) and
-  [harness boundary](../decisions/adr/ADR-0078-agent-threads.md#the-harness-boundary).
+The client lives in `apps/rooms/rust/product/src/bin/rooms-bot/harness/acp/`.
+The recordings live in `apps/rooms/rust/product/tests/bot_harness/acp/`.
+The [manifest](../rooms/acp-conformance.md) links each update to its tests.

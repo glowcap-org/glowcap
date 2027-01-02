@@ -1,286 +1,56 @@
-# Agent lines in Rooms
+# Following live work in Rooms
 
-Status: active plan.
-Delete this plan when its last step lands and its
-[roadmap item](../roadmap.md#what-starts-next) closes.
+Status: active plan. Delete it when a browser can resume a transcript
+and the command and recording checks below pass. Track adapter coverage
+in [agent threads](rooms-agent-threads.md).
 
 ## What this is for
 
-A coding agent shows its work as it happens: its prose, its reasoning, each
-tool it uses, its plan, its subagents, its running commands, and the
-questions it asks. A Rooms bot runs the same agent, and its line in a
-conversation shows all of that as it happens. The line streams the answer and
-what the agent is doing now. A reader opens it into a modal that holds the
-whole record, and a subagent or a running command opens from there into a
-modal of its own. Whoever asked can say more, stop the work, or answer a
-question, and the operator decides an approval.
-
-Rooms gets this without learning what an agent is. What it learns is how a
-line can point at something that changes, and how every reader keeps an
-up-to-date copy of it. The agent's turn is one use of that. A terminal is
-another, and the next kind of live thing needs no change to the room, the
-session, or the page's shared parts.
+A reader can reload the page halfway through a task without losing their
+place. An operator can resize a terminal, and an agent that leaves a
+command running learns when it ends.
 
 ## Where things stand
 
-The part with no I/O exists and is proved: the contract a kind implements,
-the source that holds an object's state, the copy a reader holds, the
-settings a share carries, the transcript kind, and the terminal kind with
-its emulator. A snapshot and a step travel as JSON in bounded pages with
-their references beside them, and a copy keeps its bounds against damaged
-sends. A host reaches an object of any kind through its encoding, and a
-follower holds a copy of any kind the same way. An object whose producer
-went away closes as lost. One table holds what a session hosts: the objects
-each process opened, the objects opened under them, their shares and
-followers, the calls to their controls, and what a pause, a revocation, a
-lost process, and the keeping bounds do to each. A source check keeps the
-bot's words out of it.
-
-A session hosts with that table. An access that asks to host is answered one
-reference. The first process to attach there is the one that hosts under that
-access, and it is known by the connection it attached over until that
-connection ends. Through the reference it opens an object, changes it, shares
-it, withdraws it, and settles the calls to its controls with one typed client.
-A pause or a revocation of the access stops the process's requests when it
-happens.
-
-A share is a link, and a reader on another host that reaches it follows the
-object and calls the controls its share includes. The session reads a
-process's access each time a reader arrives and each time the session
-changes. A paused access refuses the reader and the calls its process holds,
-and one that ended or no longer allows hosting withdraws everything the
-process opened and tells its followers. A process whose connection ends has
-its objects closed as lost and its unanswered calls refused, and a reader
-whose connection ends gives up its place.
-
-One proof runs this between two hosts under the production storage limits,
-and a process test runs it over TCP against the session executable.
-
-One share holds a bounded part of the follows a session admits, over however
-many connections. Those who hold a share divide its part, and one of them
-can take all of it. Two shares followed that far fill one object.
-
-A reader that takes no sends keeps its place until it stops
-following or its connection ends. A call keeps its place among its process's
-calls until the process answers it, even after the reader that made it has
-gone. Requests are applied in the order they were asked, and a reader's follow
-or call waits its turn while the session reads its process's access. What a
-session hosts lasts as long as its process, and a restart starts with none.
-
-A session follows what its views ask for. A view names a link, the kind its
-line gave it, and a depth, and holds the follow while it shows the object.
-However many views want one object, the session follows it once, within a
-count of follows, and one table holds each copy and why its follow stopped.
-A closed object keeps its copy and a link that names nothing is remembered,
-so showing either again asks nobody.
-
-A host that cannot be reached or does not answer in time, a paused access,
-and a host that sends what its kind refuses each stop one follow and leave
-the rest. The first two keep the last copy, and the next view to want the
-object asks again for every view that holds it. A host tells a follower it
-lets go why, in the line that refuses a follow for the same reason, so a
-withdrawn share reads as gone and a host's own limit does not. A proof runs
-this between two sessions, beside a follower that stops answering: the
-session's follow goes on, and the slow one gets one fresh snapshot.
-
-A view reaches its session through an access that may see the workspace. It
-asks to follow and is answered a hold, and it reads the hold again each time
-a read is answered. The first read answers at once. Each later one answers
-when the object changed or its follow stopped, or says nothing is new after a
-few seconds. A hold nobody reads for as long as a request may take is let go,
-so a closed tab, a paused access, and a revoked one each stop following.
-
-A link is the whole right to follow its object, so a view names the link
-itself and its session asks for nothing more. An access that may see the
-workspace can have its session reach any host a link names, within the
-session's count of follows.
-
-A session cannot make the actor that holds a follow in the turn that asks for
-it, so it keeps one ready for each view it has room for. A proof runs a page's
-access through all of this on a clock the proof moves, natively and in a
-browser. A process test follows a transcript over TCP, restarts the reader's
-session, and reads a fresh snapshot.
-
-A line carries links. A room keeps them, repeats them to every member, and
-returns them with the lines it kept, and a direct line carries them the same
-way. A session tells its page the links of each line it receives, and an
-edit leaves them on the line until it is withdrawn. The lines a room kept
-reach a page with theirs. A session's archive keeps a line's links and
-returns them with its record, and a session's `say` carries links through its
-attached client and keeps them for its own line.
-
-A page's store keeps each line's links as its session or archive said them,
-and a page asks its session to follow a link through its browser binding.
-The page holds each followed object once, however many views want it, and
-tells them of a change at most once a frame. After a stop its session does
-not remember, it waits for a person to ask again. It reads a transcript's
-state with words and bounds generated from the kind.
-
-A line draws each link whose kind the page knows, from one table of kinds,
-and follows it only while the line is on or near the screen. A change
-repaints that view alone, and a reader at the end of the log stays there as
-it grows. A transcript is one line that names the work or the step it is
-on, and while it works its latest outlined text stands as the line's words.
-Opening
-it follows the whole record in a modal that stacks, with one drawing for each
-form.
-
-The bot turns its agent's work into a transcript with no I/O. The bot's own
-adapter reports every harness's work as the same Agent Client Protocol
-updates, as [ADR-0078](../decisions/adr/ADR-0078-agent-threads.md) decides.
-One record, the same for every harness, gives each step its label, title,
-body, and status through the kind's own source. Pi's recorded sessions sit
-beside the transcripts they read as.
-
-The bot can post a line that carries links and rewrite it later. Its ledger
-keeps the line a turn posted when it began, and the one machine that sends a
-reply line also sends that line and the rewrite that lands the answer in it,
-with the same safety across a crash. Neither fails its turn: a turn whose line
-the session refuses goes on without one, and a rewrite it refuses for good
-goes out as an ordinary line.
-
-A turn a person's message began shows its work in its line. Before the agent
-first runs, the bot hosts the turn's record through its session and posts an
-empty line that links it, with one card the reader opens. A pump sends each
-step as the agent takes it, bounded by a deadline so a stalled session never
-holds the answer, and the answer then lands in the line through the delivery
-machine.
-
-One close ends the record as done, failed, or lost, whatever ended
-the turn. A retry adds a note to the same record, and the no-reply mark
-becomes a note with the line left empty. A refused or failed host leaves an
-ordinary turn.
-
-A restart mid-turn hosts nothing again and still rewrites the
-line. A scheduled check-in hosts nothing. The operator sets the
-detail of the watch share every reader follows, and the operator's own
-reference shows each turn in full.
-
-The bot shows no typing notice, because a turn's card says how its work
-stands. It reads no command in a line, so every line is something said to
-the agent.
-
-A line its asker posts to the bot while their turn works steers that turn,
-with every agent. The line joins the turn in the ledger before the agent is
-told, so a retry or a restart asks it again, and the record shows it as
-asked. A line from someone else waits for a turn of its own. Steering does
-not move the turn's deadline.
-
-The person who asked can stop a direct turn from its card. A view's hold
-calls a control only when its access may interact and it asked for a hold
-that calls, so the page draws **Stop** over such a hold and nowhere else.
-The session sends the call to the bot and waits a bounded time for its
-outcome. The bot ends the agent's processes the way its deadline does, the
-turn ends with no answer, and the record closes as stopped. The next message
-continues the same conversation with the agent.
-
-An operator chooses whether an agent loads what they installed in it, and
-an extension's tool shows by its name with its input as data. A task an
-agent hands to a subagent is a `subagent` step that opens the subagent's own
-transcript, which holds the steps the agent reports and the answer it gave.
-
-A `full` agent can leave a command running past its turn. The bot runs it
-in its own process group under a pseudo-terminal, hosts its terminal, and
-posts a line that links it. The agent lists, reads, and stops the commands
-its conversation started, and a reader's stop reaches the same end. A
-command still running when the bot stops closes as lost.
-
-The page draws a terminal from a drawing the kind's own screen makes, so it
-never reads an escape sequence, and a copy without the output says so.
-The operator types into a command from its card. Resizing a command and
-waking the agent when one ends are not built.
-
-Every line the bot posts links a share with no control. Whoever asked a
-turn stops it or answers its question by an act in the agent's thread, as
-[ADR-0079](../decisions/adr/ADR-0079-thread-lines.md) decides, and the
-operator acts through the bot's reference.
+[Following a bot’s work](../rooms/bot.md#what-a-reader-sees-while-the-bot-works)
+covers what readers can do today. A process restart already has a test.
+The browser checks cover following and leaving, and separate tests cover
+answering a question after reload. None establishes what happens to an
+open transcript when the page reloads.
 
 ## The decision
 
-[ADR-0077](../decisions/adr/ADR-0077-agent-lines.md) is the decision. A line
-links a live object. The session that hosts it is the only place it changes,
-and each reader's session follows it as a copy. A control is a reference
-inside the object's state, and a reader holds it only when the share it
-follows includes that control.
+Keep the [live object contract](../decisions/adr/ADR-0077-agent-lines.md).
+A reader follows one copy per object even when several views display it.
+The session hosting the object decides which controls a share grants.
+Displaying a terminal gives the reader no right to resize or stop it.
 
 ## Steps
 
-Each step is one commit with its own test, and none waits on another.
+1. Reload while following a transcript. Change it while the page is away.
+   Require a fresh snapshot, the next update exactly once and no remaining
+   subscription after the last view closes. Check what a reader sees if
+   the share was withdrawn in the meantime.
+2. Resize a running command through its operator control. Check the size
+   in the child and the screen a second reader sees. A read-only share
+   must leave both unchanged.
+3. Finish a command after the agent’s turn ends. Deliver the outcome once
+   to the conversation that started it. Exercise a normal exit, a failed
+   command and a stop racing with exit.
+4. Compare a live turn with each adapter recording. Compare the order and
+   kinds of visible events, leaving the model’s wording out of the test.
+   Share the recordings with the [thread checks](rooms-agent-threads.md).
 
-1. **A browser reload.** A browser session follows a transcript, reloads,
-   and resumes from a snapshot. A process session's restart is proved, and
-   the browser proof covers following, reading, and letting go.
-2. **A live run against its recording.** One live run of each harness
-   matches the shape of its recorded session, so a harness that changed its
-   output fails a check before a reader sees it. The bot's tests read the
-   recordings, and nothing compares them with a live run.
-3. **A command's size and end.** A running command's terminal takes a new
-   size, and the agent is woken when a command it left running ends.
+## Parallel work
+
+The browser proof can proceed independently of command handling. One
+owner handles resize and exit because both change the same command
+lifetime. The adapter owner maintains recordings and the protocol manifest.
 
 ## Where the code is
 
-- The portable core: `apps/rooms/rust/application/src/live.rs` and
-  `live/` (`share.rs`, `source.rs`, `copy.rs`, `wire.rs`, `kind.rs`,
-  `hosted.rs`, `followed.rs`, `hosting.rs`, `following.rs`, `laws.rs`,
-  `transcript/`, `terminal/`), with `word.rs` beside it. The check that holds the seam is
-  `tools/check/source_check/rooms_live_seam.zig`.
-- A line's links, the tail that carries them, and the post verbs that take
-  them: `apps/rooms/rust/application/src/room/links.rs`, `room/tail.rs`, and
-  `room/post.rs`.
-- What a room carries: `apps/rooms/rust/application/src/room/carries.rs`.
-- A line and its records: `apps/rooms/rust/application/src/room/line.rs`
-  and `direct/line.rs`.
-- The protocol generator's input: `tools/gen/rooms_protocol.zig`.
-- The session's attached interface:
-  `apps/rooms/rust/services/src/session/attached/`. The verbs a session
-  answers and how each is admitted:
-  `apps/rooms/rust/runtime/src/session/managed/content/registration.rs` and
-  `content.rs`.
-- The session's hosting:
-  `apps/rooms/rust/runtime/src/session/managed/live.rs` and `live/`, with
-  the verb's admission in `content/live.rs`. The access review is
-  `live/access.rs`, on the sweep owner in `sweeper.rs`. The messages are in
-  `apps/rooms/rust/glowcap/src/live.rs`, a reader's inbox in
-  `live/reading.rs` beside it, and the process's client in
-  `apps/rooms/rust/glowcap/src/client/workspace/live.rs`. The proofs are
-  `apps/rooms/rust/proofs/src/session_executor/live_hosting.rs` and
-  `apps/rooms/rust/product/tests/session_process/live.rs`.
-- The session's following:
-  `apps/rooms/rust/runtime/src/session/managed/following.rs`, with a view's
-  hold in `following/asked.rs` and the verb's admission in
-  `content/live.rs`. A view's client is `Follow` in
-  `apps/rooms/rust/glowcap/src/client/workspace/live.rs`, and a page reaches
-  it through `apps/rooms/rust/browser/src/session/managed/following.rs`.
-  The proofs are
-  `apps/rooms/rust/proofs/src/session_executor/live_following.rs` and
-  `apps/rooms/rust/product/tests/session_process/live_following.rs`. A
-  hold that calls controls is proved in
-  `apps/rooms/rust/proofs/src/session_executor/live_calling.rs`. The
-  refusals a follower turns on are the `LiveObject` rows of
-  `apps/rooms/rust/application/src/failure.rs`.
-- The bot: `apps/rooms/rust/product/src/bin/rooms-bot/`, with its harness
-  trait in `harness/mod.rs`, the steps an adapter names in
-  `harness/step.rs`, and a turn's record in `record.rs` and `record/`. The
-  line a turn has in flight is `ledger/flight.rs`, and the machine that
-  sends it is `engine/deliver.rs`. The turn's feed, its hosting, pump, and
-  close, is `engine/feed.rs`, and the stand-in's hosting is
-  `rooms/files/hosting.rs`. The calls readers make of a turn's controls are
-  answered in `engine/calls.rs`, and `runner.rs` ends a run that was called
-  off. The recorded sessions and the transcripts they read as are in
-  `apps/rooms/rust/product/tests/bot_harness/`.
-- The page's followed objects:
-  `apps/rooms/web/ui/session/following.ts`, read through
-  `useFollowed` in `apps/rooms/web/ui/state/use_state.ts`. The transcript's state as
-  the page reads it is `apps/rooms/lib/live/transcript.ts`, and its words,
-  bounds, and sample states come from
-  `apps/rooms/rust/application/examples/browser_metadata/transcript.rs`.
-- The page's live lines: `apps/rooms/web/ui/live/`, with the table of kinds
-  in `kinds.ts`, the transcript's drawings in `transcript/`, and their words
-  in `apps/rooms/lib/text/live.ts` (the line and whom a waiting turn waits
-  for), `live_parts.ts` (what the returning page says before that code
-  loads), `live_opened.ts` (the view it opens), and
-  `session_chips.ts` (the chips beside the send). A control's press and its refusal are
-  `control.tsx`, and the transcript's stop is `transcript/Stop.tsx`. A row that changes size tells the stream
-  through `apps/rooms/web/ui/message/log_row.ts`.
-- The page's log, modal stack, and text catalog: `apps/rooms/web/ui/` and
-  `apps/rooms/lib/text/`.
+- Browser subscriptions live in `apps/rooms/web/ui/session/following.ts`.
+  Compare with `apps/rooms/rust/product/tests/session_process/live_following.rs`.
+- Terminal state lives in `apps/rooms/rust/application/src/live/terminal/`.
+  Bot controls enter through `apps/rooms/rust/product/src/bin/rooms-bot/engine/calls.rs`.
+- The recordings live in `apps/rooms/rust/product/tests/bot_harness/`.
