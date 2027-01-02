@@ -203,5 +203,5 @@ export function useOpenChanges(
 			unsubscribe();
 		};
 	}, [active, session]);
-	return { rows, changes: openChanges(session, rows), failure, away };
+	return { rows, changes: active ? openChanges(session, rows) : [], failure, away };
 }

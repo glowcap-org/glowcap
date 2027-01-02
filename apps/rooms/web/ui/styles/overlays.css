@@ -418,10 +418,25 @@
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
 @media (hover: hover) {
-	.standing-said:hover {
+	.standing-said:hover:not(:disabled, [aria-disabled="true"]) {
 		background: var(--paper-raised);
 		color: var(--ink);
 	}
+}
+/* Keep the name and the mark's footprint while the change is sent. */
+.standing > button[aria-disabled="true"] {
+	opacity: .7;
+	cursor: progress;
+}
+.standing > button[data-busy] > :is(.standing-pip, .avatar-presence) {
+	position: relative;
+	visibility: hidden;
+}
+.standing > button[data-busy] > :is(.standing-pip, .avatar-presence)::before {
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	visibility: visible;
 }
 /* The word itself gives up room before the pip does: the pip is the part that
    reads at a glance, and a long reason is worth truncating to keep it. */

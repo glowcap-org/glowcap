@@ -108,6 +108,8 @@ export function CopyError(
 }
 
 type CopyFieldProps = {
+	/** The value is being read. An unavailable value alone says nothing about progress. */
+	reading?: boolean;
 	/** What the field shows and what lands on the clipboard, or null while it is
 	 * not known yet. A locator this window has not settled on has nothing to
 	 * copy, and the field says so by being unpressable rather than by copying
@@ -138,7 +140,7 @@ type CopyFieldProps = {
  * the text run to any length. The corner is held open by the field's own
  * padding, so a value that wraps to three lines stops short of the mark on
  * every one of them, and a value that fits on one sits beside it. */
-export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldProps) {
+export function CopyField({ text, drawn, label, id, compact = true, reading = false }: CopyFieldProps) {
 	const { copied, copy } = useCopy(text);
 	return (
 		<button
@@ -148,12 +150,13 @@ export function CopyField({ text, drawn, label, id, compact = true }: CopyFieldP
 			title={compact && text !== null ? `${label}: ${text}` : label}
 			data-copied={copied ? "" : undefined}
 			data-compact={compact || undefined}
+			aria-busy={reading || undefined}
 			disabled={text === null}
 			onClick={copy}
 		>
 			<span id={id} className="copy-field-text" translate="no">{drawn ?? text ?? factPending}</span>
 			<span className="copy-field-mark" aria-hidden="true">
-				<Icon name={copied ? "check" : "copy"} size={15} />
+				{reading ? <span className="progress-ring" /> : <Icon name={copied ? "check" : "copy"} size={15} />}
 			</span>
 			<Said copied={copied} />
 		</button>

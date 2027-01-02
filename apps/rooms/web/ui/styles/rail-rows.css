@@ -137,7 +137,7 @@
 /* Taking an invitation is a room-row act, so the row itself stays parked and
    answers with the same progress ring as the shared controls. The ring takes
    the badge slot. The invitation's origin remains readable beside it. */
-#roomList .inviterow .room-open[data-busy] {
+#roomList .inviterow .room-open[aria-disabled="true"] {
 	cursor: progress;
 	opacity: .72;
 }

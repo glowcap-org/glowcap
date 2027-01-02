@@ -216,7 +216,8 @@ export function RoomRow(
 	// with nothing wrong with it.
 	const standing = dirStanding(phase);
 	const joiningNow = way === "joining";
-	const joining = useProgress(joiningNow, PRESENTATION.connection, conv.key);
+	// The active room is a destination. Background reconnects can stay quiet longer.
+	const joining = useProgress(joiningNow, here ? PRESENTATION.busy : PRESENTATION.connection, conv.key);
 	// The row opens the room and carries a second control beside it to leave.
 	// Both are real buttons: an interactive control nested inside another is a
 	// structure no assistive software can read out.

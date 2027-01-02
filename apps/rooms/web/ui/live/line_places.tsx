@@ -5,8 +5,14 @@
 // draws them is on its way (`LiveLines.tsx`), and Settings draws it for a kept
 // bot.
 import type { ReactNode } from "react";
-import { liveLoading } from "../../../lib/text/live_parts.ts";
+import { loadingWhat } from "../../../lib/text/page.ts";
+import { liveLoading, liveSessionsPart } from "../../../lib/text/live_parts.ts";
 import { LoadingLine } from "../controls/Loading.tsx";
+
+/** The same slot waits for the chip code and the first session report. */
+export function SessionWait() {
+	return <LoadingLine said={loadingWhat(liveSessionsPart)} />;
+}
 
 export function LiveWaitingCard() {
 	return (

@@ -447,3 +447,16 @@ Deno.test("a field in flight keeps its resting look and only a disabled one look
 		"the refused look leaves a field in flight alone",
 	);
 });
+
+Deno.test("closing uses the late refusal handler that belonged to the press", async () => {
+	const answer = deferred<string>();
+	const said: string[] = [];
+	let report: ((why: string) => void) | undefined = (why) => said.push(why);
+	const run = new ActionRun(() => () => answer.promise, () => {}, () => report);
+	const pending = run.run();
+	report = undefined;
+	run.close();
+	answer.resolve("failed after navigation");
+	await pending;
+	assertEquals(said, ["failed after navigation"]);
+});

@@ -1,7 +1,6 @@
 // What the card of unfinished changes says: where the read stands, what became
 // of the changes acted on, and the rows still open.
 import { useEffect, useEffectEvent } from "react";
-import { useProgress } from "../../behavior/presentation.ts";
 import { focusUnplaced } from "../../behavior/focus.ts";
 import { LoadingRows } from "../../controls/Loading.tsx";
 import { Said } from "../../controls/Said.tsx";
@@ -23,7 +22,7 @@ export function SessionRecoveryBody({ open, read, acts, onLeft }: {
 	onLeft(): void;
 }) {
 	const { rows, changes: items, failure: unread, away } = read;
-	const slow = useProgress(open && rows == null && unread === "");
+	const reading = rows == null && unread === "";
 	// The last row went and what became of it is still said, so the card stays.
 	const spent = open && rows != null && items.length === 0;
 	const left = useEffectEvent(onLeft);
@@ -41,19 +40,17 @@ export function SessionRecoveryBody({ open, read, acts, onLeft }: {
 				? away
 					? <Said kind="warning">{recoveryListAway}</Said>
 					: <Said kind="failure">{recoveryListUnread(unread)}</Said>
-				: open && rows == null && items.length === 0
+				: reading && items.length === 0
 				? <LoadingRows said={recoveryReading} />
 				: (
-					<p className="lead soft-reveal" data-revealed={rows != null || slow || undefined}>
-						{slow ? recoveryReading : recoveryLead(items.length)}
+					<p className="lead" role="status">
+						{reading ? recoveryReading : recoveryLead(items.length)}
 					</p>
 				)}
 			{Object.entries(acts.ended).map(([id, end]) => (
 				<Said key={id} kind={end.committed ? "success" : "warning"}>{end.words}</Said>
 			))}
-			{items.length > 0 && (
-				<SessionRecoveryList items={items} reading={rows == null} acts={acts} onLeft={onLeft} />
-			)}
+			{items.length > 0 && <SessionRecoveryList items={items} reading={reading} acts={acts} onLeft={onLeft} />}
 		</>
 	);
 }

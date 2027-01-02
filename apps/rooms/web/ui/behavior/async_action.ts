@@ -53,7 +53,7 @@ type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Prom
 type LateRefusal = (why: string) => void;
 
 export class ActionRun<A extends unknown[]> {
-	#running: AbortController | null = null;
+	#running: { controller: AbortController; late?: LateRefusal } | null = null;
 	#pending: Promise<void> | null = null;
 	#why = "";
 	#open = true;
@@ -90,11 +90,11 @@ export class ActionRun<A extends unknown[]> {
 		if (this.#pending != null) return this.#pending;
 		if (!this.#open) return Promise.resolve();
 		const controller = new AbortController();
-		this.#running = controller;
 		this.#why = "";
 		// A late refusal is about what this press asked for, so its words are the
 		// ones the control had then, whatever its fields hold by the answer.
 		const late = this.#late();
+		this.#running = { controller, late };
 		const work = this.#work();
 		const { promise, resolve, reject } = Promise.withResolvers<string | void>();
 		const task = this.#pending = promise.then(
@@ -106,7 +106,7 @@ export class ActionRun<A extends unknown[]> {
 			},
 		).finally(() => {
 			// A stopped run that settles after a fresh press leaves that press alone.
-			if (this.#running !== controller) return;
+			if (this.#running?.controller !== controller) return;
 			this.#running = null;
 			this.#pending = null;
 			if (this.#open) this.#changed();
@@ -123,7 +123,7 @@ export class ActionRun<A extends unknown[]> {
 	};
 
 	/** Stop the run in flight, if its work listens to the signal. */
-	readonly cancel = (): void => this.#running?.abort();
+	readonly cancel = (): void => this.#running?.controller.abort();
 
 	/** Forget the last refusal, for an edit that answers it. */
 	readonly clear = (): void => {
@@ -136,7 +136,7 @@ export class ActionRun<A extends unknown[]> {
 	 * its refusal still has somewhere to be said. */
 	close(): void {
 		this.#open = false;
-		if (this.#late() == null) this.#running?.abort();
+		if (this.#running?.late == null) this.#running?.controller.abort();
 	}
 
 	reopen(): void {

@@ -140,7 +140,7 @@ function Panel({ tab, pane, tabbed = true, onShow, children }: {
 		>
 			<SurfaceScope hidden={hidden} returnTo={tab.domId} onShow={() => onShow(tab.id)}>
 				{/* A tab its reader pressed shows its wait at once, for its code and then its first answer. */}
-				<OneWait at={hidden ? "" : tab.id}>
+				<OneWait>
 					{opened && <LatePart what={tab.label}>{children}</LatePart>}
 				</OneWait>
 			</SurfaceScope>

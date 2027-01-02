@@ -7,7 +7,7 @@ import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { assertEquals } from "../../support/assert.ts";
 import { NO_SUCH_ROOM, NOT_ROOM_MEMBER } from "../../../lib/generated/failure_codes.ts";
-import { rosterNotIn } from "../../../lib/text/conversation.ts";
+import { rosterNotIn, rosterWaiting } from "../../../lib/text/conversation.ts";
 import type { RoomMembership } from "../../../web/ui/state/chat/conversation.ts";
 
 const { RoomsStore } = await import("../../../web/ui/state/store.ts");
@@ -36,7 +36,10 @@ function said(next: RoomMembership): { waiting: boolean; out: boolean } {
 		h(RoomsStoreProvider, { value: store }, h(Members, { conv, shown: true })),
 	);
 	store.dispose();
-	return { waiting: markup.includes("loading-rows"), out: markup.includes(rosterNotIn) };
+	return {
+		waiting: markup.includes("loading-rows") && markup.includes(rosterWaiting) && !markup.includes("data-quiet"),
+		out: markup.includes(rosterNotIn),
+	};
 }
 
 Deno.test("a room on its way in waits for its roster", () => {

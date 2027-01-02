@@ -51,6 +51,7 @@ export function SessionLinkHolding({ shared }: { shared: AttachedSessionKind }) 
 				<CopyField
 					id={shared.sturdyref == null ? undefined : "currentSessionCapability"}
 					text={shared.sturdyref ?? null}
+					reading={shared.sturdyref == null}
 					label={holdingsCopyAttached}
 				/>
 				{slow && <p className="hint">{holdingsLinkPending}</p>}

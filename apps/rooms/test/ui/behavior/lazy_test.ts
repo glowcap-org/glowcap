@@ -59,3 +59,31 @@ Deno.test("a prefetch and the part it is for share one load, and a failed prefet
 	assertEquals(await part(), "part");
 	assertEquals(asked, 2);
 });
+
+Deno.test("a late dismissal cannot restart a retry already in flight", async () => {
+	const retry = Promise.withResolvers<string>();
+	let calls = 0;
+	const part = kept(() => ++calls === 1 ? Promise.reject(new Error("first")) : retry.promise);
+	const error = await part().catch((cause: Error) => cause);
+	if (!(error instanceof Error)) throw new Error("the first download succeeded");
+	forgetFailedLoads();
+	const second = part();
+	forgetLostLoad(error);
+	assert(part() === second, "dismissing the first error restarted its replacement");
+	retry.resolve("ready");
+	assertEquals([await second, calls], ["ready", 2]);
+});
+
+Deno.test("only the part that landed wakes its waiting views", async () => {
+	const here = kept(() => Promise.resolve("here"));
+	const other = kept(() => Promise.resolve("other"));
+	const seen: string[] = [];
+	here.subscribe(() => seen.push("here"));
+	other.subscribe(() => seen.push("other"));
+	const leave = here.subscribe(() => seen.push("closed"));
+	leave();
+	await here();
+	assertEquals(seen, ["here"]);
+	await other();
+	assertEquals(seen, ["here", "other"]);
+});

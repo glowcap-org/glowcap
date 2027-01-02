@@ -345,7 +345,7 @@
 	transition: background-color var(--motion-state) ease;
 }
 @media (hover: hover) {
-	.foot-lockup:hover {
+	.foot-lockup:hover:not(:disabled, [aria-disabled="true"]) {
 		background: color-mix(in srgb, var(--accent) 7%, transparent);
 	}
 }

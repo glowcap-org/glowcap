@@ -140,9 +140,6 @@
 	flex-direction: column;
 	gap: var(--gap-row);
 }
-:is(.ops-loading, .chunk-loading, .loading-rows)[data-quiet] {
-	visibility: hidden;
-}
 .loading-line {
 	display: block;
 	width: 100%;

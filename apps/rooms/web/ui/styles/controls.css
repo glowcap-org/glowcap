@@ -217,10 +217,11 @@
 }
 /* The one progress ring, wherever a control waits. page.css owns its side. */
 .icon-button[data-busy]::after,
+.standing > button[data-busy] > :is(.standing-pip, .avatar-presence)::before,
 .button[data-busy]::before,
 .live-progress-mark[data-progress="working"]::after,
 .room-progress::after,
-.filter-wait,
+.progress-ring,
 #roomList .inviterow .room-open[data-busy]::after {
 	content: "";
 	box-sizing: border-box;

@@ -117,6 +117,11 @@
 	min-width: 0;
 	margin-inline: var(--gap-tight);
 }
+.composer-sessions > .loading-line {
+	align-self: center;
+	margin-inline-start: auto;
+	max-width: 8em;
+}
 .live-sessions {
 	--live-chip-height: 30px;
 	display: flex;

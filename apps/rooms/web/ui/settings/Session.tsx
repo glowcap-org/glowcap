@@ -75,12 +75,13 @@ export function SessionSettings() {
 	// Everything this browser shares comes from its own access.
 	const own = management.held.find((control) => control.id === OWN_CONTROL && described(control));
 	const sharing = useAccessDoor();
-	const open = useOpenChanges(session, canResolve);
+	const open = useOpenChanges(session, canResolve || recoveryOpen);
 	// A change that is only running asks nothing of its reader, and most are
 	// over before a row for them could be read.
 	const asks = open.failure !== "" || open.changes.some((change) => change.act != null || change.letGo);
 	const lasting = useProgress(open.changes.length > 0);
 	const unfinished = asks || lasting;
+	const reading = canResolve && open.rows == null && open.failure === "";
 	// Read only is what the last arm here means, so a capability carrying nothing
 	// has to be answered before it. While paused, this said the link was read
 	// only, its future state rather than its present one.
@@ -99,7 +100,7 @@ export function SessionSettings() {
 			<div className="group well" role="group" aria-labelledby="currentSessionLegend">
 				<div className="launch">
 					<span className="launch-mark" aria-hidden="true">
-						<Icon name="session" size={18} />
+						{reading ? <span className="progress-ring" /> : <Icon name="session" size={18} />}
 					</span>
 					<div className="launch-copy">
 						<p className="launch-title">
@@ -115,7 +116,7 @@ export function SessionSettings() {
 						</p>
 					</div>
 				</div>
-				<EntryActs busy={canResolve && open.rows == null && open.failure === ""}>
+				<EntryActs busy={reading}>
 					<li className="entry">
 						<div className="entry-head" data-one-line>
 							<span className="entry-name">{sessionAccessName}</span>
@@ -181,6 +182,7 @@ export function SessionSettings() {
 			)}
 			<SessionRecoveryModal
 				offered={canResolve && unfinished}
+				read={open}
 				open={recoveryOpen}
 				onClose={() => setRecoveryOpen(false)}
 				dismissWhenEmpty={false}

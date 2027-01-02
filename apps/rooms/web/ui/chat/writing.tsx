@@ -101,19 +101,15 @@ export function useColumnTakesFiles(conv: Conv | null): boolean {
 	return conv != null && conv.type !== "directory" && drafts && (tall || holds);
 }
 
-/** A join or an opening says nothing until it has run long enough to be a
- * wait. */
+/** Keep the field steady through a quick switch. A longer wait is visible
+ * here even when a phone has closed the rail over the joining row. */
 function useFollowedWriting(conv: Conv | null): Writing {
 	const phase = useRoomsState((state) => conv == null ? "closed" : writingPhase(state, conv));
 	const headed = useRoomsState((state) => conv != null && headedToWrite(state, conv));
 	const permitted = useSessionPermission("interactWorkspace");
 	const place = useRoomPlace(conv);
 	const between = phase === "between";
-	const waitShown = useProgress(
-		between,
-		conv?.type === "dm" ? PRESENTATION.busy : PRESENTATION.connection,
-		conv?.key,
-	);
+	const waitShown = useProgress(between, PRESENTATION.busy, conv?.key);
 	const why = useRoomsState((state) => {
 		if (conv == null || (between && !waitShown)) return "";
 		return said(state, conv) ||

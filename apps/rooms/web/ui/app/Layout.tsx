@@ -224,7 +224,7 @@ export function Layout() {
 								<GoesWithPage value>
 									{ops.on
 										? (
-											<OneWait at={path}>
+											<OneWait>
 												<LatePart
 													what={operationsLoadingNoun}
 													over={path}

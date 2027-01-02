@@ -4,6 +4,7 @@
 // and says when the session's updates stopped. The rest of what it says
 // (`SessionRecoveryBody.tsx`) loads as its own part.
 import { useEffect, useRef } from "react";
+import { useLast } from "../../behavior/modal.ts";
 import { useSession } from "../../session/context.tsx";
 import { useOpenChanges } from "../../session/changes/open_changes.ts";
 import { recoveryRetryUpdates, recoveryTitle, recoveryUpdatesStopped } from "../../../../lib/text/recovery.ts";
@@ -21,7 +22,9 @@ const loadRecoveryBody = kept(() => import("./SessionRecoveryBody.tsx"));
 const SessionRecoveryBody = arriving(loadRecoveryBody, (module) => module.SessionRecoveryBody);
 
 export function SessionRecoveryModal(
-	{ offered, open, onClose, dismissWhenEmpty = true }: {
+	{ offered, open, onClose, read, dismissWhenEmpty = true }: {
+		/** Settings already follows this inventory while offering the card. */
+		read?: ReturnType<typeof useOpenChanges>;
 		/** The way into the card is on screen, so its body is fetched ahead of the press. */
 		offered: boolean;
 		open: boolean;
@@ -35,8 +38,12 @@ export function SessionRecoveryModal(
 	useEffect(() => {
 		if (offered || open) prefetch(loadRecoveryBody);
 	}, [offered, open]);
-	// The rows, read while the card is open and re-read as the session changes.
-	const changes = useOpenChanges(session, open);
+	// A notice has no inventory of its own. Keep the last visible rows
+	// during exit so closing the dialog never flashes a new loading state.
+	const own = useOpenChanges(session, open && read == null);
+	const visible = open ? read ?? own : null;
+	const last = useLast(visible);
+	const changes = last ?? own;
 	// The card closes itself once a read finds nothing open and nothing left
 	// to say, not when the notice's count dips: a row being recovered stays
 	// open until it lands.
