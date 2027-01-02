@@ -5,8 +5,11 @@ Status: active plan. Delete this plan when its
 
 ## What an operator needs
 
-Today the directory, session, archive and IRC services accept a
-[Host ceiling](../limits.md) at startup. An operator who wants to make
+The [session command](../limits.md) can change and restore a running
+Host’s limit through the private workspace socket. The directory, archive
+and IRC services still take their ceilings only at startup.
+
+An operator who wants to make
 room for a second service should be able to lower the running Host's
 limit, watch the effect and undo the change without restarting either
 service.
@@ -14,10 +17,23 @@ service.
 A limit low enough to stop new calls can also stop the call that would
 raise it again. Build and test recovery before offering a live control.
 
+## Who can restore a limit
+
+Give the service operator a private local socket. A request for status
+names the service and reports its startup ceiling, current limit and
+allocation. Restore uses the ceiling captured at startup, even if the
+container now reports a different amount of memory. It must work without
+opening a session, making a network call or reading a room.
+
+The session service already has a local control socket. Reuse its private
+request handling where the caller has the same authority. A directory,
+archive or IRC operator needs only that service’s memory controls. Never
+require access to another service’s workspace to restore a limit.
+
 ## How to ship it
 
-1. Give the service operator a local way to restore the startup setting
-   that works even when the Host refuses every new call. Keep the
+1. Extend local recovery to the directory, archive and both IRC services
+   even when the Host refuses every new call. Keep the
    startup ceiling in force. If no ceiling was set, show that explicitly.
 2. Expose the startup ceiling, active limit and current Host allocation
    together. Use the Host's own accounting and return its reason when

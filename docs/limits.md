@@ -65,6 +65,21 @@ Two session services in one container both see the same total, so budget
 for both processes and their stores. If the system reports no memory size,
 the Host runs without a limit unless you set one explicitly.
 
+For a running session with local control, use its private workspace
+directory. Inspect the current allocation and the smallest limit the
+Host can accept before changing it. The figures are in bytes.
+
+```sh
+glowcap apps rooms session memory --dir "$workspace"
+glowcap apps rooms session memory --dir "$workspace" --limit 67108864
+glowcap apps rooms session memory --dir "$workspace" --limit startup
+```
+
+The example sets 64 MiB, then restores the original limit. The command
+cannot raise the limit above the startup ceiling. A null ceiling means
+the session started without a limit. The local socket still works when
+the Host refuses new calls. Changes last until restart.
+
 Near its limit a Host stops reading calls that start new work. The sender's
 bytes wait in the transport. If the session resumes, the Host reads them in
 order. A release, an answer or an abort already at the front of a session's

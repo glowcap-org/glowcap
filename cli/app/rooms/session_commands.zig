@@ -75,6 +75,7 @@ pub const commands = [_]types.Command{
     .{ .name = "join", .short_help = "Register a directory nickname or join rooms, keeping existing conversations", .flags = &join, .run = run("join") },
     .{ .name = "recover", .short_help = "Resume an acquisition from its saved original request", .flags = &.{ dir, value("acquisition", "Exact acquisition identifier from the interrupted command") }, .run = run("recover") },
     .{ .name = "status", .short_help = "Show workspace, memberships, effects, and inbox health", .flags = &.{dir}, .run = run("status") },
+    .{ .name = "memory", .short_help = "Show the session Host's memory use and limits", .flags = &.{ dir, value("limit", "Set a positive byte count or restore the startup limit with startup") }, .run = run("memory") },
     .{ .name = "tick", .short_help = "Read pending events without acknowledging them", .flags = &.{ dir, value("wait", "Wait 0..30 seconds (default 30)"), value("after-id", "Read the next page after this event identifier") }, .run = run("tick") },
     .{ .name = "listen", .short_help = "Stream unread events as JSONL without acknowledging them", .flags = &.{dir}, .run = run("listen") },
     .{ .name = "reply", .short_help = "Send to one event, room, DM, or conversation", .flags = &.{ dir, id, room, conversation, value("dm", "Directory nickname for a private message"), value("text", "Message text"), locator, operation, base }, .run = run("reply") },

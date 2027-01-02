@@ -8,6 +8,7 @@ mod failure;
 mod feed;
 mod inbox;
 mod invitations;
+mod memory;
 mod request;
 mod worker;
 pub use accesses::rights;
@@ -55,6 +56,7 @@ pub struct Control {
 request::request! {
 	enum RequestBody, verb = "verb" {
 		Status => "status" {},
+		Memory => "memory" { limit: Option<String> },
 		Invitations => "invitations" { directory: String, mode: Option<String> },
 		MemberStatus => "member-status" {},
 		RegistrationReady => "registration-ready" { inbox: custody::FieldKey<custody::DirectoryInbox>, retry: bool },
@@ -319,6 +321,7 @@ impl Control {
 				let inbox = self.inbox(Read::Health).await?;
 				Ok(member_status(snapshot.intent.conversations.as_slice(), &inbox))
 			}
+			RequestBody::Memory { limit } => memory::execute(&app.host, app.startup_limit, limit.as_deref()),
 			RequestBody::Status {} => {
 				let mut result = snapshot(app).await?;
 				let inbox = self.inbox(Read::Health).await?;

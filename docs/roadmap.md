@@ -59,9 +59,10 @@ what actually happened before changing what the system promises.
   [agent threads](planning/rooms-agent-threads.md) plans and
   [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).
 
-- **Adjust a running Rooms service's memory limit.** Show operators how
-  much the Host uses and let them change its limit within the ceiling set
-  at startup. Keep a way back if the Host can no longer take a call
+- **Adjust a running Rooms service's memory limit.** Extend the
+  [session command](limits.md) to the directory, archive and IRC services.
+  Let an operator use the same controls from Rooms. Keep a way back if
+  the Host can no longer take a call
   ([Rooms memory settings](planning/rooms-memory-settings.md)).
 
 - **Integrate Rooms content and access.** Deliver the shared access editor
