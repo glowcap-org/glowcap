@@ -4,7 +4,7 @@
 import "../../support/match_media.ts";
 import { assert, assertEquals } from "../../support/assert.ts";
 import { deferred } from "../../support/viewer.ts";
-import { ActionRun } from "../../../web/ui/behavior/async_action.ts";
+import { ActionRun, withCleanup } from "../../../web/ui/behavior/async_action.ts";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Button } from "../../../web/ui/controls/Button.tsx";
@@ -464,4 +464,42 @@ Deno.test("closing uses the late refusal handler that belonged to the press", as
 	answer.resolve("failed after navigation");
 	await pending;
 	assertEquals(said, ["failed after navigation"]);
+});
+
+Deno.test("action views keep render status separate from the outcome a continuation reads", async () => {
+	const answer = deferred<string>();
+	const owner = new ActionRun<[]>(() => () => answer.promise, () => {});
+	const idle = owner.view();
+	const pending = idle.run();
+	const busy = owner.view();
+	assert(!idle.busy && busy.busy, "the old render stays idle");
+	assert(idle.run === busy.run && idle.cancel === busy.cancel && idle.clear === busy.clear, "stable handlers");
+	assert(busy.run() === pending, "one work owner across renders");
+	answer.resolve("refused");
+	await pending;
+	const ended = owner.view();
+	assertEquals([idle.why, busy.why, ended.why, busy.owner.why], ["", "", "refused", "refused"]);
+	ended.clear();
+	assertEquals([ended.why, owner.view().why], ["refused", ""]);
+});
+
+Deno.test("cleanup releases once on synchronous throws, rejection and a refusal handler that throws", async () => {
+	const fault = new Error("failed");
+	for (
+		const work of [() => {
+			throw fault;
+		}, () => Promise.reject(fault)]
+	) {
+		let releases = 0;
+		const release = () => {
+			releases++;
+		};
+		assertEquals(await withCleanup<string>(work, release, () => "refused"), "refused");
+		assertEquals(releases, 1);
+		const result = await withCleanup(work, release, () => {
+			throw fault;
+		}).catch((error) => error);
+		assert(result === fault, "the refusal is preserved");
+		assertEquals(releases, 2);
+	}
 });

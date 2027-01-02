@@ -8,7 +8,7 @@
 // line beside the dismiss (`Within.tsx`). A request's own control draws its
 // answers in its step. Above it, the foot lists what the record opened
 // beneath itself that still runs.
-import { useRef } from "react";
+import { useState } from "react";
 import { liveDetailsWithheld, liveEarlierGone } from "../../../../lib/text/live_opened.ts";
 import type { Transcript, TranscriptEntry } from "../../../../lib/live/transcript.ts";
 import type { LiveDrawn } from "../kind.ts";
@@ -72,9 +72,8 @@ function endedOn(value: Transcript): number | null {
 /** The ids a view drew when it opened. A step after them arrived while the
  * reader watched, so it works a moment before its tail shows. */
 function useFirstDrawn(entries: readonly TranscriptEntry[]): ReadonlySet<number> {
-	const first = useRef<ReadonlySet<number> | null>(null);
-	first.current ??= new Set(entries.map((entry) => entry.id));
-	return first.current;
+	const [first] = useState(() => new Set(entries.map((entry) => entry.id)));
+	return first;
 }
 
 export function TranscriptBody({ value, call, under, readOnly }: LiveDrawn<Transcript>) {

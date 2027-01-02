@@ -69,7 +69,7 @@ Deno.test("a room thread's draft is written with its thread and fenced on its ow
 		const [write] = await Promise.allSettled([session.drafts.flush(THREAD)]);
 		assertEquals(write.status, "rejected");
 		assertEquals(session.drafts.failure(THREAD)?.conflict, true);
-		assertEquals(session.drafts.useSessionDraft(THREAD), "another tab's words");
+		assertEquals(session.drafts.acceptSessionDraft(THREAD), "another tab's words");
 	} finally {
 		await session.close();
 	}

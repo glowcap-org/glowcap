@@ -114,7 +114,7 @@ export interface ConversationActs {
 	/** Put down the change or command the composer holds, and take up what it
 	 * interrupted. */
 	resumeDraft(thread?: string): void;
-	useSessionDraft(key: string): void;
+	acceptSessionDraft(key: string): void;
 	recallLastSent(thread?: string): string | null;
 	send(thread?: string, toAgent?: boolean): void;
 	/** Post `act` as a line in conversation `key`, into the thread of the bot
@@ -183,7 +183,7 @@ export interface WorkspaceActs {
 	setKeepHistory(keep: boolean): Promise<void>;
 	takeArchivePeer(sturdyref: string): Promise<string>;
 	retryHistory(): Promise<string>;
-	useOwnedArchive(): Promise<void>;
+	selectOwnedArchive(): Promise<void>;
 	shareArchiveHistory(key: string, peer?: string, records?: "line" | "standing"): Promise<string>;
 	offerDurableArchive(key: string, peer?: string, records?: "line" | "standing"): Promise<string>;
 	readArchiveShare(id: string): Promise<string>;

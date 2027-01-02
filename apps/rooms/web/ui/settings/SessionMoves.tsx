@@ -94,7 +94,7 @@ export function SessionMoves({ attached }: { attached: boolean }) {
 							waiting={confirmed.waiting}
 							onKeep={() => ask(null)}
 							onCommit={() =>
-								requestReload(() => move.run(() => app.useLocalRoomsSession()), {
+								requestReload(() => move.run(() => app.selectLocalRoomsSession()), {
 									act: confirmed.act,
 								})}
 						/>

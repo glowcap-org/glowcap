@@ -11,7 +11,9 @@ import { type FocusEvent, useLayoutEffect, useRef } from "react";
  * is for what wraps many controls: the key is read from the one taking focus. */
 export function useFocusHeir<Key>(heir: (key: Key) => HTMLElement | null): {
 	from(key: Key): { onFocus(): void; onBlur(event: FocusEvent): void };
-	each(keyOf: (control: Element) => Key): { onFocus(event: FocusEvent): void; onBlur(event: FocusEvent): void };
+	each(
+		keyOf: (control: Element, container: Element) => Key,
+	): { onFocus(event: FocusEvent): void; onBlur(event: FocusEvent): void };
 } {
 	const held = useRef<{ key: Key } | null>(null);
 	useLayoutEffect(() => {
@@ -35,7 +37,7 @@ export function useFocusHeir<Key>(heir: (key: Key) => HTMLElement | null): {
 		}),
 		each: (keyOf) => ({
 			onFocus: (event) => {
-				held.current = { key: keyOf(event.target) };
+				held.current = { key: keyOf(event.target, event.currentTarget) };
 			},
 			onBlur,
 		}),

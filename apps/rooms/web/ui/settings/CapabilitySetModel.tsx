@@ -1,5 +1,14 @@
 import { invariant } from "../../../lib/invariant.ts";
-import { createContext, type ReactNode, type RefObject, useContext, useEffect, useReducer, useRef } from "react";
+import {
+	createContext,
+	type ReactNode,
+	useCallback,
+	useContext,
+	useEffect,
+	useEffectEvent,
+	useReducer,
+	useRef,
+} from "react";
 import { holdingsSetChanged, holdingsSetSaved } from "../../../lib/text/operation_answers.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 import { OPS_CATALOG } from "../state/operations/catalog.ts";
@@ -24,7 +33,7 @@ interface CapabilitySetModel {
 	readonly busy: boolean;
 	readonly errors: readonly string[];
 	/** Whether a form is drawn to show them. */
-	readonly drawn: RefObject<boolean>;
+	showForm(): () => void;
 	readonly notice: string;
 	readonly retryPending: boolean;
 	/** Why the kept set could not be read, or empty. What stands is the last
@@ -253,6 +262,12 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 	const changed = useRef(false);
 	const settling = useCommitSettling();
 	const drawn = useRef(false);
+	const showForm = useCallback(() => {
+		drawn.current = true;
+		return () => {
+			drawn.current = false;
+		};
+	}, []);
 	/** The reader left while the commit ran, so its refusal keeps no draft. */
 	const leftBehind = useRef(false);
 	const sayLate = useLateRefusal(operationsLinksRefused);
@@ -290,10 +305,11 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 
 	// A read that failed while the session was away is made again on its return.
 	const paused = useSessionPaused();
-	const unread = useRef(false);
-	unread.current = state.unread !== "";
+	const retryUnread = useEffectEvent(() => {
+		if (state.unread !== "") void read.current();
+	});
 	useEffect(() => {
-		if (!paused && unread.current) void read.current();
+		if (!paused) retryUnread();
 	}, [paused]);
 
 	const dirty = state.loaded && bundleShown(state) !== state.savedBundle;
@@ -344,7 +360,7 @@ export function CapabilitySetProvider({ children }: { children: ReactNode }) {
 		loaded: state.loaded,
 		busy: state.busy,
 		errors: state.errors,
-		drawn,
+		showForm,
 		notice: state.notice,
 		retryPending: state.retryPending,
 		unread: state.unread,

@@ -157,7 +157,7 @@ export function Request({ request, entry }: { request: TranscriptRequest; entry:
 		// The record can go while the answer is on its way. Refused then, the
 		// words are unsent again.
 		void answer?.run(body).then(() => {
-			if (at === "written" && answer.why !== "") stand("unsent");
+			if (at === "written" && answer.owner.why !== "") stand("unsent");
 		});
 	};
 	// Declining is the quiet way out, so it follows the choices on their row

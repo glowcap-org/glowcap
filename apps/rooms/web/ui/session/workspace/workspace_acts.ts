@@ -21,7 +21,7 @@ type Configuration = Pick<
 	| "setKeepHistory"
 	| "takeArchivePeer"
 	| "retryHistory"
-	| "useOwnedArchive"
+	| "selectOwnedArchive"
 >;
 export function workspaceActs(
 	tab: RoomsTab,
@@ -141,7 +141,7 @@ export function workspaceActs(
 				}]);
 			}),
 		retryHistory: () => outcome(retryHistory),
-		useOwnedArchive: async () => {
+		selectOwnedArchive: async () => {
 			const snapshot = await session.candidateBeforeSending();
 			snapshot.intent.archive = null;
 			snapshot.intent.archiveControl = null;

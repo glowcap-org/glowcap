@@ -2,7 +2,7 @@
 import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { RefusalSaid, useActionCooldown } from "../controls/ActionFeedback.tsx";
-import { useAsyncAction } from "../behavior/async_action.ts";
+import { useAsyncAction, withCleanup } from "../behavior/async_action.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { Button } from "../controls/Button.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
@@ -54,11 +54,7 @@ export function RefusedJoinRow({ onCard }: { onCard: JoinTarget | null }) {
 			join={entry}
 			onRetry={async () => {
 				setRetrying(entry);
-				try {
-					await app.showActiveConversation(acts.retryJoin(entry));
-				} finally {
-					setRetrying(null);
-				}
+				await withCleanup(() => app.showActiveConversation(acts.retryJoin(entry)), () => setRetrying(null));
 			}}
 			onDismiss={() => {
 				dismissed.current = true;

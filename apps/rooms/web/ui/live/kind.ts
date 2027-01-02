@@ -28,9 +28,8 @@ export interface LiveUnder {
 	/** Whether this opened view can draw a kind linked by the object. */
 	draws(word: string): boolean;
 	/** How the object opened at `opened` stands, followed at the brief depth
-	 * while the component that calls this is drawn, or null when this page
-	 * draws no such kind. A hook. */
-	useStanding(opened: Opened): Frame | null;
+	 * while the drawing is mounted. The opened module owns the subscription. */
+	drawStanding(opened: Opened, draw: (frame: Frame | null) => ReactNode): ReactNode;
 	/** Open over this view and give focus back to the opener when closed.
 	 * A turn opened from its session uses its own public line for acts. */
 	open(opened: Opened, opener: HTMLElement, turn?: TurnPlace | null, publicWatch?: boolean): void;

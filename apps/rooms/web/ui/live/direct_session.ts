@@ -96,7 +96,8 @@ export function useDirectSession(conversation: string | undefined): {
 	);
 	const follow = useFollowed(wanted);
 	const ended = follow?.phase === "stopped" && (follow.stopped === "closed" || follow.stopped === "gone");
-	const recovered = continued?.owner === route?.recovery ? continued : undefined;
+	const recoveryOwner = route?.recovery;
+	const recovered = continued != null && continued.owner === recoveryOwner ? continued : undefined;
 	const checking = recovered?.phase === "checking";
 	const recoveryCompleted = recovered?.phase === "completed";
 	const recovery = recovered == null || recovered.phase === "quiet" || recoveryCompleted ? null : {

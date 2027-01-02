@@ -1,16 +1,7 @@
 // Delays govern decoration only. Admission, refusal and settled controls never wait.
 import { type AfterClock, realTimers } from "../browser/after_clock.ts";
 import { CONNECTION_DROP_MS } from "../state/rooms/directory.ts";
-import {
-	Children,
-	createElement,
-	isValidElement,
-	type ReactNode,
-	useEffect,
-	useMemo,
-	useReducer,
-	useState,
-} from "react";
+import { Children, createElement, isValidElement, type ReactNode, useEffect, useMemo, useState } from "react";
 import { controlInProgress } from "../../../lib/text/controls.ts";
 
 export const BUSY_DELAY_MS = 400;
@@ -98,22 +89,25 @@ export function watchVisibility(pending: boolean, wake: () => void, target: Even
 }
 
 export function useProgress(pending: boolean, delay: number = PRESENTATION.busy, identity: unknown = pending): boolean {
-	const [, redraw] = useReducer((value: number) => value + 1, 0);
-	// Most messages have already settled when their log mounts. Only a
-	// pending operation needs a clock, visibility listener and cleanup.
-	const run = useMemo(() => pending ? new PresentationRun(redraw) : null, [pending]);
+	// Each new wait starts hidden, even if a previous request with the
+	// same identity showed progress. A timer publishes the elapsed wait
+	// into React so a memoized render never has to read a changing clock.
+	const wait = useMemo(() => pending ? { identity, delay } : null, [pending, identity, delay]);
+	const [elapsed, show] = useState<typeof wait>(null);
 	useEffect(() => {
-		if (run == null) return;
-		run.start(identity, delay);
-		const unwatch = watchVisibility(pending, () => {
-			if (!document.hidden && run.visible(identity, delay)) redraw();
+		if (wait == null) return;
+		const reveal = () => show(wait);
+		const run = new PresentationRun(reveal);
+		run.start(wait, wait.delay);
+		const unwatch = watchVisibility(true, () => {
+			if (!document.hidden && run.visible(wait, wait.delay)) reveal();
 		}, (globalThis as { document?: EventTarget }).document);
 		return () => {
 			run.close();
 			unwatch();
 		};
-	}, [run, pending, delay, identity]);
-	return run != null && run.visible(identity, delay);
+	}, [wait]);
+	return wait != null && wait === elapsed;
 }
 
 /** `value` as it stood when `running` began, until it ends. The words over a

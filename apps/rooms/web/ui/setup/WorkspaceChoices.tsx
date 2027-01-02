@@ -5,6 +5,7 @@
 // One no tab holds can be deleted from its row, after a second step, and a
 // refused delete says why inside that step, where retrying is.
 
+import { withCleanup } from "../behavior/async_action.ts";
 import { type FocusEvent, useLayoutEffect, useRef, useState } from "react";
 import { Choice, Choices } from "../controls/Choices.tsx";
 import { Confirm } from "../controls/Confirm.tsx";
@@ -95,7 +96,7 @@ export function WorkspaceChoices(
 		setRefused("");
 		let refusal = "";
 		let waited = false;
-		try {
+		return await withCleanup(async () => {
 			refusal = await deleteWorkspace(id, () => {
 				waited = true;
 				setBlocked(true);
@@ -118,11 +119,11 @@ export function WorkspaceChoices(
 			requestAnimationFrame(() => {
 				if (document.activeElement === document.body) focusChoice();
 			});
-		} finally {
+		}, () => {
 			setBlocked(false);
 			setBusy(false);
 			onSettled(id, refusal);
-		}
+		});
 	};
 	return (
 		<div className="workspace-choices" ref={box}>

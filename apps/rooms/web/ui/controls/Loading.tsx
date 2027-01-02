@@ -5,16 +5,7 @@
 // kind of pause. `pane` stands in for an operations pane, `page` for the
 // content cell, `catalog` for the parts catalog inside Help.
 
-import {
-	createContext,
-	type ReactNode,
-	type RefObject,
-	Suspense,
-	useContext,
-	useLayoutEffect,
-	useRef,
-	useState,
-} from "react";
+import { createContext, type ReactNode, Suspense, useContext, useLayoutEffect, useState } from "react";
 import { ErrorBoundary } from "./ErrorBoundary.tsx";
 import { loadingWhat } from "../../../lib/text/page.ts";
 
@@ -28,23 +19,29 @@ type LoadingLayout = keyof typeof SURFACES;
 /** A chunk and its first answer can replace one another in one commit.
  * Fade in once across that handoff, even when the next surface mounts
  * before the previous one's cleanup. */
-const WaitContext = createContext<RefObject<boolean> | null>(null);
+function waitGroup() {
+	let count = 0;
+	return {
+		active: () => count > 0,
+		enter() {
+			count++;
+			return () => {
+				count--;
+			};
+		},
+	};
+}
+const WaitContext = createContext<ReturnType<typeof waitGroup> | null>(null);
 
 export function OneWait({ children }: { children: ReactNode }) {
-	const active = useRef(false);
+	const [active] = useState(waitGroup);
 	return <WaitContext value={active}>{children}</WaitContext>;
 }
 
 function useContinuation() {
 	const active = useContext(WaitContext);
-	const [continued] = useState(() => active?.current === true);
-	useLayoutEffect(() => {
-		if (!active) return;
-		active.current = true;
-		return () => {
-			active.current = false;
-		};
-	}, [active]);
+	const [continued] = useState(() => active?.active() === true);
+	useLayoutEffect(() => active?.enter(), [active]);
 	return continued;
 }
 

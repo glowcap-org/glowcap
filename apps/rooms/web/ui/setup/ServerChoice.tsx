@@ -32,6 +32,7 @@ import { ServerTrouble, troubleSaid } from "./ServerTrouble.tsx";
 // The dialog's other act travels with its form, so opening Settings fetches neither.
 export { ServerRemoval } from "./ServerRemoval.tsx";
 
+const saveNow: RequestServerSave = (save) => save();
 export type RequestServerSave = (save: () => void) => void;
 
 /** `framed` is the dialog's own well around the form, and focus on the field
@@ -44,7 +45,7 @@ export function ServerChoice(
 		onSaved = reloadNow,
 		saveLabel = saveAndReload,
 		framed = false,
-		requestSave = (save) => save(),
+		requestSave = saveNow,
 	}: {
 		/** What this draft registers as, apart from another open beside it. */
 		group?: string;

@@ -374,6 +374,7 @@ const SidebarPane = memo(function SidebarPane(
 		where: aimed,
 	};
 
+	const roomHeading = useRef<HTMLDivElement>(null);
 	const railBody = useRef<HTMLDivElement>(null);
 	useRailSelectionMotion(railBody, activeKey);
 
@@ -419,16 +420,17 @@ const SidebarPane = memo(function SidebarPane(
 						title={yourRooms}
 						listId="roomList"
 						field={roomField}
-						heading={(title, head) => (
+						head={roomHeading}
+						heading={
 							<RailFilter
 								id="railFilter"
-								title={title}
-								anchor={head}
+								title={yourRooms}
+								anchor={roomHeading}
 								criteria={criteria}
 								count={matches?.count}
 								onAnswers={setFilter}
 							/>
-						)}
+						}
 					>
 						<YourRooms
 							convs={convs}

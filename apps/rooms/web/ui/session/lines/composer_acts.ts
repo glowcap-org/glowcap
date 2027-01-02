@@ -45,7 +45,7 @@ type Composer = Pick<
 	| "setDraft"
 	| "startCommand"
 	| "resumeDraft"
-	| "useSessionDraft"
+	| "acceptSessionDraft"
 	| "send"
 	| "mention"
 	| "recallLastSent"
@@ -566,10 +566,10 @@ export function composerActs(tab: RoomsTab, session: RoomsSession, powersIn: Pow
 			out.queued = undefined;
 			state.setSendWaiting(store, key, false);
 		},
-		useSessionDraft: (key) => {
+		acceptSessionDraft: (key) => {
 			const row = state.getConv(store, state.draftConv(key));
 			if (row == null || !isSessionConv(row)) return;
-			const text = session.drafts.useSessionDraft(slot(row, state.draftThread(key)));
+			const text = session.drafts.acceptSessionDraft(slot(row, state.draftThread(key)));
 			if (text != null) {
 				state.replaceDraft(store, key, state.draftFor(store, key), state.NO_DRAFT);
 				state.setDraft(store, text, key);

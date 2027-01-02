@@ -29,7 +29,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { SurfaceShown } from "./async_action.ts";
+import { SurfaceShown, withCleanup } from "./async_action.ts";
 import { Button } from "../controls/Button.tsx";
 import { ModalHead } from "../controls/ModalHead.tsx";
 import { useHeldModal, useModalDialog } from "./modal.ts";
@@ -154,6 +154,15 @@ function selectedGroups(
 	});
 }
 
+async function discardChanges(groups: readonly ChangeGroup[], leftBehind: WeakSet<Promise<unknown>>) {
+	for (const group of groups) {
+		if (!group.dirty()) continue;
+		const save = group.settling?.();
+		await group.discard();
+		if (save != null) leftBehind.add(save);
+	}
+}
+
 export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: UnsavedForms; children?: ReactNode }) {
 	const groups = useRef(new Map<symbol, ChangeGroup>());
 	const pendingRef = useRef<PendingCommitment | null>(null);
@@ -203,28 +212,15 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 	const run = async ({ proceed, selection }: Pick<PendingCommitment, "proceed" | "selection">): Promise<void> => {
 		// Only a reload the reader answered for leaves the page unasked.
 		allowUnload.current = selection.losesOnReload != null;
-		try {
-			await proceed();
-		} finally {
+		return await withCleanup(proceed, () => {
 			// A committed reload has already covered the page. Clearing the flag
 			// here runs as a microtask before the browser unloads, and would let a
 			// still-dirty form cancel the reload, leaving the cover up forever.
 			if (!coveringReload()) allowUnload.current = false;
-		}
+		});
 	};
-	const boundary = useMemo<CommitmentBoundary>(() => ({
-		get pending() {
-			return pending !== null;
-		},
-		busy,
-		error,
-		lead,
-		unsaved: () => unsavedForms.any,
-		unloading: () => allowUnload.current || coveringReload(),
-		register,
-		unregister,
-		mark: unsavedForms.mark,
-		request: (proceed, selection = {}) => {
+	const boundary = useMemo<CommitmentBoundary>(() => {
+		const ask: CommitmentBoundary["request"] = (proceed, selection = {}) => {
 			// A request still waiting on a save gives way to the one asked for
 			// last, unless the reader has confirmed it or is being asked.
 			const held = pendingRef.current;
@@ -241,7 +237,7 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 				const over = (refused: boolean) => {
 					if (pendingRef.current !== waiting) return;
 					drop();
-					if (!refused) boundary.request(proceed, selection);
+					if (!refused) ask(proceed, selection);
 				};
 				// An act the reader confirmed waits for as long as it takes, and so does
 				// a reload over nothing typed.
@@ -277,57 +273,64 @@ export function CommitmentProvider({ unsavedForms, children }: { unsavedForms: U
 			setError("");
 			setLead(edited ? leadOf(selection) : unsavedPageLead);
 			setPending(request);
-		},
-		holds: (selection) => {
-			const selected = selectedGroups(groups.current, selection);
-			return selected.some((group) => group.dirty()) || savesOf(selected).length > 0;
-		},
-		waitingAct,
-		withdraw: (act) => {
-			if (!pendingRef.current?.waiting || pendingRef.current.selection.act !== act) return;
-			drop();
-		},
-		recall: (proceed) => {
-			if (busy || pendingRef.current?.proceed !== proceed) return;
-			drop();
-		},
-		keep: () => {
-			if (busy) return;
-			const kept = pendingRef.current;
-			setError("");
-			drop();
-			if (kept === null) return;
-			const { act, except, losesOnReload } = kept.selection;
-			tabStays.current = act != null || except != null || losesOnReload != null;
-			revealing.current = selectedGroups(groups.current, kept.selection);
-		},
-		discard: async () => {
-			const asked = pendingRef.current;
-			if (asked == null || busy) return;
-			// Answered, it no longer goes by how a save it waited on ends.
-			const request = { proceed: asked.proceed, selection: asked.selection };
-			pendingRef.current = request;
-			setBusy(true);
-			setError("");
-			try {
-				for (const group of selectedGroups(groups.current, request.selection)) {
-					if (!group.dirty()) continue;
-					const save = group.settling?.();
-					await group.discard();
-					if (save != null) leftBehind.current.add(save);
+		};
+		return {
+			pending: pending !== null,
+			busy,
+			error,
+			lead,
+			unsaved: () => unsavedForms.any,
+			unloading: () => allowUnload.current || coveringReload(),
+			register,
+			unregister,
+			mark: unsavedForms.mark,
+			request: ask,
+			holds: (selection) => {
+				const selected = selectedGroups(groups.current, selection);
+				return selected.some((group) => group.dirty()) || savesOf(selected).length > 0;
+			},
+			waitingAct,
+			withdraw: (act) => {
+				if (!pendingRef.current?.waiting || pendingRef.current.selection.act !== act) return;
+				drop();
+			},
+			recall: (proceed) => {
+				if (busy || pendingRef.current?.proceed !== proceed) return;
+				drop();
+			},
+			keep: () => {
+				if (busy) return;
+				const kept = pendingRef.current;
+				setError("");
+				drop();
+				if (kept === null) return;
+				const { act, except, losesOnReload } = kept.selection;
+				tabStays.current = act != null || except != null || losesOnReload != null;
+				revealing.current = selectedGroups(groups.current, kept.selection);
+			},
+			discard: async () => {
+				const asked = pendingRef.current;
+				if (asked == null || busy) return;
+				// Answered, it no longer goes by how a save it waited on ends.
+				const request = { proceed: asked.proceed, selection: asked.selection };
+				pendingRef.current = request;
+				setBusy(true);
+				setError("");
+				try {
+					await discardChanges(selectedGroups(groups.current, request.selection), leftBehind.current);
+				} catch (cause) {
+					setBusy(false);
+					setError(refusalText(cause));
+					return;
 				}
-			} catch (cause) {
-				setError(refusalText(cause));
-				return;
-			} finally {
 				setBusy(false);
-			}
-			// The question is answered once the changes are gone. What it held
-			// back can take as long as it likes, and another may be asked meanwhile.
-			drop();
-			await run(request);
-		},
-	}), [busy, error, lead, leadOf, pending, waitingAct, register, unregister, unsavedForms]);
+				// The question is answered once the changes are gone. What it held
+				// back can take as long as it likes, and another may be asked meanwhile.
+				drop();
+				await run(request);
+			},
+		};
+	}, [busy, error, lead, leadOf, pending, waitingAct, register, unregister, unsavedForms]);
 
 	return <CommitmentContext.Provider value={boundary}>{children}</CommitmentContext.Provider>;
 }
@@ -394,7 +397,7 @@ export function useCommitSettling(): {
 		if (barrier.current == null || finished.current != null) return;
 		finished.current = { refused: refused && shown.current };
 		scheduleLayout((revision) => revision + 1);
-	}, []);
+	}, [scheduleLayout]);
 	const current = useCallback(() => barrier.current?.promise ?? null, []);
 	useLayoutEffect(() => {
 		shown.current = surface;

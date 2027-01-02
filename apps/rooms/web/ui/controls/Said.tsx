@@ -34,7 +34,7 @@ import { useTextArrival } from "../behavior/text_arrival.ts";
 type SaidKind = "failure" | "warning" | "success";
 
 export function Said(
-	{ kind, id, as: Tag = "p", className, announced = true, copies = kind === "failure", whole = false, children }: {
+	{ kind, id, as: Tag = "p", className, announced = true, copies, whole = false, children }: {
 		kind: SaidKind;
 		id?: string;
 		as?: ElementType;
@@ -51,7 +51,7 @@ export function Said(
 ) {
 	const empty = children == null || children === "";
 	const said = classNames("said", className);
-	const error = copies && !empty && typeof children === "string" ? children : null;
+	const error = (copies ?? kind === "failure") && !empty && typeof children === "string" ? children : null;
 	const role = !announced ? undefined : kind === "success" ? "status" : "alert";
 	const Words = whole ? ClampOpen : Clamp;
 	const row = useTextArrival<HTMLElement>(children, true);

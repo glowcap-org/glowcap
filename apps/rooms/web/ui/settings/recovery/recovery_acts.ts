@@ -3,6 +3,7 @@
 // Access being taken in goes in turn, because each one is saved over the last
 // and one that keeps losing that race is given up.
 
+import { withCleanup } from "../../behavior/async_action.ts";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { invariant } from "../../../../lib/invariant.ts";
 import { refusalText } from "../../../../lib/text/failure.ts";
@@ -85,23 +86,26 @@ export function useRecoveryActs(session: RoomsSession, open: boolean) {
 			if (acting.has(id)) return false;
 			setActing((prior) => new Map(prior).set(id, act));
 			setSaid((prior) => ({ ...prior, [id]: "" }));
-			try {
+			return await withCleanup(async () => {
 				const heard = verdicts.current;
 				await (heard == null ? perform(id, act) : heard.run(id, label, () => perform(id, act)));
 				return true;
-			} catch (error) {
+			}, () => {
+				setActing((prior) => new Map([...prior].filter(([held]) => held !== id)));
+			}, (error) => {
 				const why = refusalText(error);
 				// A refusal that settled the change takes its row, so it is said
 				// over the list.
 				const gone = act === "acquire" && ![...session.requests.pending, ...session.pending].includes(id);
 				if (shown.current && gone) {
-					setEnded((prior) => ({ ...prior, [id]: { words: recoveryEnded(label, why), committed: false } }));
+					setEnded((prior) => ({
+						...prior,
+						[id]: { words: recoveryEnded(label, why), committed: false },
+					}));
 				} else if (shown.current) setSaid((prior) => ({ ...prior, [id]: why }));
 				sayLate(why, (words) => recoveryEnded(label, words));
 				return false;
-			} finally {
-				setActing((prior) => new Map([...prior].filter(([held]) => held !== id)));
-			}
+			});
 		},
 	};
 }

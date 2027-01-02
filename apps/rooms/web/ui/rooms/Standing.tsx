@@ -132,7 +132,7 @@ export function StandingMenu(
 		// What was typed stays until a standing is taken, so a refused one is
 		// still there to send again.
 		void action.run(next).then(() => {
-			if (action.why === "") setReason("");
+			if (action.owner.why === "") setReason("");
 		});
 	};
 	if (undrawn) return null;

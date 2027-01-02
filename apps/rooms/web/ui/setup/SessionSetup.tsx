@@ -6,7 +6,7 @@
 // filled while that server is chosen. Advanced confirms deletion of all the
 // data this page keeps in this browser profile.
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ComponentType, useRef, useState } from "react";
 import { chooseWorkspace } from "../session/workspace/workspace_choice.ts";
 import { reloadNow } from "../browser/opening_screen.ts";
 import { useOpenModal } from "../behavior/modal.ts";
@@ -19,7 +19,7 @@ import { addressField } from "../behavior/field.ts";
 import { Icon, Wordmark } from "../controls/icons.tsx";
 import { Said } from "../controls/Said.tsx";
 import { ErrorDetail } from "../controls/ErrorDetail.tsx";
-import { actionRefusal } from "../behavior/async_action.ts";
+import { actionRefusal, withCleanup } from "../behavior/async_action.ts";
 import { linkNeedsServer } from "../rust/application.ts";
 import { separateWorkspace, sessionUnreadableSay } from "../../../lib/text/saved_workspaces.ts";
 import {
@@ -60,11 +60,16 @@ export interface SavedWorkspaceControls {
 }
 
 export function SessionSetup(
-	{ initialCapability = "", initialError = "", initialPinUnavailable = false, renderSavedWorkspaces }: {
+	{
+		initialCapability = "",
+		initialError = "",
+		initialPinUnavailable = false,
+		renderSavedWorkspaces: SavedWorkspaces,
+	}: {
 		initialCapability?: string;
 		initialError?: string;
 		initialPinUnavailable?: boolean;
-		renderSavedWorkspaces?: (controls: SavedWorkspaceControls) => ReactNode;
+		renderSavedWorkspaces?: ComponentType<SavedWorkspaceControls>;
 	},
 ) {
 	const app = useAppActs();
@@ -118,36 +123,35 @@ export function SessionSetup(
 			setError(refusalText(refused));
 		}
 	};
-	const useLocal = async () => {
-		if (openingBlocked || !begin("local")) return;
-		setError("");
-		try {
-			setError(await actionRefusal(() => app.useLocalRoomsSession()));
-		} finally {
-			end();
-		}
+	const run = (act: Exclude<SetupAct, "workspace-delete">, work: () => Promise<string>) => {
+		if (!begin(act)) return;
+		const report = act === "attach" ? setAttachError : setError;
+		report("");
+		return withCleanup(async () => {
+			const why = await actionRefusal(work);
+			report(why);
+			if (act === "delete" && why !== "") setConfirmDelete(false);
+		}, end);
 	};
-	const attach = async () => {
+	const openLocal = () => {
+		if (!openingBlocked) void run("local", () => app.selectLocalRoomsSession());
+	};
+	const attach = () => {
 		if (running.current != null || openingBlocked) return;
 		const shape = sessionCapabilityRefusal(link);
 		if (shape !== "") {
 			setAttachError(shape);
 			return;
 		}
-		setAttachError("");
 		// The session is reached at the address its link names. A link this
 		// browser cannot open on its own needs a Rooms server, so with none,
 		// choosing one comes first, and saving it comes back here.
 		if (app.server() == null && linkNeedsServer(link)) {
+			setAttachError("");
 			if (attachButton.current != null) openModalFrom(attachButton.current, () => setChoosing("attach"));
 			return;
 		}
-		begin("attach");
-		try {
-			setAttachError(await actionRefusal(() => app.attachRoomsSession(link)));
-		} finally {
-			end();
-		}
+		return run("attach", () => app.attachRoomsSession(link));
 	};
 	// A session that has opened keeps its server, so a choice made after a
 	// failed attempt reloads the page, and the link rides along in its address.
@@ -164,17 +168,7 @@ export function SessionSetup(
 		setChoosing(null);
 		if (then === "attach") void attach();
 	};
-	const deleteBrowserData = async () => {
-		if (!begin("delete")) return;
-		setError("");
-		try {
-			const why = await actionRefusal(() => app.deleteBrowserData());
-			setError(why);
-			if (why !== "") setConfirmDelete(false);
-		} finally {
-			end();
-		}
-	};
+	const deleteBrowserData = () => run("delete", () => app.deleteBrowserData());
 	return (
 		<main className="session-setup card-plane" id="sessionSetup">
 			<div className="session-setup-inner">
@@ -193,16 +187,18 @@ export function SessionSetup(
 					/>
 				)}
 				<div className="session-setup-choices">
-					{renderSavedWorkspaces?.({
-						disabled: busy != null,
-						primary: link === "",
-						beginDelete: () => begin("workspace-delete"),
-						finishDelete: () => {
-							if (running.current === "workspace-delete") end();
-						},
-						onWorkspaceState: setWorkspaceState,
-						openSeparate,
-					})}
+					{SavedWorkspaces && (
+						<SavedWorkspaces
+							disabled={busy != null}
+							primary={link === ""}
+							beginDelete={() => begin("workspace-delete")}
+							finishDelete={() => {
+								if (running.current === "workspace-delete") end();
+							}}
+							onWorkspaceState={setWorkspaceState}
+							openSeparate={openSeparate}
+						/>
+					)}
 					<section className="launch session-setup-choice" aria-labelledby="localSessionTitle">
 						<span className="launch-mark" aria-hidden="true">
 							<Icon name="session" size={20} />
@@ -218,7 +214,7 @@ export function SessionSetup(
 							busy={busy === "local"}
 							disabled={busy != null || openingBlocked}
 							aria-describedby={unreadable ? "sessionUnreadableSay" : undefined}
-							onClick={useLocal}
+							onClick={openLocal}
 						>
 							{sessionLocalCommit}
 						</Button>

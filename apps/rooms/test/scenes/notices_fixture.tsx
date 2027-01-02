@@ -171,7 +171,7 @@ const acts = fakeHandle<Parameters<typeof SessionActsProvider>[0]["value"]>({
 	refreshOpsCap: () => Promise.resolve(),
 	setKeepHistory: ask,
 	setRoomProfile: ask,
-	useOwnedArchive: ask,
+	selectOwnedArchive: ask,
 	clearRoomsState: () => answered(ask()),
 	importRoomsState: () => answered(ask()),
 	leaveDirectory: ask,

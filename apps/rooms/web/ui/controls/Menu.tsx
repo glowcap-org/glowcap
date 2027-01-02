@@ -225,10 +225,10 @@ export function MenuLayer(
 			// to the corner of the page. Keep the last place the host had instead.
 			if (at.width === 0 && at.height === 0) return;
 			const side = chooseSide?.(at);
-			layer.style.top = `${at.top}px`;
-			layer.style.left = `${at.left}px`;
-			layer.style.width = `${at.width}px`;
-			layer.style.height = `${at.height}px`;
+			layer.style.setProperty("top", `${at.top}px`);
+			layer.style.setProperty("left", `${at.left}px`);
+			layer.style.setProperty("width", `${at.width}px`);
+			layer.style.setProperty("height", `${at.height}px`);
 			layer.style.setProperty("--anchor-left", `${at.left}px`);
 			const top = Number(root.dataset.viewTop) || 0;
 			const height = Number(root.dataset.viewHeight) || globalThis.innerHeight;

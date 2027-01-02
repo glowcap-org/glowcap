@@ -2,7 +2,7 @@
 // and the store then answers nothing, so the view keeps drawing what it
 // last had: its height stays the same and nothing flickers when it returns.
 // What it keeps calls no control, since no hold follows it.
-import { useRef } from "react";
+import { useState } from "react";
 import type { Followed } from "../session/following.ts";
 
 /** `last` as a drawing no hold follows, which calls no control. */
@@ -21,8 +21,8 @@ export function kept(last: Followed | null, now: Followed | null): Followed | nu
 
 /** `kept`, remembering what it answered. */
 export function useKept(now: Followed | null): Followed | null {
-	const last = useRef<Followed | null>(null);
-	const drawn = kept(last.current, now);
-	last.current = drawn;
+	const [last, setLast] = useState(now);
+	const drawn = kept(last, now);
+	if (last !== drawn) setLast(drawn);
 	return drawn;
 }

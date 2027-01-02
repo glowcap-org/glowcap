@@ -67,7 +67,7 @@ export interface AppActs {
 		roomPreset?: RoomPreset;
 	}): void;
 	attachRoomsSession(sturdyref: string): Promise<string>;
-	useLocalRoomsSession(): Promise<string>;
+	selectLocalRoomsSession(): Promise<string>;
 	/** The Rooms server a session opened on this page would use: the one this
 	 * device chose, else the one that served the page, else none. */
 	server(): ServerInUse | null;

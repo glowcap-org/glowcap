@@ -36,20 +36,21 @@ export function LinkedTurns(
 
 function Turn({ turn, under, publicWatch }: { turn: LinkedTurn; under: LiveUnder; publicWatch?: boolean }) {
 	const opened: Opened = { number: turn.reference, kind: turn.kind };
-	const standing = under.useStanding(opened);
-	if (standing == null || standing.form === "gone") return null;
-	const reading = standing.form === "reading" ? standing.reading : null;
-	const note = standing.form === "note" ? standing.note : null;
-	return (
-		<li className="live-entry" data-form="opens">
-			<OpensHead
-				mark={reading == null
-					? <StatusMark status={note == null ? "pending" : "failed"} />
-					: <OpenedMark word={reading.progress} stands={reading.stands} />}
-				label={liveTurnLabel}
-				title={reading?.title ?? note ?? <LoadingLine said={liveLoading} />}
-				opens={(opener) => under.open(opened, opener, turn.place ?? null, publicWatch)}
-			/>
-		</li>
-	);
+	return under.drawStanding(opened, (standing) => {
+		if (standing == null || standing.form === "gone") return null;
+		const reading = standing.form === "reading" ? standing.reading : null;
+		const note = standing.form === "note" ? standing.note : null;
+		return (
+			<li className="live-entry" data-form="opens">
+				<OpensHead
+					mark={reading == null
+						? <StatusMark status={note == null ? "pending" : "failed"} />
+						: <OpenedMark word={reading.progress} stands={reading.stands} />}
+					label={liveTurnLabel}
+					title={reading?.title ?? note ?? <LoadingLine said={liveLoading} />}
+					opens={(opener) => under.open(opened, opener, turn.place ?? null, publicWatch)}
+				/>
+			</li>
+		);
+	});
 }

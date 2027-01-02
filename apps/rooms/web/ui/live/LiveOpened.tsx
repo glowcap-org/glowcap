@@ -50,12 +50,13 @@ export function Beneath({ whole, view, open, onClose }: {
 }
 
 /** The view of an object whose kind is named by `word`, or nothing for a kind no row draws. */
-function Drawn({ whole, word = whole.kind, open, onClose }: {
+function Drawn({ whole, word: requested, open, onClose }: {
 	whole: Wanted;
 	word?: string;
 	open: boolean;
 	onClose: () => void;
 }) {
+	const word = requested ?? whole.kind;
 	const kind = openedKind(word);
 	return kind == null ? null : <HeldView word={word} kind={kind} whole={whole} open={open} onClose={onClose} />;
 }
@@ -85,7 +86,14 @@ function PublishedSession({ selection, turn, open, onClose }: {
  * briefly, through the whole copy of `parent` the opened view holds, and only
  * while that is followed (`on`): a view closing keeps its last drawing, but
  * nothing beneath it can be asked for any longer. */
-export function useStanding(parent: Wanted, opened: Opened, on: boolean): Frame | null {
+export function Standing(
+	{ parent, opened, on, children }: {
+		parent: Wanted;
+		opened: Opened;
+		on: boolean;
+		children: (frame: Frame | null) => ReactNode;
+	},
+) {
 	const kind = openedKind(opened.kind);
 	const { number, kind: word } = opened;
 	const wanted = useMemo<Wanted>(
@@ -93,7 +101,7 @@ export function useStanding(parent: Wanted, opened: Opened, on: boolean): Frame 
 		[parent, number, word],
 	);
 	const { frame } = useFollowedFrame(kind ?? UNDRAWN, wanted, on && kind != null);
-	return kind == null ? null : frame;
+	return children(kind == null ? null : frame);
 }
 
 function BeneathObject(

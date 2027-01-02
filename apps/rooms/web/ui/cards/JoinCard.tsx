@@ -11,7 +11,7 @@ import { activeRefusal, admissionRefusal, remaining } from "../state/action_refu
 import { joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { useSayJoinLate } from "./join_late.ts";
 import { memo, useActionState, useContext, useEffect, useRef, useState } from "react";
-import { SurfaceShown } from "../behavior/async_action.ts";
+import { SurfaceShown, withCleanup } from "../behavior/async_action.ts";
 import { avatarLabel, fieldOptional } from "../../../lib/text/controls.ts";
 import { LocalRefusal, refusalText } from "../../../lib/text/failure.ts";
 import { MAX_NICK, MAX_ROOM } from "../../../lib/generated/application_data.ts";
@@ -178,7 +178,7 @@ export const JoinCard = memo(function JoinCard() {
 		const run = new AbortController();
 		halt.current = run;
 		let failureField: "address" | "form" = "form";
-		try {
+		return await withCleanup<JoinError | Waits>(async () => {
 			const typed = (field: string) => String(form.get(field) ?? "");
 			const typedText = typed("joinAddressField");
 			const typedNick = typed("nick");
@@ -314,13 +314,13 @@ export const JoinCard = memo(function JoinCard() {
 				return { field: "form", text: outcome.text };
 			}
 			return null;
-		} catch (err) {
+		}, () => {
+			if (halt.current === run) halt.current = null;
+		}, (err) => {
 			if (run.signal.aborted) return null;
 			const text = refusalText(err);
 			return { field: failureField, text };
-		} finally {
-			if (halt.current === run) halt.current = null;
-		}
+		});
 	};
 	const sayLate = useSayJoinLate();
 	const [error, join, joining] = useActionState(async (_: JoinError, form: FormData): Promise<JoinError> => {

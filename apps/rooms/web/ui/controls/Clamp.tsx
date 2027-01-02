@@ -41,6 +41,13 @@ import { clampEllipsis, clampLess, clampMore } from "../../../lib/text/controls.
 // attaches a label also removes it when the control or its text is replaced.
 const measurements = new WeakMap<Element, () => void>();
 let sizes: ResizeObserver | undefined;
+function observeSize(node: HTMLElement, measure: () => void) {
+	sizes ??= new ResizeObserver((entries) => {
+		for (const entry of entries) measurements.get(entry.target)?.();
+	});
+	measurements.set(node, measure);
+	sizes.observe(node);
+}
 
 /** Whether the held text is being cut, measured on the element itself and
  * again whenever its content or box width changes. A node with no layout, the card it
@@ -73,11 +80,7 @@ export function useClamped(
 		}
 		element.current = node;
 		if (node == null || typeof ResizeObserver === "undefined") return;
-		sizes ??= new ResizeObserver((entries) => {
-			for (const entry of entries) measurements.get(entry.target)?.();
-		});
-		measurements.set(node, measure);
-		sizes.observe(node);
+		observeSize(node, measure);
 	}, [measure]);
 	// Content can change without a resize. Read the current node before paint.
 	useLayoutEffect(measure, [content, measure]);
@@ -145,7 +148,7 @@ export function ClampLabel(
 	useLayoutEffect(() => {
 		const node = element.current;
 		if (node == null) return;
-		if (clamped) node.title = node.textContent ?? "";
+		if (clamped) node.setAttribute("title", node.textContent ?? "");
 		else node.removeAttribute("title");
 	}, [clamped, children, element]);
 	return <Tag ref={ref} className={className} data-cut={cut ? "" : undefined}>{children}</Tag>;

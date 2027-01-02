@@ -348,7 +348,6 @@ export function InviteRow(
 	const canInteract = useSessionPermission("interactWorkspace");
 	// The row says one refusal at a time: the last act's.
 	const take = useAsyncAction(() => {
-		drop.clear();
 		return onTake(invite.id);
 	}, useLateRefusal((why) => invitationTakeRefused(invite.label, why)));
 	const drop = useAsyncAction(() => {
@@ -357,7 +356,14 @@ export function InviteRow(
 	}, useLateRefusal((why) => invitationDeclineRefused(invite.label, why)));
 	// The room opens once it answers, so what that drops is asked about first.
 	const leavePage = useLeavePage();
-	const accept = () => onOperations() ? void take.run() : leavePage(() => void take.run());
+	const accept = () => {
+		const proceed = () => {
+			drop.clear();
+			void take.run();
+		};
+		if (onOperations()) proceed();
+		else leavePage(proceed);
+	};
 	const taking = take.busy;
 	const progress = useProgress(taking);
 	const onDir = where.name === null ? "" : " on " + where.name;

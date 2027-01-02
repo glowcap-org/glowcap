@@ -37,7 +37,7 @@ export function DraftSync({ id, draft, failure, files }: {
 		return (
 			<div className="draft-sync">
 				<Said kind="warning">{composerDraftConflict}{files ? ` ${composerDraftConflictFiles}` : ""}</Said>
-				<Button variant="link" onClick={() => composer.useSessionDraft(draft)}>
+				<Button variant="link" onClick={() => composer.acceptSessionDraft(draft)}>
 					{composerUseSessionDraft}
 				</Button>
 			</div>

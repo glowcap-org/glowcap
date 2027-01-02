@@ -23,7 +23,7 @@ import {
 } from "../../../lib/text/session_settings.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { Submodal } from "../controls/Submodal.tsx";
-import { useAsyncAction } from "../behavior/async_action.ts";
+import { useAsyncAction, withCleanup } from "../behavior/async_action.ts";
 import { useCommitments } from "../behavior/commitment.tsx";
 import { useLateRefusal } from "../behavior/late_refusal.ts";
 import { arriving, kept } from "../behavior/lazy.ts";
@@ -48,11 +48,9 @@ function useSessionData(open: boolean, sharedSession: boolean) {
 	const alone = async (work: () => Promise<string>): Promise<string> => {
 		if (running.current) return "";
 		running.current = true;
-		try {
-			return await work();
-		} finally {
+		return await withCleanup(work, () => {
 			running.current = false;
-		}
+		});
 	};
 	const clearCommit = sharedSession ? sessionDataClearSharedCommit : sessionDataClearLocalCommit;
 	const exporting = useAsyncAction(
@@ -81,12 +79,14 @@ function useSessionData(open: boolean, sharedSession: boolean) {
 		useLateRefusal((why) => pressRefused(clearCommit, why)),
 		open,
 	);
+	const { clear: clearExport } = exporting;
+	const { clear: clearRemoval } = clearing;
 	// The card stays mounted closed, and opens without what it refused before.
 	useEffect(() => {
 		if (!open) return;
-		exporting.clear();
-		clearing.clear();
-	}, [open, exporting, clearing]);
+		clearExport();
+		clearRemoval();
+	}, [open, clearExport, clearRemoval]);
 	return {
 		alone,
 		exporting,

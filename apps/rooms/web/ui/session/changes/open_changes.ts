@@ -5,7 +5,8 @@
 // The Session tab offers the list while it has rows, and the recovery card
 // draws its rows from it, so both read this one derivation.
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { refreshing } from "../refresh.ts";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { noSubscription } from "../../state/subscription.ts";
 import type { RoomsSession } from "../session.ts";
 import type { EffectView } from "../model.ts";
@@ -151,11 +152,13 @@ export function useOpenChanges(
 			session.recoverable,
 			session.requests.pending,
 			session.requests.recoverable,
+			session.requests.diagnostics.map(({ operation, outcome }) => [operation, outcome]),
+			[...session.pendingOperations].filter((op) => op.acquiring).map((op) => op.id),
 			session.updatesRetrying,
 			session.updatesFailure != null,
 		]);
 	const subscribe = active ? session.subscribe : noSubscription;
-	useSyncExternalStore(subscribe, snapshot, () => "");
+	const revision = useSyncExternalStore(subscribe, snapshot, () => "");
 	useEffect(() => {
 		if (!active) {
 			setRows(null);
@@ -163,45 +166,30 @@ export function useOpenChanges(
 			setAway(false);
 			return;
 		}
-		let current = true;
-		let dirty = false;
-		let reading = false;
-		// One read at a time: a change during a read marks it dirty, and the
-		// read runs again once, so the rows shown are never older than the last
-		// change.
-		const refresh = () => {
-			dirty = true;
-			if (reading) return;
-			reading = true;
-			void (async () => {
-				try {
-					while (current && dirty) {
-						dirty = false;
-						try {
-							const read: EffectView[] = await session.request((workspace) => workspace.effects());
-							if (current && !dirty) {
-								setRows(read);
-								setFailure("");
-								setAway(false);
-							}
-						} catch (error) {
-							if (current && !dirty) {
-								setAway(session.linkEnded(error));
-								setFailure(refusalText(error));
-							}
-						}
-					}
-				} finally {
-					reading = false;
-				}
-			})();
-		};
-		const unsubscribe = session.subscribe(refresh);
-		refresh();
+		const inventory = refreshing(
+			() => session.request((workspace) => workspace.effects()),
+			(rows) => {
+				setRows(rows);
+				setFailure("");
+				setAway(false);
+			},
+			(error) => {
+				setAway(session.linkEnded(error));
+				setFailure(refusalText(error));
+			},
+		);
+		const unsubscribe = session.subscribe(inventory.refresh);
+		inventory.refresh();
 		return () => {
-			current = false;
+			inventory.close();
 			unsubscribe();
 		};
 	}, [active, session]);
-	return { rows, changes: active ? openChanges(session, rows) : [], failure, away };
+	return useMemo(() => ({ rows, changes: revision !== "" ? openChanges(session, rows) : [], failure, away }), [
+		rows,
+		revision,
+		session,
+		failure,
+		away,
+	]);
 }

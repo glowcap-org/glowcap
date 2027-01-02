@@ -26,7 +26,6 @@ import {
 	useEffect,
 	useEffectEvent,
 	useLayoutEffect,
-	useMemo,
 	useRef,
 	useState,
 	useSyncExternalStore,
@@ -36,6 +35,8 @@ import { noSubscription } from "../state/subscription.ts";
 interface ModalCoordinator {
 	readonly nextOpener: RefObject<HTMLElement | null>;
 	readonly deferredFocus: RefObject<HTMLElement | null>;
+	takeOpener(): HTMLElement | null;
+	deferFocus(target: HTMLElement | null): void;
 	openFrom(opener: HTMLElement, open: () => void): void;
 	/** A layer that left while open hands on the control that opened it, so
 	 * the layer drawn in its place in the same commit (a lazy card replacing
@@ -67,6 +68,14 @@ export function modalCoordinator(): ModalCoordinator & { clear(): void } {
 	return {
 		nextOpener,
 		deferredFocus,
+		takeOpener() {
+			const requested = nextOpener.current;
+			nextOpener.current = null;
+			return requested;
+		},
+		deferFocus(target) {
+			deferredFocus.current = target;
+		},
 		openFrom: (opener, open) => {
 			nextOpener.current = opener;
 			try {
@@ -117,7 +126,7 @@ export function modalCoordinator(): ModalCoordinator & { clear(): void } {
 
 /** One modal coordinator per rendered Rooms application. */
 export function ModalProvider({ children }: { children: ReactNode }) {
-	const coordinator = useMemo(modalCoordinator, []);
+	const [coordinator] = useState(modalCoordinator);
 	useEffect(() => () => coordinator.clear(), [coordinator]);
 	return createElement(ModalContext.Provider, { value: coordinator }, children);
 }
@@ -140,9 +149,11 @@ export function usePageEnd(): HTMLElement | null {
 
 /** What a card last held, which it goes on showing while it closes. */
 export function useLast<T>(value: T | null): T | null {
-	const last = useRef(value);
-	if (value != null) last.current = value;
-	return last.current;
+	// Callers pass stable snapshots. React discards a speculative update
+	// if the incoming view suspends before it commits.
+	const [last, setLast] = useState(() => value);
+	if (value != null && !Object.is(value, last)) setLast(() => value);
+	return value ?? last;
 }
 
 /** Keep a modal's tree mounted through its close transition. `retain` keeps it
@@ -193,12 +204,10 @@ export function useModalDialog(
 		if (layer === null) return;
 		if (open) {
 			if (openerRef.current == null || !openerRef.current.isConnected) {
-				const requested = coordinator.nextOpener.current;
+				const requested = coordinator.takeOpener();
 				if (requested?.isConnected || (requested?.id && document.getElementById(requested.id) != null)) {
 					openerRef.current = requested;
-					coordinator.nextOpener.current = null;
 				} else {
-					coordinator.nextOpener.current = null;
 					openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
 				}
 				const opener = openerRef.current;
@@ -257,14 +266,14 @@ export function useModalDialog(
 			layer.addEventListener("pointerdown", press);
 			layer.addEventListener("pointerup", release);
 			layer.addEventListener("click", backdrop);
-			layer.inert = false;
+			layer.toggleAttribute("inert", false);
 			if (!layer.open) layer.showModal();
 			coordinator.push(layer);
 			const deferred = coordinator.deferredFocus.current;
-			if (deferred !== null && !deferred.isConnected) coordinator.deferredFocus.current = null;
+			if (deferred !== null && !deferred.isConnected) coordinator.deferFocus(null);
 			if (deferred !== null && deferred.isConnected && layer.contains(deferred)) {
 				deferred.focus();
-				if (document.activeElement === deferred) coordinator.deferredFocus.current = null;
+				if (document.activeElement === deferred) coordinator.deferFocus(null);
 			} else {
 				initialFocus?.current?.focus();
 			}
@@ -309,16 +318,16 @@ export function useModalDialog(
 			if (target == null) return;
 			if (target === fallback && target.tabIndex < 0 && !target.hasAttribute("tabindex")) target.tabIndex = -1;
 			target.focus();
-			coordinator.deferredFocus.current = document.activeElement === target ? null : target;
+			coordinator.deferFocus(document.activeElement === target ? null : target);
 		};
 		if (retain) {
-			layer.inert = true;
+			layer.toggleAttribute("inert", true);
 			if (layer.open) layer.close();
 			coordinator.drop(layer);
 			return;
 		}
 		if (!layer.open) {
-			layer.inert = true;
+			layer.toggleAttribute("inert", true);
 			coordinator.drop(layer);
 			restore();
 			exited();
@@ -341,7 +350,7 @@ export function useModalDialog(
 			exited();
 		};
 		layer.addEventListener("transitionend", finish);
-		layer.inert = true;
+		layer.toggleAttribute("inert", true);
 		layer.close();
 		coordinator.drop(layer);
 		// Return focus as modality ends. Transition cleanup can run after the

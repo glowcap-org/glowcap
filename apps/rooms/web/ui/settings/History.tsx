@@ -81,7 +81,7 @@ export function HistorySettings(
 		useLateRefusal((why) => pressRefused(historyReadAgain, why)),
 	);
 	const own = useAsyncAction(
-		() => acts.useOwnedArchive(),
+		() => acts.selectOwnedArchive(),
 		useLateRefusal(historySwitchBackRefused),
 	);
 	const buttons = [keep, again, own];

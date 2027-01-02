@@ -46,7 +46,7 @@ export function useRowTravel<Standing>(
 	}, [hold, travel]);
 	const row = useMemo<LogRow>(() => ({
 		changing() {
-			stood.current ??= stand();
+			if (stood.current == null) stood.current = stand();
 		},
 		changed: () => queueMicrotask(answer),
 		landed,

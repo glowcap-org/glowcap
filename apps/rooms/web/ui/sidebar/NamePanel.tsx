@@ -145,14 +145,14 @@ export function AddButton({ id, label, open, canAdd, onOpen }: {
 	);
 }
 
-/** The field itself.
- *
- * What is typed into it is this component's own state and nowhere else. It is
- * not a store fact, because nothing outside reads a half-typed name, and it is
- * not left in the DOM, because a value the element holds outlives the field
- * being closed, the conversation being switched, and the room being lost: the
- * page would then reopen a field still carrying a name from some earlier
- * intention. */
+/** The rail draws the choices. Only a press can close them and return
+ * focus to the field that opened them. */
+function MenuContents({ draw, close }: { draw: (close: () => void) => ReactNode; close: () => void }) {
+	return draw(close);
+}
+
+/** The field owns the half-typed name. Closing it, switching conversations
+ * or losing a room discards that local draft. */
 export function NamePanel(
 	{
 		id,
@@ -297,6 +297,12 @@ export function NamePanel(
 
 	const mark = roomPreset == null || roomPreset === "open" ? sigil : roomMarkGlyph(roomPreset, 13);
 	const choosesAccess = canChooseAccess === true && roomPreset != null;
+	const closePicks = () => {
+		setPicking(false);
+		// Return to the name being typed. That is where the reader was
+		// before they said where it lands.
+		field.current?.focus();
+	};
 	return (
 		<div id={id} ref={panel} className={showing ? "newroom show" : "newroom"} data-dir={where?.mark}>
 			<Said id={id + "Why"} kind="failure">{refused}</Said>
@@ -502,12 +508,7 @@ export function NamePanel(
 			)}
 			{showing && picks !== undefined && picking && (
 				<MenuLayer holder={panel} layer={layer} owner={id}>
-					{picks(() => {
-						setPicking(false);
-						// Return to the name being typed. That is where the reader was
-						// before they said where it lands.
-						field.current?.focus();
-					})}
+					<MenuContents draw={picks} close={closePicks} />
 				</MenuLayer>
 			)}
 		</div>

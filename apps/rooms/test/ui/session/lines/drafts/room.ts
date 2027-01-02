@@ -194,8 +194,8 @@ Deno.test("adopting the draft of a retargeted room keeps other drafts and writes
 	assertEquals(write.status, "rejected");
 	assertEquals(session.drafts.failure("room")?.conflict, true);
 	assertEquals(session.drafts.value("room", "session words"), "words held by this tab");
-	assertEquals(session.drafts.useSessionDraft("other"), undefined);
-	assertEquals(session.drafts.useSessionDraft("room"), "session words");
+	assertEquals(session.drafts.acceptSessionDraft("other"), undefined);
+	assertEquals(session.drafts.acceptSessionDraft("room"), "session words");
 	assertEquals(session.drafts.value("room", "session words"), "session words");
 	assertEquals(session.drafts.value("other", ""), "another local draft");
 	assertEquals(written, []);

@@ -1,5 +1,5 @@
 // The composer's way into the agent sessions in its room or direct conversation.
-import { useEffect, useReducer, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { arriving, kept } from "../behavior/lazy.ts";
 import { THREAD_KIND } from "../../../lib/generated/application_data.ts";
 import { LocalRefusal } from "../../../lib/text/failure.ts";
@@ -23,8 +23,19 @@ const noStanding: readonly StandingSession[] = [];
 /** What each room last answered, so one visited before draws its sessions at
  * once and not a moment after its lines. The latest rooms to answer are kept. */
 const MAX_ANSWERED = 64;
-const answered = new WeakMap<object, Map<string, readonly StandingSession[]>>();
+interface Answers {
+	rooms: Map<string, readonly StandingSession[]>;
+	listeners: Set<() => void>;
+}
+const answered = new WeakMap<object, Answers>();
 
+function answersFor(session: object): Answers {
+	const existing = answered.get(session);
+	if (existing) return existing;
+	const answers: Answers = { rooms: new Map(), listeners: new Set() };
+	answered.set(session, answers);
+	return answers;
+}
 /** Read through the seat we used to join this room, refreshing on its
  * publication notice, a restored session connection, or a fresh seat. */
 function useStandingSessions(conversation: string) {
@@ -38,7 +49,16 @@ function useStandingSessions(conversation: string) {
 	const revision = room?.threadPublicationsRevision;
 	const generationOf = () => session?.link?.generation ?? 0;
 	const generation = useSyncExternalStore(session?.subscribe ?? noSubscription, generationOf, generationOf);
-	const [, redraw] = useReducer((answers: number) => answers + 1, 0);
+	const subscribe = useCallback((changed: () => void) => {
+		if (session == null) return noSubscription();
+		const { listeners } = answersFor(session);
+		listeners.add(changed);
+		return () => {
+			listeners.delete(changed);
+		};
+	}, [session]);
+	const snapshot = () => id == null || session == null ? undefined : answered.get(session)?.rooms.get(id);
+	const standing = useSyncExternalStore(subscribe, snapshot, snapshot);
 	useEffect(() => {
 		if (session == null || id == null || seat == null) return;
 		let current = true;
@@ -49,18 +69,17 @@ function useStandingSessions(conversation: string) {
 			return session.request((workspace) => workspace.roomThreadPublications(coordinate("roomSeat", seat.key)));
 		});
 		void result.then((encoded) => {
-			if (!current || typeof encoded !== "string") return;
+			if (!current || (session.link?.generation ?? 0) !== generation || typeof encoded !== "string") return;
 			// The workspace binding serializes only validated publication rows.
-			const standing: StandingSession[] = JSON.parse(encoded);
-			const last = answered.get(session) ?? new Map<string, readonly StandingSession[]>();
+			const publications: StandingSession[] = JSON.parse(encoded);
+			const { rooms: last, listeners } = answersFor(session);
 			last.delete(id);
-			last.set(id, standing.filter((row) => row.kind === THREAD_KIND));
+			last.set(id, publications.filter((row) => row.kind === THREAD_KIND));
 			for (const oldest of last.keys()) {
 				if (last.size <= MAX_ANSWERED) break;
 				last.delete(oldest);
 			}
-			answered.set(session, last);
-			redraw();
+			for (const changed of listeners) changed();
 		}).catch(() => {
 			// tolerant: the row draws what this room last answered, and nothing
 			// before its first answer. The next publication, link or seat reads again.
@@ -72,7 +91,7 @@ function useStandingSessions(conversation: string) {
 	// A room's sessions stand through a reconnect, until the new seat answers.
 	// A room this session is no longer in shows none.
 	if (id == null || session == null || room?.membership.state === "unavailable") return undefined;
-	return answered.get(session)?.get(id);
+	return standing;
 }
 
 function RoomConversationSessions({ conv, mobile }: { conv: Extract<Conv, { type: "room" }>; mobile: boolean }) {

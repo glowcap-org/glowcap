@@ -1,7 +1,7 @@
 // A form's save: one press, the refusal it met, and what a request to leave
 // waits on while it runs.
 import { useEffect } from "react";
-import { type ActionRun, useAsyncAction } from "./async_action.ts";
+import { type ActionView, useAsyncAction, withCleanup } from "./async_action.ts";
 import { useCommitSettling } from "./commitment.tsx";
 import { useLateRefusal } from "./late_refusal.ts";
 
@@ -13,25 +13,26 @@ export function useFormSave<A extends unknown[]>(
 	work: (...args: A) => Promise<string | void>,
 	say: (why: string) => string,
 	shown = true,
-): { readonly save: ActionRun<A>; settling(): Promise<boolean> | null } {
+): { readonly save: ActionView<A>; settling(): Promise<boolean> | null } {
 	const commit = useCommitSettling();
 	const save = useAsyncAction(
-		async (_signal, ...args: A) => {
+		(_signal, ...args: A) => {
 			commit.begin();
 			let refused = true;
-			try {
+			return withCleanup(async () => {
 				const why = await work(...args);
 				refused = why != null && why !== "";
 				return why;
-			} finally {
+			}, () => {
 				commit.finish(refused);
-			}
+			});
 		},
 		useLateRefusal(say),
 		shown,
 	);
+	const { clear } = save;
 	useEffect(() => {
-		if (shown) save.clear();
-	}, [save, shown]);
+		if (shown) clear();
+	}, [clear, shown]);
 	return { save, settling: commit.current };
 }

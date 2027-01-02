@@ -35,7 +35,7 @@ export function useVisualViewport() {
 			}
 		};
 		const schedule = () => {
-			frame ||= requestAnimationFrame(fit);
+			if (!frame) frame = requestAnimationFrame(fit);
 		};
 		fit();
 		view.addEventListener("resize", schedule);

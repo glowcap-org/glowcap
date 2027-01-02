@@ -1,7 +1,7 @@
 // Choices belong to the open dialog. SessionData keeps the shared busy flag
 // for work that can continue after the dialog closes.
 import { useFormSave } from "../behavior/form_save.ts";
-import { saveAs } from "../content/download.ts";
+import { saveBlob } from "../content/download.ts";
 import { useAnswer } from "../behavior/answer.ts";
 import { sessionConfirmKeep } from "../../../lib/text/session.ts";
 import {
@@ -112,12 +112,7 @@ export function SessionDataForm({ work, sharedSession, canAdminister, open }: {
 		const blob = new Blob([await acts.exportRoomsState(canAdminister && includeCapabilities)], {
 			type: "application/json",
 		});
-		const url = URL.createObjectURL(blob);
-		try {
-			saveAs(url, STATE_FILE);
-		} finally {
-			URL.revokeObjectURL(url);
-		}
+		saveBlob(blob, STATE_FILE);
 		return sessionStateSaved(STATE_FILE);
 	};
 	return (

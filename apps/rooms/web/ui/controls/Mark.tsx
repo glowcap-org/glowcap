@@ -15,6 +15,8 @@ import type { MarkLive, MarkPlay } from "../../../../../ui/mark/live.ts";
  * not here, because it belongs to the boot markup rather than to a component. */
 type MarkStance = Exclude<MarkPlay, "loop">;
 
+const loadMark = () => import("../../../../../ui/mark/live.ts");
+
 export function Mark({ size, play = "stand" }: { size: number; play?: MarkStance }) {
 	const host = useRef<HTMLSpanElement>(null);
 	useEffect(() => {
@@ -24,7 +26,7 @@ export function Mark({ size, play = "stand" }: { size: number; play?: MarkStance
 		let live: MarkLive | null = null;
 		// The shader and its driver are their own chunk, fetched when the first
 		// mark mounts, so the page's own bytes never wait on a mushroom.
-		void import("../../../../../ui/mark/live.ts").then((m) => m.start(el, play)).then((mark) => {
+		void loadMark().then((m) => m.start(el, play)).then((mark) => {
 			if (mark === null) return;
 			if (gone) {
 				mark.stop();

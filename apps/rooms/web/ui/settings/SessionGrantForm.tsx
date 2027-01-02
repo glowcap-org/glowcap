@@ -24,7 +24,7 @@ import { Said } from "../controls/Said.tsx";
 import { PermissionFields, permissionRefusal } from "./PermissionFields.tsx";
 import { ShareControl } from "./ShareControl.tsx";
 import { useChangeGroup, useCommitSettling } from "../behavior/commitment.tsx";
-import { useAsyncAction } from "../behavior/async_action.ts";
+import { useAsyncAction, withCleanup } from "../behavior/async_action.ts";
 import { useAccessLate, useAccessPress } from "./access_press.ts";
 import { sessionTryNow } from "../../../lib/text/page.ts";
 import {
@@ -50,7 +50,10 @@ function useListing(management: AccessControls, control: DescribedControl, reach
 		return {
 			reach,
 			page,
-			start: () => pending ??= askListing(management, control, page?.cursor ?? undefined),
+			start: () => {
+				if (pending == null) pending = askListing(management, control, page?.cursor ?? undefined);
+				return pending;
+			},
 		};
 	}
 	const [current, setCurrent] = useState(() => request(null));
@@ -160,14 +163,13 @@ export function SessionGrantForm({ control, group, open, onClose }: {
 			await ask(gesture);
 		} catch {
 			// tolerant: the owner reported the fault, and the card stays usable.
-		} finally {
-			setRunning(null);
 		}
+		setRunning(null);
 	};
 	const press = (intent: EditIntent) =>
-		void run(intent.kind, async () => {
+		void run(intent.kind, () => {
 			commit.begin();
-			try {
+			return withCleanup(async () => {
 				const result = await gestures.press(intent, offers.base);
 				endedLate(result);
 				// Nobody has said how it ended, and only the card can ask again.
@@ -180,12 +182,12 @@ export function SessionGrantForm({ control, group, open, onClose }: {
 				// manage, so it leaves the list, and a failed removal leaves the
 				// ended card offering Remove.
 				if (intent.kind === "revoke" && !own) void remove.run();
-			} catch (error) {
+			}, () => {
+				commit.finish();
+			}, (error) => {
 				commit.finish(true);
 				throw error;
-			} finally {
-				commit.finish();
-			}
+			});
 		});
 	const act = {
 		discard: () =>

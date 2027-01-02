@@ -8,6 +8,27 @@ import { type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 
 const fitsContent = globalThis.CSS?.supports("field-sizing", "content");
 
+function fitField(
+	field: RefObject<HTMLTextAreaElement | null>,
+	band: RefObject<HTMLDivElement | null>,
+	cssFitsDraft: boolean,
+) {
+	const box = field.current;
+	if (!box) return;
+	if (cssFitsDraft) {
+		box.style.height = "";
+		return;
+	}
+	// Measuring lets the field go to one row for a moment. The band keeps
+	// its height through that, or the log above would be laid out taller
+	// and a reader near its start moved.
+	const around = band.current;
+	if (around) around.style.minHeight = `${around.offsetHeight}px`;
+	box.style.height = "auto";
+	box.style.height = box.scrollHeight + "px";
+	if (around) around.style.minHeight = "";
+}
+
 export function useComposerFit(
 	{ field, band, draft, placeholder }: {
 		/** The message box being fitted. */
@@ -22,22 +43,7 @@ export function useComposerFit(
 	},
 ): void {
 	const cssFitsDraft = fitsContent && draft !== "";
-	const fit = useCallback(() => {
-		const box = field.current;
-		if (!box) return;
-		if (cssFitsDraft) {
-			box.style.height = "";
-			return;
-		}
-		// Measuring lets the field go to one row for a moment. The band keeps
-		// its height through that, or the log above would be laid out taller
-		// and a reader near its start moved.
-		const around = band.current;
-		if (around) around.style.minHeight = `${around.offsetHeight}px`;
-		box.style.height = "auto";
-		box.style.height = box.scrollHeight + "px";
-		if (around) around.style.minHeight = "";
-	}, [field, band, cssFitsDraft]);
+	const fit = useCallback(() => fitField(field, band, cssFitsDraft), [field, band, cssFitsDraft]);
 
 	// The placeholder is content too: a longer addressee wraps onto more lines.
 	const measured = cssFitsDraft ? null : draft;

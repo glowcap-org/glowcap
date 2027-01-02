@@ -8,17 +8,7 @@
 // repaints. It aborts its run and drops the answer, unless it named somewhere
 // to say a late refusal: then the act runs on and its refusal goes there.
 
-import {
-	createContext,
-	createElement,
-	type ReactNode,
-	useContext,
-	useEffect,
-	useLayoutEffect,
-	useReducer,
-	useRef,
-	useState,
-} from "react";
+import { createContext, createElement, type ReactNode, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { refusalText } from "../../../lib/text/failure.ts";
 
 /** Settle one UI action the way every act does: an empty string is
@@ -46,12 +36,36 @@ export function Surface({ shown, children }: { shown: boolean; children?: ReactN
 	return createElement(SurfaceShown.Provider, { value: around && shown }, children);
 }
 
+/** Run work immediately and release its owner on every exit, including
+ * a synchronous throw before the work returns a promise. */
+export async function withCleanup<T>(
+	work: () => T | Promise<T>,
+	release: () => void,
+	refused?: (cause: unknown) => T,
+): Promise<T> {
+	try {
+		return await work();
+	} catch (cause) {
+		if (!refused) throw cause;
+		return refused(cause);
+	} finally {
+		release();
+	}
+}
+
 /** A press's work. A non-empty string it returns is its refusal, so a work
  * with an outcome to give does not return it. */
 type ActionWork<A extends unknown[]> = (signal: AbortSignal, ...args: A) => Promise<string | void>;
 
 /** Says a refusal that landed after its control went away. */
 type LateRefusal = (why: string) => void;
+
+/** A render sees one immutable status. Event handlers keep the same
+ * commands across renders. A continuation awaiting a run can read its
+ * outcome from the owner even if React has not painted the answer yet. */
+export type ActionView<A extends unknown[]> = Pick<ActionRun<A>, "busy" | "why" | "clear" | "cancel" | "run"> & {
+	readonly owner: Pick<ActionRun<A>, "run" | "why" | "busy" | "cancel">;
+};
 
 export class ActionRun<A extends unknown[]> {
 	#running: { controller: AbortController; late?: LateRefusal } | null = null;
@@ -73,6 +87,10 @@ export class ActionRun<A extends unknown[]> {
 		this.#changed = changed;
 		this.#late = late;
 		this.#shown = shown;
+	}
+
+	view(): ActionView<A> {
+		return { busy: this.busy, why: this.why, clear: this.clear, cancel: this.cancel, run: this.run, owner: this };
 	}
 
 	/** The work is running. Wire it onto the control's `busy`. */
@@ -152,26 +170,35 @@ export function useAsyncAction<A extends unknown[]>(
 	work: ActionWork<A>,
 	late?: LateRefusal,
 	shown = true,
-): ActionRun<A> {
+): ActionView<A> {
 	const surface = useContext(SurfaceShown);
-	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
+	const [view, publish] = useState<ActionView<A> | null>(null);
 	// A press belongs to the controls on screen. A suspended render may
 	// never commit its replacement callbacks or visibility.
-	const latest = useRef({ work, late, shown: surface && shown });
-	useLayoutEffect(() => {
-		latest.current = { work, late, shown: surface && shown };
-	}, [work, late, surface, shown]);
-	const [action] = useState(() =>
-		new ActionRun(
-			() => latest.current.work,
-			redraw,
-			() => latest.current.late,
-			() => latest.current.shown,
-		)
-	);
+	const [{ action, initial, commit }] = useState(() => {
+		let active = work;
+		let report = late;
+		let visible = surface && shown;
+		const action: ActionRun<A> = new ActionRun<A>(
+			() => active,
+			() => publish(action.view()),
+			() => report,
+			() => visible,
+		);
+		return {
+			action,
+			initial: action.view(),
+			commit(next: ActionWork<A>, refusal: LateRefusal | undefined, on: boolean) {
+				active = next;
+				report = refusal;
+				visible = on;
+			},
+		};
+	});
+	useLayoutEffect(() => commit(work, late, surface && shown), [commit, work, late, surface, shown]);
 	useEffect(() => {
 		action.reopen();
 		return () => action.close();
 	}, [action]);
-	return action;
+	return view ?? initial;
 }

@@ -112,7 +112,7 @@ Deno.test("a setting whose change is pending refuses a press and keeps the keybo
 	const press = new ActionRun<[body: string]>(() => () => new Promise(() => {}), noop);
 	void press.run(setBody("model", "sonnet"));
 	assert(press.busy, "the change is pending");
-	const drawn = settings.map((setting) => pageMarkup(createElement(Setting, { setting, press })));
+	const drawn = settings.map((setting) => pageMarkup(createElement(Setting, { setting, press: press.view() })));
 	assert(drawn.length === 2, "the sample holds a choice and a toggle");
 	for (const html of drawn) {
 		// A disabled control would drop the focus of the reader who pressed it.
