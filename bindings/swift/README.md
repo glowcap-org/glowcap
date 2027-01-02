@@ -78,9 +78,11 @@ Cancel the serving task to stop an idle listener.
 
 One server publishes one object. Its handler runs serially on the thread
 driving the server. Throwing breaks a call without sending the Swift error
-text to the caller. By default the server keeps listening after a clean
-close and throws on a session failure. To choose when to stop, pass
-`continueAfterSession:`. The closure receives each session's failure or
+text to the caller.
+
+By default the server keeps listening after a clean close and throws on a
+session failure. To choose when to stop, pass `continueAfterSession:`.
+The closure receives each session's failure or
 `nil` on clean close. Return `true` to keep serving or `false` to stop the
 listener and close all remaining sessions.
 
