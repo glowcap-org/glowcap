@@ -217,26 +217,31 @@ Its Host checks OS thread affinity on admitted verbs, matching service ownership
 The live measurements include that check. Single-thread core-only Loam fixtures
 explicitly use unchecked confinement and measure a different path.
 
-Every client signs its session and fetches a published capability before
-the barrier opens. All sessions stay open while RSS is sampled.
+Each load shard opens one connection at a time. Each client has its own
+Host and fresh identity, fetches the greeter and checks its answer. The
+server verifies that every expected session still has a live wire before
+the clients can disconnect.
 
-The connections use cleartext TCP with signed handshakes. Run in a separate
-user and network namespace to keep host connection-tracking rules from
-binding the experiment, and raise the descriptor limit for both processes.
-This recipe requests a capacity run. Its requested count is not a measured
-result:
+Start with `--live-max=1000` and compare both processes’ RSS with available
+memory. The load generator keeps a Host per connection, so it can need
+considerably more memory than the server. Reserve space for socket buffers
+and other processes as well. Use a separate network namespace so host
+connection tracking doesn’t limit the run.
+
+This example requests the full series. Run it again with
+`--live-transport=tcp` for the cleartext comparison.
 
 ```sh
 unshare -Urn sh -eu -c '
 ulimit -n 524288
 ip link set lo up
-exec zig build -Doptimize=fast bench-peer-scaling -- --live --live-max=500000
+exec zig build -Doptimize=fast bench-peer-scaling -- --live --live-max=500000 --live-transport=noise-tcp
 '
 ```
 
 Record baseline and loaded RSS for each process, completed session count,
 barrier duration, backend, and machine configuration. Same-machine capacity
-and amortized handshake time do not measure WAN latency. The generated
+and batch completion time do not measure WAN latency. The generated
 [live-session report](https://glowcap.org/performance/#live-sessions) contains
 completed capacity runs and separate session-opening timings.
 ## Session opening

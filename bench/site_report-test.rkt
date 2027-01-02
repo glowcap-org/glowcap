@@ -214,12 +214,21 @@
         (for ([name (in-list names)])
           (check-true (string? (splice page text name "x")) (format "~a lacks bench:~a" page name)))
         (check-equal? (length (regexp-match* #px"<!-- bench:" text)) (length names) page)))
+    (test-case "capacity preflight respects the smaller host and container budget"
+      (define budget (* 500000 192 1024))
+      (check-not-exn (lambda () (check-capacity-memory budget #f #f)))
+      (check-exn exn:fail? (lambda () (check-capacity-memory budget budget 1)))
+      (check-exn exn:fail? (lambda () (check-capacity-memory (sub1 budget) (* 2 budget) 0))))
     (test-case "live sessions require complete and consistent evidence"
       (define output
         (apply string-append
-          (for/list ([n '(1000 10000 50000 100000 500000)])
-            (format "peer_scaling phase2 n=~a ok=true live=~a shards=32 server_rss_kb_before=100 server_rss_kb_after=200 server_rss_delta_kb=100 client_rss_kb=300 elapsed_ms=1000\n" n n))))
-      (check-equal? (length (parse-live output)) 5)
+          (for*/list ([transport '("tcp" "noise-tcp")] [n '(1000 10000 50000 100000 500000)])
+            (format "peer_scaling phase2 transport=~a n=~a ok=true live=~a shards=32 server_rss_kb_before=100 server_rss_kb_after=200 server_rss_delta_kb=100 client_rss_kb_before=50 client_rss_kb_after=300 elapsed_ms=1000\n" transport n n))))
+      (check-equal? (length (parse-live output)) 10)
+      (for ([bad (list (regexp-replace "noise-tcp" output "tcp")
+                       (regexp-replace "shards=32" output "shards=4")
+                       (regexp-replace "client_rss_kb_after=300" output "client_rss_kb_after=10"))])
+        (check-exn exn:fail? (lambda () (parse-live bad))))
       (define opens (hash "tcp:session-open" (hash 'p50 1000 'p99 3000 'mean 2000)
                           "noise-tcp:session-open" (hash 'p50 2000 'p99 4000 'mean 3000)))
       (define details

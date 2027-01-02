@@ -564,6 +564,7 @@
     (error 'site-report "the capnp-rpc library is missing; rebuild the devcontainer (.devcontainer/bin/up.sh --rebuild)"))
   (unless (system "unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up'")
     (error 'site-report "live-session reporting needs an isolated network namespace and descriptor limit 524288"))
+  (check-capacity-memory)
   (define source (source-stamp))
   (printf "running benches in ReleaseFast (this takes a few minutes)...\n") (flush-output)
   ;; Goblins first: fail fast on the CapTP step before burning ReleaseFast
@@ -576,7 +577,13 @@
   (define fv (parse-frameview (run "zig build bench-frame-view -Doptimize=fast 2>&1")))
   (define peer (parse-peer (run "zig build bench-peer-scaling -Doptimize=fast 2>&1")))
   ;; Thirty-two serving shards and a load process are sized for every core.
-  (define live (parse-live (run-command "python3 tools/run-with-timeout.py --kill-after 5s --heartbeat 30s 10m unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up; exec zig build bench-peer-scaling -Doptimize=fast -- --live --live-max=500000' 2>&1")))
+  (define live
+    (parse-live
+     (string-join
+      (for/list ([transport '("tcp" "noise-tcp")])
+        (run-command
+         (format "python3 tools/run-with-timeout.py --kill-after 5s --heartbeat 30s 10m unshare -Urn sh -eu -c 'ulimit -n 524288; ip link set lo up; exec zig build bench-peer-scaling -Doptimize=fast -- --live --live-max=500000 --live-transport=~a' 2>&1" transport)))
+      "\n")))
   (define cores (fast-cores))
   (define each-core (format "~a,~a" (car cores) (cadr cores)))
   (define (opening row)

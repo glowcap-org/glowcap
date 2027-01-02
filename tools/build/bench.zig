@@ -141,11 +141,12 @@ pub fn register(
             const gate = execution.addArtifact(b, .{ .deterministic = 30 }, exe);
             if (bench.smoke_on_check) gate.addArg("--smoke");
             check_step.dependOn(&gate.step);
-            if (bench.live_smoke_on_runtime) {
+            if (bench.live_smoke_on_runtime) for ([_][]const u8{ "tcp", "noise-tcp" }) |transport| {
                 const live_gate = execution.addArtifact(b, .{ .deterministic = 30 }, exe);
                 live_gate.addArgs(&.{ "--smoke", "--live", "--live-max=8" });
+                live_gate.addArg(b.fmt("--live-transport={s}", .{transport}));
                 runtime_gate.add(&live_gate.step);
-            }
+            };
         }
     }
 }
