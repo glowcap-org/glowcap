@@ -133,15 +133,16 @@ const SidebarPane = memo(function SidebarPane(
 	const store = useRoomsStore();
 	const leavePage = useLeavePage();
 	const navigate = useNavigate();
-	// Keep the row actions stable across filter changes. A row that stays
-	// visible can keep its render and still receive its own store updates.
-	const { show, about, reach, pickRoom } = useMemo(() => {
+	// Read the destination at the press. Switching rooms or filtering the list
+	// leaves the actions of every unchanged row alone.
+	const { pickDirect, about, reach, pickRoom } = useMemo(() => {
 		/** Move to a conversation, asking first what the page would drop. The one
 		 * already on the page drops nothing. */
 		const goTo = (key: string, move: () => void | Promise<void>) =>
-			standsIn(key, activeKey) ? move() : leavePage(move);
+			standsIn(key, store.get().activeKey) ? move() : leavePage(move);
 		const show = (key: string, open: () => Promise<boolean | void>) =>
 			void goTo(key, () => void app.showActiveConversation(open()));
+		const pickDirect = (key: string) => show(key, () => rooms.showConv(key));
 		const about = (dir: DirId) => leavePage(() => app.showDirectory(dir));
 		/** Open the join card on what was pressed. The address, not the identity: an
 		 * act's address is something to dial, and an identity is what is left after
@@ -155,6 +156,7 @@ const SidebarPane = memo(function SidebarPane(
 				})
 			);
 		const pickRoom = (conv: RoomConv) => {
+			const { dirs, histories } = store.get();
 			// A public room whose directory is not connected, with nothing of
 			// it to show, goes to the join form holding its name and directory:
 			// retry there, or pick a directory that answers. A room with lines
@@ -163,7 +165,7 @@ const SidebarPane = memo(function SidebarPane(
 			if (
 				!conv.held && conv.membership.state !== "joined" &&
 				dirs.get(conv.dir)?.session === "disconnected" &&
-				!(store.get().histories.get(conv.key)?.some((item) => item.kind === "chat") ??
+				!(histories.get(conv.key)?.some((item) => item.kind === "chat") ??
 					false)
 			) {
 				reach(conv.dir, conv.id);
@@ -171,8 +173,8 @@ const SidebarPane = memo(function SidebarPane(
 			}
 			show(conv.key, () => rooms.pickRoom(conv.dir, conv.id, conv.key));
 		};
-		return { show, about, reach, pickRoom };
-	}, [activeKey, leavePage, app, rooms, dirs, store]);
+		return { pickDirect, about, reach, pickRoom };
+	}, [leavePage, app, rooms, store]);
 	const criteria = useMemo(() => railCriteria(dirs, homeDirectory), [dirs, homeDirectory]);
 	// Match each row once for both the count and the two lists. The
 	// objects come from this render's snapshot, so no second key is needed.
@@ -255,7 +257,9 @@ const SidebarPane = memo(function SidebarPane(
 	// somewhere else would open a different room. Direct-line names are the
 	// other field's, and they subscribe there so a join does not rebuild this
 	// list.
-	const roomOffers = join == null
+	const roomOffers = open !== "newRoom"
+		? undefined
+		: join == null
 		? liveRoomNames(dirs.get(here)?.liveRooms ?? new Map())
 		: joinRoomOffers(join.address.value, join.room.value, dirs, destinations, rooms.directoryId);
 	const roomHeld = (name: string) => existingRoom({ convs }, here, name);
@@ -445,7 +449,7 @@ const SidebarPane = memo(function SidebarPane(
 							onDrop={rooms.declineInvite}
 							onPick={pickRoom}
 							onAbout={about}
-							onJoinOn={(dir) => reach(dir)}
+							onJoinOn={reach}
 						/>
 						<RefusedJoinRow onCard={onCard} />
 					</RailSection>
@@ -463,9 +467,7 @@ const SidebarPane = memo(function SidebarPane(
 						onSubmit={(name) => {
 							void app.showActiveConversation(rooms.startDm(name));
 						}}
-						onSelect={(key) => {
-							show(key, () => rooms.showConv(key));
-						}}
+						onSelect={pickDirect}
 						onAbout={about}
 					/>
 				</div>

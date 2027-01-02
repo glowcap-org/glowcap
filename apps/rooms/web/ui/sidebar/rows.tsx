@@ -4,7 +4,7 @@
 import { directoryName } from "../state/rooms/directory_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
 import type { ReactNode } from "react";
-import { ActionFeedback, useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { ActionFeedback, useActionWait } from "../controls/ActionFeedback.tsx";
 import { joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { Said } from "../controls/Said.tsx";
 import { busyPress, PRESENTATION, useProgress } from "../behavior/presentation.ts";
@@ -201,14 +201,13 @@ export function RoomRow(
 	const canInteract = useSessionPermission("interactWorkspace");
 	const directory = where.name;
 	const leaving = useLeaveConversation(conv);
-	const feedback = joinRefusalKeys(conv.dir, conv.id);
-	// A directory's wait holds the row it is said on. Another room's row stays
-	// open, and pressing it brings the wait there.
-	const target = { directory: conv.dir, room: conv.id };
-	const cooldown = useActionCooldown(feedback, target);
 	const place = useRoomPlace(conv);
 	const way = place == null ? null : roomWay(place);
-	const waiting = cooldown > 0 && way != null;
+	// A joined room has no retry control. Of the rows sharing a directory
+	// wait, only the room it names should count down.
+	const feedback = way == null ? null : joinRefusalKeys(conv.dir, conv.id);
+	const wait = useActionWait(feedback, { directory: conv.dir, room: conv.id });
+	const waiting = wait.seconds > 0;
 	const people = peopleHere(conv, useConversationMembers(conv.key));
 	// How the directory serving this room is doing, and empty while it is
 	// connected. A room you cannot reach is a fact about this row, so it is said
@@ -313,7 +312,7 @@ export function RoomRow(
 					{standing !== "" && <span className="rwhere-how">{standing}</span>}
 				</Button>
 			)}
-			{way != null && <ActionFeedback action={feedback} target={target} />}
+			{way != null && <ActionFeedback {...wait} />}
 			{canInteract && (
 				<RowClose
 					title={railLeave}

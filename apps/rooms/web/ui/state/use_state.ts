@@ -17,7 +17,7 @@ import {
 } from "./all.ts";
 import { serverAskFor } from "../../../lib/text/session.ts";
 import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
-import type { Conv } from "./chat/conversation.ts";
+import { awayByPeer, awayOf, type Conv } from "./chat/conversation.ts";
 import type { RoomRoster } from "../../../lib/room/presence.ts";
 import type { DirView } from "./rooms/directory.ts";
 
@@ -93,6 +93,13 @@ export function useListedRoomsOn(conv: Conv | null): readonly string[] {
 	return useMemo(
 		() => convs == null || dir == null ? [] : listedRoomsOn(convs, dir).map((room) => room.id),
 		[convs, dir],
+	);
+}
+
+/** Only a change to this peer's away message needs to redraw its readers. */
+export function usePeerAway(conv: Conv | null | undefined): string | null {
+	return useRoomsState((state) =>
+		conv?.type === "dm" ? awayOf(awayByPeer(state.convs, state.members), conv.dir, conv.id) : null
 	);
 }
 

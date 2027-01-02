@@ -1,7 +1,7 @@
 // A failed new selection still owns its target after the temporary row retires.
 import { dismissJoinRefusal, retryJoin } from "../../../lib/text/admission.ts";
 import { type RefObject, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { RefusalSaid, useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { RefusalSaid, useActionWait } from "../controls/ActionFeedback.tsx";
 import { useAsyncAction, withCleanup } from "../behavior/async_action.ts";
 import { useLeavePage } from "../behavior/commitment.tsx";
 import { Button } from "../controls/Button.tsx";
@@ -75,7 +75,7 @@ function JoinRefusalRow({ row, join, onRetry, onDismiss }: {
 	const retry = useAsyncAction(onRetry);
 	const leavePage = useLeavePage();
 	const waits = joinRefusalKeys(join.directory, join.room);
-	const cooldown = useActionCooldown(waits);
+	const { seconds: cooldown } = useActionWait(waits);
 	const name = refusedJoinName(join);
 	return (
 		<li className="join-refusal-row" ref={row}>

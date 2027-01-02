@@ -16,9 +16,7 @@
 // capability, so it stands under whichever half drew.
 
 import { type ReactNode, useEffect } from "react";
-import type { DiagnosticRow } from "../../../lib/operator/server_rows.ts";
 import type { OperationsCapability } from "../../../lib/generated/application_data.ts";
-import type { RoomsOperatorState, TroubleRow } from "../state/operations/capabilities.ts";
 import { arriving, kept, prefetch } from "../behavior/lazy.ts";
 import { loadDiagnosticsPane, loadOperatorBody } from "./loads.ts";
 import { LatePart } from "../controls/Loading.tsx";
@@ -51,14 +49,11 @@ const DiagnosticsPane = arriving(loadDiagnosticsPane, (module) => module.Diagnos
 const Deployment = arriving(loadDeployment, (module) => module.Deployment);
 
 export function OperatorPane(
-	{ page, operatorHeld, operator, inspectHeld, rows, trouble }: {
+	{ page, operatorHeld, inspectHeld }: {
 		/** The page under this pane the address names, for a tab that holds it. */
 		page: OpsPageFace | undefined;
 		operatorHeld: boolean;
-		operator: RoomsOperatorState | null;
 		inspectHeld: boolean;
-		rows: readonly DiagnosticRow[] | null;
-		trouble: readonly TroubleRow[];
 	},
 ) {
 	const deployment = page === DEPLOYMENT_PAGE;
@@ -67,9 +62,11 @@ export function OperatorPane(
 		else if (operatorHeld) prefetch(loadOperatorBody);
 		else if (inspectHeld) prefetch(loadDiagnosticsPane);
 	}, [deployment, operatorHeld, inspectHeld]);
-	const unread = useRoomsState((state) => state.opsRefused.diagnostics != null);
-	const operatorUnread = useRoomsState((state) => state.opsRefused.operator != null);
-	const selection = useRoomsState((state) => state.opsSelections.operator ?? null);
+	const operator = useRoomsState((state) => !deployment && operatorHeld ? state.operator : null);
+	const rows = useRoomsState((state) => !deployment && inspectHeld ? state.diagnostics : null);
+	const trouble = useRoomsState((state) => deployment ? null : state.trouble);
+	const unread = useRoomsState((state) => !deployment && inspectHeld && state.opsRefused.diagnostics != null);
+	const operatorUnread = useRoomsState((state) => !deployment && operatorHeld && state.opsRefused.operator != null);
 	// The link the deployment is read through. Another link reads it afresh.
 	const reads = useRoomsState((state) => state.opsSelections[operatorHeld ? "operator" : "diagnostics"] ?? null);
 	const wait = operatorHeld ? opsOperatorStateLoading : opsDirectoryHoldingsLoading;
@@ -79,7 +76,7 @@ export function OperatorPane(
 			// The card names the page that broke, so one over Deployment does not
 			// stay when the reader goes back to the lists.
 			<LatePart what={wait} part={opsPanePart(DEPLOYMENT_PAGE.label)}>
-				<Deployment key={reads} link={reads} selection={operatorHeld ? selection : null} />
+				<Deployment key={reads} link={reads} selection={operatorHeld ? reads : null} />
 			</LatePart>
 		);
 	}
@@ -121,7 +118,7 @@ export function OperatorPane(
 				   instead of dying in the console. No empty well is drawn: the absence
 				   of a browser failure already says there is nothing to inspect. */
 				}
-				{trouble.length > 0 && (
+				{trouble != null && trouble.length > 0 && (
 					<Section title={opsBrowserTroubleTitle} wellId="pageTrouble">
 						<TroubleList rows={trouble} />
 					</Section>

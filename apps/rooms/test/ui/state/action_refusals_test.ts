@@ -29,7 +29,7 @@ const state = await import("../../../web/ui/state/all.ts");
 const { RoomsTab } = await import("../../../web/ui/session/tab.ts");
 const { named } = await import("../../../web/ui/state/joining/intent.ts");
 const { dirId } = await import("../../../web/ui/rust/directory_id.ts");
-const { ActionFeedback, useActionCooldown } = await import("../../../web/ui/controls/ActionFeedback.tsx");
+const { ActionFeedback, useActionWait } = await import("../../../web/ui/controls/ActionFeedback.tsx");
 const { reloadLosesWork } = await import("../../../web/ui/state/view/build_reload.ts");
 const { privateRoomPolicy } = await import("../../../web/ui/state/rooms/room_policy.ts");
 const { RefusedJoinRow } = await import("../../../web/ui/sidebar/RefusedJoinRow.tsx");
@@ -59,6 +59,11 @@ const reported = (
 		owner: "directory",
 	},
 });
+function Card({ target, answered }: { target: JoinTarget; answered: boolean }) {
+	const wait = useActionWait(joinRefusalKeys(target.directory, target.room));
+	return createElement(JoinFeedback, { ...wait, target, answered });
+}
+
 function draw(store: InstanceType<typeof RoomsStore>, drawn: ReactNode): string {
 	// Server rendering reads the fixture state as its initial snapshot.
 	store.api.getInitialState = store.api.getState;
@@ -230,7 +235,7 @@ Deno.test("the sidebar offers the last refused join until its room is held", () 
 	assert(after.includes("rate-limited"), "with why it was refused");
 	assertEquals(drawn({ directory, room: "Plans" }), "", "the join card names that room, so it says why");
 	const onCard = (answered: boolean) =>
-		draw(store, createElement(JoinFeedback, { target: { directory, room: "Plans" }, answered }));
+		draw(store, createElement(Card, { target: { directory, room: "Plans" }, answered }));
 	assert(onCard(false).includes("rate-limited"), "the card gives the kept reason");
 	assertEquals(onCard(true), "", "and not while it tries again");
 	assert(drawn({ directory, room: "lobby" }).includes("plans"), "a card asking for another room says nothing of it");
@@ -246,7 +251,8 @@ Deno.test("a dismissed refusal says nothing once its wait is over", () => {
 	const drawn = (entry: Partial<ActionRefusal>) => {
 		const store = new RoomsStore();
 		store.set({ actionRefusals: new Map([["join", { ...refusal, until: null, ...entry }]]) });
-		return draw(store, createElement(ActionFeedback, { action: "join" }));
+		const Feedback = () => createElement(ActionFeedback, useActionWait("join"));
+		return draw(store, createElement(Feedback));
 	};
 	const over = performance.now() - 1;
 	assert(drawn({ until: over }).includes(refusal.text), "one nobody put away still stands");
@@ -266,7 +272,7 @@ Deno.test("a wait that is over speaks on the join card only for the room it was 
 		store.set({
 			actionRefusals: new Map([[joinRefusalKeys(directory, "b")[0], { ...wait, until: null, ...entry }]]),
 		});
-		return draw(store, createElement(JoinFeedback, { target: { directory, room }, answered }));
+		return draw(store, createElement(Card, { target: { directory, room }, answered }));
 	};
 	const until = performance.now() + 60_000;
 	assert(drawn("never", { until }).includes(text), "a running wait holds every room");
@@ -284,8 +290,12 @@ Deno.test("a directory's wait holds only the row it is said on", () => {
 	rememberJoinRefusal(store, "directory", "b", limited());
 	const wait = (room: string) => {
 		const Wait = () => {
-			const left = useActionCooldown(joinRefusalKeys("directory", room), { directory: "directory", room });
-			return left > 0 ? "true" : "false";
+			const { refusal, seconds } = useActionWait(joinRefusalKeys("directory", room), {
+				directory: "directory",
+				room,
+			});
+			if (room !== "b") assertEquals(refusal, undefined, "another row adopted the directory countdown");
+			return seconds > 0 ? "true" : "false";
 		};
 		return draw(store, createElement(Wait));
 	};

@@ -6,10 +6,9 @@
 // says it in words. Its sibling rooms.tsx holds the same for the rooms section,
 // and the rail itself only decides which sections there are.
 
-import { useMemo } from "react";
+import { memo, useMemo } from "react";
 import { directoryName } from "../state/rooms/directory_name.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
-import { useShallow } from "zustand/react/shallow";
 import { dmMarkTitle, dmRemove, dmSectionTitle } from "../../../lib/text/controls.ts";
 import {
 	dmJoinARoomFirst,
@@ -31,17 +30,17 @@ import {
 import { rowOpeningStatus, rowStopOpening } from "../../../lib/text/conversation.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
-import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
+import { usePeerAway, useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { NO_MEMBERS } from "../state/store.ts";
 import { MAX_NICK } from "../../../lib/generated/application_data.ts";
 import { DirectAvatar } from "../controls/Avatar.tsx";
 import { Button } from "../controls/Button.tsx";
 import { Icon } from "../controls/icons.tsx";
-import { dirCaptionSaid, dirStanding, type DirWhere, dirWhere } from "../content/text.ts";
+import { dirCaptionSaid, dirStanding, dirWhere } from "../content/text.ts";
 import { nothingWhilePaused } from "../../../lib/text/directory.ts";
-import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Unread } from "../state/chat/conversation.ts";
+import { CAUGHT_UP, type Conv, type DmConv, type Unread } from "../state/chat/conversation.ts";
 import type { RoomRoster } from "../../../lib/room/presence.ts";
-import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
+import { directPeer, type DirView, saidSession } from "../state/rooms/directory.ts";
 import { unreadCount } from "./filter.ts";
 import { useLeaveConversation } from "../rooms/leaving.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
@@ -51,28 +50,15 @@ import type { AddField } from "./NamePanel.tsx";
 
 type JoinPanel = Pick<AddField, "id" | "open" | "onOpen">;
 
-function DmRow(
-	{ conv, unread, peer, where, home, phase, here, stopOpening, onOpen, onAbout }: {
+const DmRow = memo(function DmRow(
+	{ conv, unread, dirs, home, here, stopOpening, onOpen, onAbout }: {
 		conv: DmConv;
 		unread: Unread;
-		/** Whether the person at the other end is still on its directory. */
-		peer: ReturnType<typeof directPeer>;
-		/** Which directory this line was introduced on, or nothing at all while
-		 * this tab holds one. It is drawn on the row and said in the row's label
-		 * as well as worn as a color, because two people may hold the same
-		 * nickname on two directories and color alone cannot tell a reader which
-		 * is which. The two arrive as one value so that a row cannot be given the
-		 * color on its own. */
-		where: DirWhere;
+		dirs: ReadonlyMap<DirId, DirView>;
 		/** The directory this page came from, so the caption can name the one this
 		 * line was introduced on even where the drawn line has nothing worth
 		 * naming. */
 		home: DirId | null;
-		/** How that directory is doing. A direct line is reached through the
-		 * directory that introduced it, so a directory that is not connected is a
-		 * line this reader cannot use, and the row says so rather than looking
-		 * ordinary. */
-		phase: SessionPhase;
 		here: boolean;
 		/** Stops the new conversation this row waits on, while one is under way. */
 		stopOpening: (() => void) | null;
@@ -81,9 +67,13 @@ function DmRow(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
+	const dir = dirs.get(conv.dir);
+	const peer = directPeer(dir, conv.id, conv.peerRegistrationId);
+	const where = dirWhere(conv.dir, home, dirs);
+	const phase = saidSession(dir);
 	// Presence writes the members map and not the conversation, so each row
 	// reads its own peer's word and a join elsewhere redraws no other row.
-	const away = useRoomsState((state) => awayOf(awayWords(state.convs, state.members), conv.dir, conv.id));
+	const away = usePeerAway(conv);
 	// How the directory that introduced this line is doing, and empty while it is
 	// connected. A line reached through a directory that is not connected is a
 	// line this reader cannot use, which is a fact about this row.
@@ -198,7 +188,7 @@ function DmRow(
 				: canInteract && <RowClose title={dmRemove} said={dmRemoveSaid(conv.id)} closing={closing} />}
 		</li>
 	);
-}
+});
 
 /** Every direct line this tab has open, by name, which is the order this list
  * has always used and the only one a reader can predict for a set they did not
@@ -298,10 +288,8 @@ function DmRows(
 			key={conv.key}
 			conv={conv}
 			unread={unreadOf(conv.key)}
-			peer={directPeer(dirs.get(conv.dir), conv.id, conv.peerRegistrationId)}
-			where={dirWhere(conv.dir, home, dirs)}
+			dirs={dirs}
 			home={home}
-			phase={saidSession(dirs.get(conv.dir))}
 			here={conv.key === activeKey}
 			stopOpening={conv === drawn && conv.line.state !== "live" ? app.cancelConversationOpening : null}
 			onOpen={onOpen}
@@ -353,26 +341,6 @@ function dmNameOffers(
 	return [...names.values()];
 }
 
-let offeredFor: {
-	convs: ReadonlyMap<string, Conv>;
-	dirs: ReadonlyMap<DirId, DirView>;
-	members: ReadonlyMap<string, RoomRoster>;
-	names: string[];
-} | null = null;
-
-/** `dmNameOffers` for the last three maps it was given, so the per-change
- * selector below walks the rosters only when one of them was replaced. */
-function dmNameOffersFor(
-	convs: ReadonlyMap<string, Conv>,
-	dirs: ReadonlyMap<DirId, DirView>,
-	members: ReadonlyMap<string, RoomRoster>,
-): string[] {
-	if (offeredFor?.convs !== convs || offeredFor.dirs !== dirs || offeredFor.members !== members) {
-		offeredFor = { convs, dirs, members, names: dmNameOffers(convs, dirs, members) };
-	}
-	return offeredFor.names;
-}
-
 /** The rail's direct-message list and its "+" field. Presence belongs here,
  * not on the rail shell: a join in one room should not rebuild the rooms list. */
 export function DirectMessages(
@@ -407,7 +375,13 @@ export function DirectMessages(
 	},
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
-	const offers = useRoomsState(useShallow((state) => dmNameOffersFor(convs, dirs, state.members)));
+	// A closed field needs neither roster updates nor a cache of names.
+	const members = useRoomsState((state) => open ? state.members : null);
+	const offers = useMemo(() => members == null ? undefined : dmNameOffers(convs, dirs, members), [
+		convs,
+		dirs,
+		members,
+	]);
 	return (
 		<RailSection
 			className="dms"

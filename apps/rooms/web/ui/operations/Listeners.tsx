@@ -57,7 +57,7 @@ function knobStartValue(kind: string, hint: string): string {
 	return kind === "url" && hint === "" ? pageRelayUrl() : "";
 }
 
-export function ListenersPane({ rows }: { rows: readonly ListenerRow[] | null }) {
+export function ListenersPane({ state: rows }: { state: readonly ListenerRow[] | null }) {
 	if (rows === null) return null;
 	return (
 		<div className="ops-pane" ref={standingParts}>

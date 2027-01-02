@@ -199,10 +199,19 @@ export function peopleHere(room: RoomConv, members: RoomRoster): number {
 	return membersHere(members) + watchingHere(room);
 }
 
+// A page replaces its roster map on presence changes. Share one walk
+// between its direct lines, title and card without retaining a closed page.
+const presence = new WeakMap<ReadonlyMap<string, RoomRoster>, {
+	convs: ReadonlyMap<string, Conv>;
+	words: ReadonlyMap<DirId, ReadonlyMap<string, string | null>>;
+}>();
+
 export function awayByPeer(
 	convs: ReadonlyMap<string, Conv>,
 	members: ReadonlyMap<string, RoomRoster>,
 ): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
+	const cached = presence.get(members);
+	if (cached?.convs === convs) return cached.words;
 	const dirs = new Map<DirId, Map<string, string | null>>();
 	for (const conv of convs.values()) {
 		if (conv.type !== "room") continue;
@@ -218,27 +227,8 @@ export function awayByPeer(
 			else if (!words.has(name)) words.set(name, standing.away);
 		}
 	}
+	presence.set(members, { convs, words: dirs });
 	return dirs;
-}
-
-let awayWordsFor: {
-	convs: ReadonlyMap<string, Conv>;
-	members: ReadonlyMap<string, RoomRoster>;
-	words: ReadonlyMap<DirId, ReadonlyMap<string, string | null>>;
-} | null = null;
-
-/** `awayByPeer`, kept for the last pair of maps it was given. Presence replaces
- * `members` and a conversation change replaces `convs`, so every reader of the
- * same store state shares one walk, and a selector that asks per store change
- * pays two comparisons when neither moved. */
-export function awayWords(
-	convs: ReadonlyMap<string, Conv>,
-	members: ReadonlyMap<string, RoomRoster>,
-): ReadonlyMap<DirId, ReadonlyMap<string, string | null>> {
-	if (awayWordsFor == null || awayWordsFor.convs !== convs || awayWordsFor.members !== members) {
-		awayWordsFor = { convs, members, words: awayByPeer(convs, members) };
-	}
-	return awayWordsFor.words;
 }
 
 export function awayOf(

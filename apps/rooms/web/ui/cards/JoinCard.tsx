@@ -6,7 +6,7 @@
 // discarding a receipt or selecting a late answer.
 
 import { invariant } from "../../../lib/invariant.ts";
-import { useActionCooldown } from "../controls/ActionFeedback.tsx";
+import { useActionWait } from "../controls/ActionFeedback.tsx";
 import { activeRefusal, admissionRefusal, remaining } from "../state/action_refusals.ts";
 import { joinRefusalKeys } from "../state/joining/refused_joins.ts";
 import { useSayJoinLate } from "./join_late.ts";
@@ -152,7 +152,7 @@ export const JoinCard = memo(function JoinCard() {
 		return { ...target, name: joinName(asked) };
 	};
 	const joinTarget = refusalTarget(address, room, resolved);
-	const cooldown = useActionCooldown(joinRefusalKeys(joinTarget.directory, joinTarget.room));
+	const wait = useActionWait(joinRefusalKeys(joinTarget.directory, joinTarget.room));
 	const nickTarget = joinNickTarget(address, room, directoryContext, acts.directoryId);
 	const directoryAimedAt = nickTarget === null ? undefined : dirs.get(nickTarget.directory);
 	// The name its directory already knows the reader by stands in the field
@@ -422,7 +422,7 @@ export const JoinCard = memo(function JoinCard() {
 						new FormData(event.currentTarget, pressedWith(event)).has(WATCH_FIELD);
 					// Opening a room this tab holds asks its directory nothing.
 					const asks = act !== "open" && !(held && watches);
-					if (asking.current || (asks && cooldown > 0 && shown)) return event.preventDefault();
+					if (asking.current || (asks && wait.seconds > 0 && shown)) return event.preventDefault();
 					asking.current = true;
 					setWatching(watches);
 				}}
@@ -602,14 +602,14 @@ export const JoinCard = memo(function JoinCard() {
 					    started, so wearing another's work would put a stop on the card with
 					    nothing behind it. */
 					}
-					<JoinFeedback target={joinTarget} answered={joining || standingError != null} />
+					<JoinFeedback {...wait} target={joinTarget} answered={joining || standingError != null} />
 					<JoinActs
 						act={act}
 						ways={ways}
 						running={!joining ? null : watching ? "watch" : "act"}
 						nameTaken={nickAvailability.kind === "taken"}
 						held={held}
-						waiting={cooldown > 0}
+						waiting={wait.seconds > 0}
 						leading={pressed}
 						onStop={() => halt.current?.abort()}
 					/>

@@ -1,7 +1,7 @@
 import { useDismissOnClickOutside } from "../../behavior/click_outside.ts";
 import { useCoarsePointer } from "../../behavior/pointer.ts";
 import { composerSpeaks } from "./typing.ts";
-import { ActionFeedback, useActionCooldown } from "../../controls/ActionFeedback.tsx";
+import { ActionFeedback, useActionWait } from "../../controls/ActionFeedback.tsx";
 // The band at the foot of the message column: what other members are typing,
 // the formatting hint, the emoji tray, and the field itself.
 //
@@ -269,7 +269,7 @@ export function Composer(
 	// The placeholder names the addressee. Why nothing can be sent is said once,
 	// on the row under the field, where the tools stood: a placeholder is hidden
 	// by whatever the reader had already typed. The field is described by it.
-	const sendCooldown = useActionCooldown(sendKey);
+	const sendWait = useActionWait(sendKey);
 	// A wait holds messages. A command goes through it, and Enter already
 	// sends one where a finger has only this button.
 	const commands = changing == null && agentCommands == null;
@@ -283,7 +283,7 @@ export function Composer(
 			});
 		} else send();
 	};
-	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
+	const sendWaits = sendWait.seconds > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
 	useComposerFit({ field, band: bar, draft, placeholder: addressee });
 
 	return (
@@ -359,7 +359,7 @@ export function Composer(
 						/>
 					)}
 					{join.wait}
-					<SendFeedback action={sendKey} />
+					<SendFeedback {...sendWait} />
 					<CompletionField candidates={candidates} token={triggerId} onAccept={accept}>
 						{(pick, step) => (
 							<div className="composer-input" data-folded={folded || undefined}>
