@@ -213,8 +213,9 @@ The meter tracks the writer's Zig allocations, excluding the Host,
 engine and independent Store. Each cycle starts its peak at the current
 live count and reports the heap after eviction. The owner remembers
 retired slots through increasing resource and grant counters. The run
-checks those counters and requires a stable record count in the second
-half. The [disk tests](../../docs/stability.md#storage-failure-coverage)
+checks those counters after each cycle and subtracts the retained history
+batches from the record count. The remainder must match the first cycle,
+even while the history is filling up. The [disk tests](../../docs/stability.md#storage-failure-coverage)
 also close and reopen the engines.
 
 SQLite reports logical database size, free pages in bytes and log length.

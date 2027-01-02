@@ -16,11 +16,22 @@ const read_key: core.Policy.Key = @fromBackingInt(10);
 const edit_key: core.Policy.Key = @fromBackingInt(20);
 const descriptor: core.Policy.Descriptor = .{ .id = @fromBackingInt(1), .permissions = &.{ read_key, edit_key } };
 const schemas = access.records.profile.schemas ++ [_]loam.core.Schema{ .{ .id = 7, .version = 1, .max_payload = 128, .max_edges = 1 }, loam.hosting.publication.schema, loam.hosting.references.schema };
-pub const max_record_edges = blk: {
+const max_record_edges = blk: {
     var maximum: usize = 0;
     for (schemas) |schema| maximum = @max(maximum, schema.max_edges);
     break :blk maximum;
 };
+
+pub const grant_limits: loam.core.Store.Limits = .{
+    .records = .{ .max_record_bytes = 64 * 1024, .max_edges = max_record_edges },
+    .cache_slots = cache_slots,
+    .max_leases = record_capacity + 2,
+    .resident_bytes = cache_slots * 64 * 1024,
+    .max_retentions = 64,
+    .max_changes = 32,
+    .staging_bytes = 256 * 1024,
+};
+
 // Read traverses the DirectoryPage levels before each pinned model row. Outside
 // that model budget, a hosted read acquires its endpoint, restored descriptor,
 // operation descriptor, owner header and content record.

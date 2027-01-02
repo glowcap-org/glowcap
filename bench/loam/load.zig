@@ -5,7 +5,8 @@ const core = loam.access.core;
 const w = @import("workload.zig");
 const setup = @import("managed_setup.zig");
 const executor = @import("executor.zig");
-const Engine = @import("tasks.zig").Engine;
+const Engine = @import("disk.zig").Engine;
+const Temp = @import("disk.zig").Temp;
 const r = @import("report.zig");
 const metrics = @import("alloc_metrics");
 const schemas = loam.access.records.profile.schemas ++ w.schemas;
@@ -15,12 +16,7 @@ const held_turns = 8;
 fn Reader(comptime engine: Engine) type {
     return struct {
         const Self = @This();
-        const sqlite = @import("loam_sqlite");
-        pub fn walBytes(self: *Self) !usize {
-            if (engine != .sqlite) return 0;
-            return try self.db.lock.fileBytes(sqlite.file_name ++ "-wal") orelse 0;
-        }
-
+        dir: *const Temp,
         allocator: std.mem.Allocator,
         host: *w.driver.Host,
         db: *engine.Type(),
@@ -38,13 +34,14 @@ fn Reader(comptime engine: Engine) type {
         pub const finish = executor.finish;
         pub const load = executor.load;
 
-        fn init(self: *Self, allocator: std.mem.Allocator, host: *w.driver.Host, db: *engine.Type()) !void {
+        fn init(self: *Self, allocator: std.mem.Allocator, host: *w.driver.Host, dir: *const Temp, db: *engine.Type()) !void {
             self.* = .{
                 .allocator = allocator,
                 .host = host,
                 .db = db,
+                .dir = dir,
                 .policy = try core.Policy.init(.{ .id = @fromBackingInt(1), .permissions = &.{key} }),
-                .store = try w.core.Store.init(allocator, db.metadata, &schemas, @import("grants.zig").limits),
+                .store = try w.core.Store.init(allocator, db.metadata, &schemas, @import("managed.zig").grant_limits),
             };
             errdefer self.store.deinit() catch unreachable;
             try self.store.begin();
@@ -97,7 +94,7 @@ fn trial(comptime engine: Engine, io: std.Io, writer: *Reader(engine), reader: *
         break :blk (try writer.attachment.nextWrite()).?;
     };
     const threshold = @import("loam_sqlite").first_checkpoint_bytes;
-    const watch_log = batch != null and engine == .sqlite and try writer.walBytes() < threshold;
+    const watch_log = batch != null and engine == .sqlite and try engine.walBytes(writer.dir) < threshold;
     var commit_ns: u64 = 0;
     const before = reader.reads;
     var answer: w.Answer = .{};
@@ -131,7 +128,7 @@ fn trial(comptime engine: Engine, io: std.Io, writer: *Reader(engine), reader: *
         }
         if (answered and (batch == null or turn >= held_turns) and !reader.attachment.hasPendingWork()) {
             result.reads += reader.reads - before;
-            if (watch_log and try writer.walBytes() >= threshold) result.threshold_commit_ns = commit_ns;
+            if (watch_log and try engine.walBytes(writer.dir) >= threshold) result.threshold_commit_ns = commit_ns;
             return;
         }
     }
@@ -140,27 +137,23 @@ fn trial(comptime engine: Engine, io: std.Io, writer: *Reader(engine), reader: *
 
 fn runOn(comptime engine: Engine, init: std.process.Init, report: *std.ArrayList(u8), smoke: bool) !void {
     const samples: usize = if (smoke) 2 else 64;
-    const cwd = std.Io.Dir.cwd();
-    const path = try init.gpa.printSentinel("zig-out/loam-load-{d}", .{r.now(init.io)}, 0);
-    defer init.gpa.free(path);
-    try cwd.createDir(init.io, path, .default_dir);
-    defer cwd.deleteTree(init.io, path) catch unreachable;
-    const other = try init.gpa.printSentinel("{s}/other", .{path}, 0);
-    defer init.gpa.free(other);
-    try cwd.createDir(init.io, other, .default_dir);
+    const first = try Temp.create(init.io);
+    defer first.deinit();
+    const other = try Temp.create(init.io);
+    defer other.deinit();
     var host = try w.driver.Host.init(init.gpa, @splat(73), @splat(74), w.driver.Host.Options.init(.unchecked, 4096));
     defer host.deinit();
-    var a = try engine.Type().open(path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
+    var a = try engine.Type().open(&first.path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
     defer a.close() catch unreachable;
-    var b = try engine.Type().open(other, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
+    var b = try engine.Type().open(&other.path, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
     defer b.close() catch unreachable;
     var bytes: metrics.PeakBytesAllocator = .{ .backing = init.gpa };
     var writer: Reader(engine) = undefined;
-    try writer.init(bytes.allocator(), &host, &a);
+    try writer.init(bytes.allocator(), &host, &first, &a);
     defer writer.deinit();
     var independent: Reader(engine) = undefined;
     var other_bytes: metrics.PeakBytesAllocator = .{ .backing = init.gpa };
-    try independent.init(other_bytes.allocator(), &host, &b);
+    try independent.init(other_bytes.allocator(), &host, &other, &b);
     defer independent.deinit();
     for ([_]bool{ false, true }) |cold| {
         for (std.enums.values(Mode)) |mode| {

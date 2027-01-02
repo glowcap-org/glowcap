@@ -3,7 +3,7 @@
 const std = @import("std");
 const access = @import("glowcap").loam.access;
 const setup = @import("managed_setup.zig");
-const Engine = @import("tasks.zig").Engine;
+const Engine = @import("disk.zig").Engine;
 const r = @import("report.zig");
 
 fn removeLeaf(work: anytype, leaf: access.core.ResourceId) !void {
@@ -40,7 +40,7 @@ fn sweep(work: anytype, sequence: *u64) !void {
     return error.NoProgress;
 }
 
-fn cycle(work: anytype, caps: *access.storage.Capabilities, sequence: *u64) !usize {
+fn cycle(work: anytype, caps: *access.storage.Capabilities, sequence: *u64) !struct { commits: usize, history: usize } {
     const leaf = try setup.resource(work, work.root);
     const terms: access.core.Terms = .{ .scope = .{ .object = leaf }, .policy = try work.policy.value(&.{@fromBackingInt(1)}, &.{}) };
     const child = try setup.issue(work, .{ .derive = .{ .parent = work.parent, .request = .{ .ceiling = terms, .configured = terms } } });
@@ -59,15 +59,17 @@ fn cycle(work: anytype, caps: *access.storage.Capabilities, sequence: *u64) !usi
     try @import("managed_retirement.zig").collect(work);
     // The owner remembers removed slots with a floor. No list of deleted
     // children should grow alongside the live parent.
-    {
+    const history = blk: {
         var view: access.storage.Read = undefined;
         try view.init(work.allocator, &work.store, work.owner, 4, null);
         defer view.deinit() catch unreachable;
+        view.history_requested = true;
         try setup.pump(work, &view);
         if (view.header.next_grant != @as(u64, child.slot) + 1 or view.header.next_resource != @as(u64, leaf.slot) + 1) return error.IdentityFloor;
-    }
+        break :blk view.history.count;
+    };
     work.store.evict();
-    return work.writes - before;
+    return .{ .commits = work.writes - before, .history = history };
 }
 
 pub fn run(comptime engine: Engine, init: std.process.Init, report: *std.ArrayList(u8), work: anytype, bytes: *@import("alloc_metrics").PeakBytesAllocator, smoke: bool) !void {
@@ -80,15 +82,19 @@ pub fn run(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLi
         bytes.peak = bytes.liveBytes();
         const steps = try cycle(work, &caps, &sequence);
         const meta = work.store.metadata;
-        if (i == cycles / 2 + 1) steady = meta.objects;
-        if (steady) |count| if (meta.objects != count) return error.RetainedChild;
+        // A short run still fills the journal. Compare everything else
+        // against cycle one, even in the two-cycle smoke workload.
+        const retained = try std.math.sub(u64, meta.objects, steps.history);
+        if (steady) |count| {
+            if (retained != count) return error.RetainedChild;
+        } else steady = retained;
         const stat = try work.db.inspect();
         const file = if (engine == .lmdb) stat.high_water_bytes else stat.file_bytes;
-        const wal = try work.walBytes();
+        const wal = try engine.walBytes(work.dir);
         const detail = if (engine == .lmdb) stat.tree_pages * stat.page_bytes else stat.free_bytes;
         const field = if (engine == .lmdb) "tree_bytes" else "free_bytes";
-        try r.emit(init.gpa, report, "churn engine={s} cycle={d} cleanup_commits={d} records={d} record_bytes={d} heap_bytes={d} peak_bytes={d} file_bytes={d} {s}={d} wal_bytes={d}\n", .{
-            @tagName(engine), i, steps, meta.objects, meta.record_bytes, bytes.liveBytes(), bytes.peak, file, field, detail, wal,
+        try r.emit(init.gpa, report, "churn engine={s} cycle={d} cleanup_commits={d} history_batches={d} records={d} record_bytes={d} heap_bytes={d} peak_bytes={d} file_bytes={d} {s}={d} wal_bytes={d}\n", .{
+            @tagName(engine), i, steps.commits, steps.history, meta.objects, meta.record_bytes, bytes.liveBytes(), bytes.peak, file, field, detail, wal,
         });
     }
 }

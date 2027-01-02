@@ -21,7 +21,7 @@ pub fn main(init: std.process.Init) !void {
     var smoke = false;
     const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access, grants, load };
     var suite: Suite = .all;
-    const Engine = @import("loam/tasks.zig").Engine;
+    const Engine = @import("loam/disk.zig").Engine;
     var engine: ?Engine = null;
     var cpu: ?u32 = null;
     var disk_fill: ?[:0]const u8 = null;
@@ -53,6 +53,7 @@ pub fn main(init: std.process.Init) !void {
     };
     if (engine != null and suite != .tasks and suite != .grants and suite != .load) return error.InvalidArguments;
     if (cpu != null and suite != .tasks and suite != .access) return error.InvalidArguments;
+    try std.Io.Dir.cwd().createDirPath(init.io, "zig-out");
     if (suite == .access) {
         if (cpu) |selected| try memory.pinCpu(selected);
         try @import("loam/access.zig").run(init, &report, smoke);
@@ -117,11 +118,9 @@ fn write(init: std.process.Init, report: *std.ArrayList(u8), smoke: bool, sub_pa
 fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: usize, smoke: bool) !void {
     const gpa = init.gpa;
     const io = init.io;
-    const path = try gpa.printSentinel("zig-out/loam-bench-{d}-{d}-{d}", .{ now(io), count, size }, 0);
-    defer gpa.free(path);
-    try std.Io.Dir.cwd().createDirPath(io, "zig-out");
-    try std.Io.Dir.cwd().createDir(io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(io, path) catch unreachable;
+    const dir = try @import("loam/disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    const path = &dir.path;
     const store_id: w.core.StoreId = @fromBackingInt(72);
     var bytes: metrics.LiveBytesAllocator = .{ .backing = gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };

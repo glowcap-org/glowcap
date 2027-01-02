@@ -18,11 +18,9 @@ fn foreground(workload: *w.Workload, actor: anytype, answer: *w.Answer) !void {
 }
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, smoke: bool) !void {
-    const path = try init.gpa.printSentinel("zig-out/loam-workers-{d}-{d}", .{ r.now(init.io), count }, 0);
-    defer init.gpa.free(path);
-    try std.Io.Dir.cwd().createDir(init.io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(init.io, path) catch unreachable;
-    var db = try w.Lmdb.open(path, .{ .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    var db = try w.Lmdb.open(&dir.path, .{ .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
     defer db.close() catch unreachable;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = init.gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };

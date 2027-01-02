@@ -7,18 +7,9 @@ const core = access.core;
 const observers = @import("managed_observation.zig");
 const setup = @import("managed_setup.zig");
 const managed = @import("managed.zig");
-const Engine = @import("tasks.zig").Engine;
+const Engine = @import("disk.zig").Engine;
 const r = @import("report.zig");
 
-pub const limits: loam.core.Store.Limits = .{
-    .records = .{ .max_record_bytes = 64 * 1024, .max_edges = managed.max_record_edges },
-    .cache_slots = managed.cache_slots,
-    .max_leases = managed.record_capacity + 2,
-    .resident_bytes = managed.cache_slots * 64 * 1024,
-    .max_retentions = 64,
-    .max_changes = 32,
-    .staging_bytes = 256 * 1024,
-};
 const read: core.Policy.Key = @fromBackingInt(1);
 const edit: core.Policy.Key = @fromBackingInt(2);
 const population = 64;
@@ -144,18 +135,15 @@ fn Work(comptime engine: Engine) type {
 }
 
 fn sample(comptime engine: Engine, init: std.process.Init, report: *std.ArrayList(u8), observer_rounds: usize, children: usize, results: *std.EnumArray(Phase, Measure)) !void {
-    const path = try init.gpa.printSentinel("zig-out/loam-grants-{d}", .{r.now(init.io)}, 0);
-    defer init.gpa.free(path);
-    const cwd = std.Io.Dir.cwd();
-    try cwd.createDir(init.io, path, .default_dir);
-    defer cwd.deleteTree(init.io, path) catch unreachable;
-    var db = try engine.Type().open(path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    var db = try engine.Type().open(&dir.path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
     defer db.close() catch unreachable;
     var work: Work(engine) = .{
         .allocator = init.gpa,
         .io = init.io,
         .db = &db,
-        .store = try loam.core.Store.init(init.gpa, db.metadata, &access.records.profile.schemas, limits),
+        .store = try loam.core.Store.init(init.gpa, db.metadata, &access.records.profile.schemas, managed.grant_limits),
     };
     defer work.store.deinit() catch unreachable;
     try work.round(children, results);

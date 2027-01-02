@@ -18,19 +18,13 @@ fn callAllowance() !usize {
 }
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, depth: u16, smoke: bool) !void {
-    const path = try init.gpa.print("zig-out/loam-foreign-{d}", .{r.now(init.io)});
-    defer init.gpa.free(path);
-    try std.Io.Dir.cwd().createDir(init.io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(init.io, path) catch unreachable;
-    const source_path = try init.gpa.printSentinel("{s}/source", .{path}, 0);
-    defer init.gpa.free(source_path);
-    const target_path = try init.gpa.printSentinel("{s}/target", .{path}, 0);
-    defer init.gpa.free(target_path);
-    try std.Io.Dir.cwd().createDir(init.io, source_path, .default_dir);
-    try std.Io.Dir.cwd().createDir(init.io, target_path, .default_dir);
-    var source_db = try w.Lmdb.open(source_path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
+    const source_dir = try @import("disk.zig").Temp.create(init.io);
+    defer source_dir.deinit();
+    const target_dir = try @import("disk.zig").Temp.create(init.io);
+    defer target_dir.deinit();
+    var source_db = try w.Lmdb.open(&source_dir.path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
     defer source_db.close() catch unreachable;
-    var target_db = try w.Lmdb.open(target_path, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
+    var target_db = try w.Lmdb.open(&target_dir.path, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
     defer target_db.close() catch unreachable;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = init.gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
