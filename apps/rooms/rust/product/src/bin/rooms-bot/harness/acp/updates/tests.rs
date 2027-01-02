@@ -184,6 +184,9 @@ fn the_threads_own_updates_and_the_askers_words_yield_nothing() {
 		"cursor_update",
 		"session_info_update",
 		"usage_update",
+		"compaction_update",
+		"compaction_summary_chunk",
+		"plan_removed",
 	] {
 		assert_eq!(read(json!({"sessionUpdate": name})), Vec::new(), "{name}");
 	}

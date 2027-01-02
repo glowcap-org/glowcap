@@ -59,7 +59,7 @@ what actually happened before changing what the system promises.
 
 - **Finish agent command handling.** Prove terminal resize and notification
   when a background command ends. Check each harness against a live run, including
-  a signed-in Codex session. Resolve pending updates in the ACP manifest. Keep model wording out of assertions.
+  a signed-in Codex session. Keep model wording out of assertions.
   See the [agent lines](planning/rooms-agent-lines.md) and
   [agent threads](planning/rooms-agent-threads.md) plans and
   [ADR-0077](decisions/adr/ADR-0077-agent-lines.md).

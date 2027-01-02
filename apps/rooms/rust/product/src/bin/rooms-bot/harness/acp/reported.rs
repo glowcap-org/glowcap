@@ -14,6 +14,7 @@ use super::{
 use rooms_application::agents::thread::{
 	Change, Choice, Command, Context, Set, SetValue, Setting, Value as SettingValue,
 };
+use rooms_application::fields::SafeInteger;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 
@@ -123,17 +124,46 @@ impl Changing {
 #[cfg(test)]
 mod tests;
 
+/// One adapter session's context window. ACP sends patches. Only a
+/// complete pair can be shown, and clearing either number hides the meter.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Usage {
+	used: Option<SafeInteger>,
+	size: Option<SafeInteger>,
+}
+
+impl Usage {
+	fn patch(&mut self, update: &Value) -> Option<Change> {
+		// Validate the whole patch before replacing either counter.
+		let mut next = *self;
+		let mut reported = false;
+		for (name, field) in [("used", &mut next.used), ("size", &mut next.size)] {
+			let Some(value) = update.get(name) else { continue };
+			reported = true;
+			*field = match value {
+				Value::Null => None,
+				number => Some(SafeInteger::new(number.as_u64()?)?),
+			};
+		}
+		if !reported {
+			return None;
+		}
+		*self = next;
+		Some(Change::Context(next.used.zip(next.size).map(|(used, size)| Context {
+			used: used.get(),
+			size: size.get(),
+		})))
+	}
+}
+
 /// The change a `session/update` makes to the thread, or none when it is
 /// about the turn.
-pub(super) fn update(params: &Value) -> Option<Change> {
+pub(super) fn update(params: &Value, usage: &mut Usage) -> Option<Change> {
 	let update = params.get("update")?;
 	match str_at(update, "/sessionUpdate")? {
 		"config_option_update" => settings(update),
 		"available_commands_update" => Some(commands(update.get("availableCommands")?.as_array()?)),
-		"usage_update" => Some(Change::Context(Context {
-			used: update.get("used")?.as_u64()?,
-			size: update.get("size")?.as_u64()?,
-		})),
+		"usage_update" => usage.patch(update),
 		_ => None,
 	}
 }

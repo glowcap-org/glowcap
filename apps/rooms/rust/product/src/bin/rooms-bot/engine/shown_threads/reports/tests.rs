@@ -23,7 +23,7 @@ async fn a_replacement_waits_for_the_exact_views_in_flight_report() {
 		fs::write(session.join("hosting"), "").unwrap();
 		let env = parts.env();
 		let shown = &env.shown_threads;
-		let (watch, reports) = Watch::reporting_for_test(Change::Context(value));
+		let (watch, reports) = Watch::reporting_for_test(Change::Context(Some(value)));
 		let origin = crate::engine::shown_threads::Origin {
 			conversation: crate::rooms::ConversationId::new("room"),
 			kind: Kind::Room,
@@ -45,7 +45,7 @@ async fn a_replacement_waits_for_the_exact_views_in_flight_report() {
 		assert_eq!(shown.held.borrow()[0].thread.context(), acknowledged);
 
 		drop(reports);
-		let (replacement, _reports) = Watch::reporting_for_test(Change::Context(value));
+		let (replacement, _reports) = Watch::reporting_for_test(Change::Context(Some(value)));
 		shown.update_shared_watch(&replacement);
 		assert!(shown.started.borrow().is_empty());
 		if stalled {

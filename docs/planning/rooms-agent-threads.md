@@ -12,7 +12,7 @@ reader loses a question, a file change or a progress update.
 
 The Codex recordings use a local model service. They show how the bot
 handles a turn, but cannot tell us what a signed-in run will send.
-Five update types in the manifest still need evidence or a decision.
+The [manifest](../rooms/acp-conformance.md) records which updates reach a reader.
 
 ## The decision
 
@@ -28,11 +28,7 @@ participants see and who can act.
    progress summary, file change and permission request. Keep the public
    event structure, remove credentials and private content, and replay
    the fixture through the same client as the other recordings.
-2. Resolve the pending manifest rows for plan removal, session information,
-   usage and the two compaction updates. For each one, prove what a reader
-   sees or document the decision to defer it. Update its evidence and
-   decision in the manifest before removing this plan.
-3. Check the live adapters against their recordings with the
+2. Check the live adapters against their recordings with the
    [agent lines proof](rooms-agent-lines.md). Include steering while a
    turn runs, since published adapters can accept it without advertising
    prompt delivery.

@@ -44,6 +44,7 @@ pub struct Client {
 	held: VecDeque<String>,
 	work: Work,
 	changing: reported::Changing,
+	usage: reported::Usage,
 	remembered: Remembered,
 	answer_receipts: bool,
 }
@@ -94,6 +95,7 @@ impl Client {
 			held: VecDeque::new(),
 			work: Work::default(),
 			changing: reported::Changing::default(),
+			usage: reported::Usage::default(),
 			answer_receipts: false,
 		}
 	}
@@ -449,7 +451,7 @@ impl Client {
 		if self.session() != Some(session) {
 			return self.child_updated(session, params, out);
 		}
-		if let Some(change) = reported::update(params) {
+		if let Some(change) = reported::update(params, &mut self.usage) {
 			if let (Stage::Opening { listed, .. }, Change::Commands(_)) = (&mut self.stage, &change) {
 				*listed = true;
 			}

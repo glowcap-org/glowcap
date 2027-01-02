@@ -79,10 +79,10 @@ fn a_thread_keeps_what_its_harness_reports_and_takes_a_setting_it_offers() {
 	thread.apply(Change::Settings(vec![model("opus"), think])).unwrap();
 	thread.apply(Change::Commands(vec![command("review")])).unwrap();
 	thread
-		.apply(Change::Context(Context {
+		.apply(Change::Context(Some(Context {
 			used: 1200,
 			size: 200_000,
-		}))
+		})))
 		.unwrap();
 	assert_eq!(thread.settings()[0], model("opus"));
 	assert_eq!(thread.commands(), &[command("review")]);
@@ -111,7 +111,9 @@ fn a_thread_keeps_what_its_harness_reports_and_takes_a_setting_it_offers() {
 fn a_thread_keeps_context_counts_exact_for_json_readers() {
 	let limit = (1 << 53) - 1;
 	let mut thread = thread();
-	thread.apply(Change::Context(Context { used: 0, size: limit })).unwrap();
+	thread
+		.apply(Change::Context(Some(Context { used: 0, size: limit })))
+		.unwrap();
 	for context in [
 		Context {
 			used: limit + 1,
@@ -122,7 +124,7 @@ fn a_thread_keeps_context_counts_exact_for_json_readers() {
 			size: limit + 1,
 		},
 	] {
-		assert_eq!(thread.apply(Change::Context(context)), Err(Refusal::Size));
+		assert_eq!(thread.apply(Change::Context(Some(context))), Err(Refusal::Size));
 		let snapshot = Thread {
 			context: Some(context),
 			..thread.clone()
@@ -139,10 +141,10 @@ fn a_brief_thread_keeps_only_the_summary() {
 		Change::Settings(vec![model("opus")]),
 		Change::Commands(vec![command("review")]),
 		Change::Turn(turn(2)),
-		Change::Context(Context {
+		Change::Context(Some(Context {
 			used: 1200,
 			size: 200_000,
-		}),
+		})),
 		Change::Word(WORD.into()),
 	] {
 		thread.apply(change).unwrap();
@@ -274,10 +276,11 @@ fn changes(seed: u64, count: usize) -> Vec<Change> {
 				asked: lines(dice.below(MAX_LINES + 2)),
 				..turn(10 + dice.below(24) as u32)
 			}),
-			5..=7 => Change::Context(Context {
+			5 => Change::Context(None),
+			6..=7 => Change::Context(Some(Context {
 				used: dice.roll() % 200_000,
 				size: 200_000,
-			}),
+			})),
 			8 | 9 => Change::Control(control(2 + dice.below(3) as u32)),
 			10 => Change::Control(None),
 			11 => Change::Word(if dice.one_in(4) {
