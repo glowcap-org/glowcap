@@ -147,9 +147,21 @@ export function watchParts(root: HTMLElement): () => void {
 	});
 	// A window or a field that changes size moves parts under the reader's own
 	// hand, so they go there at once.
-	const size = new ResizeObserver(() => stood = placesIn(root));
+	const size = new ResizeObserver((entries) => {
+		for (const { target } of entries) {
+			if (!root.contains(target)) size.unobserve(target);
+		}
+		stood = placesIn(root);
+	});
 	size.observe(root);
+	// A disclosure can grow inside a full scroller without resizing it. Follow
+	// its CSS motion so the next answer never replays the whole expansion.
+	const toggle = (event: Event) => {
+		if (event.target instanceof HTMLDetailsElement) size.observe(event.target);
+	};
+	root.addEventListener("toggle", toggle, true);
 	return () => {
+		root.removeEventListener("toggle", toggle, true);
 		changes.disconnect();
 		size.disconnect();
 	};
