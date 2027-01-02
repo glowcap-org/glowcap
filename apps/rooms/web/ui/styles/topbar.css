@@ -153,7 +153,11 @@
 	opacity: 0;
 	transition: opacity var(--motion-state) ease;
 }
-#roomTitle:hover .leave-x,
+@media (hover: hover) {
+	#roomTitle:hover .leave-x {
+		opacity: 1;
+	}
+}
 #roomTitle:has(:focus-visible) .leave-x,
 .leave-x[data-busy] {
 	opacity: 1;

@@ -166,7 +166,11 @@
 .clamp-show::after {
 	content: attr(data-word);
 }
-.clamp-more:hover .clamp-show,
+@media (hover: hover) {
+	.clamp-more:hover .clamp-show {
+		text-decoration: underline;
+	}
+}
 .clamp-more:focus-visible .clamp-show {
 	text-decoration: underline;
 }

@@ -22,7 +22,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Icon } from "./icons.tsx";
 import { IconButton, type IconButtonProps } from "./IconButton.tsx";
 import { writeClipboard } from "./clipboard.ts";
-import { useAppActs } from "../state/app_acts.ts";
+import { type AppActs, useAppActs } from "../state/app_acts.ts";
 import { copyError, factPending } from "../../../lib/text/controls.ts";
 import { refusalText } from "../../../lib/text/failure.ts";
 
@@ -31,33 +31,32 @@ import { refusalText } from "../../../lib/text/failure.ts";
  * reader wants a second copy. */
 const replyMs = 1600;
 
+/** Menu items disappear on selection. They share the write and failure
+ * handling with persistent controls without keeping a reply timer. */
+export async function copyText(app: AppActs, text: string, from: Element | null): Promise<boolean> {
+	try {
+		await writeClipboard(text, from ?? document.body);
+		return true;
+	} catch (error) {
+		app.toast("failure", refusalText(error));
+		return false;
+	}
+}
+
 /** The act itself: write, answer, and go back to offering.
  *
  * The timer can outlive the control that set it, because closing the settings
  * dialog or repainting the log unmounts one mid-reply. `from` is the control
  * that was pressed, so the write can take a selection inside a modal rather
  * than on the inert document underneath it. */
-export function useCopy(text: string | null) {
+function useCopy(text: string | null) {
 	const app = useAppActs();
 	const [copied, setCopied] = useState(false);
 	const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 	useEffect(() => () => clearTimeout(back.current), []);
 
-	// Structural rather than `Event`, because a React handler passes its own
-	// synthetic event, which carries `currentTarget` without being a DOM Event.
-	const copy = async (from?: { currentTarget?: unknown } | Element | null) => {
-		if (text === null) return;
-		const root = from instanceof Element
-			? from
-			: from != null && from.currentTarget instanceof Element
-			? from.currentTarget
-			: document.body;
-		try {
-			await writeClipboard(text, root);
-		} catch (error) {
-			app.toast("failure", refusalText(error));
-			return;
-		}
+	const copy = async ({ currentTarget }: { currentTarget: Element }) => {
+		if (text === null || !await copyText(app, text, currentTarget)) return;
 		clearTimeout(back.current);
 		setCopied(true);
 		back.current = setTimeout(() => setCopied(false), replyMs);

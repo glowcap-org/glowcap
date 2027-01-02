@@ -80,17 +80,19 @@ export function watchVisibility(pending: boolean, wake: () => void, target: Even
 
 export function useProgress(pending: boolean, delay: number = PRESENTATION.busy, identity: unknown = pending): boolean {
 	const [, redraw] = useReducer((value: number) => value + 1, 0);
-	const run = useMemo(() => new PresentationRun(redraw), []);
+	// Most messages have already settled when their log mounts. Only a
+	// pending operation needs a clock, visibility listener and cleanup.
+	const run = useMemo(() => pending ? new PresentationRun(redraw) : null, [pending]);
 	useEffect(() => {
-		if (pending) run.start(identity, delay);
-		else run.close();
+		if (run == null) return;
+		run.start(identity, delay);
 		const unwatch = watchVisibility(pending, redraw, (globalThis as { document?: EventTarget }).document);
 		return () => {
 			run.close();
 			unwatch();
 		};
 	}, [run, pending, delay, identity]);
-	return pending && run.visible(identity, delay);
+	return run != null && run.visible(identity, delay);
 }
 
 /** `value` as it stood when `running` began, until it ends. The words over a

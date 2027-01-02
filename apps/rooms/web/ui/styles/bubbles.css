@@ -269,23 +269,25 @@
 .thread-log .row {
 	overflow-x: clip;
 }
-#log .row .bubble::before,
-#log .row .bubble::after,
-.thread-log .row .bubble::before,
-.thread-log .row .bubble::after {
-	content: "";
-	position: absolute;
-	top: 0;
-	bottom: 0;
-	width: 100vw;
-}
-#log .row .bubble::before,
-.thread-log .row .bubble::before {
-	right: 100%;
-}
-#log .row .bubble::after,
-.thread-log .row .bubble::after {
-	left: 100%;
+@media (hover: hover) {
+	#log .row .bubble::before,
+	#log .row .bubble::after,
+	.thread-log .row .bubble::before,
+	.thread-log .row .bubble::after {
+		content: "";
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 100vw;
+	}
+	#log .row .bubble::before,
+	.thread-log .row .bubble::before {
+		right: 100%;
+	}
+	#log .row .bubble::after,
+	.thread-log .row .bubble::after {
+		left: 100%;
+	}
 }
 /* The mark sits outside the bubble, so the space between them belongs to this
    rather than to nothing: reaching for the mark meant crossing six pixels that
@@ -404,7 +406,8 @@
 /* Opened upward when the mark is near the foot of the log, so the reader at the
    end of a conversation, who is exactly the one pressing it, is not offered a
    menu that runs off the bottom. */
-.line-menu.above {
+.line-menu.above,
+.menu-layer[data-room-above] .message-menu {
 	top: auto;
 	bottom: calc(100% + 6px);
 }
@@ -414,11 +417,11 @@
 }
 /* Toward the bubble, when the default side would leave the viewport. A wide
    picture leaves no gutter for a menu that insists on sitting outside it. */
-.line-menu.inward {
+.menu-layer[data-inward] .line-menu {
 	right: auto;
 	left: 0;
 }
-.menu-layer.from-them .line-menu.inward {
+.menu-layer.from-them[data-inward] .line-menu {
 	left: auto;
 	right: 0;
 }
@@ -445,8 +448,10 @@
 	height: 14px;
 	color: var(--accent-ink);
 }
-.line-menu-row:hover {
-	background: var(--paper);
+@media (hover: hover) {
+	.line-menu-row:hover {
+		background: var(--paper);
+	}
 }
 .line-menu-row:focus-visible {
 	background: var(--paper);
@@ -456,7 +461,11 @@
 .line-menu-row.danger {
 	color: var(--danger);
 }
-.line-menu-row.danger:hover,
+@media (hover: hover) {
+	.line-menu-row.danger:hover {
+		background: color-mix(in srgb, var(--danger) 12%, var(--paper));
+	}
+}
 .line-menu-row.danger:focus-visible {
 	background: color-mix(in srgb, var(--danger) 12%, var(--paper));
 }

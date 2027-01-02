@@ -9,6 +9,7 @@
 // the caret these rows must not move.
 
 import { createContext, memo, useContext } from "react";
+import { CompletionOption } from "../../controls/Suggest.tsx";
 import type { Candidate } from "../../content/complete.ts";
 import { PICKER } from "../../content/text.ts";
 import { completionsLabel, emojiLabel } from "../../../../lib/text/controls.ts";
@@ -63,34 +64,19 @@ export function CompletionList(
 			aria-label={completionsLabel}
 		>
 			{candidates.map((candidate, i) => (
-				<button
+				<CompletionOption
 					key={candidate.kind + candidate.label}
 					id={`complete${scope}-${i}`}
-					type="button"
-					role="option"
-					tabIndex={-1}
-					aria-selected={i === pick}
-					// Said the way a reader would say it. The row draws its three
-					// parts with space between them, and space drawn by a layout is
-					// nothing to software that reads the text: without this the
-					// option announces as "/awaysay you have stepped away".
-					aria-label={[candidate.label, candidate.hint].filter(Boolean).join(", ")}
-					className={i === pick ? "complete-row picked" : "complete-row"}
-					// Keep the field focused, same rule as the emoji tray.
-					onMouseDown={(e) => e.preventDefault()}
-					// A pointer that moves onto a row picks it. Entering is not
-					// enough: the list opens under wherever the pointer last
-					// came to rest, and a row arriving under a parked pointer
-					// would steal the pick from the row the typing narrowed to.
-					onMouseMove={() => {
-						if (i !== pick) onPick(i);
-					}}
-					onClick={() => onAccept(candidate)}
+					selected={i === pick}
+					// Keep the label and hint separate for a screen reader.
+					label={[candidate.label, candidate.hint].filter(Boolean).join(", ")}
+					onPick={() => onPick(i)}
+					onAccept={() => onAccept(candidate)}
 				>
 					{candidate.glyph ? <span className="complete-glyph">{candidate.glyph}</span> : null}
 					<span className="complete-label">{candidate.label}</span>
 					{candidate.hint === undefined ? null : <span className="complete-hint">{candidate.hint}</span>}
-				</button>
+				</CompletionOption>
 			))}
 		</div>
 	);

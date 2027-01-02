@@ -122,7 +122,11 @@
 	overflow-wrap: anywhere;
 	text-wrap: pretty;
 }
-.toast-more:hover .clamp-show,
+@media (hover: hover) {
+	.toast-more:hover .clamp-show {
+		text-decoration: underline;
+	}
+}
 .toast-more:focus-visible .clamp-show {
 	text-decoration: underline;
 }

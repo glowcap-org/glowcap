@@ -91,19 +91,23 @@
 .button[data-variant="danger"]:focus-visible {
 	outline-color: var(--danger);
 }
-.button[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]),
-.button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
-	filter: brightness(1.05);
+@media (hover: hover) {
+	.button[data-variant="primary"]:hover:not(:disabled, [aria-disabled="true"]),
+	.button[data-variant="danger"]:hover:not(:disabled, [aria-disabled="true"]) {
+		filter: brightness(1.05);
+	}
 }
 .button[data-variant="quiet"] {
 	border-color: var(--rule);
 	color: var(--ink-soft);
 	background: transparent;
 }
-.button[data-variant="quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
-	border-color: color-mix(in srgb, var(--teal) 48%, var(--rule));
-	color: var(--teal-ink);
-	background: color-mix(in srgb, var(--teal) 7%, transparent);
+@media (hover: hover) {
+	.button[data-variant="quiet"]:hover:not(:disabled, [aria-disabled="true"]) {
+		border-color: color-mix(in srgb, var(--teal) 48%, var(--rule));
+		color: var(--teal-ink);
+		background: color-mix(in srgb, var(--teal) 7%, transparent);
+	}
 }
 .button[data-variant="quiet"]:focus-visible {
 	border-color: var(--teal);

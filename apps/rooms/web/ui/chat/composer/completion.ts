@@ -3,6 +3,7 @@
 // This hook reads what they complete against (the members here and the
 // listed rooms this tab is in) so the composer only says where the caret is.
 
+import { useMemo } from "react";
 import {
 	type Candidate,
 	commandArgTrigger,
@@ -33,8 +34,11 @@ export function useComposerCompletion(
 ): { trigger: Trigger | null; candidates: readonly Candidate[] } {
 	const { focused, caret, dismissedAt } = state;
 	const active = focused && enabled;
-	const argument = active && agentCommands == null ? commandArgTrigger(draft, caret) : null;
-	const trigger = active ? argument ?? triggerAt(draft, caret) : null;
+	const trigger = useMemo(() => {
+		if (!active) return null;
+		const argument = agentCommands == null ? commandArgTrigger(draft, caret) : null;
+		return argument ?? triggerAt(draft, caret);
+	}, [active, agentCommands, draft, caret]);
 
 	// Keep the caret token after Escape, but stop following its sources.
 	const kind = trigger?.start === dismissedAt ? null : trigger?.kind;
@@ -45,11 +49,11 @@ export function useComposerCompletion(
 	const members = useConversationMembers(kind === "nick" && conv?.type === "room" ? conv.key : null);
 	const live = useRoomsState((s) => roomDir == null ? null : s.dirs.get(roomDir)?.liveRooms);
 	const linkable = useListedRoomsOn(kind === "room" && trigger?.argument ? conv : null);
-	if (kind == null) return { trigger, candidates: [] };
-	const rooms = kind === "room" ? roomSource(trigger, draft, live ?? new Map(), linkable) : [];
-	return {
-		trigger,
-		candidates: composerCandidates(
+	// Moving the highlight by pointer or arrow key keeps the same ranked rows.
+	const candidates = useMemo(() => {
+		if (kind == null) return [];
+		const rooms = kind === "room" ? roomSource(trigger, draft, live ?? new Map(), linkable) : [];
+		return composerCandidates(
 			trigger,
 			dismissedAt,
 			conv,
@@ -59,6 +63,7 @@ export function useComposerCompletion(
 			members,
 			rooms,
 			agentCommands,
-		),
-	};
+		);
+	}, [kind, trigger, draft, live, linkable, dismissedAt, conv, peers, you, members, agentCommands]);
+	return { trigger, candidates };
 }

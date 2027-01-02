@@ -20,7 +20,7 @@
 // nothing picked still submits the words in the field.
 
 import type { KeyboardEvent, ReactNode } from "react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { rank } from "../content/complete.ts";
 
 /** How many names a field offers at once. These come from what a directory
@@ -102,7 +102,8 @@ export function useSuggest(
 	const said = value.trim().toLowerCase();
 	// A field without the caret has nobody typing in it, and a held field's
 	// value is the one its form is sending, so neither finishes anything.
-	const matches = caret && !down && !held ? offered(offers ?? [], said) : [];
+	const active = caret && !down && !held;
+	const matches = useMemo(() => active && offers ? offered(offers, said) : [], [active, offers, said]);
 	const listing = matches.length > 0;
 	// A field that can finish names says so for as long as it can, rather than
 	// only while its list is up. The two are different claims: one is what this
@@ -171,25 +172,49 @@ export function useSuggest(
 			? (
 				<div id={id + "Offers"} className="complete-pop suggest-pop" role="listbox" aria-label={label}>
 					{matches.map((name, i) => (
-						<button
+						<CompletionOption
 							key={name}
 							id={`${id}Offer-${i}`}
-							type="button"
-							role="option"
-							tabIndex={-1}
-							aria-selected={i === pick}
-							className={i === pick ? "complete-row picked" : "complete-row"}
-							// Caught before the caret moves, so picking never blurs the field it
-							// is filling.
-							onMouseDown={(event) => event.preventDefault()}
-							onMouseEnter={() => setPicked(i)}
-							onClick={() => take(name)}
+							selected={i === pick}
+							onPick={() => setPicked(i)}
+							onAccept={() => take(name)}
 						>
 							<span className="complete-label">{sigil}{name}</span>
-						</button>
+						</CompletionOption>
 					))}
 				</div>
 			)
 			: null,
 	};
+}
+
+/** Both a name field and the composer keep focus in the field. A list
+ * appearing under a parked pointer must not take the keyboard's pick.
+ * Touch scrolling also passes over options, but only a tap accepts one. */
+export function CompletionOption({ id, label, selected, onPick, onAccept, children }: {
+	id: string;
+	label?: string;
+	selected: boolean;
+	onPick(): void;
+	onAccept(): void;
+	children: ReactNode;
+}) {
+	return (
+		<button
+			id={id}
+			type="button"
+			role="option"
+			tabIndex={-1}
+			aria-selected={selected}
+			aria-label={label}
+			className={selected ? "complete-row picked" : "complete-row"}
+			onMouseDown={(event) => event.preventDefault()}
+			onPointerMove={(event) => {
+				if (!selected && event.pointerType !== "touch" && event.buttons === 0) onPick();
+			}}
+			onClick={onAccept}
+		>
+			{children}
+		</button>
+	);
 }

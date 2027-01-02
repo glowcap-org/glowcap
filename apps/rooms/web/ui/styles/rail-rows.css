@@ -216,17 +216,13 @@
 /* The keyboard's focus shows a row's marks as the pointer does. A press leaves
    focus behind it too, and a row holding only that is no longer pointed at. A
    leave on its way stays drawn wherever the pointer goes. */
-#roomList li:hover .rcount,
-#roomList li:has(:focus-visible, .room-leave[data-busy]) .rcount,
-#dmList li:hover .dm-marks,
-#dmList li:has(:focus-visible, .room-leave[data-busy]) .dm-marks {
-	opacity: 0;
-}
-#roomList li:hover .room-leave,
-#roomList li:has(:focus-visible, .room-leave[data-busy]) .room-leave,
-#dmList li:hover .room-leave,
-#dmList li:has(:focus-visible, .room-leave[data-busy]) .room-leave {
-	opacity: 1;
+@media (hover: hover) {
+	:is(#roomList, #dmList) li:is(:hover, :has(:focus-visible, :where(.room-leave[data-busy]))) :is(.rcount, .dm-marks) {
+		opacity: 0;
+	}
+	:is(#roomList, #dmList) li:is(:hover, :has(:focus-visible, :where(.room-leave[data-busy]))) .room-leave {
+		opacity: 1;
+	}
 }
 /* A finger cannot hover, so where there is no pointer the mark takes a place of
    its own beside the count instead of borrowing its slot: this rail is a screen
@@ -241,10 +237,6 @@
 	#roomList li .room-leave,
 	#dmList li .room-leave {
 		grid-area: 1 / 2;
-		opacity: 1;
-	}
-	#roomList li .rcount,
-	#dmList li .dm-marks {
 		opacity: 1;
 	}
 	/* And the slot they sit in is their own width, not a mark's. On the pointer
@@ -273,8 +265,10 @@
 	background: color-mix(in srgb, var(--accent) 16%, transparent);
 	color: color-mix(in srgb, var(--accent-ink) 30%, var(--ink));
 }
-#roomList li.here:hover {
-	background: color-mix(in srgb, var(--accent) 21%, transparent);
+@media (hover: hover) {
+	#roomList li.here:hover {
+		background: color-mix(in srgb, var(--accent) 21%, transparent);
+	}
 }
 #roomList li.here::before {
 	background: var(--accent);

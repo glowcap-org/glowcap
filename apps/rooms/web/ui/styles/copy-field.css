@@ -32,7 +32,12 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
-.copy-field:not(:disabled):hover,
+@media (hover: hover) {
+	.copy-field:not(:disabled):hover {
+		border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
+		background: color-mix(in srgb, var(--accent) 6%, var(--paper));
+	}
+}
 .copy-field:focus-visible {
 	border-color: color-mix(in srgb, var(--accent) 34%, var(--rule));
 	background: color-mix(in srgb, var(--accent) 6%, var(--paper));
@@ -81,7 +86,11 @@
 	opacity: .55;
 	transition: opacity var(--motion-state) ease, color var(--motion-state) ease;
 }
-.copy-field:not(:disabled):hover .copy-field-mark,
+@media (hover: hover) {
+	.copy-field:not(:disabled):hover .copy-field-mark {
+		opacity: 1;
+	}
+}
 .copy-field:focus-visible .copy-field-mark {
 	opacity: 1;
 }

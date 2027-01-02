@@ -282,6 +282,8 @@
 	color: var(--accent-ink);
 	transition: color var(--motion-state) ease;
 }
-.card-plane a:hover {
-	color: var(--accent-fill-deep);
+@media (hover: hover) {
+	.card-plane a:hover {
+		color: var(--accent-fill-deep);
+	}
 }

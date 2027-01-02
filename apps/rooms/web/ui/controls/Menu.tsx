@@ -168,7 +168,7 @@ export function useMenu({ dismissOnDragOut = false, tabFromTrigger = false }: {
  * entrance animation is a transform, and a menu opened while one runs would be
  * the case nobody could reproduce afterwards. */
 export function MenuLayer(
-	{ holder, anchor, layer: box, owner, className, watchRow = false, children }: {
+	{ holder, anchor, layer: box, owner, className, watchRow = false, direction, children }: {
 		holder: { current: HTMLElement | null };
 		/** The box the layer is measured against when that is not the holder,
 		 * such as the section head over the sidebar's list. A press still has to
@@ -176,6 +176,9 @@ export function MenuLayer(
 		anchor?: { current: HTMLElement | null };
 		/** Peer controls can move the trigger without resizing it. */
 		watchRow?: boolean;
+		/** Some menus have a tighter boundary than the viewport. Read it
+		 * alongside the anchor, before any style writes. */
+		direction?: (host: HTMLElement) => (at: DOMRect) => { above: boolean; inward: boolean };
 		layer: MenuBox;
 		/** What this menu is, for the rules that place it. Drawn in the top
 		 * layer, a menu sits inside none of the things that opened it (a message
@@ -212,6 +215,7 @@ export function MenuLayer(
 			box.dismiss?.();
 			return;
 		}
+		const chooseSide = direction?.(host);
 		const root = document.documentElement;
 		const place = () => {
 			const at = host.getBoundingClientRect();
@@ -220,6 +224,7 @@ export function MenuLayer(
 			// reports exactly that as a resize, so believing it would send the menu
 			// to the corner of the page. Keep the last place the host had instead.
 			if (at.width === 0 && at.height === 0) return;
+			const side = chooseSide?.(at);
 			layer.style.top = `${at.top}px`;
 			layer.style.left = `${at.left}px`;
 			layer.style.width = `${at.width}px`;
@@ -230,13 +235,18 @@ export function MenuLayer(
 			const above = at.top - top;
 			const below = top + height - at.bottom;
 			layer.style.setProperty("--anchor-space", `${Math.max(above, below)}px`);
-			layer.toggleAttribute("data-room-above", above > below);
+			layer.toggleAttribute("data-room-above", side?.above ?? above > below);
+			layer.toggleAttribute("data-inward", side?.inward ?? false);
 		};
 		place();
 		layer.showPopover();
 		// Capture, because the scroll that moves the control is a scroll inside
 		// some box on the way up rather than the document's own.
-		globalThis.addEventListener("scroll", place, true);
+		const scrolled = (event: Event) => {
+			// Scrolling the menu itself or another column cannot move its host.
+			if (!(event.target instanceof Element) || event.target.contains(host)) place();
+		};
+		globalThis.addEventListener("scroll", scrolled, true);
 		globalThis.addEventListener("resize", place);
 		// A keyboard pan moves the shell without resizing the anchor. Measure
 		// after the shell applies its visual viewport bounds.
@@ -249,12 +259,12 @@ export function MenuLayer(
 			for (const sibling of host.parentElement.children) watching.observe(sibling);
 		}
 		return () => {
-			globalThis.removeEventListener("scroll", place, true);
+			globalThis.removeEventListener("scroll", scrolled, true);
 			globalThis.removeEventListener("resize", place);
 			viewport.disconnect();
 			watching.disconnect();
 		};
-	}, [holder, anchor, box, host, hiddenBy, watchRow]);
+	}, [holder, anchor, box, host, hiddenBy, watchRow, direction]);
 	// Rendered outside where it was written. The top layer settles what is drawn
 	// over what, but not what a scroll reaches: a menu left inside the log is
 	// still a row of that log to anything asking the page to bring it into view,

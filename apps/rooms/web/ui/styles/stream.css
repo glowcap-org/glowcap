@@ -17,11 +17,15 @@
    rail is where this interface does pick up its own colour, and a list that
    selects in teal should warm in teal rather than reaching for the wash every
    button in the page uses. */
-#dmList li:hover {
-	background: color-mix(in srgb, var(--teal) 7%, transparent);
+@media (hover: hover) {
+	#dmList li:hover {
+		background: color-mix(in srgb, var(--teal) 7%, transparent);
+	}
 }
-#dmList li.here:hover {
-	background: color-mix(in srgb, var(--teal) 23%, transparent);
+@media (hover: hover) {
+	#dmList li.here:hover {
+		background: color-mix(in srgb, var(--teal) 23%, transparent);
+	}
 }
 /* A room row carries one trailing mark, so the leave mark can take its place. A
    direct row carries several (the lock or a state badge, unread)

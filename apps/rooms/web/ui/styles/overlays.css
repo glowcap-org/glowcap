@@ -336,7 +336,12 @@
 	background: color-mix(in srgb, var(--accent) 6%, var(--paper-raised));
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
-.composer-file:hover,
+@media (hover: hover) {
+	.composer-file:hover {
+		background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
+		border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
+	}
+}
 .composer-file:has(:focus-visible) {
 	background: color-mix(in srgb, var(--accent) 11%, var(--paper-raised));
 	border-color: color-mix(in srgb, var(--accent) 30%, var(--rule));
@@ -367,7 +372,11 @@
 	transition: opacity var(--motion-state) ease, color var(--motion-state) ease, background-color var(--motion-state)
 		ease;
 }
-.composer-file:hover .composer-file-remove,
+@media (hover: hover) {
+	.composer-file:hover .composer-file-remove {
+		opacity: 1;
+	}
+}
 .composer-file:has(:focus-visible) .composer-file-remove {
 	opacity: 1;
 }
@@ -408,9 +417,11 @@
 	cursor: pointer;
 	transition: background-color var(--motion-state) ease, border-color var(--motion-state) ease;
 }
-.standing-said:hover {
-	background: var(--paper-raised);
-	color: var(--ink);
+@media (hover: hover) {
+	.standing-said:hover {
+		background: var(--paper-raised);
+		color: var(--ink);
+	}
 }
 /* The word itself gives up room before the pip does: the pip is the part that
    reads at a glance, and a long reason is worth truncating to keep it. */
