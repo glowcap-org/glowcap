@@ -126,6 +126,7 @@
    takes the ring away, and this class is only ever in the topbar. */
 .title-about {
 	all: unset;
+	position: relative;
 	display: inline-flex;
 	align-items: center;
 	gap: inherit;

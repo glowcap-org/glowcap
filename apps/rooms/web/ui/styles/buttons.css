@@ -316,38 +316,50 @@
 	white-space: nowrap;
 }
 
-/* Word buttons keep ::after for the touch target. Join prefixes use
-   ::before for that, so their shine goes on the other side. Leave fixed
-   marks, destructive actions and the busy spinner alone. */
+/* Give actions one sweep when their surface opens, once the opening
+   screen or inert rail has given way. Repeated message menus and leave
+   controls stay quiet. A preview without an action stays a preview. */
+@keyframes button-shine {
+	from { background-position: 100% 50%; }
+	to { background-position: 0% 50%; }
+}
 @media (prefers-reduced-motion: no-preference) {
-	.button:not([data-variant="danger"], [data-busy])::before,
-	.join-prefix-action::after {
-		content: "";
-		position: absolute;
-		inset: 0;
-		border-radius: inherit;
-		pointer-events: none;
-		opacity: .15;
-		/* At either end the light sits 24px clear of the edge. */
-		background: linear-gradient(110deg, transparent calc(50% - 14px), currentColor, transparent calc(50% + 8px))
-			0% 50% / calc(200% + 48px) 100% no-repeat;
-		transition: background-position .42s ease-in-out .84s;
-		@starting-style {
-			background-position: 100% 50%;
+	:where(:root[data-boot="done"]) :is(.button, .icon-button, .title-about, .copy-field[data-compact], .standing-say):not(
+		[data-variant="danger"], [data-tone="danger"], .room-leave, .leave-x,
+		.join-prefix:not(.join-prefix-action), .line-acts *, [inert] *
+	) {
+		--shine-arrival: button-shine .42s ease-in-out .84s;
+		--shine-strength: .15;
+		&:is(.icon-button, .title-about) {
+			--shine-strength: .32;
 		}
-	}
-	.join-prefix-action::after {
-		opacity: .32;
-	}
-	[inert] .join-prefix-action::after,
-	[inert] .button:not([data-busy])::before {
-		visibility: hidden;
-	}
-	/* Rearm only once a wait is long enough to dim the other actions. */
-	.button:not([data-variant="danger"], [data-busy]):is(:disabled, [aria-disabled="true"])::before,
-	.join-prefix-action:is(:disabled, [aria-disabled="true"])::after {
-		visibility: hidden;
-		background-position: 100% 50%;
-		transition: background-position 0s var(--wait-shown);
+		/* The opposite side holds the expanded touch target. */
+		&:not(.icon-button, [data-busy])::before,
+		&.icon-button:not([data-busy])::after {
+			content: "";
+			position: absolute;
+			inset: 0;
+			border-radius: inherit;
+			pointer-events: none;
+			opacity: var(--shine-strength);
+			background: linear-gradient(110deg, transparent calc(50% - 14px), currentColor, transparent calc(50% + 8px))
+				0% 50% / calc(200% + 48px) 100% no-repeat;
+			animation: var(--shine-arrival);
+			transition: background-position .42s ease-in-out;
+		}
+		/* Keep the entrance clock running through the spinner. */
+		&.button[data-busy]::before,
+		&.icon-button[data-busy]::after {
+			animation: var(--progress-turn), var(--shine-arrival);
+			background-position: 100% 50% !important;
+		}
+		/* Park the light on the left through a real wait. Enabling starts
+		   the transition immediately. A short request leaves siblings still. */
+		&:not(.icon-button, [data-busy]):is(:disabled, [aria-disabled="true"])::before,
+		&.icon-button:not([data-busy]):is(:disabled, [aria-disabled="true"])::after {
+			visibility: hidden;
+			background-position: 100% 50% !important;
+			transition: background-position 0s var(--wait-shown);
+		}
 	}
 }

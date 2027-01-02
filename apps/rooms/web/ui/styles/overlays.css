@@ -553,6 +553,7 @@
 }
 .standing-say {
 	all: unset;
+	position: relative;
 	flex: none;
 	padding: 5px 9px;
 	border-radius: var(--radius-chip);
