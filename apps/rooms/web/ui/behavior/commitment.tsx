@@ -23,6 +23,7 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -358,10 +359,9 @@ export function usePageHolds(): () => boolean {
  * withdraws it. It goes with the question if that leaves the page. */
 export function useConfirmedAct(): { readonly act: symbol; readonly waiting: boolean; withdraw(): void } {
 	const { waitingAct, withdraw } = useCommitments();
-	const act = useRef(Symbol("act")).current;
-	const latest = useRef(withdraw);
-	latest.current = withdraw;
-	useEffect(() => () => latest.current(act), [act]);
+	const [act] = useState(() => Symbol("act"));
+	const onLeave = useEffectEvent(() => withdraw(act));
+	useEffect(() => () => onLeave(), []);
 	return { act, waiting: waitingAct === act, withdraw: () => withdraw(act) };
 }
 
@@ -382,7 +382,6 @@ export function useCommitSettling(): {
 	const [, scheduleLayout] = useState(0);
 	const surface = useContext(SurfaceShown);
 	const shown = useRef(surface);
-	shown.current = surface;
 	const begin = useCallback(() => {
 		if (barrier.current != null) return;
 		barrier.current = Promise.withResolvers<boolean>();
@@ -395,6 +394,7 @@ export function useCommitSettling(): {
 	}, []);
 	const current = useCallback(() => barrier.current?.promise ?? null, []);
 	useLayoutEffect(() => {
+		shown.current = surface;
 		if (finished.current == null || barrier.current == null) return;
 		const settled = barrier.current;
 		const { refused } = finished.current;
@@ -419,13 +419,12 @@ export function useCommitSettling(): {
  * screen's, has nobody to tell. */
 export function useUnsavedForm(unsaved: boolean, name: string | null = null, onPage = false): void {
 	const mark = useContext(CommitmentContext)?.mark;
-	const token = useRef(Symbol("form"));
+	const [token] = useState(() => Symbol("form"));
 	useLayoutEffect(() => {
 		if (!unsaved || mark == null) return;
-		const owned = token.current;
-		mark(owned, true, name, onPage);
-		return () => mark(owned, false);
-	}, [mark, unsaved, name, onPage]);
+		mark(token, true, name, onPage);
+		return () => mark(token, false);
+	}, [mark, token, unsaved, name, onPage]);
 }
 
 /** Register one form-owned draft. The getter stays current without replacing
@@ -442,41 +441,28 @@ export function useChangeGroup(key: string | null, group: ChangeGroupInput): voi
 	const register = boundary?.register;
 	const unregister = boundary?.unregister;
 	const onPage = useContext(GoesWithPage);
-	const show = useRef<(() => void) | null>(null);
 	const hiddenTab = useContext(HiddenTab);
-	show.current = group.onShow ?? hiddenTab;
 	useUnsavedForm(group.dirty, key, onPage);
-	const token = useRef(Symbol(key ?? "form"));
-	const dirty = useRef(group.dirty);
-	const discard = useRef(group.discard);
-	const settling = useRef(group.settling);
-	const reveal = useRef(group.reveal);
-	dirty.current = group.dirty;
+	const [token] = useState(() => Symbol("form"));
+	// Publish the callbacks and dirty flag together after React commits.
+	// A pending render cannot change what a close request will discard.
+	const latest = useRef({ group, hiddenTab });
 	useLayoutEffect(() => {
-		discard.current = group.discard;
-		settling.current = group.settling;
-		reveal.current = group.reveal;
-	}, [group.discard, group.settling, group.reveal]);
+		latest.current = { group, hiddenTab };
+	}, [group, hiddenTab]);
+	useLayoutEffect(() => () => unregister?.(token), [unregister, token]);
 	useLayoutEffect(() => {
-		const owned = token.current;
-		return () => unregister?.(owned);
-	}, [unregister]);
-
-	useLayoutEffect(
-		() => {
-			register?.(token.current, {
-				name: key,
-				onPage,
-				dirty: () => dirty.current,
-				lead: group.lead,
-				discard: () => discard.current(),
-				settling: () => settling.current?.() ?? null,
-				reveal: () => reveal.current?.(),
-				show: () => show.current,
-			});
-		},
-		[register, key, onPage, group.lead],
-	);
+		register?.(token, {
+			name: key,
+			onPage,
+			dirty: () => latest.current.group.dirty,
+			lead: group.lead,
+			discard: () => latest.current.group.discard(),
+			settling: () => latest.current.group.settling?.() ?? null,
+			reveal: () => latest.current.group.reveal?.(),
+			show: () => latest.current.group.onShow ?? latest.current.hiddenTab,
+		});
+	}, [register, token, key, onPage, group.lead]);
 }
 
 /** Close the card one form is drawn on, asking first about what it holds. With

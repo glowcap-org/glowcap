@@ -98,6 +98,18 @@ export async function leftSaves(
 	show: (patch: Parameters<NoticesPage["show"]>[0]) => Promise<void>,
 	gone: () => Promise<void>,
 ) {
+	// Wait for React to subscribe to the pending edit before pressing the
+	// still-visible control. Neither the callback nor the guard may switch early.
+	await show({ late: "suspended" });
+	await page.click("#replaceEdit");
+	await page.waitForFunction(() => document.querySelector("#replaceEdit")?.hasAttribute("data-waiting"));
+	await page.click("#pressEdit");
+	await page.locator("#editAnswer", { hasText: "old clean" }).waitFor();
+	await page.click("#finishEdit");
+	await page.locator("#pressEdit", { hasText: "New" }).waitFor();
+	await page.click("#pressEdit");
+	await page.locator("#editAnswer", { hasText: "new dirty" }).waitFor();
+	await show({ late: null });
 	await bridgesLink(page, show);
 	const question = page.locator("#settingsUnsavedDiscard");
 	const texts = () => page.locator(".toast-text").allInnerTexts();

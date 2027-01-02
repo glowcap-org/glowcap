@@ -14,6 +14,7 @@ import {
 	type ReactNode,
 	useContext,
 	useEffect,
+	useLayoutEffect,
 	useReducer,
 	useRef,
 	useState,
@@ -154,8 +155,12 @@ export function useAsyncAction<A extends unknown[]>(
 ): ActionRun<A> {
 	const surface = useContext(SurfaceShown);
 	const [, redraw] = useReducer((turn: number) => turn + 1, 0);
-	const latest = useRef({ work, late, shown: true });
-	latest.current = { work, late, shown: surface && shown };
+	// A press belongs to the controls on screen. A suspended render may
+	// never commit its replacement callbacks or visibility.
+	const latest = useRef({ work, late, shown: surface && shown });
+	useLayoutEffect(() => {
+		latest.current = { work, late, shown: surface && shown };
+	}, [work, late, surface, shown]);
 	const [action] = useState(() =>
 		new ActionRun(
 			() => latest.current.work,

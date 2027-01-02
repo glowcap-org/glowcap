@@ -39,7 +39,7 @@
 import { invariant } from "../../../lib/invariant.ts";
 import { errorMessage } from "../../../lib/error_message.ts";
 import * as state from "../state/all.ts";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { createBrowserRouter, Outlet, RouterProvider, useLocation, useParams, useRouteError } from "react-router";
 import { Layout } from "./Layout.tsx";
 import { OpsRoute } from "../operations/OpsRoute.tsx";
@@ -191,20 +191,25 @@ function standOnActive(): void {
  * one does. React's strict double-mount reuses the same record, so a waiting
  * intent never dispatches twice. */
 function useArrival(location: { key: string; pathname: string; search: string; hash: string }): {
-	done: boolean;
-	mark: () => void;
+	done(): boolean;
+	mark(): void;
 } {
 	const address = addressAt(location);
-	const fired = useRef<{ at: string; address: string; done: boolean }>({ at: "", address: "", done: false });
-	if (fired.current.at !== location.key || fired.current.address !== address) {
-		fired.current = { at: location.key, address, done: false };
-	}
-	return {
-		done: fired.current.done,
-		mark: () => {
-			fired.current.done = true;
+	const key = location.key;
+	const fired = useRef<{ key: string; address: string } | null>(null);
+	// Only the committed route's effect can consume an arrival. Strict Mode
+	// may replay that effect without rendering another copy of the route.
+	return useMemo(() => ({
+		done() {
+			const last = fired.current;
+			if (last?.key === key && last.address === address) return true;
+			fired.current = null;
+			return false;
 		},
-	};
+		mark() {
+			fired.current = { key, address };
+		},
+	}), [key, address]);
 }
 
 function RoomRoute() {
@@ -221,7 +226,7 @@ function RoomRoute() {
 	// them on arrival, never in a selector run on every draft change.
 	const conversations = useRoomsState((now) => isPrivate ? now.convs : null);
 	useEffect(() => {
-		if (arrival.done || name === "") return;
+		if (arrival.done() || name === "") return;
 		// The store-to-address mirror may have brought us here because a rail
 		// press already selected this conversation. In that direction the address
 		// is an acknowledgement, not a second lookup. Looking the name up again
@@ -291,7 +296,7 @@ function DmRoute() {
 	const conversations = useRoomsState((state) => state.convs);
 	const arrival = useArrival(routed);
 	useEffect(() => {
-		if (arrival.done || nick === "") return;
+		if (arrival.done() || nick === "") return;
 		const now = routing().store.get();
 		// A line with that person, already open here, is what this address asks
 		// for. Two introductions to one nick are two conversations and the
@@ -336,7 +341,7 @@ function JoinRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
-		if (arrival.done) return;
+		if (arrival.done()) return;
 		const fields = addressFields(routed);
 		const room = fields.get("room");
 		const address = fields.get("address");
@@ -373,7 +378,7 @@ function DirectoryRoute() {
 	const arrival = useArrival(routed);
 	const dirParam = addressFields(routed).get("dir") ?? "";
 	useEffect(() => {
-		if (arrival.done) return;
+		if (arrival.done()) return;
 		if (addressOfActive() === addressAt(routed)) {
 			arrival.mark();
 			return;
@@ -422,7 +427,7 @@ function IndexRoute() {
 	const routed = useLocation();
 	const arrival = useArrival(routed);
 	useEffect(() => {
-		if (arrival.done) return;
+		if (arrival.done()) return;
 		arrival.mark();
 		if (routed.key === "default") {
 			if (moved) void router.navigate(standing(), { replace: true });

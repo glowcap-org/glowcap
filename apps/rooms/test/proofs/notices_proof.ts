@@ -455,6 +455,7 @@ try {
 			| "room"
 			| "accessName"
 			| "deployment"
+			| "suspended"
 			| "recovery"
 			| "recoverySeveral"
 			| "search"

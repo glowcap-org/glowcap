@@ -6,6 +6,7 @@
 // says it in words. Its sibling rooms.tsx holds the same for the rooms section,
 // and the rail itself only decides which sections there are.
 
+import { useMemo } from "react";
 import { directoryName } from "../state/rooms/directory_name.ts";
 import { type DirId, dirId } from "../rust/directory_id.ts";
 import { useShallow } from "zustand/react/shallow";
@@ -41,7 +42,7 @@ import { nothingWhilePaused } from "../../../lib/text/directory.ts";
 import { awayOf, awayWords, CAUGHT_UP, type Conv, type DmConv, type Unread } from "../state/chat/conversation.ts";
 import type { RoomRoster } from "../../../lib/room/presence.ts";
 import { directPeer, type DirView, saidSession, type SessionPhase } from "../state/rooms/directory.ts";
-import { dmRow, type RailRow, unreadCount } from "./filter.ts";
+import { unreadCount } from "./filter.ts";
 import { useLeaveConversation } from "../rooms/leaving.ts";
 import { heldBack, nothingMatches } from "../../../lib/text/conversation.ts";
 import { Empty, PendingRow, RowClose, RowStop } from "./rows.tsx";
@@ -229,7 +230,7 @@ function DmRows(
 		roomPanel: JoinPanel;
 		/** Whether the reader is looking at this row. The same question the
 		 * rooms list is asked, so one answer covers the whole rail. */
-		shows: (row: RailRow) => boolean;
+		shows?: (row: DmConv) => boolean;
 		onOpen: (key: string) => void;
 		onAbout: (dir: DirId) => void;
 	},
@@ -237,10 +238,11 @@ function DmRows(
 	const canInteract = useSessionPermission("interactWorkspace");
 	const paused = useSessionPaused();
 	const unreadOf = (key: string) => unreads.get(key) ?? CAUGHT_UP;
-	const rows = [...convs.values()]
-		.filter((c) => c.type === "dm")
-		.sort((a, b) => a.id.localeCompare(b.id));
-	const open = rows.filter((conv) => shows(dmRow(conv, unreadOf(conv.key))));
+	const rows = useMemo(() =>
+		[...convs.values()]
+			.filter((c) => c.type === "dm")
+			.sort((a, b) => a.id.localeCompare(b.id)), [convs]);
+	const open = shows ? rows.filter(shows) : rows;
 	const hidden = rows.length - open.length;
 	const target = useRoomsState((state) => {
 		const shown = state.opening.get(null)?.target;
@@ -396,7 +398,7 @@ export function DirectMessages(
 		inARoom: boolean;
 		dirs: ReadonlyMap<DirId, DirView>;
 		home: DirId | null;
-		shows: (row: RailRow) => boolean;
+		shows?: (row: DmConv) => boolean;
 		open: boolean;
 		onOpen: (shown: boolean) => void;
 		onSubmit: (name: string) => void;

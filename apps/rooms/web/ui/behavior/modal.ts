@@ -24,6 +24,7 @@ import {
 	useCallback,
 	useContext,
 	useEffect,
+	useEffectEvent,
 	useLayoutEffect,
 	useMemo,
 	useRef,
@@ -167,10 +168,8 @@ export function useModalDialog(
 	retain = false,
 ): void {
 	const coordinator = useModalCoordinator();
-	const dismissRef = useRef(dismiss);
-	dismissRef.current = dismiss;
-	const exitedRef = useRef(onExited);
-	exitedRef.current = onExited;
+	const requestDismiss = useEffectEvent(dismiss);
+	const exited = useEffectEvent(onExited);
 	const openerRef = useRef<HTMLElement | null>(null);
 	const openerIdRef = useRef("");
 	// The section and the card the opener stood in, nearest first, for when the
@@ -217,7 +216,7 @@ export function useModalDialog(
 					return;
 				}
 				event.preventDefault();
-				dismissRef.current();
+				requestDismiss();
 			};
 			// A browser lets a page hold off one Escape for each thing the reader
 			// does, then closes the layer whatever the page says. Its owner has not
@@ -231,7 +230,7 @@ export function useModalDialog(
 				if (focused instanceof HTMLElement && layer.contains(focused)) focused.focus();
 				else initialFocus?.current?.focus();
 				focused = null;
-				dismissRef.current();
+				requestDismiss();
 			};
 			// Pressing the dim around a card closes it. A click's target is the
 			// nearest ancestor its press and its release have in common, and
@@ -251,7 +250,7 @@ export function useModalDialog(
 			const backdrop = (event: MouseEvent) => {
 				const onDim = pressedDim && event.target === layer;
 				pressedDim = false;
-				if (onDim) dismissRef.current();
+				if (onDim) requestDismiss();
 			};
 			layer.addEventListener("cancel", cancel);
 			layer.addEventListener("close", closed);
@@ -322,7 +321,7 @@ export function useModalDialog(
 			layer.inert = true;
 			coordinator.drop(layer);
 			restore();
-			exitedRef.current();
+			exited();
 			return;
 		}
 		let finished = false;
@@ -339,7 +338,7 @@ export function useModalDialog(
 			layer.removeEventListener("transitionend", finish);
 			if (layer.open) layer.close();
 			coordinator.drop(layer);
-			exitedRef.current();
+			exited();
 		};
 		layer.addEventListener("transitionend", finish);
 		layer.inert = true;
@@ -355,7 +354,7 @@ export function useModalDialog(
 			if (!finished) {
 				if (layer.open) layer.close();
 				coordinator.drop(layer);
-				exitedRef.current();
+				exited();
 			}
 		};
 	}, [coordinator, dialog, initialFocus, open, retain]);
