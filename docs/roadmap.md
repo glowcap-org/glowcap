@@ -9,8 +9,8 @@ sources: []
 ## What starts next
 
 We’ve [measured session opening and capacity](https://glowcap.org/performance/#live-sessions)
-on both TCP transports. Next, measure the work an application does to
-decide whether a caller can read or change an object.
+on both TCP transports. The next question is how a change to one grant
+affects other readers while the store is busy.
 
 A regression in recovery, access checks or protocol behavior takes
 precedence over this list. Follow the [release procedure](maintaining.md)
@@ -21,8 +21,8 @@ for changes that reach users.
 - **Measure access under load.** Follow the
   [access storage guide](loam/access-storage.md#performance-contract-and-measurements)
   and [missing load conditions](stability.md#measurement-coverage).
-  Measure warm reads by depth, scope selection, descendant growth, reads
-  under slow writes, churn and browser responsiveness. Revisit
+  Measure descendant growth, reads under slow writes, churn and browser
+  responsiveness. Revisit
   [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
   if a workload finds its limit ([plan to plan](planning/plan-to-plan.md)).
 

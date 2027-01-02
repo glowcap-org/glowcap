@@ -40,3 +40,18 @@ def L.a_covered_member_keeps_the_tail_decision(id, rest, ancestry, parent, cover
   %covered : {L.selected_fits(id <> rest, ancestry, parent) ==
     Bool.and(_, L.selected_fits(rest, ancestry, parent)) : Bool}
   {==}
+
+law repeated_check:
+  for +covered: Bool
+  for +between: Bool
+  for +rest: Bool
+  {Bool.and(covered, Bool.and(between, Bool.and(covered, rest))) ==
+    Bool.and(covered, Bool.and(between, rest)) : Bool}
+
+def repeated_check(covered, between, rest):
+  match covered:
+    case False{}: {==}
+    case True{}: {==}
+
+def L.repeated_scope_preserves_the_other_checks(ancestry, scope, id, between, rest):
+  repeated_check(L.contains(ancestry, scope, id), between, rest)

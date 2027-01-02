@@ -19,13 +19,8 @@ const row = reporting.row;
 
 pub fn main(init: std.process.Init) !void {
     var smoke = false;
-    var references_only = false;
-    var managed_only = false;
-    var foreign_only = false;
-    var collection_only = false;
-    var ordinary_only = false;
-    var tasks_only = false;
-    var scale_only = false;
+    const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access };
+    var suite: Suite = .all;
     const Engine = @import("loam/tasks.zig").Engine;
     var engine: ?Engine = null;
     var cpu: ?u32 = null;
@@ -33,40 +28,52 @@ pub fn main(init: std.process.Init) !void {
     var args = std.process.Args.Iterator.init(init.minimal.args);
     _ = args.next();
     while (args.next()) |arg| {
-        if (std.mem.eql(u8, arg, "--smoke")) smoke = true else if (std.mem.eql(u8, arg, "--references-only")) references_only = true else if (std.mem.eql(u8, arg, "--managed-only")) managed_only = true else if (std.mem.eql(u8, arg, "--foreign-only")) foreign_only = true else if (std.mem.eql(u8, arg, "--collection-only")) collection_only = true else if (std.mem.eql(u8, arg, "--ordinary-only")) ordinary_only = true else if (std.mem.eql(u8, arg, "--tasks-only")) tasks_only = true else if (std.mem.eql(u8, arg, "--scale-only")) scale_only = true else if (std.mem.startsWith(u8, arg, "--engine=") and engine == null) {
+        if (std.mem.eql(u8, arg, "--smoke")) {
+            smoke = true;
+        } else if (std.mem.startsWith(u8, arg, "--engine=") and engine == null) {
             engine = std.meta.stringToEnum(Engine, arg["--engine=".len..]) orelse return error.InvalidArguments;
         } else if (std.mem.startsWith(u8, arg, "--disk-fill=") and disk_fill == null) {
             disk_fill = arg["--disk-fill=".len..];
         } else if (std.mem.startsWith(u8, arg, "--cpu=") and cpu == null) {
             cpu = try std.fmt.parseInt(u32, arg["--cpu=".len..], 10);
-        } else return error.InvalidArguments;
+        } else {
+            const selected = inline for (std.enums.values(Suite)) |candidate| {
+                if (candidate != .all and std.mem.eql(u8, arg, "--" ++ @tagName(candidate) ++ "-only")) break candidate;
+            } else return error.InvalidArguments;
+            if (suite != .all and suite != selected) return error.InvalidArguments;
+            suite = selected;
+        }
     }
     var report: std.ArrayList(u8) = .empty;
     defer report.deinit(init.gpa);
     // A store of two gigabytes in the directory named, on whatever disk holds it.
+    if (disk_fill != null and (suite != .all or cpu != null)) return error.InvalidArguments;
     if (disk_fill) |dir| return switch (engine orelse .lmdb) {
         inline else => |known| @import("loam/disk_fill.zig").run(known, init, &report, dir, 2 << 30),
     };
-    if (@as(u8, @intFromBool(references_only)) + @intFromBool(managed_only) + @intFromBool(foreign_only) + @intFromBool(collection_only) + @intFromBool(ordinary_only) + @intFromBool(tasks_only) + @intFromBool(scale_only) > 1) return error.InvalidArguments;
-    // Only the Tasks workload runs on a chosen engine. The others measure
-    // LMDB's own pages and map.
-    if ((engine != null or cpu != null) and !tasks_only) return error.InvalidArguments;
+    if (engine != null and suite != .tasks) return error.InvalidArguments;
+    if (cpu != null and suite != .tasks and suite != .access) return error.InvalidArguments;
+    if (suite == .access) {
+        if (cpu) |selected| try memory.pinCpu(selected);
+        try @import("loam/access.zig").run(init, &report, smoke);
+        return write(init, &report, smoke, "zig-out/bench-reports/loam-access.txt");
+    }
     if (cpu) |selected| {
         try memory.pinCpu(selected);
         try emit(init.gpa, &report, "tasks_cpu pinned={d}\n", .{selected});
-    } else if (tasks_only) try emit(init.gpa, &report, "tasks_cpu pinned=none\n", .{});
+    } else if (suite == .tasks) try emit(init.gpa, &report, "tasks_cpu pinned=none\n", .{});
     const chosen = [1]Engine{engine orelse .lmdb};
     const engines: []const Engine = if (engine != null) &chosen else std.enums.values(Engine);
-    if (collection_only) {
+    if (suite == .collection) {
         try @import("loam/collection_cost.zig").run(init, &report, smoke);
         return;
     }
     try emit(init.gpa, &report, "Loam workload mode={s} arch={s} os={s} durability=engine-default-sync\n", .{ @tagName(builtin.optimize), @tagName(builtin.target.cpu.arch), @tagName(builtin.target.os.tag) });
-    if (tasks_only) {
+    if (suite == .tasks) {
         try @import("loam/tasks.zig").run(init, &report, smoke, engines);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-tasks.txt");
     }
-    if (scale_only) {
+    if (suite == .scale) {
         try @import("loam/scale.zig").run(init, &report, smoke);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-scale.txt");
     }
@@ -76,16 +83,17 @@ pub fn main(init: std.process.Init) !void {
     });
     const counts: []const usize = if (smoke) &.{16} else &.{ 64, 512, 2048 };
     const sizes: []const usize = if (smoke) &.{256} else &.{ 256, 4096 };
-    if (!references_only and !managed_only and !foreign_only) for (counts) |count| for (sizes) |size| try run(init, &report, count, size, smoke);
-    if (ordinary_only) return write(init, &report, smoke, "zig-out/bench-reports/loam-ordinary.txt");
-    if (!foreign_only) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try managed.run(init, &report, count, depth, smoke, references_only);
-    if (!references_only and !foreign_only) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/managed_sustained.zig").run(init, &report, count, depth, smoke);
-    if (!references_only) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/foreign_references.zig").run(init, &report, count, depth, smoke);
-    if (!references_only and !managed_only and !foreign_only) for (counts) |count| try sustained.run(init, &report, count, smoke);
-    if (!references_only and !managed_only and !foreign_only) try @import("loam/tasks.zig").run(init, &report, smoke, engines);
-    if (smoke and !references_only and !managed_only and !foreign_only) try @import("loam/collection_cost.zig").run(init, &report, true);
-    if (smoke and !references_only and !managed_only and !foreign_only) try @import("loam/scale.zig").run(init, &report, true);
-    try write(init, &report, smoke, if (references_only) "zig-out/bench-reports/loam-references.txt" else if (managed_only) "zig-out/bench-reports/loam-managed.txt" else if (foreign_only) "zig-out/bench-reports/loam-foreign.txt" else "zig-out/bench-reports/loam.txt");
+    if (suite == .all or suite == .ordinary) for (counts) |count| for (sizes) |size| try run(init, &report, count, size, smoke);
+    if (suite == .ordinary) return write(init, &report, smoke, "zig-out/bench-reports/loam-ordinary.txt");
+    if (smoke and suite == .all) try @import("loam/access.zig").run(init, &report, true);
+    if (suite != .foreign) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try managed.run(init, &report, count, depth, smoke, suite == .references);
+    if (suite == .all or suite == .managed) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/managed_sustained.zig").run(init, &report, count, depth, smoke);
+    if (suite != .references) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/foreign_references.zig").run(init, &report, count, depth, smoke);
+    if (suite == .all) for (counts) |count| try sustained.run(init, &report, count, smoke);
+    if (suite == .all) try @import("loam/tasks.zig").run(init, &report, smoke, engines);
+    if (smoke and suite == .all) try @import("loam/collection_cost.zig").run(init, &report, true);
+    if (smoke and suite == .all) try @import("loam/scale.zig").run(init, &report, true);
+    try write(init, &report, smoke, if (suite == .references) "zig-out/bench-reports/loam-references.txt" else if (suite == .managed) "zig-out/bench-reports/loam-managed.txt" else if (suite == .foreign) "zig-out/bench-reports/loam-foreign.txt" else "zig-out/bench-reports/loam.txt");
 }
 
 fn write(init: std.process.Init, report: *std.ArrayList(u8), smoke: bool, sub_path: []const u8) !void {

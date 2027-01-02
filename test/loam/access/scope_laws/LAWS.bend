@@ -84,3 +84,15 @@ law a_covered_member_keeps_the_tail_decision:
   for +parent: Scope
   for covered: {contains(ancestry, parent, id) == True{} : Bool}
   {narrows(ancestry, Finite{id <> rest}, parent) == narrows(ancestry, Finite{rest}, parent) : Bool}
+
+# A repeated scope on the same target at the same revision may reuse its
+# first verdict. Neither intervening restrictions nor the remaining checks
+# may be dropped, even when the scope fits.
+law repeated_scope_preserves_the_other_checks:
+  for +ancestry: List<&2, AncestryPair>
+  for +scope: Scope
+  for +id: Nat
+  for +between: Bool
+  for +rest: Bool
+  {Bool.and(contains(ancestry, scope, id), Bool.and(between, Bool.and(contains(ancestry, scope, id), rest))) ==
+    Bool.and(contains(ancestry, scope, id), Bool.and(between, rest)) : Bool}
