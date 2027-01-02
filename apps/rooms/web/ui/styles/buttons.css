@@ -135,7 +135,7 @@
 	font-weight: 600;
 	color: var(--teal-ink);
 	border-radius: var(--radius-inline);
-	transition: color var(--motion-state) ease;
+	transition: color var(--motion-state) ease, opacity var(--motion-state) ease;
 }
 .button[data-variant="link"].inline-link {
 	display: inline;
@@ -192,8 +192,11 @@
 	   are in. */
 	--caption-plate: color-mix(in srgb, var(--paper) 78%, transparent);
 	background: var(--caption-plate);
-	transition: background-color var(--motion-state) ease, color var(--motion-state) ease, border-color
-		var(--motion-state) ease;
+	transition:
+		background-color var(--motion-state) ease,
+		color var(--motion-state) ease,
+		border-color var(--motion-state) ease,
+		opacity var(--motion-state) ease;
 }
 @media (hover: hover) {
 	.button[data-variant="link"]:hover:not(:disabled, [aria-disabled="true"]) {

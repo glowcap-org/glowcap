@@ -48,7 +48,7 @@ function AnswerRow({ id, checked, waiting, disabled, onChange, children }: {
 		<label className="check-row filter-choice">
 			<Checkbox id={id} checked={checked} busy={waiting} disabled={disabled} onChange={onChange} />
 			<span className="filter-choice-said">{children}</span>
-			{progress && <span className="filter-wait progress-ring" data-arrival="fade" aria-hidden="true" />}
+			{progress && <span className="filter-wait" data-arrival="fade" aria-hidden="true" />}
 		</label>
 	);
 }

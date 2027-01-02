@@ -96,5 +96,22 @@ export async function proveOpeningWithoutMotion(browser: Browser, httpPort: numb
 	if (parseFloat(motion.duration) > 0.01) {
 		fail(`with less motion asked for, the opening screen still runs an animation for ${motion.duration}`);
 	}
+	// Short waits still finish before a sibling button dims. The opening
+	// screen also needs time to fade before the controls under it appear.
+	const delays = await calm.evaluate(() => {
+		const control = document.createElement("button");
+		control.className = "button";
+		control.disabled = true;
+		document.body.append(control);
+		const wait = getComputedStyle(control).transitionDelay;
+		const handoff = getComputedStyle(document.querySelector("#root")!).transitionDelay;
+		control.style.transitionDelay = "var(--wait-shown), var(--boot-fade-time)";
+		const expected = getComputedStyle(control).transitionDelay;
+		control.remove();
+		return { actual: [wait, handoff].join(", "), expected };
+	});
+	if (delays.actual !== delays.expected) {
+		fail(`reduced motion skipped the control or opening delay: ${JSON.stringify(delays)}`);
+	}
 	await still.close();
 }

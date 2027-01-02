@@ -145,6 +145,12 @@
 	width: 100%;
 	height: 12px;
 	border-radius: var(--radius-chip);
+	overflow: clip;
+}
+.loading-line::before {
+	content: "";
+	display: block;
+	height: 100%;
 	background: linear-gradient(
 		100deg,
 		color-mix(in srgb, var(--rule) 62%, transparent) 24%,
@@ -152,7 +158,6 @@
 		color-mix(in srgb, var(--rule) 62%, transparent) 60%
 	);
 	background-size: 240% 100%;
-	animation: loading-sheen 1.4s ease-in-out infinite;
 }
 .loading-line.lead-line {
 	width: min(78%, 620px);
@@ -164,19 +169,21 @@
 .loading-line.short-line {
 	width: min(58%, 360px);
 }
-@keyframes loading-sheen {
-	/* The light is off the line at both ends, and the travel between them is
-	   one whole tile of the background, so the loop has no seam. */
-	from {
-		background-position: 105% 0;
-	}
-	to {
-		background-position: calc(105% - 100% * 240 / 140) 0;
+/* Paint the gradient once. A strip one tile wider than the line moves by
+   exactly one tile, so the repeating pattern meets itself at the seam. */
+@media (prefers-reduced-motion: no-preference) {
+	.loading-line::before {
+		width: 340%;
+		background-size: calc(100% * 240 / 340) 100%;
+		/* The previous tile ends at 93% - 240% = -147% of the line.
+		   Its last stop (60% of 240%) sits just outside the left edge. */
+		background-position: 93% 0;
+		animation: loading-sheen var(--progress-sweep);
 	}
 }
-@media (prefers-reduced-motion: reduce) {
-	.loading-line {
-		animation: none;
+@keyframes loading-sheen {
+	from {
+		transform: translateX(calc(-100% * 240 / 340));
 	}
 }
 

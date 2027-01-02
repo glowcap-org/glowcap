@@ -422,7 +422,7 @@
 		pointer-events: none;
 		transition: opacity var(--motion-open) ease, visibility var(--motion-open);
 	}
-	.app.show-list #cover {
+	.app.show-list:not(.members-open) #cover {
 		inset: auto;
 		top: 0;
 		right: 0;
@@ -431,18 +431,14 @@
 		background: transparent;
 		backdrop-filter: none;
 		-webkit-backdrop-filter: none;
+		/* Only the conversation paints the dim. Drop any remaining sheet
+		   fade before this hit target can return to full width. */
+		transition: none;
 		visibility: visible;
-		opacity: 1;
 		pointer-events: auto;
 	}
 	.app.members-open #cover {
-		inset: 0;
-		width: auto;
-		height: auto;
 		z-index: 39;
-		background: var(--cover);
-		backdrop-filter: blur(var(--cover-blur));
-		-webkit-backdrop-filter: blur(var(--cover-blur));
 		visibility: visible;
 		opacity: 1;
 		pointer-events: auto;

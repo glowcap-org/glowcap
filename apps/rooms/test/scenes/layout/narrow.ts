@@ -146,6 +146,7 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 			dimW: parseFloat(after.width),
 			dimH: parseFloat(after.height),
 			dimOpacity: after.opacity,
+			stripOpacity: getComputedStyle(document.querySelector("#cover")!).opacity,
 			dimZ: Number(after.zIndex),
 			topZ: Number(getComputedStyle(topbar).zIndex),
 			markInPeek: document.querySelector(".workarea #roomsRailToggle") != null,
@@ -181,6 +182,9 @@ export async function run(tab: Page, descendersIntact: (where: string) => Promis
 	if (Number(peek.dimOpacity) < 0.95) {
 		fail("the rooms-list dimmer is not on the sliding conversation");
 	}
+	// The tap target becomes a full-width blurred cover again on close.
+	// An opaque strip would flash that cover across the whole conversation.
+	if (Number(peek.stripOpacity) !== 0) fail("the rooms list has a second dimmer on its tap target");
 	if (peek.hidden !== "true") {
 		fail("the peek strip is a named control; it should be a tap target");
 	}

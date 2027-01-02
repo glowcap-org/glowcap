@@ -352,6 +352,8 @@ pre > code {
 	/* How long a wait stands before it is drawn, as PRESENTATION.busy has it
 	   (presentation.ts). */
 	--wait-shown: .4s;
+	--progress-turn: turn .75s linear infinite;
+	--progress-sweep: 1.4s ease-in-out infinite;
 	--control-h: 36px;
 	/* The touch-primary height: a single-line field on the card plane, the
 	   button beside one, and a card's own commitment. In-row buttons stay at

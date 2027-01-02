@@ -104,6 +104,15 @@ export async function operatorChoosing(
 	await wait.waitFor({ state: "attached" }).catch(() =>
 		fail("a filter being read said nothing on the answer that was pressed")
 	);
+	// This fixture normally tests controls without the page stylesheet.
+	// The fade and the spin need separate boxes or one replaces the other.
+	const filterSheet = await page.addStyleTag({ url: "/page.css" });
+	const ring = await wait.evaluate((node) => {
+		const style = getComputedStyle(node, "::before");
+		return style.animationName === "turn" && parseFloat(style.width) > 0;
+	});
+	await filterSheet.evaluate((node) => (node as Element).remove());
+	if (!ring) fail("the filter wait did not spin while the directory read was pending");
 	if (await heading.locator(".list-filter-count").count() !== 0) {
 		fail("the heading counted rooms for a filter before the directory answered it");
 	}

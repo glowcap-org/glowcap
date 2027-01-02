@@ -527,7 +527,7 @@
 	   is what distinguishes this from connecting, so a reader who has asked for
 	   less motion loses the spin and keeps the fact. */
 	border-top-color: transparent;
-	animation: turn .75s linear infinite;
+	animation: var(--progress-turn);
 }
 .dot.disconnected {
 	background: var(--danger);

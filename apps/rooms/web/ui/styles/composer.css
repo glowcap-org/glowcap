@@ -252,7 +252,7 @@
 	transition:
 		grid-template-rows var(--motion-travel) var(--ease-travel),
 		margin-bottom var(--motion-travel) var(--ease-travel),
-		visibility 0s var(--motion-travel);
+		visibility var(--motion-travel);
 }
 .draft-sync {
 	display: flex;
