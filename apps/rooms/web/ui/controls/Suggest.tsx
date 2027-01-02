@@ -20,7 +20,7 @@
 // nothing picked still submits the words in the field.
 
 import type { KeyboardEvent, ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { rank } from "../content/complete.ts";
 
 /** How many names a field offers at once. These come from what a directory
@@ -76,6 +76,38 @@ export function offered(offers: readonly string[], said: string): string[] {
 		.map(({ name }) => name);
 }
 
+/** The list owns scrolling. A pointer may be over a clipped row while
+ * somebody scrolls, so only reveal a keyboard pick. Scrolling the row into
+ * view through its ancestors can also move the field or dialog behind it. */
+export function useCompletionPick(count: number, initial: 0 | -1, token: string | null = null) {
+	const list = useRef<HTMLDivElement>(null);
+	const [selection, setSelection] = useState<{ token: string | null; index: number; pointer: boolean } | null>(null);
+	const reset = () => setSelection(null);
+	// Reset before committing the new token, without remounting the input.
+	if (selection && selection.token !== token) reset();
+	// A roster can shrink between two arrow presses.
+	const pick = Math.min(selection?.index ?? initial, count - 1);
+	useLayoutEffect(() => {
+		const box = list.current;
+		if (!box || selection?.pointer || pick < 0) return;
+		const row = box.children[pick] as HTMLElement;
+		if (row.offsetTop < box.scrollTop) box.scrollTop = row.offsetTop;
+		else if (row.offsetTop + row.offsetHeight > box.scrollTop + box.clientHeight) {
+			box.scrollTop = row.offsetTop + row.offsetHeight - box.clientHeight;
+		}
+	}, [pick, selection?.pointer, token]);
+	return {
+		list,
+		pick,
+		reset,
+		point: (index: number) => setSelection({ token, index, pointer: true }),
+		step: (delta: number) => {
+			const from = pick < 0 && delta < 0 ? 0 : pick;
+			setSelection({ token, index: (from + delta + count) % count, pointer: false });
+		},
+	};
+}
+
 export function useSuggest(
 	{ id, label, offers, value, sigil, held = false, onTake }: {
 		/** The field's own id. The list and its rows are named from it. */
@@ -96,7 +128,6 @@ export function useSuggest(
 		onTake: (name: string) => void;
 	},
 ): Suggest {
-	const [picked, setPicked] = useState(-1);
 	const [caret, setCaret] = useState(false);
 	const [down, setDown] = useState(false);
 	const said = value.trim().toLowerCase();
@@ -110,12 +141,10 @@ export function useSuggest(
 	// control is, the other is what it is doing, and a screen reader that hears
 	// the first change on every keystroke announces a new control each time.
 	const completing = (offers ?? []).length > 0;
-	// Clamped rather than repaired after the fact, so there is never a render in
-	// which the pick points past the end of the list it belongs to.
-	const pick = Math.min(picked, matches.length - 1);
+	const { list, pick, reset, point, step } = useCompletionPick(matches.length, -1);
 	const take = (name: string) => {
 		onTake(name);
-		setPicked(-1);
+		reset();
 	};
 	return {
 		aria: completing
@@ -132,7 +161,7 @@ export function useSuggest(
 			: {},
 		caret: { onFocus: () => setCaret(true), onBlur: () => setCaret(false) },
 		typed: () => {
-			setPicked(-1);
+			reset();
 			setDown(false);
 		},
 		keyDown: (event) => {
@@ -141,9 +170,7 @@ export function useSuggest(
 			// first. The composer's list uses the same keys and behavior.
 			if (event.key === "ArrowDown" || event.key === "ArrowUp") {
 				event.preventDefault();
-				const step = event.key === "ArrowDown" ? 1 : -1;
-				const from = pick < 0 ? (step === 1 ? -1 : 0) : pick;
-				setPicked((from + step + matches.length) % matches.length);
+				step(event.key === "ArrowDown" ? 1 : -1);
 				return true;
 			}
 			if (event.key === "Escape") {
@@ -153,7 +180,7 @@ export function useSuggest(
 				// in, which would close on it.
 				event.preventDefault();
 				event.stopPropagation();
-				setPicked(-1);
+				reset();
 				setDown(true);
 				return true;
 			}
@@ -170,13 +197,19 @@ export function useSuggest(
 		},
 		list: listing
 			? (
-				<div id={id + "Offers"} className="complete-pop suggest-pop" role="listbox" aria-label={label}>
+				<div
+					ref={list}
+					id={id + "Offers"}
+					className="complete-pop suggest-pop"
+					role="listbox"
+					aria-label={label}
+				>
 					{matches.map((name, i) => (
 						<CompletionOption
 							key={name}
 							id={`${id}Offer-${i}`}
 							selected={i === pick}
-							onPick={() => setPicked(i)}
+							onPick={() => point(i)}
 							onAccept={() => take(name)}
 						>
 							<span className="complete-label">{sigil}{name}</span>
