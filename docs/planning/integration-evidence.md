@@ -19,10 +19,14 @@ or whether they covered the tree being signed.
 
 ## The decision
 
+Accept hosted CI and explicitly approved local runners. Each identity
+can attest only to the checks it is approved to run. Keep that list
+outside the tree being reviewed, so a change cannot approve its own
+runner.
+
 Verify a signed record against the candidate tree and the required checks
-before moving the branch. The verifier gets its trust policy independently
-of the change being reviewed. A note carries the record. Its presence
-alone proves nothing.
+before moving the branch. A note carries the record. Its presence alone
+proves nothing.
 
 ## Steps
 
@@ -33,8 +37,9 @@ alone proves nothing.
    a test identity in fixtures. Reject a changed tree during the run,
    incomplete gates and mismatched submodules or pins.
 3. Verify the exact signed bytes before accepting the record. Exercise
-   missing, altered, untrusted and wrong-tree records alongside a valid
-   result for the same tree under a new commit ID.
+   missing, altered and wrong-tree records. Accept both trusted runner
+   kinds under a new commit ID for the same tree. Refuse a local runner
+   after removal from the list or for a check outside its approval.
 4. Run the integrator against temporary branches. Refuse each bad record
    and a concurrent branch advance without moving either branch. Verify
    the note on success and document how to rerun a rejected check.
@@ -44,11 +49,6 @@ alone proves nothing.
 The gate owner maintains the decision, fixtures, shared docs and plan.
 After step 1 lands in dev the integrator owner can build the temporary
 repository tests in its own project. Step 4 waits for the verifier.
-
-## Questions for you
-
-Should an approved local runner be able to attest, or only hosted CI?
-I’d start with hosted CI if local integration can retrieve its results.
 
 ## Where the code is
 

@@ -43,11 +43,6 @@ One owner handles steps 1–3 and the shared docs. The binding owner can
 start step 4 after the decision lands in dev. Keep worker controls in the
 test harness.
 
-## Questions for you
-
-Is recovery on restart sufficient for a process abort? I recommend it.
-Process isolation would change how applications deploy Loam.
-
 ## Where the code is
 
 - `test/loam/access/maintenance_test.zig` covers owner retirement.
