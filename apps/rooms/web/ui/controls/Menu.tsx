@@ -225,8 +225,8 @@ export function MenuLayer(
 			layer.style.width = `${at.width}px`;
 			layer.style.height = `${at.height}px`;
 			layer.style.setProperty("--anchor-left", `${at.left}px`);
-			const top = parseFloat(root.style.getPropertyValue("--view-top")) || 0;
-			const height = parseFloat(root.style.getPropertyValue("--view-height")) || globalThis.innerHeight;
+			const top = Number(root.dataset.viewTop) || 0;
+			const height = Number(root.dataset.viewHeight) || globalThis.innerHeight;
 			const above = at.top - top;
 			const below = top + height - at.bottom;
 			layer.style.setProperty("--anchor-space", `${Math.max(above, below)}px`);
@@ -241,7 +241,7 @@ export function MenuLayer(
 		// A keyboard pan moves the shell without resizing the anchor. Measure
 		// after the shell applies its visual viewport bounds.
 		const viewport = new MutationObserver(place);
-		viewport.observe(root, { attributes: true, attributeFilter: ["style"] });
+		viewport.observe(root, { attributeFilter: ["data-view-height", "data-view-top"] });
 		const watching = new ResizeObserver(place);
 		watching.observe(host);
 		if (watchRow && host.parentElement != null) {

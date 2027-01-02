@@ -297,6 +297,21 @@ export async function run(browser: Browser, port: number): Promise<void> {
 			fail(`a room left at ${JSON.stringify(left)} came back at ${JSON.stringify(back)}`);
 		}
 
+		// Switch in the same task, before the browser dispatches scroll.
+		const lastTop = await phone.evaluate(() => {
+			const log = document.querySelector(".log-scroll")!;
+			const before = log.scrollTop;
+			log.scrollBy(0, 120);
+			const top = log.scrollTop;
+			if (top === before) throw new Error("the room did not scroll before switching");
+			document.querySelector<HTMLElement>("#dmList .dm-open")!.click();
+			return top;
+		});
+		await shows(phone, TALKER);
+		await showRoom(phone);
+		const restored = await phone.locator(".log-scroll").evaluate((log) => log.scrollTop);
+		if (Math.abs(restored - lastTop) > 1) fail(`the room switched at ${lastTop} and returned at ${restored}`);
+
 		// The log element is shared. A jump still drawing the room must never
 		// carry the next conversation below the screen.
 		await holdMoves(phone, true);

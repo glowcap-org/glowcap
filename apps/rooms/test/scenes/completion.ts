@@ -25,6 +25,23 @@ export async function run(tab: Page, second: Page): Promise<void> {
 	if (helped !== "composerFormatting") {
 		fail(`Tab from the composer's last control reached "${helped}", not the way to the writing help`);
 	}
+	// The tray stays mounted while typing. A pick replaces the selection
+	// in the latest draft and returns the caret after the whole glyph.
+	await tab.fill("#line", "one two three");
+	await tab.locator("#line").evaluate((field: HTMLTextAreaElement) => field.setSelectionRange(4, 7));
+	await tab.click("#emojiBtn");
+	const glyph = tab.locator("#emojiPop button").first();
+	const symbol = await glyph.innerText();
+	await glyph.click();
+	const picked = await tab.locator("#line").evaluate((field: HTMLTextAreaElement) => ({
+		text: field.value,
+		start: field.selectionStart,
+		end: field.selectionEnd,
+	}));
+	if (picked.text !== `one ${symbol} three` || picked.start !== 4 + symbol.length || picked.end !== picked.start) {
+		fail(`the emoji tray replaced the wrong selection: ${JSON.stringify(picked)}`);
+	}
+	await tab.fill("#line", "");
 	// ── Inline completion ────────────────────────────────────────────────
 	// `@` plus a prefix raises the list with the roster's match; Enter accepts
 	// into the draft instead of sending, which is the regression this guards:

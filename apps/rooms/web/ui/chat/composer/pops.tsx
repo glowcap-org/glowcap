@@ -8,7 +8,7 @@
 // composer's, handed in as props, and the composer stays the one owner of
 // the caret these rows must not move.
 
-import { createContext, useContext } from "react";
+import { createContext, memo, useContext } from "react";
 import type { Candidate } from "../../content/complete.ts";
 import { PICKER } from "../../content/text.ts";
 import { completionsLabel, emojiLabel } from "../../../../lib/text/controls.ts";
@@ -18,7 +18,7 @@ import { completionsLabel, emojiLabel } from "../../../../lib/text/controls.ts";
 export const ComposerScope = createContext("");
 
 /** The emoji tray: the picker's glyphs, one button each. */
-export function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: string) => void }) {
+export const EmojiTray = memo(function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: string) => void }) {
 	return (
 		<div
 			id={`emojiPop${useContext(ComposerScope)}`}
@@ -40,7 +40,7 @@ export function EmojiTray({ open, onPick }: { open: boolean; onPick: (glyph: str
 			))}
 		</div>
 	);
-}
+});
 
 /** The completion list under a half-typed token: commands, names, rooms,
  * shortcodes. `pick` is the row the keyboard is on. A pointer moving onto

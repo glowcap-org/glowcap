@@ -9,7 +9,7 @@ import { parseTranscript, type Transcript } from "../../../lib/live/transcript.t
 import type { DisplayStamp, Followed, Wanted } from "../session/following.ts";
 import { useFollowed } from "../session/context.tsx";
 import { copyOf, unanswered } from "./followed.ts";
-import { noSubscription } from "../state/use_state.ts";
+import { noSubscription } from "../state/subscription.ts";
 import type { RoomsStore } from "../state/store.ts";
 
 /** The copy a follow holds, kept or live, or null before one arrives. */

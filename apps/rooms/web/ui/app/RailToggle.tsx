@@ -1,12 +1,11 @@
 import { railToggleLabel } from "../../../lib/text/controls.ts";
 import { railHide, railShow } from "../../../lib/text/conversation.ts";
 import { IconButton } from "../controls/IconButton.tsx";
-import { useRoomsState } from "../state/use_state.ts";
-import { unreadTotal } from "../state/store.ts";
+import { useUnreadTotal } from "../state/use_state.ts";
 
 /** One control stays in place while the rail and conversation move around it. */
 export function RailToggle({ shown, mobile, onToggle }: { shown: boolean; mobile: boolean; onToggle: () => void }) {
-	const unread = useRoomsState(unreadTotal);
+	const unread = useUnreadTotal();
 	return (
 		<IconButton
 			id="roomsRailToggle"

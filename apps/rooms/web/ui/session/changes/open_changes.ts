@@ -6,6 +6,7 @@
 // draws its rows from it, so both read this one derivation.
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { noSubscription } from "../../state/subscription.ts";
 import type { RoomsSession } from "../session.ts";
 import type { EffectView } from "../model.ts";
 import type { SessionEffects } from "./effects.ts";
@@ -142,15 +143,19 @@ export function useOpenChanges(
 	// The read ended because the link is away, so the rows stay and read again
 	// once a link replaces it.
 	const [away, setAway] = useState(false);
-	useSyncExternalStore(session.subscribe, () =>
-		JSON.stringify([
+	// The recovery card stays mounted for acts that outlive it. While
+	// closed it need not serialize every admission and retry snapshot.
+	const snapshot = () =>
+		!active ? "" : JSON.stringify([
 			session.pending,
 			session.recoverable,
 			session.requests.pending,
 			session.requests.recoverable,
 			session.updatesRetrying,
 			session.updatesFailure != null,
-		]), () => "");
+		]);
+	const subscribe = active ? session.subscribe : noSubscription;
+	useSyncExternalStore(subscribe, snapshot, () => "");
 	useEffect(() => {
 		if (!active) {
 			setRows(null);

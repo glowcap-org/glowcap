@@ -1,9 +1,8 @@
 // How a component reads the page's state.
 
 import { invariant } from "../../../lib/invariant.ts";
-import { createContext, useCallback, useContext } from "react";
+import { createContext, useCallback, useContext, useMemo } from "react";
 import { useStore } from "zustand";
-import { useShallow } from "zustand/react/shallow";
 import {
 	listedRoomsOn,
 	NO_MEMBERS,
@@ -14,15 +13,13 @@ import {
 	serverOrAsk,
 	sessionPermits,
 	type State,
+	unreadTotal,
 } from "./all.ts";
 import { serverAskFor } from "../../../lib/text/session.ts";
 import type { RoomsPermission } from "../../../lib/generated/session_content_data.ts";
 import type { Conv } from "./chat/conversation.ts";
 import type { RoomRoster } from "../../../lib/room/presence.ts";
 import type { DirView } from "./rooms/directory.ts";
-
-/** The subscription of a store that is absent or never changes. */
-export const noSubscription = () => () => {};
 
 export const RoomsStoreContext = createContext<RoomsStore | null>(null);
 
@@ -59,6 +56,12 @@ export function useRoomsState<T>(selector: (state: Readonly<State>) => T): T {
 	return useStore(useRoomsStore().api, selector);
 }
 
+/** The tab title and the rail count unread lines only when their map changes. */
+export function useUnreadTotal(): number {
+	const unreads = useRoomsState((state) => state.unreads);
+	return useMemo(() => unreadTotal({ unreads }), [unreads]);
+}
+
 /** Whether this browser's access to a shared session is paused.
  *
  * A view held at nothing is answered with no session at all, so several
@@ -78,8 +81,11 @@ export function useSessionPermission(permission: RoomsPermission): boolean {
 /** The listed rooms this tab holds on `conv`'s directory, by name: what
  * `/link <room>` completes. */
 export function useListedRoomsOn(conv: Conv | null): readonly string[] {
-	return useRoomsState(
-		useShallow((state) => conv == null ? [] : listedRoomsOn(state.convs, conv.dir).map((room) => room.id)),
+	const dir = conv?.dir;
+	const convs = useRoomsState((state) => dir == null ? null : state.convs);
+	return useMemo(
+		() => convs == null || dir == null ? [] : listedRoomsOn(convs, dir).map((room) => room.id),
+		[convs, dir],
 	);
 }
 

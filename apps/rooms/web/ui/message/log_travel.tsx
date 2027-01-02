@@ -257,12 +257,18 @@ function reveal(row: Element, was: Stood, box: DOMRect, timing: Timing): void {
 export class LogStood extends Component<{
 	log: RefObject<HTMLElement | null>;
 	conversation: string | null;
+	leave: () => void;
 	drawn: Readonly<Record<string, unknown>>;
 	into: RefObject<LogStanding | null>;
 }> {
 	override getSnapshotBeforeUpdate(before: Readonly<LogStood["props"]>): LogStanding | null {
 		const { log, conversation, drawn } = this.props;
-		if (conversation == null || before.conversation !== conversation) return null;
+		if (before.conversation !== conversation) {
+			// The browser may have moved the log without delivering scroll yet.
+			if (before.conversation != null) before.leave();
+			return null;
+		}
+		if (conversation == null) return null;
 		if (Object.keys(drawn).every((name) => drawn[name] === before.drawn[name])) return null;
 		return stand(log.current);
 	}

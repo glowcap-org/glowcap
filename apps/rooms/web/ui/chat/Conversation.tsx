@@ -139,6 +139,14 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 	// from here. Made once per conversation object so the log keeps its memo.
 	const intro = useMemo(() => conv == null ? null : <ConvIntro conv={conv} />, [conv]);
 
+	// Scroll controls and incoming history change independently of the field.
+	const composer = useMemo(() => (
+		<Composer
+			conv={conv}
+			beside={<ConversationSessions conv={conv} mobile={mobile} />}
+		/>
+	), [conv, mobile]);
+
 	const { stood, answer, row } = useRowTravel(
 		scroll.acts,
 		// A row that fills in while the conversation is arriving is drawn where it
@@ -241,7 +249,7 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 							)}
 						</div>
 					)}
-					<LogStood log={log} conversation={key} drawn={drawn} into={stood} />
+					<LogStood log={log} conversation={key} leave={scroll.acts.leave} drawn={drawn} into={stood} />
 					{
 						/* The region the log scrolls in, then the composer below it. The
 				   region ends where the composer's band begins, so the last line
@@ -265,10 +273,7 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 							stream={log}
 							onJump={scroll.acts.toEnd}
 						/>
-						<Composer
-							conv={conv}
-							beside={<ConversationSessions conv={conv} mobile={mobile} />}
-						/>
+						{composer}
 					</div>
 				</div>
 			</PublishedSessionsProvider>

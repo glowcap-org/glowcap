@@ -57,9 +57,11 @@
 	min-width: 0;
 	overflow: hidden;
 }
+/* Only the grid reads this track. Inheriting each animation step would
+   recalculate styles throughout the conversation. */
 @property --rooms-rail-size {
 	syntax: "<length>";
-	inherits: true;
+	inherits: false;
 	initial-value: 0px;
 }
 .sidebar-slot {

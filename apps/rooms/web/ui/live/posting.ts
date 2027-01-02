@@ -1,7 +1,8 @@
 // Whether a view of an agent's turn or session can post into the conversation
 // it stands in. A view drawn outside the page has none to post into.
 import { useContext, useSyncExternalStore } from "react";
-import { noSubscription, RoomsStoreContext } from "../state/use_state.ts";
+import { noSubscription } from "../state/subscription.ts";
+import { RoomsStoreContext } from "../state/use_state.ts";
 import { mayWrite } from "../state/chat/writing.ts";
 
 /** Whether this workspace can post a line into the named conversation. */

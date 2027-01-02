@@ -213,14 +213,13 @@ function RoomRoute() {
 	const routed = useLocation();
 	const homeDirectory = useRoomsState((state) => state.homeDirectory);
 	const dirs = useRoomsState((state) => state.dirs);
-	const heldRoomKey = useRoomsState((state) =>
-		[...state.convs.values()].find((conv) => conv.type === "room" && conv.held && conv.id === name)?.key
-	);
-	const policyPending = useRoomsState((now) => state.roomPolicyPending(now, name));
 	const arrival = useArrival(routed);
 	const fields = addressFields(routed);
 	const dirParam = fields.get("dir") ?? "";
 	const isPrivate = fields.get("private") === "1";
+	// Only a private link can be waiting on the held rooms. Look through
+	// them on arrival, never in a selector run on every draft change.
+	const conversations = useRoomsState((now) => isPrivate ? now.convs : null);
 	useEffect(() => {
 		if (arrival.done || name === "") return;
 		// The store-to-address mirror may have brought us here because a rail
@@ -235,19 +234,22 @@ function RoomRoute() {
 			arrival.mark();
 			return;
 		}
-		if (isPrivate) {
+		if (conversations != null) {
 			// Only a conversation this tab already holds: a private room cannot
 			// be reached by name, and prefixing the join card with its label
 			// would create a public room wearing it. So the card that stands in
 			// names no room, and says only the one thing this link does imply,
 			// which is that it was about somewhere on this page's directory.
-			if (heldRoomKey !== undefined) {
-				state.showConv(routing().store, heldRoomKey);
+			const held = [...conversations.values()].find((conv) =>
+				conv.type === "room" && conv.held && conv.id === name
+			);
+			if (held !== undefined) {
+				state.showConv(routing().store, held.key);
 				arrival.mark();
 				return;
 			}
 			if (routing().store.get().homeDirectory === null) return; // the effect refires when the directory lands
-			if (policyPending) return; // the effect refires when its policy lands
+			if (state.roomPolicyPending({ convs: conversations }, name)) return; // the effect refires when its policy lands
 			// The card names no room, so neither does its address; what it keeps
 			// is that this was about somewhere on this page's directory, which
 			// an empty `dir=` says. `/join` files the act.
@@ -276,7 +278,7 @@ function RoomRoute() {
 		// directory implied.
 		if (!places.showRoom(routing(), acts, home, name)) replaceWith(joinAddress({ room: name, directory: "" }));
 		arrival.mark();
-	}, [arrival, acts, routed, name, dirParam, isPrivate, homeDirectory, dirs, heldRoomKey, policyPending]);
+	}, [arrival, acts, routed, name, dirParam, homeDirectory, dirs, conversations]);
 	return null;
 }
 

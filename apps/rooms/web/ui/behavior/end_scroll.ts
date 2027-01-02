@@ -137,6 +137,8 @@ function endOf(region: Element): number {
 
 /** What a view does about its scroll. These keep their identity. */
 export interface EndScrollActs {
+	/** Record a pending scroll before the outgoing rows are replaced. */
+	leave: () => void;
 	/** Put the reader where they left this content, or at its end. */
 	arrive: (left: Left | undefined) => void;
 	/** Something new is at the end. The reader's own brings them to it. */
@@ -201,7 +203,7 @@ export function useEndScroll(
 	/** Take in where the reader has scrolled since the region was last
 	 * answered. A browser moves the region before it tells of the scroll, so
 	 * this is asked of the region and not of the event. */
-	const follow = useCallback((element: HTMLElement) => {
+	const follow = useCallback((element: HTMLElement, leaving = false) => {
 		// At a new width the place shown is where the turn moved the reader to,
 		// and not the one they were at.
 		if (element.clientWidth !== seen.current.width) return;
@@ -215,13 +217,20 @@ export function useEndScroll(
 		const at = anchors && read != null ? topIn(element, read.at) : null;
 		const moved = read != null && at != null ? element.scrollTop - at - read.past : by;
 		if (Math.abs(moved) < .5) return;
+		const atEnd = readsEnd(ended.current, moved, Math.min(end, endOf(element)) - element.scrollTop);
+		if (leaving) {
+			// Before React replaces the rows only memory needs updating. The
+			// incoming conversation will set the controls and position.
+			left?.(atEnd ? undefined : leftAt(element, readingIn(element, rows(element), read)));
+			return;
+		}
 		seen.current.moved = performance.now();
-		ended.current = readsEnd(ended.current, moved, Math.min(end, endOf(element)) - element.scrollTop);
+		ended.current = atEnd;
 		if (ended.current) owed.current = 0;
 		settle(element);
 		// `place` answers the end the content has now, and draws it.
 		seen.current.end = end;
-	}, [settle, shifted]);
+	}, [settle, shifted, left, rows]);
 
 	/** Put the region where its reader is: at the end, or on their line. */
 	const place = useCallback(() => {
@@ -311,6 +320,10 @@ export function useEndScroll(
 			}
 		};
 		return {
+			leave: () => {
+				const element = region.current;
+				if (element != null && element.clientHeight > 0) follow(element, true);
+			},
 			arrive: (where) => {
 				// The next conversation reuses the column but owns its own motion.
 				glide.current?.cancel();
@@ -338,6 +351,6 @@ export function useEndScroll(
 			hold,
 			toEnd: () => end(true),
 		};
-	}, [region, settle, place, hold]);
+	}, [region, settle, place, hold, follow]);
 	return { under, behind, acts };
 }

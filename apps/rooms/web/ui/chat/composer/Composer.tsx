@@ -11,7 +11,7 @@ import { ActionFeedback, useActionCooldown } from "../../controls/ActionFeedback
 // is inside this component. With one owner they are ordinary writes. With the
 // draft held locally they would each need a handle reaching in.
 
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
 	composerAttachedFiles,
@@ -24,7 +24,7 @@ import {
 	composerSend,
 	composerTakeBack,
 } from "../../../../lib/text/controls.ts";
-import { useConversationDirectory, useRoomsState, useSessionPermission } from "../../state/use_state.ts";
+import { useRoomsState, useSessionPermission } from "../../state/use_state.ts";
 import { draftKey, fillsField, NO_DRAFT, standsOver } from "../../state/all.ts";
 import { useAppActs } from "../../state/app_acts.ts";
 import { composerReducer, initialComposerState } from "./composer_state.ts";
@@ -68,7 +68,7 @@ export function Composer(
 ) {
 	const canInteract = useSessionPermission("interactWorkspace");
 	const mobile = useRoomsState((state) => state.mobile);
-	const dir = useConversationDirectory(conv);
+	const nick = useRoomsState((state) => conv == null ? "" : state.dirs.get(conv.dir)?.nick ?? "");
 	const app = useAppActs();
 	const openModalFrom = useOpenModal();
 	const acts = useSessionActs();
@@ -123,7 +123,6 @@ export function Composer(
 		draft,
 		state,
 		enabled: writable,
-		dir,
 		agentCommands,
 	});
 	const listOpen = candidates.length > 0;
@@ -154,7 +153,10 @@ export function Composer(
 		if (!listOpen) return;
 		document.getElementById(`complete${scope}-${pick}`)?.scrollIntoView({ block: "nearest" });
 	}, [listOpen, scope, pick]);
-	const syncCaret = (box: HTMLTextAreaElement) => dispatch({ kind: "caret", caret: box.selectionStart ?? 0 });
+	// A keystroke can also fire select with the same position.
+	const syncCaret = (box: HTMLTextAreaElement) => {
+		if (box.selectionStart !== caret) dispatch({ kind: "caret", caret: box.selectionStart });
+	};
 	const accept = (candidate: Candidate) => {
 		if (trigger === null) return;
 		const next = acceptCompletion(draft, trigger, caret, candidate);
@@ -221,20 +223,41 @@ export function Composer(
 
 	useDismissOnClickOutside(emojiOpen, `.emoji-pop, #emojiBtn${scope}`, closeEmoji);
 
-	const insertAtCursor = (s: string) => {
+	// Read the text and selection together when the glyph is picked.
+	// A stable handler keeps the tray out of ordinary draft updates.
+	const pickEmoji = useCallback((glyph: string) => {
+		closeEmoji();
 		const box = field.current;
 		if (!box) return;
-		const start = box.selectionStart ?? draft.length;
-		const end = box.selectionEnd ?? draft.length;
-		// The caret comes back first, so the edit is made in a field that has it.
+		const { value, selectionStart: start, selectionEnd: end } = box;
+		const next = value.slice(0, start) + glyph + value.slice(end);
 		box.focus();
-		edit(draft.slice(0, start) + s + draft.slice(end));
+		if (next !== value) typed();
+		setDraft(next);
 		queueMicrotask(() => {
-			box.selectionStart = box.selectionEnd = start + s.length;
+			box.selectionStart = box.selectionEnd = start + glyph.length;
 		});
-	};
+	}, [closeEmoji, typed, setDraft]);
 
 	const capSaid = lineCapSaid(conv, draft);
+	const unavailable = join.why || join.writing.why;
+	// Speech follows the draft. The surrounding tools only follow availability
+	// and the tray, so typing keeps their buttons and icons intact.
+	const toolsEnabled = open || (writable && unavailable === "");
+	const attach = conversationTakesFiles(conv);
+	const directory = conv?.type === "directory";
+	const tools = useMemo(() => (
+		<ComposerTools
+			enabled={toolsEnabled}
+			mobile={mobile}
+			emojiOpen={emojiOpen}
+			onAttach={attach ? () => filePick.current?.click() : undefined}
+			onToggleEmoji={() => dispatch({ kind: "tray", open: !emojiOpen })}
+			onFormatting={directory
+				? undefined
+				: (event) => openModalFrom(event.currentTarget, () => app.openHelp("writing"))}
+		/>
+	), [toolsEnabled, mobile, emojiOpen, attach, directory, openModalFrom, app]);
 	// Changing a file line can send with an empty field and no new files: removing
 	// every file with no caption left is a real instruction. It takes the line
 	// down. So a file-line change is always sendable; `draftKeeping` is what says
@@ -273,19 +296,12 @@ export function Composer(
 		} else send();
 	};
 	const sendWaits = sendCooldown > 0 && !(commands && (commandIn(draft)?.command.kind ?? "line") !== "line");
-	const unavailable = join.why || join.writing.why;
 	useComposerFit({ field, band: bar, draft, placeholder: addressee });
 
 	return (
 		<ComposerScope.Provider value={scope}>
 			<div className="composer" data-arrival="fade" ref={bar} onDragOver={fileDrop.over} onDrop={fileDrop.drop}>
-				<EmojiTray
-					open={emojiOpen}
-					onPick={(glyph) => {
-						insertAtCursor(glyph);
-						dispatch({ kind: "tray", open: false });
-					}}
-				/>
+				<EmojiTray open={emojiOpen} onPick={pickEmoji} />
 				{interrupts && (
 					<ComposerEditContext
 						id={id("changing")}
@@ -515,21 +531,12 @@ export function Composer(
 						}}
 					/>
 					<div className="composer-actions">
-						<ComposerTools
-							// The reason takes the tools' place.
-							enabled={open || (writable && unavailable === "")}
-							mobile={mobile}
-							emojiOpen={emojiOpen}
-							onAttach={conversationTakesFiles(conv) ? () => filePick.current?.click() : undefined}
-							onToggleEmoji={() => dispatch({ kind: "tray", open: !emojiOpen })}
-							onFormatting={conv?.type === "directory"
-								? undefined
-								: (event) => openModalFrom(event.currentTarget, () => app.openHelp("writing"))}
-						>
+						<div className="composer-actions-left">
+							{tools}
 							{draftSlot != null && conv?.type !== "directory" && (
 								<DraftSpeechButton key={draftSlot} text={draft} mobile={mobile} />
 							)}
-						</ComposerTools>
+						</div>
 						{
 							/* Where the tools stood, beside whatever there is to press.
 							   Mounted while empty, so a reason is announced as it lands. */
@@ -565,9 +572,9 @@ export function Composer(
 					enabled={writable}
 					capSaid={capSaid}
 					convKey={thread == null ? conv?.key ?? null : null}
-					nick={dir?.nick ?? ""}
+					nick={nick}
 					mobile={mobile}
-					directory={conv?.type === "directory"}
+					directory={directory}
 					commands={slashListsCommands(agentCommands)}
 				/>
 			</div>
