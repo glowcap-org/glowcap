@@ -87,7 +87,12 @@ export function messageStack(row: Element): Element | null {
 /** Most small scrolls stay within the same line. Check its current box
  * first, since a resize or a line arriving above can move it too. */
 function atEdge(rows: Element, edge: number, previous: HTMLElement | undefined): Element | null {
-	if (previous?.dataset.chatLine != null && rows.contains(previous)) {
+	if (
+		previous &&
+		(previous.dataset.chatLine != null
+			? rows.contains(previous)
+			: previous.parentElement === rows && messageStack(previous) == null)
+	) {
 		const box = previous.getBoundingClientRect();
 		if (box.top < edge && edge <= box.bottom) return previous;
 	}
@@ -141,8 +146,8 @@ function endOf(region: Element): number {
 
 /** What a view does about its scroll. These keep their identity. */
 export interface EndScrollActs {
-	/** Record a pending scroll before the outgoing rows are replaced. */
-	leave: () => void;
+	/** Read the outgoing rows once, including any scroll still awaiting its event. */
+	leave: () => Left | undefined;
 	/** Put the reader where they left this content, or at its end. */
 	arrive: (left: Left | undefined) => void;
 	/** Something new is at the end. The reader's own brings them to it. */
@@ -221,14 +226,24 @@ function placeReader(
 	}
 }
 
-/** Owns the scroll position of `regionRef`. `rows` finds the element whose
- * children are the rows a reader reads, and `left` hears where the reader
- * now is, undefined at the end. Both keep their identity. */
+/** A browser can move the region before delivering the scroll event.
+ * Ignore reflow and native anchoring that kept the same line in view. */
+function movedToEnd(element: HTMLElement, { seen, reading, ended }: ScrollPosition): boolean | undefined {
+	if (element.clientWidth !== seen.width) return;
+	const top = element.scrollTop;
+	const by = top - seen.top;
+	if (Math.abs(by) < .5) return;
+	const at = anchors && reading != null ? topIn(element, reading.at) : null;
+	const moved = reading != null && at != null ? top - at - reading.past : by;
+	if (Math.abs(moved) < .5) return;
+	return readsEnd(ended, moved, Math.min(seen.end, endOf(element)) - top);
+}
+
+/** Owns the position of a region whose rows are found by a stable callback. */
 export function useEndScroll(
 	regionRef: RefObject<HTMLElement | null>,
 	rows: (region: HTMLElement) => Element | null,
 	drawn: boolean,
-	left?: (where: Left | undefined) => void,
 ): EndScroll {
 	const position = useRef<ScrollPosition>({
 		ended: true,
@@ -242,14 +257,16 @@ export function useEndScroll(
 	const [behind, setBehind] = useState(false);
 
 	/** Take the reader to be where the region now is. */
-	const settle = useCallback((element: HTMLElement) => {
+	const settle = useCallback((element: HTMLElement, end = endOf(element)) => {
 		const top = element.scrollTop;
 		position.current.reading = readingIn(element, rows(element), position.current.reading);
-		position.current.seen = { ...position.current.seen, top, end: endOf(element), width: element.clientWidth };
+		const seen = position.current.seen;
+		seen.top = top;
+		seen.end = end;
+		seen.width = element.clientWidth;
 		setUnder(top > 1);
 		if (position.current.ended) setBehind(false);
-		left?.(position.current.ended ? undefined : leftAt(element, position.current.reading));
-	}, [rows, left]);
+	}, [rows]);
 
 	/** Count what changed above the line since it was read. */
 	const shifted = useCallback((element: HTMLElement) => {
@@ -260,37 +277,16 @@ export function useEndScroll(
 		read.top = top;
 	}, []);
 
-	/** Take in where the reader has scrolled since the region was last
-	 * answered. A browser moves the region before it tells of the scroll, so
-	 * this is asked of the region and not of the event. */
-	const follow = useCallback((element: HTMLElement, leaving = false) => {
-		// At a new width the place shown is where the turn moved the reader to,
-		// and not the one they were at.
-		if (element.clientWidth !== position.current.seen.width) return;
+	const follow = useCallback((element: HTMLElement) => {
+		const atEnd = movedToEnd(element, position.current);
+		if (atEnd == null) return;
 		shifted(element);
-		const { top, end } = position.current.seen;
-		const by = element.scrollTop - top;
-		if (Math.abs(by) < .5) return;
-		// A browser that holds the line moves the region with it, which moves
-		// the reader past nothing.
-		const read = position.current.reading;
-		const at = anchors && read != null ? topIn(element, read.at) : null;
-		const moved = read != null && at != null ? element.scrollTop - at - read.past : by;
-		if (Math.abs(moved) < .5) return;
-		const atEnd = readsEnd(position.current.ended, moved, Math.min(end, endOf(element)) - element.scrollTop);
-		if (leaving) {
-			// Before React replaces the rows only memory needs updating. The
-			// incoming conversation will set the controls and position.
-			left?.(atEnd ? undefined : leftAt(element, readingIn(element, rows(element), read)));
-			return;
-		}
 		position.current.seen.moved = performance.now();
 		position.current.ended = atEnd;
-		if (position.current.ended) position.current.owed = 0;
-		settle(element);
-		// `place` answers the end the content has now, and draws it.
-		position.current.seen.end = end;
-	}, [settle, shifted, left, rows]);
+		if (atEnd) position.current.owed = 0;
+		// Keep the last laid-out end until place() answers the new geometry.
+		settle(element, position.current.seen.end);
+	}, [settle, shifted]);
 
 	const place = useCallback(() => placeReader(regionRef, position.current, settle, shifted, setUnder), [
 		regionRef,
@@ -348,7 +344,12 @@ export function useEndScroll(
 		return {
 			leave: () => {
 				const element = regionRef.current;
-				if (element != null && element.clientHeight > 0) follow(element, true);
+				if (element == null) return;
+				const state = position.current;
+				const pending = element.clientHeight > 0 ? movedToEnd(element, state) : undefined;
+				if (pending ?? state.ended) return;
+				const read = pending == null ? state.reading : readingIn(element, rows(element), state.reading);
+				return leftAt(element, read);
 			},
 			arrive: (where) => {
 				// The next conversation reuses the column but owns its own motion.
@@ -377,6 +378,6 @@ export function useEndScroll(
 			hold,
 			toEnd: () => end(true),
 		};
-	}, [regionRef, settle, place, hold, follow]);
+	}, [regionRef, settle, place, hold, rows]);
 	return { under, behind, acts };
 }

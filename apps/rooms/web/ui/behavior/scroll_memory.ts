@@ -17,7 +17,7 @@ export class ScrollMemory {
 
 	remember(key: string, position: Left | undefined): void {
 		const limit = this.#limit ??= applicationModule().workspaceConversationLimit();
-		// Refresh recency on every real scroll; Map.set alone preserves the old
+		// Refresh recency when leaving a conversation; Map.set alone preserves the old
 		// insertion position and would evict an actively read conversation.
 		this.#positions.delete(key);
 		if (position == null) return;

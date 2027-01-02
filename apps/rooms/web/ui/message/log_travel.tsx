@@ -257,7 +257,7 @@ function reveal(row: Element, was: Stood, box: DOMRect, timing: Timing): void {
 export class LogStood extends Component<{
 	log: RefObject<HTMLElement | null>;
 	conversation: string | null;
-	leave: () => void;
+	leave: (conversation: string) => void;
 	drawn: Readonly<Record<string, unknown>>;
 	into: RefObject<LogStanding | null>;
 }> {
@@ -265,7 +265,7 @@ export class LogStood extends Component<{
 		const { log, conversation, drawn } = this.props;
 		if (before.conversation !== conversation) {
 			// The browser may have moved the log without delivering scroll yet.
-			if (before.conversation != null) before.leave();
+			if (before.conversation != null) before.leave(before.conversation);
 			return null;
 		}
 		if (conversation == null) return null;

@@ -494,6 +494,20 @@ export async function run(browser: Browser, port: number, transport: "TCP" | "ir
 			fail(`responsiveness budgets exceeded: ${JSON.stringify(result)}`);
 		}
 		if (result.focus !== "line") fail("a background arrival moved composer focus");
+		// Leave from the introduction and from a message. On the second pass,
+		// switch before the browser delivers the pending scroll event.
+		for (const top of [10, 350]) {
+			await alice.evaluate(async (top) => {
+				document.querySelector(".log-scroll")!.scrollTop = top;
+				if (top === 10) await new Promise(requestAnimationFrame);
+				document.querySelector<HTMLElement>(".wordmark-link")!.click();
+			}, top);
+			await alice.waitForSelector("#joinBtn");
+			await alice.locator("#roomList .room-open").filter({ hasText: "responsiveness" }).click();
+			await alice.waitForSelector("[data-sendable] #line");
+			const restored = await alice.locator(".log-scroll").evaluate((region) => region.scrollTop);
+			if (Math.abs(restored - top) > 1) fail(`returning to the room moved the reader: ${top} -> ${restored}`);
+		}
 		await proveMobileComposer(alice);
 		console.log(
 			`RESPONSIVENESS ${

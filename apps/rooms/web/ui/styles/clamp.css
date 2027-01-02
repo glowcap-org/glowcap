@@ -179,12 +179,17 @@
    draws a single gradient and only the opacity tracks the final 32px.
    A pane that fits has no active timeline and keeps the hint invisible. */
 @supports (timeline-scope: --more-below) and (animation-range: calc(100% - 32px) 100%) {
+	:root {
+		--scroll-hint: 32px;
+	}
 	:is(.modal-card, .sidebar, .members, .stream, .live-record, .log-scroll:not(.end-scroll),
 		.content:has(> .ops-main), .workspace-choices) {
 		timeline-scope: --more-below;
 	}
 	:is(.modal-body, .sidebar-body, .members-body, .end-scroll, .join-wrap, .ops-main, .workspace-choices > .choices) {
 		scroll-timeline: --more-below;
+		/* Keep the focus ring clear of the hint when tabbing down a pane. */
+		scroll-padding-block-end: calc(var(--scroll-hint) + var(--focus-gap) + 2px);
 	}
 	.sidebar-foot,
 	.workspace-choices,
@@ -196,13 +201,13 @@
 		content: "";
 		position: absolute;
 		inset: auto 0 0;
-		height: 32px;
+		height: var(--scroll-hint);
 		pointer-events: none;
 		background: linear-gradient(transparent, var(--hint-paper, var(--page-foot)));
 		opacity: 0;
 		animation: more-below linear both;
 		animation-timeline: --more-below;
-		animation-range: calc(100% - 32px) 100%;
+		animation-range: calc(100% - var(--scroll-hint)) 100%;
 		@media (prefers-reduced-motion: reduce) {
 			animation-duration: auto !important;
 			animation-delay: 0s !important;
@@ -230,7 +235,7 @@
 	.sidebar:not(:has(> .sidebar-foot))::after {
 		position: relative;
 		flex: none;
-		margin-top: -32px;
+		margin-top: calc(-1 * var(--scroll-hint));
 	}
 	.sidebar-foot::after,
 	.end-scroll + .scroll-foot::after {
@@ -247,7 +252,7 @@
 		--hint-paper: var(--page-foot);
 		z-index: -1;
 		bottom: calc(100% - var(--composer-clear));
-		height: calc(32px + var(--composer-clear));
+		height: calc(var(--scroll-hint) + var(--composer-clear));
 	}
 	@keyframes more-below {
 		from { opacity: .95; }

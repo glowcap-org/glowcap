@@ -24,7 +24,7 @@ import { Icon } from "../controls/icons.tsx";
 import { useRoomsState, useSessionPaused, useSessionPermission } from "../state/use_state.ts";
 import { SessionPausedNotice } from "./SessionPausedNotice.tsx";
 import { OPEN, still } from "../behavior/motion.ts";
-import { type Left, useEndScroll } from "../behavior/end_scroll.ts";
+import { useEndScroll } from "../behavior/end_scroll.ts";
 import { filesOver, useFileDrop } from "./composer/files.ts";
 import { ScrollMemory } from "../behavior/scroll_memory.ts";
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
@@ -84,14 +84,12 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 		conv?.key,
 	);
 
-	// Where the reader is in the log. The conversation heard about is the one
-	// last arrived at, which a scroll told during a switch still belongs to.
-	const heard = useCallback((where: Left | undefined) => {
-		if (seen.current.key != null) positions.current.remember(seen.current.key, where);
-	}, []);
 	const key = conv?.key ?? null;
-	const scroll = useEndScroll(region, logRows, key != null, heard);
-	const { arrive, landed, hold } = scroll.acts;
+	const scroll = useEndScroll(region, logRows, key != null);
+	const { arrive, landed, hold, leave } = scroll.acts;
+	const remember = useCallback((outgoing: string) => {
+		positions.current.remember(outgoing, leave());
+	}, [leave]);
 
 	// Arriving at a conversation, and every line that lands while you are in one.
 	// Both are the same question, what should be on screen now, so they are one
@@ -255,7 +253,7 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 							)}
 						</div>
 					)}
-					<LogStood log={log} conversation={key} leave={scroll.acts.leave} drawn={drawn} into={stood} />
+					<LogStood log={log} conversation={key} leave={remember} drawn={drawn} into={stood} />
 					{
 						/* The region the log scrolls in, then the composer below it. The
 				   region ends where the composer's band begins, so the last line
