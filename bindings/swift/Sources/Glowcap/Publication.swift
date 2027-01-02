@@ -25,59 +25,78 @@ public enum Reply: Sendable, Equatable {
     }
 }
 
-/// A named Noise TCP publication. The name carries authority and should stay private.
+/// A named publication. The name carries authority and should stay private.
 public struct Publication: Sendable, CustomStringConvertible, CustomReflectable {
+    let transport: Transport
     private let peer: String
     private let name: [UInt8]
     public var description: String { "Publication(redacted)" }
     public var customMirror: Mirror { Mirror(self, children: [:]) }
 
-    public init(peer: String, name: [UInt8]) {
+    public init(peer: String, name: [UInt8], transport: Transport = .noiseTCP) {
+        self.transport = transport
         self.peer = peer
         self.name = name
     }
 
-    /// Run on a worker thread. The connection and its authority cannot escape this scope.
-    public func withSession<T>(_ body: (borrowing Session) throws -> T) throws -> T {
+    /// One ordered call on the current session. Pass an empty array for no arguments.
+    public typealias Call = @Sendable (_ method: String, _ arguments: [String]) async throws -> Reply
+
+    /// The call closure cannot escape. Teardown completes before this scope returns.
+    public func withSession<T>(
+        isolation: isolated (any Actor)? = #isolation,
+        _ body: (Call) async throws -> T
+    ) async throws -> T {
+        let worker = Worker()
+        var outcome: Result<T, any Error>
+        do {
+            try await worker.run { try $0.connect(self) }
+            outcome = .success(try await body { method, arguments in
+                try await worker.run { try $0.call(method, arguments) }
+            })
+        } catch {
+            outcome = .failure(error)
+        }
+        return try await worker.close().finish(outcome)
+    }
+
+    func withLocator(_ body: (UnsafePointer<GlowcapLocatorView>) throws -> Void) throws {
         try Task.checkCancellation()
         guard !name.isEmpty else {
             throw CallError.invalidArgument
         }
-        let uri = Array(peer.utf8)
+        guard archivesCompatible else { throw CallError.incompatibleArchive }
+        var uri = peer
         var locator: OpaquePointer?
-        try check(glowcap_uri_parse_peer(uri, uri.count, &locator))
+        try uri.withUTF8 { try check(glowcap_uri_parse_peer($0.baseAddress, $0.count, &locator)) }
         defer { glowcap_locator_release(locator) }
         var view: UnsafePointer<GlowcapLocatorView>?
         try check(glowcap_locator_borrow_view(locator, &view))
-        return try Driver.run { driver in
-            var fetch: UInt64 = 0
+        guard let view, transport.matches(view.pointee) else { throw CallError.invalidArgument }
+        try body(view)
+    }
+
+    func fetch(on driver: borrowing Driver, at view: UnsafePointer<GlowcapLocatorView>) throws -> GlowcapReference {
+        var fetch: UInt64 = 0
+        if !transport.sessionOnly {
             try check(glowcap_host_fetch_at(driver.host, view, name, name.count, &fetch))
-            defer { glowcap_host_vow_release(driver.host, fetch) }
-            var target = try driver.settle(fetch) { value in
+        } else {
+            // Cleartext identifies no trusted exporter. Fetch only on the
+            // explicitly requested session, never through Host routing.
+            let peer = try driver.connect(view)
+            try check(glowcap_host_session_fetch(peer, name, name.count, &fetch))
+        }
+        return try driver.withVow(fetch) {
+            try driver.settle(fetch) { value in
                 guard value.kind == GLOWCAP_ARG_REFERENCE else { throw CallError.unsupportedReply }
                 return value.reference
             }
-            defer { glowcap_host_ref_release(driver.host, &target, 1) }
-            let session = Session(host: driver.host, loop: driver.loop, target: target)
-            return try body(session)
         }
     }
 }
 
-/// Calls are ordered. Any failed send or uncertain settlement ends this session.
-public struct Session: ~Copyable {
-    private let driver: Driver
-    private let target: GlowcapReference
-    private final class Lease { var available = true }
-    private let lease = Lease()
-
-    fileprivate init(host: OpaquePointer, loop: OpaquePointer, target: GlowcapReference) {
-        self.driver = Driver(host: host, loop: loop)
-        self.target = target
-    }
-
-    public func call(_ method: String, arguments: [String] = []) throws -> Reply {
-        guard lease.available else { throw CallError.closed }
+extension Driver {
+    static func validate(_ method: String, _ arguments: [String]) throws(CallError) {
         var remaining = Int(GLOWCAP_DEFAULT_FRAME_CAP)
         guard !method.isEmpty, method.utf8.count <= remaining, arguments.count <= 64 else {
             throw CallError.invalidArgument
@@ -87,27 +106,43 @@ public struct Session: ~Copyable {
             guard text.utf8.count <= remaining else { throw CallError.invalidArgument }
             remaining -= text.utf8.count
         }
-        try Task.checkCancellation()
-        lease.available = false
-        var target = self.target
+    }
+
+    func send(_ reference: GlowcapReference, _ method: String, _ arguments: [String]) throws -> Reply {
+        var target = reference
         var result: UInt64 = 0
-        let verb = Array(method.utf8)
-        let bytes = arguments.flatMap { $0.utf8 }
-        try bytes.withUnsafeBufferPointer { buffer in
-            var offset = 0
-            let args = arguments.map { text in
+        var verb = method
+        try verb.withUTF8 { verb in
+            try withArguments(arguments.span) { args in
+                try check(glowcap_host_send(host, &target, verb.baseAddress, verb.count,
+                                            args.baseAddress, args.count, &result))
+            }
+        }
+        return try withVow(result) {
+            try settle(result) { try Reply(copying: $0) }
+        }
+    }
+}
+
+// Borrow each UTF-8 buffer until the synchronous C send copies it. Nesting
+// is bounded by the argument limit and no concatenated payload is built.
+private func withArguments(
+    _ strings: borrowing Span<String>,
+    _ send: (UnsafeBufferPointer<GlowcapArgument>) throws -> Void
+) throws {
+    try withUnsafeTemporaryAllocation(of: GlowcapArgument.self, capacity: strings.count) { args in
+        func fill(_ index: Int) throws {
+            guard index < strings.count else { return try send(UnsafeBufferPointer(args)) }
+            var text = strings[index]
+            try text.withUTF8 { bytes in
                 var arg = GlowcapArgument()
                 arg.kind = UInt32(GLOWCAP_ARG_STRING)
-                arg.bytes = buffer.baseAddress?.advanced(by: offset)
-                arg.bytes_len = text.utf8.count
-                offset += arg.bytes_len
-                return arg
+                arg.bytes = bytes.baseAddress
+                arg.bytes_len = bytes.count
+                args.initializeElement(at: index, to: arg)
+                try fill(index + 1)
             }
-            try check(glowcap_host_send(driver.host, &target, verb, verb.count, args, args.count, &result))
         }
-        defer { glowcap_host_vow_release(driver.host, result) }
-        let reply = try driver.settle(result) { try Reply(copying: $0) }
-        lease.available = true
-        return reply
+        try fill(0)
     }
 }

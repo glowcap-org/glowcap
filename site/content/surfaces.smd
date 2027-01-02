@@ -13,6 +13,7 @@ For an application, choose who will handle connections and memory.
 | You’re building | Start here | What you control |
 | --- | --- | --- |
 | A Zig application | [Zig package]($link.page('start')) | Choose the allocator and I/O implementation for each session. |
+| A Swift app | [Swift package]($link.page('bindings/swift')) | Await a call or serve a named object from a Swift task. |
 | A service in Rust, TypeScript, Python or Racket | [Language bindings]($link.page('bindings')) | Write the objects that answer calls. The binding handles socket I/O. |
 | A browser app | [TypeScript and WebAssembly]($link.page('bindings/browser')) | Choose WebRTC or a WebSocket relay to reach peers. |
 | A C program or a new binding | [C ABI](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md) | Drive the protocol from your event loop and manage handles explicitly. |

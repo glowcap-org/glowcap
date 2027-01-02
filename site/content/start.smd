@@ -1,6 +1,6 @@
 ---
 .title = "Start building",
-.description = "Run a complete encrypted conversation, then build with glowcap in Zig, C, Rust, TypeScript, Python, or Racket.",
+.description = "Run a complete encrypted conversation, then build with glowcap in Zig, C or your language of choice.",
 .date = .date("2026-06-12T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
@@ -14,6 +14,7 @@ The Zig example starts both peers. Choose a language to get started.
 > - [Zig]($link.ref('run-a-complete-example'))
 > - [C](https://github.com/glowcap-org/glowcap/blob/main/docs/c-sdk.md#run-two-peers-in-memory)
 > - [Rust]($link.page('bindings/rust'))
+> - [Swift]($link.page('bindings/swift'))
 > - [TypeScript]($link.page('bindings/ts'))
 > - [Python]($link.page('bindings/python'))
 > - [Racket]($link.page('bindings/racket'))

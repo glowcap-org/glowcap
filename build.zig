@@ -290,10 +290,8 @@ pub fn build(b: *std.Build) void {
     const host_archive = installArchive(b, "glowcap_host", host_archive_mod, abi_version);
     const host_static = host_archive.static;
     const driver_archive = installArchive(b, "glowcap_driver", driver_archive_mod, abi_version);
-    const swift_archives = b.step("swift-archives", "Install the four static libraries for the Swift client");
-    for ([_]*std.Build.Step{ ocapn_archive.static_install, host_archive.static_install, driver_archive.static_install, tcp_archive.static_install }) |archive| {
-        swift_archives.dependOn(archive);
-    }
+    const swift_peer = modules.glowcapExecutable(b, lib_mod, target, optimize, "swift-peer", "test/driver/swift_peer.zig");
+    swift_peer.root_module.addAnonymousImport("fake_tor", .{ .root_source_file = b.path("test/support/onion_fake_daemon.zig"), .imports = &.{.{ .name = "glowcap", .module = lib_mod }} });
 
     // Install each archive's public header.
     inline for (archive_table) |arch| {
@@ -445,6 +443,7 @@ pub fn build(b: *std.Build) void {
     const iroh_resident_mod = iroh_reg.resident_mod;
     const iroh_sidecar_archive = iroh_reg.sidecar_archive;
     const iroh_abi_step = iroh_reg.abi_step;
+    bindings_steps_build.registerSwift(b, swift_peer, &.{ ocapn_archive, host_archive, driver_archive, tcp_archive }, onion_archive, iroh_abi_step);
     for (bindings_steps_build.suites, suite_runs) |suite, run| {
         if (suite.needs_iroh_abi) run.step.dependOn(iroh_abi_step);
     }

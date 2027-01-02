@@ -379,11 +379,15 @@ diagnostic text across archive copies, with typed Zig errors local to their
 compilation ([ADR-0022](decisions/adr/ADR-0022-composable-c-archives.md)).
 
 Bindings that load the C library use `libglowcap_host` and `libglowcap_driver`. The driver
-takes an idle Host created in a Context and runs the loop. The binding waits on one readiness
-descriptor, arms one timer from `glowcap_driver_step_wait_ms`, calls
-`glowcap_driver_step`, and drains one event queue. The driver decides
-which pending operation owns the nearest deadline, and the binding only
-schedules the wait it reports.
+takes an idle Host created in a Context and runs the loop. Bindings wait on one readiness
+descriptor, use `glowcap_driver_step_wait_ms` for the nearest driver deadline,
+call `glowcap_driver_step`, and drain one event queue.
+
+Swift runs this loop on a serial executor and copies replies before advancing
+the queue. Task cancellation wakes the descriptor. The worker checks cancellation
+after draining work and before waiting so it cannot miss a wake. The client
+detaches the driver between actor jobs so the next job can claim it on another
+thread.
 
 The browser package and any application that already owns I/O drive the Host
 themselves: feed bytes, pump and drain, take outbound frames. glowcap creates
@@ -399,7 +403,7 @@ provider packages through `glowcap_transport_provider.h`:
 
 Providers follow these rules:
 
-- Listener ids key the routing of accepted connections in every binding. The
+- Listener ids key the routing of accepted connections in bindings that listen. The
   driver owns each listener's canonical public locator.
 - The driver settles overlap between provider packages
   (`glowcap_driver_add_provider` in `glowcap_driver.h` states the rule).

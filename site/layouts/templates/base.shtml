@@ -127,6 +127,7 @@
 					<a class="$site.page('bindings').isCurrent().then('nav-link is-current', 'nav-link')" aria-current="$site.page('bindings').isCurrent().then('page', 'false')" href="$site.page('bindings').link()">Bindings</a>
 					<div class="nav-sub">
 						<a class="$site.page('bindings/rust').isCurrent().then('is-current', '')" aria-current="$site.page('bindings/rust').isCurrent().then('page', 'false')" href="$site.page('bindings/rust').link()">Rust</a>
+						<a class="$site.page('bindings/swift').isCurrent().then('is-current', '')" aria-current="$site.page('bindings/swift').isCurrent().then('page', 'false')" href="$site.page('bindings/swift').link()">Swift</a>
 						<a class="$site.page('bindings/ts').isCurrent().then('is-current', '')" aria-current="$site.page('bindings/ts').isCurrent().then('page', 'false')" href="$site.page('bindings/ts').link()">TypeScript</a>
 						<a class="$site.page('bindings/python').isCurrent().then('is-current', '')" aria-current="$site.page('bindings/python').isCurrent().then('page', 'false')" href="$site.page('bindings/python').link()">Python</a>
 						<a class="$site.page('bindings/racket').isCurrent().then('is-current', '')" aria-current="$site.page('bindings/racket').isCurrent().then('page', 'false')" href="$site.page('bindings/racket').link()">Racket</a>

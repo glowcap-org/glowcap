@@ -127,6 +127,13 @@ dial passes only the locator and any per-connect options.
 >   (open-runtime
 >    #:providers (list (iroh-provider (make-iroh-config IROH-REACH-DISCOVERY)))))
 > ```
+> **Swift**
+> ```swift
+> import Glowcap
+>
+> // Enable the Iroh trait. Direct mode uses the addresses in the peer URI.
+> let transport = Transport.iroh(.direct)
+> ```
 ```=html
 <!-- /site-examples:dial:iroh -->
 ```
@@ -216,6 +223,13 @@ can use.
 > (define host (iroh-server-host server))
 > (define (accept-session) (iroh-server-accept server))
 > ```
+> **Swift**
+> ```swift
+> import Glowcap
+>
+> // Enable the Iroh trait. Direct mode uses the addresses in the peer URI.
+> let transport = Transport.iroh(.direct)
+> ```
 ```=html
 <!-- /site-examples:listen:iroh -->
 ```
@@ -266,7 +280,7 @@ language keeps it optional:
 - A Zig build enables `.iroh = true` in its dependency options, then imports
   `glowcap.module("glowcap_iroh")`, which links the
   Rust library. A program that never imports it never runs cargo.
-- Each binding keeps iroh in its own module: the `@glowcap/iroh` package,
+- Bindings that offer iroh keep it in a separate module: the `@glowcap/iroh` package,
   `glowcap.iroh`, `glowcap-iroh.rkt`, and Rust's opt-in `iroh` feature.
 - A program loads it only by installing the iroh provider, so one that speaks
   only TCP never does. Rust compiles it in behind the feature instead.

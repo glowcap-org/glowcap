@@ -165,7 +165,9 @@ To join a room from the terminal over encrypted iroh, use
 [`examples/README.md`](https://github.com/glowcap-org/glowcap/blob/main/examples/README.md) starts with chapter 01, which is this
 fetch-and-call as a complete program. C consumers start at
 [`docs/consuming-from-c.md`](https://github.com/glowcap-org/glowcap/blob/main/docs/consuming-from-c.md).
-The Rust, TypeScript, Python, and Racket bindings live in
+Use the [Swift package](https://github.com/glowcap-org/glowcap/blob/main/bindings/swift/README.md)
+to call and publish named objects over Noise TCP, iroh or onion. Compare it with Rust,
+TypeScript, Python and Racket in
 [`bindings/`](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md).
 
 ## How it fits

@@ -161,7 +161,10 @@ answer slot holds one reference and is released all at once.
 
 When your program drops a far reference, distributed garbage collection tells
 the peer with `op:gc-exports` or `op:gc-answers`, and the peer frees the unused
-slot. Rust does this by default for every session on a Host, because `Drop`
+slot. The [Swift client]($link.page('bindings/swift')) releases its fetched
+reference when the session closure returns or throws.
+
+Rust releases references by default for every session on a Host, because `Drop`
 runs at a known point. TypeScript, Python, and Racket release through
 finalizers that run on their own schedule, so you turn it on per session. It
 covers fetch results, fulfilled far answers, and capabilities nested inside

@@ -4,7 +4,7 @@
   width="720"
   height="320"
   role="img"
-  aria-label="The Zig package imports the protocol core directly. C and FFI hosts call the C ABI. Rust, TypeScript, Python, and Racket wrap that ABI in their language's conventions. All use the same Zig protocol core."
+  aria-label="The Zig package imports the protocol core directly. C and FFI hosts call the C ABI. Language bindings wrap that ABI in their own conventions. All use the same Zig protocol core."
 >
   <defs>
     <marker

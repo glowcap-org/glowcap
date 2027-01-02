@@ -120,7 +120,7 @@
 		</a>
 		<a class="card" href="$site.page('bindings').link()">
 			<h2>Bindings</h2>
-			<p>Rust, TypeScript, Python, and Racket over the same C ABI.</p>
+			<p>Call and host objects in Swift, Rust, TypeScript, Python or Racket.</p>
 		</a>
 		<a class="card" href="$site.page('post-quantum').link()">
 			<h2>Post-quantum cryptography</h2>

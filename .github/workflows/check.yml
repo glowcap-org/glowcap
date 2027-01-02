@@ -213,7 +213,7 @@ jobs:
     name: >-
       ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit' ||
       needs.plan.outputs.scope == 'full' && 'gates' || needs.plan.outputs.scope == 'draft' && 'draft-checks' || 'dev-gates' }}
-    needs: [plan, sources, image, linux, macos-runtime, workflows, dependencies]
+    needs: [plan, sources, image, linux, macos-runtime, swift, workflows, dependencies]
     if: >-
       !cancelled() && (
       github.event_name == 'push' ||
@@ -290,7 +290,8 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Receive the pinned submodules
+      - &receive-submodules
+        name: Receive the pinned submodules
         id: receive_submodules
         timeout-minutes: 5
         continue-on-error: true
@@ -299,13 +300,15 @@ jobs:
           name: submodules
           path: ${{ runner.temp }}
 
-      - name: Receive the pinned submodules again
+      - &retry-submodules
+        name: Receive the pinned submodules again
         if: steps.receive_submodules.outcome == 'failure'
         timeout-minutes: 5
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: *submodules-transfer
 
-      - name: Check out the pinned submodules
+      - &checkout-submodules
+        name: Check out the pinned submodules
         run: python3 ci/submodules.py checkout --from "$RUNNER_TEMP/submodules.tar"
 
       - uses: ./.github/actions/zig
@@ -342,3 +345,39 @@ jobs:
 
       - name: Run Zig and Loam storage tests on macOS
         run: zig build test loam-lmdb-test loam-sqlite-test loam-storage-crash-test loam-actors-crash-test loam-managed-crash-test loam-references-crash-test loam-collection-crash-test loam-lmdb-compaction-crash-test loam-sqlite-compaction-crash-test --test-timeout 30s -j4 --summary all
+
+  swift:
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'metadata-edit-swift' || 'swift' }}
+    needs: [plan, sources]
+    if: needs.plan.outputs.scope == 'full' || needs.plan.outputs.scope == 'development'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *receive-submodules
+      - *retry-submodules
+      - *checkout-submodules
+      - uses: ./.github/actions/zig
+      - *zig-packages
+      - *zig-fetch
+
+      - uses: ./.github/actions/rust
+      - name: Install the Swift toolchain declared by the package
+        run: |
+          version=$(sed -n '1s|^// swift-tools-version: ||p' bindings/swift/Package.swift)
+          release="swift-$version-RELEASE"
+          pkg="$RUNNER_TEMP/swift.pkg"
+          curl --fail --location --retry 3 --output "$pkg" \
+            "https://download.swift.org/swift-$version-release/xcode/$release/$release-osx.pkg"
+          echo "8ecb914aee986ea04776d845a1c9409293ff125e212945763bb6890756c005e1  $pkg" | shasum -a 256 -c -
+          pkgutil --check-signature "$pkg"
+          sudo installer -pkg "$pkg" -target /
+          toolchain="/Library/Developer/Toolchains/$release.xctoolchain"
+          "$toolchain/usr/bin/swift" --version
+          echo "$toolchain/usr/bin" >> "$GITHUB_PATH"
+
+      - name: Dial and listen with Swift on TCP, iroh and onion
+        run: zig build swift-test -p zig-out/swift --test-timeout 30s -j4 --summary all

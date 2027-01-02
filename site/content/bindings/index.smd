@@ -1,38 +1,47 @@
 ---
 .title = "Bindings",
-.description = "Use glowcap from Rust, TypeScript, Python, or Racket and choose how your program connects to peers.",
+.description = "Choose a language binding to call a peer, publish an object or run a peer in the browser.",
 .date = .date("2026-06-12T00:00:00"),
 .layout = "page.shtml",
 .draft = false,
 ---
 
-Choose the language your program already uses. Each guide shows how
-to connect to another program and publish an object it can call. For a
-web page, start with [the browser guide]($link.page('bindings/browser')).
+Use Swift, Rust, TypeScript on Deno, Python or Racket to dial and listen
+over multiple transports. A
+[browser peer]($link.page('bindings/browser')) can answer calls on an
+open connection without listening on a socket.
 
 | Binding | Types | Waiting for a reply | Handling a call |
 | --- | --- | --- | --- |
 | [Rust]($link.page('bindings/rust')) | `Runtime`, `Session`, typed enums | tokio (opt-in `async`) | `spawn` over closures |
+| [Swift]($link.page('bindings/swift')) | `Publication`, `Publication.Call`, `Server` | Swift concurrency with `async` and `await` | A `Server` closure |
 | [TypeScript]($link.page('bindings/ts')) | `Runtime`, `Session` class | JavaScript promises | `spawn` over callbacks |
 | [Python]($link.page('bindings/python')) | `Runtime`, `Session`, Python values | `asyncio` | `spawn` over callables |
 | [Racket]($link.page('bindings/racket')) | `Runtime`, `session`, event structs | Racket threads and ports | Goblins-style `spawn`, `$`, `<-` |
 
 # From a connection to a call
 
-A **runtime** starts the transports you choose. Once the handshake
-finishes, you have a **session** with one peer. Use it to fetch a
-reference, call the object or publish one of your own. A **host** can
-serve many sessions and introduce peers to each other.
+A **session** connects your program to one peer. In Swift, pass a
+peer URI and a private name to `Publication`. Its `withSession` closure
+lets you call that one object. A `Server` publishes a named object and
+handles calls from connected peers.
+
+In Rust, TypeScript, Python and Racket, a **runtime** starts the transports you choose.
+You can fetch references, publish your own objects and introduce
+peers to each other.
 
 Passing a reference as an argument gives the recipient permission to
 use it. [Concepts]($link.page('concepts')) explains how to limit that
 access and when to expect a reply.
 
-[Rust, TypeScript, Python, and Racket wrap the shared C ABI with their own values and lifetimes.]($image.siteAsset('diagram-bindings.svg'))
+[Clients call objects and hosts also answer calls. Both use the same Zig protocol implementation through the C ABI.]($image.siteAsset('diagram-bindings.svg'))
 
 # [Install a binding]($section.id('install-a-binding'))
 
-Follow the package instructions for
+For [Swift]($link.page('bindings/swift')), add the local package and link
+the libraries for your transports from the same checkout.
+
+For a published package, follow the instructions for
 [Rust](https://github.com/glowcap-org/glowcap/blob/main/bindings/rust/README.md#install),
 [TypeScript](https://github.com/glowcap-org/glowcap/blob/main/bindings/ts/runtime/README.md#install),
 [Python](https://github.com/glowcap-org/glowcap/blob/main/bindings/python/README.md#install), and
@@ -42,7 +51,7 @@ release checksums.
 
 # Use a binding from a checkout
 
-Pin a commit, run `zig build` and use the
+For the published bindings, pin a commit, run `zig build` and use the
 [binding in that checkout](https://github.com/glowcap-org/glowcap/blob/main/bindings/README.md).
 Set `GLOWCAP_LIB_DIR` if you keep compiled libraries elsewhere.
 The [packaging notes](https://github.com/glowcap-org/glowcap/blob/main/bindings/PACKAGING.md)

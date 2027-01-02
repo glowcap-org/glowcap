@@ -11,7 +11,7 @@ from workflows import ROOT
 
 PASS: dict[str, dict[str, object]] = {
     name: {"result": "success"}
-    for name in ("plan", "sources", "image", "linux", "macos-runtime", "workflows", "dependencies")
+    for name in ("plan", "sources", "image", "linux", "macos-runtime", "swift", "workflows", "dependencies")
 }
 PASS["plan"]["outputs"] = {"scope": "full"}
 
@@ -81,11 +81,12 @@ class ReportTest(unittest.TestCase):
                     **PASS,
                     "plan": {"result": "success", "outputs": {"scope": scope}},
                     "macos-runtime": {"result": "skipped"},
+                    "swift": {"result": "skipped"},
                 }
                 result, summary, _ = report_run(needs)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(f"{label} passed", summary)
-                for job in set(needs) - {"plan", "macos-runtime"}:
+                for job in set(needs) - {"plan", "macos-runtime", "swift"}:
                     result, _, _ = report_run({**needs, job: {"result": "skipped"}})
                     self.assertEqual(result.returncode, 1, job)
                 result, _, _ = report_run({**needs, "macos-runtime": {"result": "cancelled"}})

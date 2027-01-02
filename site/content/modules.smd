@@ -88,10 +88,11 @@ fuzzing of input from peers. These checks do not prove memory safety.
 applications.
 
 - **c_abi** is the C interface: opaque handles, fixed-width return codes,
-  `ptr + len` byte views, and explicit release functions. `libglowcap_host` is the CapTP host the bindings wrap. The Rust,
-  Python, TypeScript, and Racket bindings also load `libglowcap_driver` to run the loop.
+  `ptr + len` byte views, and explicit release functions. `libglowcap_host` is the CapTP host the bindings wrap.
+  `libglowcap_driver` runs the event loop.
 - **driver** is Zig above `driver/core`: `Session`, `Server`, and
   `HostRuntime`.
 
-[Bindings]($link.page('bindings')) provide the application API in Rust,
-TypeScript, Python, and Racket, each over the C ABI.
+[Bindings]($link.page('bindings')) adapt the C ABI to each language. For example,
+[Swift]($link.page('bindings/swift')) uses a session closure to call objects
+and a server closure to answer calls.

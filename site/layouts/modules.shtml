@@ -8,7 +8,7 @@
 		which performs no I/O. The neutral layers manage local objects, sessions,
 		and durable state. Amber marks the I/O adapters, C ABI, and language bindings.</p>
 		<div class="stack" aria-hidden="true">
-			<div class="layer is-adapter"><strong>Bindings</strong> <span class="tag tag-adapter">consumers</span><small>Rust, TypeScript, Python, Racket, the same library in four idioms</small></div>
+			<div class="layer is-adapter"><strong>Bindings</strong> <span class="tag tag-adapter">consumers</span><small>client and host APIs for each language</small></div>
 			<div class="layer is-adapter"><strong>c_abi</strong> <span class="tag tag-adapter">surface</span><small>the C ABI every binding wraps</small></div>
 			<div class="layer is-adapter"><strong>diagnostics</strong> <span class="tag tag-adapter">failures</span><small>a bounded record of failures that have no caller to report to</small></div>
 			<div class="layer is-adapter"><strong>driver</strong> <span class="tag tag-adapter">loops</span><small>runs the Host over real connections: Session and HostRuntime</small></div>

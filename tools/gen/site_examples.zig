@@ -23,11 +23,13 @@ const ExamplePart = enum { full, setup, common };
 
 const common_marker = "From here, the CapTP workflow is transport-independent.";
 
-const Binding = enum { zig, ts, browser, python, rust, racket };
+const Binding = enum { zig, ts, browser, python, rust, racket, swift };
 
 const Direction = enum { dial, listen };
 
 const Example = struct {
+    // A separate continuation lets SwiftPM compile the guide as a test.
+    continuation: ?[]const u8 = null,
     file: []const u8,
     fence: []const u8,
 };
@@ -44,9 +46,25 @@ const Cell = struct {
     listen: Surface = .{},
 };
 
+fn swiftCell(comptime transport: model.transport.Known) Cell {
+    const setup = "dial/" ++ transport.metadata().symbol ++ ".swift";
+    const tests = "../../bindings/swift/Tests/GlowcapTests/";
+    return .{
+        .binding = .swift,
+        .transport = transport,
+        .dial = .{ .supported = true, .example = .{ .file = setup, .fence = "swift", .continuation = tests ++ "Counter.swift" } },
+        .listen = .{ .supported = true, .example = .{ .file = if (transport == .onion) "listen/onion.swift" else setup, .fence = "swift", .continuation = tests ++ "HostCounter.swift" } },
+    };
+}
+
 // This is the only support and snippet inventory. Every example is a checked
 // product claim.
 const matrix = [_]Cell{
+    swiftCell(.noise_tcp),
+    swiftCell(.clear_tcp),
+    swiftCell(.tcp),
+    swiftCell(.iroh),
+    swiftCell(.onion),
     .{ .binding = .zig, .transport = .tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/tcp.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .clear_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/clear-tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/clear-tcp.zig", .fence = "zig" } } },
     .{ .binding = .zig, .transport = .noise_tcp, .dial = .{ .supported = true, .example = .{ .file = "dial/noise-tcp.zig", .fence = "zig" } }, .listen = .{ .supported = true, .example = .{ .file = "listen/noise-tcp.zig", .fence = "zig" } } },
@@ -262,7 +280,7 @@ fn renderBindingGroup(
                 .label = transport.metadata().symbol,
                 .file = example.file,
                 .fence = example.fence,
-                .part = .setup,
+                .part = if (example.continuation != null) .full else .setup,
             });
         };
     }
@@ -288,7 +306,7 @@ fn renderTransportGroup(
                 .label = bindingLabel(binding),
                 .file = example.file,
                 .fence = example.fence,
-                .part = .setup,
+                .part = if (example.continuation != null) .full else .setup,
             });
         }
     }
@@ -342,7 +360,14 @@ fn bindingLabel(binding: Binding) []const u8 {
         .python => "Python",
         .rust => "Rust",
         .racket => "Racket",
+        .swift => "Swift",
     };
+}
+
+fn readExample(gpa: std.mem.Allocator, io: std.Io, file: []const u8) ![]u8 {
+    const path = try std.Io.Dir.path.resolve(gpa, &.{ "site/examples", file });
+    defer gpa.free(path);
+    return std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 10));
 }
 
 fn renderTab(
@@ -351,10 +376,7 @@ fn renderTab(
     out: *std.ArrayList(u8),
     tab: Tab,
 ) !void {
-    const path = try gpa.print("site/examples/{s}", .{tab.file});
-    defer gpa.free(path);
-
-    const source = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 10));
+    const source = try readExample(gpa, io, tab.file);
     defer gpa.free(source);
     const body = try examplePart(source, tab.part);
 
@@ -390,22 +412,22 @@ fn renderBindingCommon(
         const surface = surfaceFor(cell, direction);
         if (!surface.supported) continue;
         const example = surface.example orelse continue;
-        const path = try gpa.print("site/examples/{s}", .{example.file});
-        defer gpa.free(path);
-        const source = try std.Io.Dir.cwd().readFileAlloc(io, path, gpa, .limited(64 << 10));
+        const path = example.continuation orelse example.file;
+        if (canonical != null and std.mem.eql(u8, canonical_file, path)) continue;
+        const source = try readExample(gpa, io, path);
         defer gpa.free(source);
-        const body = try examplePart(source, .common);
+        const body = try examplePart(source, if (example.continuation != null) .full else .common);
         if (canonical) |expected| {
             if (!std.mem.eql(u8, expected, body)) {
                 std.debug.print(
                     "{s} and {s} must have the same transport-independent continuation\n",
-                    .{ canonical_file, example.file },
+                    .{ canonical_file, path },
                 );
                 return error.InconsistentCommonExample;
             }
         } else {
             canonical = try gpa.dupe(u8, body);
-            canonical_file = example.file;
+            canonical_file = path;
             fence = example.fence;
         }
     }
@@ -413,7 +435,7 @@ fn renderBindingCommon(
     const body = canonical orelse return;
     if (out.items.len != 0) try out.appendSlice(gpa, "\n\n");
     try out.appendSlice(gpa, "```=html\n<!-- site-example-common -->\n```\n\n");
-    try out.appendSlice(gpa, switch (direction) {
+    if (binding != .swift) try out.appendSlice(gpa, switch (direction) {
         .dial => if (binding == .zig)
             "Continue the function to fetch the greeter and call `greet`:\n\n"
         else

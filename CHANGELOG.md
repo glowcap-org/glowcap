@@ -124,6 +124,14 @@ its factories created.
 - **TypeScript** callers must read a parsed link’s `swissnum` explicitly.
   Spreading or logging the object no longer copies the secret.
 
+### Swift
+
+The [Swift binding](bindings/swift/README.md) can dial, listen and publish an object asynchronously
+on `noise-tcp`, `clear-tcp` and `tcp`. Noise TCP is the default. The optional
+`Iroh` and `Onion` SwiftPM traits add dialing and listening on those transports.
+The two cleartext profiles require explicit selection. Run `zig build swift-test -p zig-out/swift`
+with Swift 6.4.4 or newer and Cargo to exercise all five transports.
+
 ## [0.1.10] - 2026-12-11
 
 Read the [0.1.10 changes](docs/history/0.1.10/CHANGELOG.md) for security fixes, new features and upgrade instructions.

@@ -38,7 +38,8 @@ Read [known limitations](boundaries.md) before deploying.
 | Zig          | `driver.Session` connects or listens, fetches and publishes capabilities, calls them, and redeems three-party introductions. `driver.HostRuntime` owns the sessions behind that API. |
 | I/O-free Zig | `engine.Peer` exposes the protocol engine without sockets or scheduling. Callers feed frames, step the engine, drain output, and handle events. |
 | C            | Opaque handles, fixed-width result codes, explicit release, and separate archives for the core, Host, driver loop, and transports. See [the C ABI](#the-c-abi) below. |
-| Bindings     | Rust, TypeScript, Python, and Racket expose the same session and actor model through the C ABI. They can dial, listen, host objects, run actors on a Host without a session, call far objects, and pass capabilities. |
+| Swift        | The [Swift binding](../bindings/swift/README.md) uses Swift concurrency to call and host named objects over Noise TCP, two opt-in cleartext TCP profiles, iroh and onion. |
+| Runtime bindings | Rust, TypeScript, Python, and Racket expose the same session and actor model through the C ABI. They can dial, listen, host objects, run actors on a Host without a session, call far objects, and pass capabilities. |
 | Browser      | The browser bundle ships JavaScript, Wasm, and a runnable WebRTC example. `@glowcap/web` runs a full peer in WebAssembly. A browser can host objects, answer calls, redeem handoffs, take sealed `noise-relay` cold dials, and dial or answer a keyed session over WebRTC. |
 
 Start with the [Zig examples](../examples/README.md), [C guide](consuming-from-c.md), or [binding contract](../bindings/README.md).
@@ -55,16 +56,15 @@ The Zig package includes optional iroh, WebRTC, relay TLS, LMDB, and SQLite modu
 - **Diagnostics.** Each status call starts a fresh structured diagnostic, so a refusal never inherits an earlier
   call's cause.
 - **Failure causes.** Broken results carry their cause separately from their text through Zig, C, and all four
-  bindings. Identity and routing predicates use that cause, so a partner's chosen words cannot forge a local diagnosis.
+  runtime bindings. Identity and routing predicates use that cause, so a partner's chosen words cannot forge a local diagnosis.
   Failed dials retain their local route cause through promise settlement. Rooms
   uses it to identify an unreachable member, an unverified peer, or a missing
   browser server when every available route requires one.
 
 ### How the bindings run
 
-The experimental [Swift client](../bindings/swift/README.md) calls named Noise TCP
-publications through the static C libraries. It supports scoped request and reply.
-The full binding feature lists below apply to Rust, TypeScript, Python and Racket.
+Swift links four static archives by default. The Onion trait adds a static archive and Iroh adds a shared library. In `swift-test`, Swift and Zig take turns hosting a counter on each TCP profile. Swift peers also exercise direct iroh and onion via the loopback Tor fixture.
+The runtime bindings below are Rust, TypeScript, Python and Racket. They also support handoff and live Goblins sessions.
 
 The bindings combine `libglowcap_host` and `libglowcap_driver`. The driver adopts a Host and exposes dialing,
 listening, and events through one transport-independent ABI.
@@ -97,10 +97,10 @@ listening, and events through one transport-independent ABI.
 - **Promise arguments.** A promise passes as an argument in both directions, pending or settled. A partner's
   `desc:answer` lifts to a capability promise, and an application's vow passes as a capability on any session,
   a local send's vow included,
-  from the C ABI and every binding ([ADR-0068](decisions/adr/ADR-0068-promise-arguments.md)). A resolution
+  from the C ABI and every runtime binding ([ADR-0068](decisions/adr/ADR-0068-promise-arguments.md)). A resolution
   this side sends holds the partner objects it names until the partner releases the answer, so a late call
   reaches them ([ADR-0070](decisions/adr/ADR-0070-stored-resolutions-hold-imports.md)).
-  [All four bindings](../bindings/README.md) can retain a far answer as a capability
+  [All four runtime bindings](../bindings/README.md) can retain a far answer as a capability
   that survives dropping or awaiting the original handle.
   Observing a retained broken promise preserves its reason after settlement.
   TypeScript async handlers can return capabilities through the owning-thread
@@ -121,10 +121,10 @@ listening, and events through one transport-independent ABI.
   [Multi-home peers](https://glowcap.org/multihome/) explains the design, and
   [known limitations](boundaries.md#protocol-and-interop) gives the rules.
 - **Release ownership.** Fallible C releases report consumption separately
-  from the failure code. All four bindings read generated accessors, so a
+  from the failure code. Swift and the runtime bindings read generated accessors, so a
   failed teardown cannot invite a second release of a consumed handle.
 - **Distributed garbage collection.** Zig and the Rust, TypeScript, Python, and Racket bindings release Goblins objects independently and
-  observe Goblins reclaim them. Each binding checks both explicit and automatic release before the session closes.
+  observe Goblins reclaim them. Each runtime binding checks both explicit and automatic release before the session closes.
   Rust releases on drop by default, set on the Host. TypeScript, Python, and Racket
   select finalizers per Session for ordinary received values. Explicit retains and resolution results
   receive finalizer cleanup even when Session GC is off ([reference lifetime](../bindings/ts/runtime/README.md#reference-lifetime)).
@@ -133,23 +133,23 @@ listening, and events through one transport-independent ABI.
   matrix proves nested gives against live Goblins, with Goblins in the gifter and exporter roles too
   ([ADR-0039](decisions/adr/ADR-0039-session-owned-handoff.md)).
 - **Promise settlement across peers.** A shared promise's settled value reaches every recipient once, with nested
-  objects becoming gives. Zig and the bindings can listen on a promise received from a peer
+  objects becoming gives. Zig and the runtime bindings can listen on a promise received from a peer
   ([ADR-0003](decisions/adr/ADR-0003-promise-pipelining-and-listeners.md)).
 - **Identity.** A session reports the identity its handshake established. Every application capability is one
-  opaque Host-scoped identity, including a target reached both directly and through a handoff. Each binding
+  opaque Host-scoped identity, including a target reached both directly and through a handoff. Each runtime binding
   compares them with its own equality ([ADR-0026](decisions/adr/ADR-0026-host-scoped-capability-identity.md),
   [ADR-0028](decisions/adr/ADR-0028-session-and-durable-peer-authentication.md)).
 - **Publication.** Publishing a name changes discovery only. Issued capabilities keep their actor until released
   ([ADR-0014](decisions/adr/ADR-0014-actor-execution-and-lifetime.md)). Durable publication mints an unpredictable
   swiss number and returns the full sturdyref
   ([ADR-0007](decisions/adr/ADR-0007-sturdyrefs-and-publication.md)).
-- **Locators.** Zig, C, and the bindings parse and format `ocapn://` peer and sturdyref URIs. Host `fetchAt` takes a
+- **Locators.** Zig, C, and the runtime bindings parse and format `ocapn://` peer and sturdyref URIs. Host `fetchAt` takes a
   locator and a name, so the application never picks a CapTP version or codec.
 - **Resource limits.** Frames, session tables, retained answer bytes, nesting depth, and Cap'n Proto traversal are
   bounded. One partner's backpressure holds back only its own work
-  ([ADR-0017](decisions/adr/ADR-0017-outbound-pressure-and-fairness.md)). Every binding sets these limits through
+  ([ADR-0017](decisions/adr/ADR-0017-outbound-pressure-and-fairness.md)). Every runtime binding sets these limits through
   one versioned options value.
-- **A memory limit.** Set a [Host budget](limits.md) in bytes or as a share of machine memory from Zig, C or any binding.
+- **A memory limit.** Set a [Host budget](limits.md) in bytes or as a share of machine memory from Zig, C or a runtime binding.
   It includes runtime buffers allocated through the Host and excludes kernel socket buffers.
   Near the limit the Host returns spare stream buffers and holds new calls while still reading earlier releases
   and answers. A per-session floor lets small calls through. After a final retry, the Host weighs memory held,
@@ -184,7 +184,7 @@ The value model covers the pinned OCapN scalar and aggregate forms, including bi
 data, plus Goblins' Set and Keyword. An Error value stays distinct from a broken promise on every surface.
 [Known limitations](boundaries.md#protocol-and-interop) lists the forms it leaves out.
 
-Zig, C, and every binding accept a typed array of 64-bit integers as a list,
+Zig, C, and every runtime binding accept a typed array of 64-bit integers as a list,
 with the same wire meaning as individual integer values. A received array
 arrives as a list. Capability-free far sends borrow their values through
 encoding ([ADR-0064](decisions/adr/ADR-0064-borrowed-outbound-encoding.md)).
@@ -200,8 +200,8 @@ them for retention ([ADR-0063](decisions/adr/ADR-0063-frame-owned-argument-views
 
 The OCapN 1.0 profile uses Syrup. Two glowcap peers can offer Cap'n Proto or `"glowcap-next"` in their hellos and
 settle on it ([ADR-0001](decisions/adr/ADR-0001-codec-profiles-and-negotiation.md)). A peer that makes no offer gets
-1.0 over Syrup, so Goblins traffic is unchanged. Every binding offers `glowcap` and `interop` Host profiles. The
-`rust-test`, `deno-test`, `python-test`, and `racket-test` checks run each binding over a live
+1.0 over Syrup, so Goblins traffic is unchanged. Every runtime binding offers `glowcap` and `interop` Host profiles. The
+`rust-test`, `deno-test`, `python-test`, and `racket-test` checks run each runtime binding over a live
 Cap'n Proto socket. Zig applications can register another codec.
 
 ## Transports
@@ -209,9 +209,9 @@ Cap'n Proto socket. Zig applications can register another codec.
 | Transport     | Use |
 | ------------- | --- |
 | `iroh`        | Encrypted QUIC with discovery, relays, and a node ID that also serves as the OCapN designator. |
-| `webrtc`      | An encrypted DataChannel reached through signaling, carrying a keyed OCapN session. The signaling service vouches for the peer's key. Every binding dials it with `webrtc.provider(signaling)` and listens with `webrtc.listen` (`listen-webrtc` in Racket). A browser dials with `connector` and listens with `listener` over its own peer connection. |
+| `webrtc`      | An encrypted DataChannel reached through signaling, carrying a keyed OCapN session. The signaling service vouches for the peer's key. Every runtime binding dials it with `webrtc.provider(signaling)` and listens with `webrtc.listen` (`listen-webrtc` in Racket). A browser dials with `connector` and listens with `listener` over its own peer connection. |
 | `noise-tcp`   | TCP sealed with Noise_XK between the two peers, its keys agreed by X25519 and ML-KEM-1024 together ([ADR-0081](decisions/adr/ADR-0081-hybrid-sealed-key-agreement.md)). Completing the handshake proves the dialed name, an Ed25519 key and the fingerprint of an ML-DSA-87 key ([ADR-0041](decisions/adr/ADR-0041-sealed-byte-channels.md), [ADR-0082](decisions/adr/ADR-0082-hybrid-sealed-identity.md)). |
-| `noise-relay` | A relay pipe sealed the same way. The relay only forwards ciphertext. Browsers and every binding that loads the C library can listen and dial. |
+| `noise-relay` | A relay pipe sealed the same way. The relay only forwards ciphertext. Browsers and every runtime binding that loads the C library can listen and dial. |
 | `onion`       | The standard OCapN Tor netlayer. Tor proves the service to the dialer but reveals no caller identity to the listener. |
 | `clear-tcp`   | TCP with a key designator as the dial target. Cleartext and unauthenticated. |
 | `clear-relay` | Cleartext WebSocket to a relay, for a peer with no listening address. Trusted network and relay only. |
@@ -284,7 +284,7 @@ the next viewer can reclaim its [registration](loam/access-observation.md) after
 return vows, hosted objects, forwarding, attenuation, and revocation. Optional snapshots cover local actor state only
 and never rewind a network session ([snapshot tests](../test/actors/vat/snapshot_test.zig)).
 Direct invocation, an empty-symbol method, and ordinary named methods remain distinct
-through local queues, wire delivery, forwarding, traces, and every binding
+through local queues, wire delivery, forwarding, traces, and every runtime binding
 ([invocation contract](../bindings/README.md#invocation-shape)).
 
 A Host owns one Vat and gives each session its own queue budget
@@ -292,7 +292,7 @@ A Host owns one Vat and gives each session its own queue budget
 run, and its sends, including staged introductions, are never published
 ([ADR-0058](decisions/adr/ADR-0058-transactional-turn-sends.md)).
 
-Every language binding hosts objects the same way. A browser peer can answer over the connection a call arrived on,
+The runtime bindings share one actor model. A browser peer can answer over the connection a call arrived on,
 so a peer with no listening socket can still reply and take part in a handoff.
 
 ## Tools and applications

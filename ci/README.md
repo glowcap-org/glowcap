@@ -77,7 +77,8 @@ A guide read by the install or version tests also selects infrastructure.
 The plan summary shows the matched input domains.
 
 The development baseline covers source, core, runtime, TLS, and shipped
-checks. macOS runs for development and full validation. The source, Rooms
+checks. Development and full validation run the runtime on macOS 15
+and the Swift 6.4.4 package against a Zig peer on macOS 26. The source, Rooms
 process, and site content routes run on Linux. The Rooms bot tests read the
 guide to verify rights and stored failure names.
 

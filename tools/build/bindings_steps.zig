@@ -5,6 +5,7 @@
 //! language scope, with the TypeScript stack suites beside them.
 
 const std = @import("std");
+const InstalledArchive = @import("archives.zig").InstalledArchive;
 const cargo = @import("cargo.zig");
 const commands = @import("commands.zig");
 const execution = @import("execution.zig");
@@ -12,6 +13,38 @@ const site_build = @import("site.zig");
 
 const addRootedSystemCommand = commands.addRootedSystemCommand;
 const addInstalledSystemRun = commands.addInstalledSystemRun;
+
+/// Use the emitted archive directories so SwiftPM sees the link arguments
+/// change when Zig rebuilds a library, even with an unchanged install prefix.
+pub fn registerSwift(b: *std.Build, peer: *std.Build.Step.Compile, libs: []const InstalledArchive, onion: InstalledArchive, iroh: *std.Build.Step) void {
+    const install = b.step("swift-archives", "Install the four static libraries for the Swift binding");
+    const build = execution.addSystemCommand(b, .build_tool, &.{ "swift", "build", "--build-tests", "--enable-all-traits", "--package-path", "bindings/swift" });
+    // On Linux, Swift's bundled LLD keeps writable data out of executable segments.
+    if (b.graph.host.result.os.tag == .linux) build.addArgs(&.{ "-Xswiftc", "-use-ld=lld" });
+    for (libs) |lib| {
+        install.dependOn(lib.static_install);
+        build.addArg("-Xlinker");
+        build.addDirectoryArg2(lib.static.getEmittedBinDirectory(), .{ .prefix = "-L", .make_absolute = true });
+    }
+    const extra = b.step("swift-onion-archives", "Install the Swift static libraries including onion");
+    extra.dependOn(install);
+    extra.dependOn(onion.static_install);
+    build.step.dependOn(extra);
+    build.step.dependOn(iroh);
+    build.addArg("-Xlinker");
+    build.addDirectoryArg2(onion.static.getEmittedBinDirectory(), .{ .prefix = "-L", .make_absolute = true });
+    const lib: std.Build.LazyPath = .{ .relative = .{ .base = .install_prefix, .sub_path = "lib" } };
+    build.addArg("-Xlinker");
+    build.addDirectoryArg2(lib, .{ .prefix = "-L", .make_absolute = true });
+    build.addArgs(&.{ "-Xlinker", "-rpath", "-Xlinker" });
+    build.addDirectoryArg2(lib, .{ .make_absolute = true });
+    const run = execution.addSystemCommand(b, .{ .deterministic = 30 }, &.{"env"});
+    run.addArtifactArg2(peer, .{ .prefix = "GLOWCAP_SWIFT_PEER=", .make_absolute = true });
+    run.addArgs(&.{ "swift", "test", "--skip-build", "--enable-all-traits", "--package-path", "bindings/swift" });
+    run.step.dependOn(&build.step);
+    run.has_side_effects = true;
+    b.step("swift-test", "Dial and listen with Swift on TCP, iroh and onion (needs Swift 6.4.4)").dependOn(&run.step);
+}
 
 pub const suites = [_]struct {
     step_name: []const u8,
@@ -259,7 +292,7 @@ pub fn register(
         racket_suite.step.dependOn(&run.step);
     }
 
-    const bindings_step = b.step("bindings", "Run every binding's test suite and verify the published examples (rust, deno, bun, python, racket)");
+    const bindings_step = b.step("bindings", "Run the host bindings' test suites and verify the published examples (rust, deno, bun, python, racket)");
     // Test process ownership once across the binding families. The suite
     // deadline leaves room for a stalled child's 20-second diagnostic.
     const harness_test = commands.addRootedSystemCommand(b, .{ .deterministic = 30 }, &.{

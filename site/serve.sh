@@ -83,7 +83,7 @@ fi
 examples_stamp() {
   {
     find site/examples -type f 2>/dev/null
-    printf '%s\n' tools/gen/site_examples.zig
+    printf '%s\n' tools/gen/site_examples.zig bindings/swift/Tests/GlowcapTests/*Counter.swift
   } | LC_ALL=C sort | while IFS= read -r path; do
     [ -f "${path}" ] || continue
     # path + bytes: renaming or editing either one invalidates the stamp
@@ -116,7 +116,7 @@ examples_watch_loop() {
     next="$(examples_stamp)"
     if [ "${next}" != "${stamp}" ]; then
       stamp="${next}"
-      echo "site-serve: site/examples changed; regenerating tabs…" >&2
+      echo "site-serve: a binding example changed; regenerating tabs…" >&2
       if ! "${zig}" build gen-site-examples; then
         echo "site-serve: gen-site-examples failed (preview may be stale)" >&2
       fi

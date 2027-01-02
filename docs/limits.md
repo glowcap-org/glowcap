@@ -326,7 +326,7 @@ var memory: pressure.Allocator = .counting(heap.allocator());
 thread. A program that frees every frame on the Host's thread passes
 `.one_thread`.
 
-`Host.memoryStanding` and its form in each binding report whether the Host
+`Host.memoryStanding` and its form in the Rust, Python, Racket and TypeScript bindings report whether the Host
 refuses new work, how many sessions wait, and how many sessions it has
 refused and ended. glowcap logs none of this.
 

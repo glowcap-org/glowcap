@@ -34,7 +34,7 @@ def mismatches(needs):
     linux_only = scope_of(needs) in LINUX_ONLY
     for name, need in needs.items():
         result = need.get("result", "missing")
-        expected = "skipped" if linux_only and name == "macos-runtime" else "success"
+        expected = "skipped" if linux_only and name in {"macos-runtime", "swift"} else "success"
         if result != expected:
             yield name, result, expected
 

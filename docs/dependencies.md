@@ -18,7 +18,7 @@ interfaces, and the command-line program makes them available from a shell.
 | Part | Home | Relationship |
 | --- | --- | --- |
 | Library and C interface | [`src/`](../src/), [`include/`](../include/) | Protocol, actors, storage, and runtime interfaces |
-| Language packages | [`bindings/`](../bindings/) | Rust, TypeScript, Python, and Racket interfaces to the library |
+| Language packages | [`bindings/`](../bindings/) | Swift, Rust, TypeScript, Python and Racket interfaces to the library |
 | Rust transport providers | [`transports/`](../transports/) | iroh and WebRTC implementations linked by Zig transport providers |
 | Command-line program | [`cli/`](../cli/) | Installed commands built on the library and applications |
 | Applications | [`apps/`](../apps/) | Rooms, Tasks, Tools, and the protocol visualizer |
