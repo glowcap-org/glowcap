@@ -12,7 +12,6 @@
          "state.rkt")
 
 (provide read-last-abort
-         misused-call?
          read-feed-answer!
          report-transport-closed!)
 
@@ -40,8 +39,8 @@
     (if (or (unbox (session-transport-reported? c)) (host-loop-of (session-host c)))
         (values error #f)
         (ask-session-end! c how error)))
-  (for ([each (in-list (list failure consequence))] #:when each)
-    (record-session-wire-consequence! c each)))
+  (when failure (record-session-wire-consequence! c failure))
+  (when consequence (record-session-wire-consequence! c consequence)))
 
 ;; Make the report. Return the failure the session ended with and the consequence of
 ;; that failure, each #f when there is none. A refused report retired nothing, so the
@@ -58,7 +57,7 @@
      (set-box! (session-transport-reported? c) #t)
      (cond
        [(= outcome SESSION-END-CLEAN) (values #f #f)]
-       [(= outcome SESSION-END-TRANSPORT) (values error #f)]
+       [(and error (= outcome SESSION-END-TRANSPORT)) (values error #f)]
        [(= outcome SESSION-END-TRANSPORT-DISCARDED) (values error (session-end-failure c))]
        [(= outcome SESSION-END-SESSION) (values (session-end-failure c) error)]
        [else
@@ -78,12 +77,6 @@
                                  (abort-info-error-name abort) (abort-info-message abort))
                          #:abort abort)]))
 
-;; Whether `rc` says that the library could not accept the call itself. The library knows
-;; of no failure then, so only this binding can report it. Any other refusal of a session's
-;; input or output is named by the report that ends the session.
-(define (misused-call? rc)
-  (and (memv rc (list ERR-INVALID-ARGUMENT ERR-NULL-POINTER)) #t))
-
 ;; What a feed or a resume that answered `rc` means for `c`. The Host took the input, or it
 ;; wants the same input again for lack of room or of memory, or it takes no more from this
 ;; session. The report of the transport says what a refusal costs the session, and its own
@@ -94,13 +87,16 @@
   (cond
     [(= rc OK) 'taken]
     [(= rc WOULD-BLOCK) 'no-room]
-    [(or (= rc ERR-INTERNAL) (misused-call? rc))
-     (define refusal (host-failure rc))
-     (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
-     (cond
-       [(abort-info? abort) 'refused]
-       [(and (not abort) (= rc ERR-INTERNAL)) 'no-memory]
-       [else
-        (record-session-wire-failure! c (or abort refusal))
-        'refused])]
-    [else 'refused]))
+    [else
+     (define action (pump-refusal rc #f))
+     (case action
+       [(memory misuse)
+        (define refusal (host-failure rc))
+        (define abort (with-handlers ([raised-failure? values]) (read-last-abort c)))
+        (cond
+          [(abort-info? abort) 'refused]
+          [(and (not abort) (eq? action 'memory)) 'no-memory]
+          [else
+           (record-session-wire-failure! c (or abort refusal))
+           'refused])]
+       [else 'refused])]))

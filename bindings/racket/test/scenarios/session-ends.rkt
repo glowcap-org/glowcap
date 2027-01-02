@@ -337,8 +337,8 @@
 ;; nothing was written. Any other refusal is the library's to name when it hears that the
 ;; transport is abandoned. It names none for this session, so its calls end with the
 ;; connection and the close is clean.
-(for ([code (in-list (list ERR-INVALID-ARGUMENT ERR-BROKEN))]
-      [ended-with (in-list (list ERR-INVALID-ARGUMENT ERR-CLOSED))])
+(for ([code (in-list (list ERR-INVALID-ARGUMENT ERR-BUFFER-TOO-SMALL ERR-BROKEN))]
+      [ended-with (in-list (list ERR-INVALID-ARGUMENT ERR-BUFFER-TOO-SMALL ERR-CLOSED))])
   (define r (open-rig (lambda (exporter) (host-publish exporter "echo" (lambda (_method n) n)))))
   (define c (rig-dialed r))
   (define echo (fetch-while-serving c (rig-accepted r) "echo"))
@@ -349,7 +349,7 @@
   (set-box! host-take-outbound library-take)
   (expect (and (exn:fail:glowcap? sent) (= (exn:fail:glowcap-code sent) ended-with))
           (format "a take refused with ~a ends its call: ~s" code sent))
-  (expect (if (= code ERR-INVALID-ARGUMENT)
+  (expect (if (= code ended-with)
               (and (exn:fail:glowcap? closed)
                    (= (exn:fail:glowcap-code closed) code)
                    (zero? (exn:fail:glowcap-secondary-count closed)))

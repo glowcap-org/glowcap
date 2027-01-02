@@ -192,39 +192,17 @@
 (define host-feed-bytes (box glowcap_host_session_feed_bytes))
 (define host-resume-feed (box glowcap_host_session_resume_feed))
 
-;; Feed freshly read bytes into the host through the core's stream delimiter
-;; (`glowcap_host_session_feed_bytes`): the session's codec splits each
-;; complete frame off the front (both codecs, both frame shapes, the frame
-;; cap enforced during the scan) and dispatches it (behavior and settle
-;; callbacks fire inside), then the actions the dispatch queued drain. The
-;; library owns the unconsumed tail (a partial frame straddling two reads
-;; stays buffered in the session), so one call moves the whole read. The serve
-;; loop resumes any retained tail through `resume-feed!`. The FFI pin (`pin-immobile`)
-;; is a named Racket collector cost on every feed.
+;; Give the Host one read, or #f to resume its retained tail after the handshake.
+;; Pin fresh bytes once across retries. The Host owns framing and keeps any
+;; partial input. Under the Host lock, mark the read or resume spent only when
+;; the Host no longer needs it, so a replacement reader can pick up either.
 (define (feed-bytes! c got)
-  (define buf (pin-immobile got))
-  (drive-feed! c
-    (lambda () ((unbox host-feed-bytes) (session-ptr c) buf (bytes-length got)))
-    (lambda () (box-cas-strong! (async-connection-unfed (session-async c)) got #f))))
-
-;; Resume input the Host retained: frames held behind the handshake open, or
-;; input held while the session sat at its outbound high-water mark. The session
-;; counts as resumed only once the Host has taken those frames, so a reader ended
-;; before that leaves the resume to the next one. Packet-framed sessions have no
-;; hidden tail.
-(define (resume-feed! c)
-  (drive-feed! c
-    (lambda () ((unbox host-resume-feed) (session-ptr c)))
-    (lambda () (set-box! (async-connection-tail-resumed? (session-async c)) #t))))
-
-;; Run `feed`, one library call that gives the session input, and drain what it
-;; queued in the same locked half, whatever the call answers. `spend!` runs there unless
-;; the Host still wants the same input. For lack of room it waits for the writer, and for
-;; lack of memory it waits for the Host's retry timer. A session that has closed takes no
-;; input, and its caller reads how it ended. A callback's failure is raised once that work
-;; has run.
-(define (drive-feed! c feed spend!)
   (define m (session-host c))
+  (define buf (and got (pin-immobile got)))
+  (define (feed)
+    (if got
+        ((unbox host-feed-bytes) (session-ptr c) buf (bytes-length got))
+        ((unbox host-resume-feed) (session-ptr c))))
   (define (try-feed!)
     (with-host-drain m #:allow-released? #t
       (lambda ()
@@ -243,7 +221,11 @@
     (case answer
       [(no-room) (void)]
       [(no-memory) (set-box! (async-connection-refeed (session-async c)) (retry-later! m))]
-      [else (spend!)])
+      [else
+       (define ac (session-async c))
+       (if got
+           (box-cas-strong! (async-connection-unfed ac) got #f)
+           (set-box! (async-connection-tail-resumed? ac) #t))])
     (host-drain-parked-releases! m)
     (define fx
       (merge-drain-effects (drain-effects '() #f #t callback-failure) (drain-host-actions! m)))
@@ -501,7 +483,7 @@
   (cond
     [(unbox (async-connection-refeed ac)) (void)]
     [(and (not (unbox (async-connection-tail-resumed? ac))) (session-open? c))
-     (resume-feed! c)]
+     (feed-bytes! c #f)]
     [else
      (define unfed (async-connection-unfed ac))
      (define breakable? (break-enabled))

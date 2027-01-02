@@ -132,6 +132,7 @@ pub const MAX_HANDSHAKE_CONCURRENCY: usize = 32;
 pub const DISCOVERY_DIAL_RETRY_MS: usize = 3000;
 pub const DISCOVERY_DIAL_MAX_ATTEMPTS: usize = 24;
 pub const HOST_TRANSPORT_CLOSE_MS: c_uint = 5000;
+pub const DIAL_REPORT_MEMORY_RETRY: c_int = -5;
 pub const HOST_MEMORY_RETRY_MS: c_uint = 250;
 pub const CLOSE_OPTIONS_ABI_VERSION: c_uint = 1;
 pub const CLOSE_MAX_GRACE_MS: c_uint = 4294967295;
@@ -496,4 +497,54 @@ pub const fn release_result_code(result: i32) -> i32 {
 }
 pub const fn release_result_consumed(result: i32) -> bool {
 	result >= 0
+}
+pub const fn retry_parked_release(result: i32) -> bool {
+	matches!(result, -5 | -6)
+}
+
+pub const fn lifecycle_pending(state: u32) -> bool {
+	state == 0 || state == 1 || state == 2
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PumpRefusal {
+	Misuse,
+	Memory,
+	Recheck,
+	Ended,
+}
+pub const fn pump_refusal(code: i32, taking: bool) -> PumpRefusal {
+	match code {
+		-2 => PumpRefusal::Misuse,
+		-1 => PumpRefusal::Misuse,
+		-14 if taking => PumpRefusal::Misuse,
+		-5 => PumpRefusal::Memory,
+		-7 if taking => PumpRefusal::Recheck,
+		_ => PumpRefusal::Ended,
+	}
+}
+
+pub const fn driver_failure_problem(
+	code: i32,
+	primary: i32,
+	named: bool,
+	secondary: i32,
+	count: u32,
+	described: bool,
+	carrier: bool,
+) -> Option<&'static str> {
+	if (code == OK) && ((primary != OK) || named || (secondary != OK) || (count != 0) || described || carrier) {
+		return Some("returned success with failure data");
+	}
+	if (primary != code) || (code != OK) && !named {
+		return Some("returned an inconsistent failure record");
+	}
+	if ((count != 0) != (secondary != OK)) || ((count != 0) != described) {
+		return Some("returned an inconsistent secondary failure");
+	}
+	None
+}
+
+pub const fn invalid_carrier_detail(flags: u32, alert: u32, engine: i32) -> bool {
+	((flags & 3) != flags) || (alert > 255) || ((flags & 1) == 0) && (alert != 0) || ((flags & 2) == 0) && (engine != 0)
 }

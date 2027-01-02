@@ -21,8 +21,8 @@ import {
 	INTERNAL,
 	INVALID_ARGUMENT,
 	LIFECYCLE_TERMINATING,
-	NULL_POINTER,
 	OK,
+	pumpRefusal,
 	SESSION,
 	SESSION_END_CLEAN,
 	SESSION_END_SESSION,
@@ -39,7 +39,7 @@ import { throwIfCancelled } from "./internal/cancellation.ts";
 import { lifecycleClosed } from "./lifecycle.ts";
 import { settled } from "./settled.ts";
 
-const utf8Encoder = new TextEncoder();
+const closedMessage = new TextEncoder().encode("connection closed");
 const utf8Decoder = new TextDecoder();
 
 /** Live state and callbacks `Session` owns that the pump needs. Session builds
@@ -223,7 +223,7 @@ function handshakeWithin(h: PumpHandle, budget: HandshakeBudget): Promise<void> 
  * cleanly; rejects on a transport or protocol error. */
 export async function serveLoop(h: PumpHandle): Promise<void> {
 	try {
-		let reading = await resumeFeed(h);
+		let reading = await feed(h, null);
 		while (reading) {
 			if (h.released || h.closeDelivered) break;
 			// Leave the read loop, then run the shared release choreography
@@ -300,38 +300,47 @@ async function finishOutput(h: PumpHandle): Promise<void> {
  * After the report only a write still in flight can fail, and that failure is
  * the session's. A refused report retired nothing, so the next one asks again. */
 export function reportTransportClosed(h: PumpHandle, end: number, error?: unknown): void {
-	const own = end === TRANSPORT_READ_FAILED || end === TRANSPORT_WRITE_FAILED ? [error] : [];
-	for (const failure of h.transportReported ? own : askSessionEnd(h, end, own)) h.recordWireConsequence(failure);
-}
-
-/** Make the report, and return the failures the session ended with, the cause
- * first. */
-function askSessionEnd(h: PumpHandle, end: number, own: readonly unknown[]): readonly unknown[] {
-	const text = utf8Encoder.encode("connection closed");
+	const failed = end === TRANSPORT_READ_FAILED || end === TRANSPORT_WRITE_FAILED;
+	if (h.transportReported) {
+		if (failed) h.recordWireConsequence(error);
+		return;
+	}
 	const out = new Uint8Array(4);
 	const rc = hostS.glowcap_host_session_transport_closed(
 		h.ptr,
-		text,
-		BigInt(text.length),
+		closedMessage,
+		BigInt(closedMessage.length),
 		end,
 		h.frameUnwritten ? 1 : 0,
 		out,
 	);
-	if (rc !== OK) return [...own, hostError(rc)];
+	if (rc !== OK) {
+		const refusal = hostError(rc);
+		if (failed) h.recordWireConsequence(error);
+		h.recordWireConsequence(refusal);
+		return;
+	}
 	h.transportReported = true;
 	const outcome = new DataView(out.buffer).getUint32(0, true);
 	switch (outcome) {
 		case SESSION_END_CLEAN:
-			return [];
-		case SESSION_END_TRANSPORT:
-			return own;
-		case SESSION_END_TRANSPORT_DISCARDED:
-			return [...own, sessionFailure(h)];
+			return;
 		case SESSION_END_SESSION:
-			return [sessionFailure(h), ...own];
-		default:
-			return [...own, new GlowcapError(INTERNAL, `glowcap ABI returned unknown session end ${outcome}`)];
+			h.recordWireConsequence(sessionFailure(h));
+			if (failed) h.recordWireConsequence(error);
+			return;
+		case SESSION_END_TRANSPORT_DISCARDED: {
+			const discarded = sessionFailure(h);
+			if (failed) h.recordWireConsequence(error);
+			h.recordWireConsequence(discarded);
+			return;
+		}
+		case SESSION_END_TRANSPORT:
+			if (failed) return h.recordWireConsequence(error);
+			break;
 	}
+	if (failed) h.recordWireConsequence(error);
+	h.recordWireConsequence(new GlowcapError(INTERNAL, `glowcap ABI returned unexpected session end ${outcome}`));
 }
 
 /** The failure the Host ended this session with. */
@@ -347,33 +356,18 @@ function sessionFailure(h: PumpHandle): unknown {
 	}
 }
 
-/** Feed freshly read transport packets to the core. The Host session decides
- * from transport metadata whether a packet is a byte-stream chunk or one bare
- * frame; the binding never branches on concrete transport names. Resolves to
- * whether to go on reading. */
-function feed(h: PumpHandle, chunk: Uint8Array): Promise<boolean> {
-	const bytes = chunk;
-	return giveInput(h, () => hostS.glowcap_host_session_feed_packet(h.ptr, bytes, BigInt(bytes.length)));
-}
-
-/** Resume input the Host retained during a prior feed: frames held behind
- * the handshake open, or input held while the session sat at its outbound
- * high-water mark. Message-framed sessions have no hidden tail. */
-function resumeFeed(h: PumpHandle): Promise<boolean> {
-	return giveInput(h, () => hostS.glowcap_host_session_resume_feed(h.ptr));
-}
-
-/** Give the core one input, again for as long as it asks for the same one, by
- * the rule `glowcap_host_session_feed_bytes` states. Pressure consumed nothing
- * and never ends a session: the input waits for outbound room, or for the
- * Host's next retry tick when there was no memory. Any other refusal means the
- * session takes no more, and this resolves to false. */
-async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
+/** The Host interprets each packet using its transport metadata. A null
+ * input resumes retained bytes, including frames held behind the handshake.
+ * Pressure consumes nothing, so retry the same input after the writer makes
+ * room or the Host wakes a memory retry. Return false when reading must stop. */
+async function feed(h: PumpHandle, chunk: Uint8Array | null): Promise<boolean> {
 	while (!h.released) {
-		// Behaviors run synchronously inside this call.
-		const rc = give();
+		const rc = chunk === null
+			? hostS.glowcap_host_session_resume_feed(h.ptr)
+			: hostS.glowcap_host_session_feed_packet(h.ptr, chunk, BigInt(chunk.length));
 		// The Host keeps the message of its last refusal only until the next call.
-		const misuse = rc === INVALID_ARGUMENT || rc === NULL_POINTER ? hostError(rc) : null;
+		const action = rc === OK || rc === WOULD_BLOCK ? null : pumpRefusal(rc, false);
+		const misuse = action === "misuse" ? hostError(rc) : null;
 		// Parked releases drain before the refusal check, matching the Python
 		// and Rust pumps, so a mid-feed close's C release never waits behind a
 		// refused feed's raise.
@@ -387,7 +381,7 @@ async function giveInput(h: PumpHandle, give: () => number): Promise<boolean> {
 			return true;
 		}
 		if (rc === WOULD_BLOCK) await writeQueued(h);
-		else if (rc === INTERNAL && lastAbort(h) === null) await h.waitForMemory("feed");
+		else if (action === "memory" && lastAbort(h) === null) await h.waitForMemory("feed");
 		else {
 			await inputRefused(h, misuse);
 			return false;
@@ -485,6 +479,7 @@ export function lastAbort(h: PumpHandle): AbortDetail | null {
  * Message-framed sessions receive an empty prefix. */
 export async function flushOutbound(h: PumpHandle): Promise<void> {
 	const { managedFrame: mf, prefix, prefixLen } = h.outboundScratch;
+	let rechecked = false;
 	while (true) {
 		if (h.released) return;
 		const rc = hostS.glowcap_host_session_take_packet(
@@ -496,7 +491,7 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 		);
 		if (rc === WOULD_BLOCK) return;
 		if (rc !== OK) {
-			await takeRefused(h, rc);
+			rechecked = await takeRefused(h, rc, rechecked);
 			continue;
 		}
 		h.frameUnwritten = true;
@@ -520,14 +515,18 @@ export async function flushOutbound(h: PumpHandle): Promise<void> {
 	}
 }
 
-/** Act on a failed take, by the rule `glowcap_host_session_take_outbound`
- * states. A frame refused for want of memory is still queued, so this returns
- * when it can be taken again. When the Host ended the session inside the take,
- * its answer to the transport report names the failure. */
-async function takeRefused(h: PumpHandle, rc: number): Promise<void> {
+/** A lost unowed frame permits one more take to observe the empty queue.
+ * Memory retries wait for the Host. A recorded abort owns either failure. */
+async function takeRefused(h: PumpHandle, rc: number, rechecked: boolean): Promise<boolean> {
 	const refusal = hostError(rc);
-	const ended = lastAbort(h) !== null;
-	if (rc === INTERNAL && !ended) return await h.waitForMemory("take");
-	if (!ended) h.recordWireConsequence(refusal);
+	if (lastAbort(h) === null) {
+		const action = pumpRefusal(rc, true);
+		if (action === "memory") {
+			await h.waitForMemory("take");
+			return rechecked;
+		}
+		if (action === "recheck" && !rechecked) return true;
+		h.recordWireConsequence(refusal);
+	}
 	throw refusal;
 }

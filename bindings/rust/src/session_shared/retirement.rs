@@ -49,7 +49,7 @@ impl SessionShared {
 		channel.close_reported.set(true);
 		let (transport, session) = match outcome {
 			sys::SESSION_END_CLEAN => (None, None),
-			sys::SESSION_END_TRANSPORT => (error, None),
+			sys::SESSION_END_TRANSPORT if error.is_some() => (error, None),
 			sys::SESSION_END_TRANSPORT_DISCARDED => (error, Some(self.host_failure())),
 			sys::SESSION_END_SESSION => {
 				self.record_wire_failure(self.host_failure());

@@ -6,6 +6,12 @@ from dataclasses import dataclass
 from enum import Enum
 
 from . import _constants as _c
+from ._constants import (
+    CARRIER_DETAIL_ENGINE_CODE,
+    CARRIER_DETAIL_PEER_ALERT,
+    CARRIER_PHASE_NONE,
+    invalid_carrier_detail,
+)
 from ._errors import GlowcapError
 
 
@@ -43,25 +49,21 @@ _PHASES = {
 def _decode(
     phase: int, detail_flags: int, verification_flags: int, peer_alert: int, engine_code: int
 ) -> CarrierFailure | None:
-    if phase == _c.CARRIER_PHASE_NONE:
+    if phase == CARRIER_PHASE_NONE:
         if detail_flags == verification_flags == peer_alert == engine_code == 0:
             return None
         raise _invalid("carrier detail without a carrier phase")
-    decoded = _PHASES.get(phase)
-    if decoded is None:
-        raise _invalid(f"unknown carrier phase {phase}")
-    known = _c.CARRIER_DETAIL_PEER_ALERT | _c.CARRIER_DETAIL_ENGINE_CODE
-    peer_present = bool(detail_flags & _c.CARRIER_DETAIL_PEER_ALERT)
-    engine_present = bool(detail_flags & _c.CARRIER_DETAIL_ENGINE_CODE)
-    if (
-        detail_flags & ~known
-        or (not peer_present and peer_alert != 0)
-        or (peer_present and peer_alert > 0xFF)
-        or (not engine_present and engine_code != 0)
-    ):
+    try:
+        decoded = _PHASES[phase]
+    except KeyError:
+        raise _invalid(f"unknown carrier phase {phase}") from None
+    if invalid_carrier_detail(detail_flags, peer_alert, engine_code):
         raise _invalid("inconsistent carrier failure detail")
     return CarrierFailure(
-        decoded, verification_flags, peer_alert if peer_present else None, engine_code if engine_present else None
+        decoded,
+        verification_flags,
+        peer_alert if detail_flags & CARRIER_DETAIL_PEER_ALERT else None,
+        engine_code if detail_flags & CARRIER_DETAIL_ENGINE_CODE else None,
     )
 
 

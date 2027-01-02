@@ -168,6 +168,8 @@ export const DISCOVERY_DIAL_RETRY_MS = 3000;
 export const DISCOVERY_DIAL_MAX_ATTEMPTS = 24;
 /** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_HOST_TRANSPORT_CLOSE_MS`. */
 export const HOST_TRANSPORT_CLOSE_MS = 5000;
+/** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Retry the unchanged dial report on the next Host memory tick. */
+export const DIAL_REPORT_MEMORY_RETRY = -5;
 /** A host default or bound (libglowcap_host) for forwarding, handshakes, accepts, discovery dials, drain retries, and transport closes. Mirrors `GLOWCAP_HOST_MEMORY_RETRY_MS`. */
 export const HOST_MEMORY_RETRY_MS = 250;
 /** A driver loop options or failure layout version, default, or bound (libglowcap_driver). Mirrors `GLOWCAP_DRIVER_OPTIONS_ABI_VERSION`. */
@@ -714,4 +716,34 @@ export function releaseResultCode(result: number): number {
 }
 export function releaseResultConsumed(result: number): boolean {
     return result >= 0;
+}
+export function retryParkedRelease(result: number): boolean {
+    return result === -5 || result === -6;
+}
+
+export function lifecyclePending(state: number): boolean {
+    return state === 0 || state === 1 || state === 2;
+}
+
+/** Fallback for a refused feed or take with no recorded abort. */
+export function pumpRefusal(code: number, taking: boolean): "misuse" | "memory" | "recheck" | "ended" {
+    if (code === -2) return "misuse";
+    if (code === -1) return "misuse";
+    if (taking && code === -14) return "misuse";
+    if (code === -5) return "memory";
+    if (taking && code === -7) return "recheck";
+    return "ended";
+}
+
+export function driverFailureProblem(
+    code: number, primary: number, named: boolean, secondary: number, count: number, described: boolean, carrier: boolean,
+): string | null {
+    if ((code === OK) && ((primary !== OK) || named || (secondary !== OK) || (count !== 0) || described || carrier)) return "returned success with failure data";
+    if ((primary !== code) || (code !== OK) && !named) return "returned an inconsistent failure record";
+    if (((count !== 0) !== (secondary !== OK)) || ((count !== 0) !== described)) return "returned an inconsistent secondary failure";
+    return null;
+}
+
+export function invalidCarrierDetail(flags: number, alert: number, engine: number): boolean {
+    return ((flags & 3) !== flags) || (alert > 255) || ((flags & 1) === 0) && (alert !== 0) || ((flags & 2) === 0) && (engine !== 0);
 }

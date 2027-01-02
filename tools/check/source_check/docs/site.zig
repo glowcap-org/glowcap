@@ -269,6 +269,10 @@ pub fn checkSiteNavParity(
         return;
     };
     defer gpa.free(nav);
+    const start = try root.readFileAlloc(io, "site/content/start.smd", gpa, .limited(2 << 20));
+    defer gpa.free(start);
+    const bindings = try root.readFileAlloc(io, "site/content/bindings/index.smd", gpa, .limited(2 << 20));
+    defer gpa.free(bindings);
 
     var dir = root.openDir(io, "site/content", .{ .iterate = true }) catch |err| {
         try appendViolation(gpa, violations, "site/content: failed to open for site nav parity check with {s}", .{@errorName(err)});
@@ -294,6 +298,12 @@ pub fn checkSiteNavParity(
             id = id[0 .. id.len - "/index".len];
         }
 
+        if (std.mem.startsWith(u8, id, "bindings/")) {
+            const link = try gpa.print("$link.page('{s}')", .{id});
+            defer gpa.free(link);
+            if (std.mem.find(u8, start, link) == null or std.mem.find(u8, bindings, link) == null)
+                try appendViolation(gpa, violations, "site/content/{s}: link the guide from Start and the bindings overview", .{entry.path});
+        }
         const needle = try gpa.print("site.page('{s}')", .{id});
         defer gpa.free(needle);
         if (std.mem.find(u8, nav, needle) == null) {

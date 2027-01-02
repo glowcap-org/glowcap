@@ -81,10 +81,9 @@ impl LoopHandle {
 		// SAFETY: this handle proves the loop is unreleased; `listener` is a plain integer; `failure` is a local
 		// `GlowcapDriverFailure` initialised by `empty()` with the current version and layout.
 		let code = unsafe { ffi::glowcap_driver_listener_close(self.as_ptr(), listener, &mut failure) };
-		if code == sys::WOULD_BLOCK {
-			return Ok(false);
-		}
-		decode(code, failure, "driver listener_close").map(|()| true)
+		let pending = code == sys::WOULD_BLOCK;
+		let expected = if pending { sys::OK } else { code };
+		decode(expected, failure, "driver listener_close").map(|()| !pending)
 	}
 
 	/// Release the loop. The driver consumes it on every code but a refusal,

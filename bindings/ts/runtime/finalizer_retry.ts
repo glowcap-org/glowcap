@@ -4,7 +4,7 @@
 
 export type FinalizerRetry = () => void;
 
-const pending = new Set<FinalizerRetry>();
+let pending = new Set<FinalizerRetry>();
 let draining = false;
 
 export function deferFinalizerRetry(retry: FinalizerRetry): void {
@@ -13,13 +13,16 @@ export function deferFinalizerRetry(retry: FinalizerRetry): void {
 
 export function drainFinalizerRetries(): void {
 	if (draining || pending.size === 0) return;
+	// New refusals belong to the next pass. If a callback throws it may
+	// already have consumed its handle. Keep only the untouched suffix.
+	const claimed = pending.values();
+	pending = new Set();
 	draining = true;
 	try {
-		const claimed = [...pending];
-		pending.clear();
 		for (const retry of claimed) retry();
 	} finally {
 		draining = false;
+		for (const retry of claimed) pending.add(retry);
 	}
 }
 

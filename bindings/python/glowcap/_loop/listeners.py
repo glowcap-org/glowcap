@@ -28,40 +28,25 @@ class _ListenersMixin(DriverLoopMixinBase):
         """Await the next accepted session handle (bind a listener first).
         Raises the typed ``ERR_CLOSED`` once the loop closes, so a server
         iteration ends rather than parking forever."""
-        ready = self._take_accept_nowait(listener)
-        if ready is not None:
-            return ready
         accepts = self._accepts.get(listener)
         if accepts is None:
-            raise GlowcapError(_c.ERR_CLOSED, "the listener is closed")
-        if self._released:
-            raise GlowcapError(_c.ERR_CLOSED, "the loop is closed")
-        item = await accepts.get()
-        if isinstance(item, GlowcapError):
-            accepts.put_nowait(item)
-            raise item
-        if not isinstance(item, int):
-            # The close sentinel: re-arm it so every sibling accept ends too.
-            accepts.put_nowait(_ACCEPTS_CLOSED)
-            raise GlowcapError(_c.ERR_CLOSED, "the loop is closed")
-        return item
-
-    def _take_accept_nowait(self, listener: int) -> int | None:
-        accepts = self._accepts.get(listener)
-        if accepts is None:
-            raise GlowcapError(_c.ERR_CLOSED, "the listener is closed")
-        if self._released:
-            raise GlowcapError(_c.ERR_CLOSED, "the loop is closed")
+            raise self._terminal_failure or GlowcapError(_c.ERR_CLOSED, "the listener is closed")
         try:
             item = accepts.get_nowait()
         except asyncio.QueueEmpty:
-            return None
-        if isinstance(item, GlowcapError):
-            accepts.put_nowait(item)
-            raise item
+            item = await accepts.get()
+        return self._accepted(accepts, item)
+
+    def _accepted(self, accepts: asyncio.Queue[int | object], item: object) -> int:
         if not isinstance(item, int):
-            accepts.put_nowait(_ACCEPTS_CLOSED)
-            raise GlowcapError(_c.ERR_CLOSED, "the loop is closed")
+            # Re-arm the terminal answer for sibling readers.
+            accepts.put_nowait(item)
+            if isinstance(item, GlowcapError):
+                raise item
+            raise GlowcapError(_c.ERR_CLOSED, "the listener is closed")
+        # The loop can retire between enqueue and resumption of a reader.
+        if self._release_attempted or self._released or self._terminal_failure is not None:
+            raise self._terminal_failure or GlowcapError(_c.ERR_CLOSED, "the loop is closed")
         return item
 
     def try_accept(self, listener: ListenerLike) -> int | None:
@@ -70,7 +55,13 @@ class _ListenersMixin(DriverLoopMixinBase):
         This is the accept face for callers that drive :meth:`step` from a
         plain thread. ``None`` means another step or partner is needed.
         """
-        return self._take_accept_nowait(self._listener_id(listener))
+        accepts = self._accepts.get(self._listener_id(listener))
+        if accepts is None:
+            raise self._terminal_failure or GlowcapError(_c.ERR_CLOSED, "the listener is closed")
+        try:
+            return self._accepted(accepts, accepts.get_nowait())
+        except asyncio.QueueEmpty:
+            return None
 
     def listen(self, transport: str | bytes, designator: str | bytes) -> ListenerOwner:
         transport_b = transport.encode() if isinstance(transport, str) else transport
@@ -274,6 +265,9 @@ class _ListenersMixin(DriverLoopMixinBase):
         future: asyncio.Future[bool] = aio.create_future()
         if self._terminal_failure is not None:
             future.set_exception(self._terminal_failure)
+            return future
+        if self._released or self._release_attempted:
+            future.set_exception(GlowcapError(_c.ERR_CLOSED, "the driver loop is closed"))
             return future
         self._completions[vow] = future
         return future

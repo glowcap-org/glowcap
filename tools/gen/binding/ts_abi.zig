@@ -219,6 +219,8 @@ fn generateConstants(gpa: std.mem.Allocator) ![]u8 {
 
     try @import("break_causes.zig").typescript(&out, gpa);
     try @import("release_result.zig").typescript(&out, gpa);
+    try @import("pump_policy.zig").typescript(&out, gpa);
+    try @import("driver_failure.zig").emit(&out, gpa, .typescript);
     return out.toOwnedSlice(gpa);
 }
 

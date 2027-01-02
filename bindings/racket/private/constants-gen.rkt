@@ -129,6 +129,7 @@
   DISCOVERY-DIAL-RETRY-MS
   DISCOVERY-DIAL-MAX-ATTEMPTS
   HOST-TRANSPORT-CLOSE-MS
+  DIAL-REPORT-MEMORY-RETRY
   HOST-MEMORY-RETRY-MS
   CLOSE-OPTIONS-ABI-VERSION
   CLOSE-MAX-GRACE-MS
@@ -387,6 +388,7 @@
 (define DISCOVERY-DIAL-RETRY-MS 3000)
 (define DISCOVERY-DIAL-MAX-ATTEMPTS 24)
 (define HOST-TRANSPORT-CLOSE-MS 5000)
+(define DIAL-REPORT-MEMORY-RETRY -5)
 (define HOST-MEMORY-RETRY-MS 250)
 (define CLOSE-OPTIONS-ABI-VERSION 1)
 (define CLOSE-MAX-GRACE-MS 4294967295)
@@ -663,3 +665,35 @@
   (if (positive? result) (- result) result))
 (define (release-result-consumed? result)
   (>= result 0))
+(provide retry-parked-release?)
+(define (retry-parked-release? result)
+  (or (= result -5) (= result -6)))
+
+(provide lifecycle-pending?)
+(define (lifecycle-pending? state)
+  (or (= state 0) (= state 1) (= state 2)))
+
+(provide pump-refusal)
+(define (pump-refusal code taking?)
+  (cond
+    [(= code -2) 'misuse]
+    [(= code -1) 'misuse]
+    [(and taking? (= code -14)) 'misuse]
+    [(= code -5) 'memory]
+    [(and taking? (= code -7)) 'recheck]
+    [else 'ended]))
+
+(provide driver-failure-problem)
+(define (driver-failure-problem code primary named secondary count described carrier)
+  (cond
+    [(and (equal? code OK) (or (not (equal? primary OK)) named (not (equal? secondary OK)) (not (equal? count 0)) described carrier))
+     "returned success with failure data"]
+    [(or (not (equal? primary code)) (and (not (equal? code OK)) (not named)))
+     "returned an inconsistent failure record"]
+    [(or (not (equal? (not (equal? count 0)) (not (equal? secondary OK)))) (not (equal? (not (equal? count 0)) described)))
+     "returned an inconsistent secondary failure"]
+    [else #f]))
+
+(provide invalid-carrier-detail?)
+(define (invalid-carrier-detail? flags alert engine)
+  (or (not (equal? (bitwise-and flags 3) flags)) (> alert 255) (and (equal? (bitwise-and flags 1) 0) (not (equal? alert 0))) (and (equal? (bitwise-and flags 2) 0) (not (equal? engine 0)))))

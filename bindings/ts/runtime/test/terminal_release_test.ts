@@ -2,6 +2,7 @@ import { INTERNAL, INVALID_ARGUMENT, IO, OK, releaseResultCode, releaseResultCon
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import type { DriverReleaseOutcome } from "../internal/driver_failure.ts";
 import { TerminalDriverRelease } from "../driver_loop/terminal_release.ts";
+import { deferFinalizerRetry, drainFinalizerRetries, pendingFinalizerRetryCount } from "../finalizer_retry.ts";
 import { assert, assertEquals } from "../../test/assert.ts";
 
 function outcome(code: number, error: GlowcapError | null): DriverReleaseOutcome {
@@ -69,4 +70,29 @@ Deno.test("terminal release preserves primary and later cleanup consequences", a
 	assert(secondary[0] === refusal, "the first refusal moved");
 	assert(secondary[1] === consumedFailure, "the consuming release failure disappeared");
 	assert(secondary[2] === cleanup, "wrapper cleanup did not remain a consequence");
+});
+
+Deno.test("a throwing retry cannot discard later owners or replay a committed prefix", () => {
+	const failure = new Error("post-release callback failed");
+	let completed = 0;
+	let later = 0;
+	deferFinalizerRetry(() => completed++);
+	deferFinalizerRetry(() => {
+		completed++;
+		throw failure;
+	});
+	deferFinalizerRetry(() => later++);
+	let observed: unknown;
+	try {
+		drainFinalizerRetries();
+	} catch (error) {
+		observed = error;
+	}
+	assertEquals(observed, failure);
+	assertEquals(completed, 2);
+	assertEquals(later, 0);
+	drainFinalizerRetries();
+	assertEquals(completed, 2);
+	assertEquals(later, 1);
+	assertEquals(pendingFinalizerRetryCount(), 0);
 });

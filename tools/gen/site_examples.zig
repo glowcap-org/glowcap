@@ -164,18 +164,30 @@ const Slot = struct {
     axis: union(enum) { binding: Binding, transport: []const model.transport.Known },
 };
 
-const slots = [_]Slot{
-    .{ .id = "dial:zig", .page = "site/content/start.smd", .direction = .dial, .axis = .{ .binding = .zig } },
-    .{ .id = "listen:zig", .page = "site/content/start.smd", .direction = .listen, .axis = .{ .binding = .zig } },
-    .{ .id = "dial:ts", .page = "site/content/bindings/ts.smd", .direction = .dial, .axis = .{ .binding = .ts } },
-    .{ .id = "listen:ts", .page = "site/content/bindings/ts.smd", .direction = .listen, .axis = .{ .binding = .ts } },
-    .{ .id = "dial:browser", .page = "site/content/bindings/browser.smd", .direction = .dial, .axis = .{ .binding = .browser } },
-    .{ .id = "dial:python", .page = "site/content/bindings/python.smd", .direction = .dial, .axis = .{ .binding = .python } },
-    .{ .id = "listen:python", .page = "site/content/bindings/python.smd", .direction = .listen, .axis = .{ .binding = .python } },
-    .{ .id = "dial:rust", .page = "site/content/bindings/rust.smd", .direction = .dial, .axis = .{ .binding = .rust } },
-    .{ .id = "listen:rust", .page = "site/content/bindings/rust.smd", .direction = .listen, .axis = .{ .binding = .rust } },
-    .{ .id = "dial:racket", .page = "site/content/bindings/racket.smd", .direction = .dial, .axis = .{ .binding = .racket } },
-    .{ .id = "listen:racket", .page = "site/content/bindings/racket.smd", .direction = .listen, .axis = .{ .binding = .racket } },
+// Every supported direction gets a guide example. Adding a binding or
+// turning on listening cannot silently leave the corresponding page stale.
+const binding_slots = blk: {
+    @setEvalBranchQuota(20_000);
+    var result: []const Slot = &.{};
+    for (std.enums.values(Binding)) |binding| {
+        const name = @tagName(binding);
+        for (std.enums.values(Direction)) |direction| {
+            for (matrix) |cell| {
+                if (cell.binding != binding or !surfaceFor(&cell, direction).supported) continue;
+                result = result ++ [_]Slot{.{
+                    .id = @tagName(direction) ++ ":" ++ name,
+                    .page = if (binding == .zig) "site/content/start.smd" else "site/content/bindings/" ++ name ++ ".smd",
+                    .direction = direction,
+                    .axis = .{ .binding = binding },
+                }};
+                break;
+            }
+        }
+    }
+    break :blk result;
+};
+
+const slots = binding_slots ++ [_]Slot{
     .{ .id = "dial:noise", .page = "site/content/transports/noise.smd", .direction = .dial, .axis = .{ .transport = &noise_transports } },
     .{ .id = "listen:noise", .page = "site/content/transports/noise.smd", .direction = .listen, .axis = .{ .transport = &noise_transports } },
     .{ .id = "dial:iroh", .page = "site/content/transports/iroh.smd", .direction = .dial, .axis = .{ .transport = &iroh_transports } },
@@ -242,9 +254,6 @@ fn renderBindingGroup(
     slot: Slot,
     binding: Binding,
 ) !void {
-    if (bindingGroupHasExamples(binding, slot.direction, &binding_transports)) {
-        try out.appendSlice(gpa, "> []($block.attrs('code-tabs'))\n");
-    }
     for (binding_transports) |transport| {
         const cell = findCell(binding, transport) orelse continue;
         const surface = surfaceFor(cell, slot.direction);
@@ -269,17 +278,9 @@ fn renderTransportGroup(
     transport: model.transport.Known,
     show_heading: bool,
 ) !void {
-    const one = [_]model.transport.Known{transport};
-    const group_slot = Slot{
-        .id = slot.id,
-        .page = slot.page,
-        .direction = slot.direction,
-        .axis = .{ .transport = &one },
-    };
     var group: std.ArrayList(u8) = .empty;
     defer group.deinit(gpa);
 
-    if (slotHasExamples(group_slot)) try group.appendSlice(gpa, "> []($block.attrs('code-tabs'))\n");
     for (std.enums.values(Binding)) |binding| {
         const cell = findCell(binding, transport) orelse continue;
         if (surfaceFor(cell, slot.direction).example) |example| {
@@ -304,20 +305,6 @@ fn trimTrailingNewline(out: *std.ArrayList(u8)) void {
     if (out.items.len > 0 and out.items[out.items.len - 1] == '\n') _ = out.pop();
 }
 
-fn bindingGroupHasExamples(
-    binding: Binding,
-    direction: Direction,
-    transports: []const model.transport.Known,
-) bool {
-    for (transports) |transport| {
-        if (findCell(binding, transport)) |cell| {
-            const surface = surfaceFor(cell, direction);
-            if (surface.supported and surface.example != null) return true;
-        }
-    }
-    return false;
-}
-
 fn transportGroupLabel(slot_id: []const u8, transport: model.transport.Known) []const u8 {
     if (std.mem.endsWith(u8, slot_id, ":relay")) {
         return switch (transport) {
@@ -331,23 +318,6 @@ fn transportGroupLabel(slot_id: []const u8, transport: model.transport.Known) []
         .noise_relay => "Relay",
         else => transport.metadata().symbol,
     };
-}
-
-fn slotHasExamples(slot: Slot) bool {
-    switch (slot.axis) {
-        .binding => |binding| for (std.enums.values(model.transport.Known)) |transport| {
-            if (findCell(binding, transport)) |cell| {
-                const surface = surfaceFor(cell, slot.direction);
-                if (surface.supported and surface.example != null) return true;
-            }
-        },
-        .transport => |transports| for (transports) |transport| for (std.enums.values(Binding)) |binding| {
-            if (findCell(binding, transport)) |cell| {
-                if (surfaceFor(cell, slot.direction).example != null) return true;
-            }
-        },
-    }
-    return false;
 }
 
 fn findCell(binding: Binding, transport: model.transport.Known) ?*const Cell {
@@ -388,13 +358,8 @@ fn renderTab(
     defer gpa.free(source);
     const body = try examplePart(source, tab.part);
 
-    const label_line = try gpa.print("> **{s}**\n", .{tab.label});
-    defer gpa.free(label_line);
-    try out.appendSlice(gpa, label_line);
-
-    const fence_line = try gpa.print("> ```{s}\n", .{tab.fence});
-    defer gpa.free(fence_line);
-    try out.appendSlice(gpa, fence_line);
+    if (out.items.len == 0) try out.appendSlice(gpa, "> []($block.attrs('code-tabs'))\n");
+    try out.print(gpa, "> **{s}**\n> ```{s}\n", .{ tab.label, tab.fence });
 
     var lines = std.mem.splitScalar(u8, std.mem.trimEnd(u8, body, "\n"), '\n');
     while (lines.next()) |line| {

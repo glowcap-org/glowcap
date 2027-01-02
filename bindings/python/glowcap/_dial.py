@@ -377,7 +377,7 @@ async def dial_exporter(locator: Locator, host: Host, introducer: Session | None
 async def _submit_dial_report(host: Host, ticket: int, route_index: int, submit: Callable[[], int]) -> bool:
     while not host.released and not host.dial_cancel_requested(ticket, route_index):
         rc = submit()
-        if rc != _abi.ERR_INTERNAL:
+        if rc != _abi.DIAL_REPORT_MEMORY_RETRY:
             _check_host(rc)
             return True
         # An allocation refusal leaves the exact report uncommitted.

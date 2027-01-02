@@ -1,28 +1,61 @@
 import {
+	CLOSED,
 	DRIVER_EVENT_COMPLETION,
 	DRIVER_EVENT_SESSION_CLOSED,
+	HOST_ACTION_NEED_GIFT_ID,
 	INTERNAL,
 	IO,
 	LIFECYCLE_CLOSED,
 	LIFECYCLE_TERMINATING,
 	OK,
 	TIMEOUT,
+	WOULD_BLOCK,
 } from "@glowcap/abi";
 import { DriverListener, DriverLoop } from "../driver_loop.ts";
 import { Parker } from "../driver_loop/parker.ts";
 import { GlowcapError, secondaryFailures } from "../errors.ts";
 import { Host } from "../host.ts";
-import type { Ptr } from "../internal/ffi/runtime.ts";
+import { closeDriverListener, driverRelease } from "../internal/driver_failure.ts";
+import { decodeDriverEvent } from "../internal/driver_event.ts";
+import { ffi, NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { L } from "../internal/layout.ts";
 import { DriverServer } from "../internal/server.ts";
 import { Runtime } from "../runtime.ts";
 import { Ref } from "../value.ts";
 import type { Session } from "../session.ts";
 import * as tcp from "../../tcp/mod.ts";
-import { assert, assertEquals, assertRejects } from "../../test/assert.ts";
+import { assert, assertEquals, assertRejects, rejects } from "../../test/assert.ts";
 import { within, withVirtualClock } from "../../test/channel_pair.ts";
 import { real, replacing } from "../../test/host_calls.ts";
 import { outcome } from "../../test/ending_rig.ts";
+
+Deno.test("pending stop requires an empty record and a bad record cannot change release ownership", async () => {
+	let corrupt = false;
+	let status: number = OK;
+	function fill(out: Uint8Array): void {
+		if (corrupt) new DataView(out.buffer, out.byteOffset).setUint32(L.DRIVER_FAILURE_SECONDARY_COUNT_OFF, 1, true);
+	}
+	await replacing({
+		glowcap_driver_listener_close(_handle: Ptr, _listener: bigint, out: Uint8Array) {
+			fill(out);
+			return WOULD_BLOCK;
+		},
+		glowcap_driver_release(_handle: Ptr, out: Uint8Array) {
+			fill(out);
+			return status;
+		},
+	}, () => {
+		assertEquals(closeDriverListener(NULL, 1n), false);
+		corrupt = true;
+		const error = rejects(() => closeDriverListener(NULL, 1n), "failure data");
+		assert(error instanceof GlowcapError && error.code === INTERNAL);
+		for (status of [OK, IO, -IO]) {
+			const outcome = driverRelease("driver release", NULL);
+			assertEquals(outcome.consumed, status >= 0);
+			assertEquals(outcome.error?.code, INTERNAL);
+		}
+	});
+});
 
 // Keep the listener's own close state. Only the two driver calls are simulated.
 async function ownedServer(loop: DriverLoop, close: () => Promise<void>): Promise<DriverServer> {
@@ -283,6 +316,50 @@ function changingEvents(change: (event: DataView, kind: number) => void) {
 	};
 }
 
+Deno.test("concurrent session closes share loop steps and keep distinct outcomes", async () => {
+	const host = new Host();
+	const loop = DriverLoop.takeHost(host);
+	let steps = 0;
+	let finished = false;
+	let stale = 0;
+	const step = loop.stepNow;
+	loop.stepNow = () => {
+		steps++;
+	};
+	try {
+		await replacing({
+			glowcap_driver_session_close: () => OK,
+			glowcap_driver_session_release: () => OK,
+			glowcap_driver_session_lifecycle_state(_loop: Ptr, ptr: Ptr, out: Uint8Array) {
+				if (finished && ptr === 2n) stale++;
+				new DataView(out.buffer, out.byteOffset).setUint32(
+					0,
+					finished ? LIFECYCLE_CLOSED : LIFECYCLE_TERMINATING,
+					true,
+				);
+				return finished && ptr === 1n ? TIMEOUT : OK;
+			},
+		}, async () => {
+			const closes = Array.from({ length: 8 }, (_, i) => outcome(loop.closeSession(BigInt(i + 1))));
+			loop.ffiSessionRelease(2n);
+			finished = true;
+			const [first, second, ...rest] = await within(Promise.all(closes), 2000, "concurrent closes");
+			assert(
+				first.status === "rejected" && first.reason instanceof GlowcapError && first.reason.code === TIMEOUT,
+			);
+			assertEquals(stale, 0);
+			assert(
+				second.status === "rejected" && second.reason instanceof GlowcapError && second.reason.code === CLOSED,
+			);
+			assert(rest.every((result) => result.status === "fulfilled"));
+			assertEquals(steps, 2);
+		});
+	} finally {
+		loop.stepNow = step;
+		await loop.close();
+	}
+});
+
 Deno.test("a close step that releases its session never reads the handle again", async () => {
 	await withLoopSession(async (session, partner) => {
 		const ptr = session.raw;
@@ -353,8 +430,12 @@ Deno.test("serve and every close share the failure a loop session ended with", a
 		await withLoopSession(async (session, partner) => {
 			const partnerServing = outcome(partner.serve());
 			const serving = outcome(session.serve());
+			const name = new TextEncoder().encode("IoFailure");
 			const calls = changingEvents((event, kind) => {
-				if (kind === DRIVER_EVENT_SESSION_CLOSED) event.setInt32(L.DRIVER_EVENT_PRIMARY_RESULT_OFF, IO, true);
+				if (kind !== DRIVER_EVENT_SESSION_CLOSED) return;
+				event.setInt32(L.DRIVER_EVENT_PRIMARY_RESULT_OFF, IO, true);
+				L.setPtr(event, L.DRIVER_EVENT_PRIMARY_NAME_OFF, ffi.pointerOf(name));
+				L.setUsize(event, L.DRIVER_EVENT_PRIMARY_NAME_LEN_OFF, name.length);
 			});
 			await replacing(calls, async () => {
 				const ended = ending === "close" ? outcome(session.close()) : outcome(partner.close());
@@ -437,4 +518,24 @@ Deno.test("serve and close share a spent grace the close meets first", async () 
 		});
 		await within(partner, 2_000, "the partner's serve");
 	});
+});
+
+Deno.test("driver completions use the event slice and validate failure records before reading names", () => {
+	const bytes = new Uint8Array(L.DRIVER_EVENT_SIZE + 8).subarray(8);
+	const event = new DataView(bytes.buffer, bytes.byteOffset);
+	event.setUint32(L.DRIVER_EVENT_KIND_OFF, DRIVER_EVENT_COMPLETION, true);
+	event.setUint32(L.DRIVER_EVENT_ACTION_OFF + L.HOST_ACTION_KIND_OFF, HOST_ACTION_NEED_GIFT_ID, true);
+	event.setBigUint64(L.DRIVER_EVENT_ACTION_OFF + L.HOST_ACTION_TICKET_OFF, 73n, true);
+	const decoded = decodeDriverEvent(bytes);
+	assert(decoded.kind === "completion" && decoded.action.kind === HOST_ACTION_NEED_GIFT_ID);
+	assertEquals(decoded.action.ticket, 73n);
+
+	event.setUint32(L.DRIVER_EVENT_KIND_OFF, DRIVER_EVENT_SESSION_CLOSED, true);
+	event.setUint32(L.DRIVER_EVENT_SECONDARY_COUNT_OFF, 1, true);
+	try {
+		decodeDriverEvent(bytes);
+		throw new Error("accepted a clean close with a secondary failure");
+	} catch (error) {
+		assert(error instanceof GlowcapError && error.code === INTERNAL);
+	}
 });

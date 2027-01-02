@@ -298,15 +298,17 @@
        (set! c (dial-exporter m loc introducer attempt))
        ;; A connector that ignored the attempt opened a session no less the Host's own.
        (mark-host-dialed! c)
+       (define adopted (malloc _uint8 'atomic-interior))
+       (ptr-set! adopted _uint8 0)
        (report-dial!
         m cancelled? cancelled
         (lambda ()
           ;; Commit the report and its local ownership together before draining.
           (parameterize-break
            #f
-           (define-values (committed? adopted) (host-dialed! m ticket route-index (session-ptr c)))
+           (define committed? (host-dialed! m ticket route-index (session-ptr c) adopted))
            (when committed?
-             (set! adopted? adopted)
+             (set! adopted? (not (zero? (ptr-ref adopted _uint8))))
              (set! reported? #t))
            committed?)))))
    (lambda ()
@@ -331,15 +333,22 @@
              m opened
              (lambda () (when opened (session-close! opened)))
              (lambda ()
-               (report-dial!
-                m cancelled? cancelled
-                (lambda () (host-dial-failed! m ticket route-index cause failure)))))))))))
+               (report-dial! m cancelled? cancelled
+                             (make-dial-failure-report m ticket route-index cause failure))))))))))
 
 ;; The session that `attempt` opened and a break kept from being returned, or #f. One
 ;; whose handshake failed has been released already, and that failure is the dial's.
 (define (abandoned-session attempt)
   (define c (pending-dial-session attempt))
   (and c (not (session-released? c)) c))
+
+(define (make-dial-failure-report m ticket route-index failure reason)
+  ;; Retry the same pinned diagnostic on every memory refusal.
+  (define bs (string->bytes/utf-8 reason))
+  (define pinned (pin-immobile bs))
+  (define len (bytes-length bs))
+  (define code (break-route-failure-code failure))
+  (lambda () (host-dial-failed! m ticket route-index code pinned len)))
 
 ;; Make a dial's `report` until the Host has the memory to take it, once for each tick of
 ;; its retry timer, and drain what the report queued. A cancelled dial reports nothing, and

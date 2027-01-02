@@ -11,6 +11,7 @@ import {
 	CARRIER_PHASE_TRANSMIT,
 	CARRIER_PHASE_WEBSOCKET_UPGRADE,
 	INTERNAL,
+	invalidCarrierDetail,
 } from "@glowcap/abi";
 import { GlowcapError } from "./errors.ts";
 
@@ -35,16 +36,28 @@ export interface CarrierFailure {
 	readonly engineCode: number | null;
 }
 
-const phases = new Map<number, CarrierPhase>([
-	[CARRIER_PHASE_RESOLVE, "resolve"],
-	[CARRIER_PHASE_CONNECT, "connect"],
-	[CARRIER_PHASE_SECURE_HANDSHAKE, "secureHandshake"],
-	[CARRIER_PHASE_WEBSOCKET_UPGRADE, "webSocketUpgrade"],
-	[CARRIER_PHASE_REGISTRATION, "registration"],
-	[CARRIER_PHASE_RECEIVE, "receive"],
-	[CARRIER_PHASE_TRANSMIT, "transmit"],
-	[CARRIER_PHASE_SHUTDOWN, "shutdown"],
-]);
+function carrierPhase(phase: number): CarrierPhase {
+	switch (phase) {
+		case CARRIER_PHASE_RESOLVE:
+			return "resolve";
+		case CARRIER_PHASE_CONNECT:
+			return "connect";
+		case CARRIER_PHASE_SECURE_HANDSHAKE:
+			return "secureHandshake";
+		case CARRIER_PHASE_WEBSOCKET_UPGRADE:
+			return "webSocketUpgrade";
+		case CARRIER_PHASE_REGISTRATION:
+			return "registration";
+		case CARRIER_PHASE_RECEIVE:
+			return "receive";
+		case CARRIER_PHASE_TRANSMIT:
+			return "transmit";
+		case CARRIER_PHASE_SHUTDOWN:
+			return "shutdown";
+		default:
+			throw invalid(`unknown carrier phase ${phase}`);
+	}
+}
 
 export function decodeCarrierFailure(
 	phase: number,
@@ -57,15 +70,10 @@ export function decodeCarrierFailure(
 		if (detailFlags === 0 && verificationFlags === 0 && peerAlert === 0 && engineCode === 0) return null;
 		throw invalid("carrier detail without a carrier phase");
 	}
-	const decoded = phases.get(phase);
-	if (decoded === undefined) throw invalid(`unknown carrier phase ${phase}`);
-	const known = CARRIER_DETAIL_PEER_ALERT | CARRIER_DETAIL_ENGINE_CODE;
+	const decoded = carrierPhase(phase);
+	if (invalidCarrierDetail(detailFlags, peerAlert, engineCode)) throw invalid("inconsistent carrier failure detail");
 	const hasAlert = (detailFlags & CARRIER_DETAIL_PEER_ALERT) !== 0;
 	const hasEngine = (detailFlags & CARRIER_DETAIL_ENGINE_CODE) !== 0;
-	if (
-		(detailFlags & ~known) !== 0 || (!hasAlert && peerAlert !== 0) ||
-		(hasAlert && peerAlert > 0xff) || (!hasEngine && engineCode !== 0)
-	) throw invalid("inconsistent carrier failure detail");
 	return {
 		phase: decoded,
 		verificationFlags,

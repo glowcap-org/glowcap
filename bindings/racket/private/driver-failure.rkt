@@ -58,23 +58,36 @@
                         (raise-glowcap 'driver ERR-INTERNAL "returned non-UTF-8 ~a" field))])
        (bytes->string/utf-8 (bytes<-c ptr len)))]))
 
+(define (decode-driver-failure who code primary primary-ptr primary-len
+                               secondary secondary-ptr secondary-len count carrier)
+  (define problem
+    (driver-failure-problem code primary (positive? primary-len)
+                            secondary count (positive? secondary-len) carrier))
+  (when problem (raise-glowcap who ERR-INTERNAL "~a" problem))
+  (and (not (= code OK))
+       (driver-failure
+        primary (driver-failure-text primary-ptr primary-len "primary failure name")
+        secondary count (driver-failure-text secondary-ptr secondary-len "secondary failure name")
+        carrier)))
+
 (define (driver-failure<-event ev)
-  (driver-failure
-   (GlowcapDriverEvent-primary-result ev)
-   (driver-failure-text (GlowcapDriverEvent-primary-name ev)
-                        (GlowcapDriverEvent-primary-name-len ev)
-                        "primary failure name")
-   (GlowcapDriverEvent-secondary-result ev)
-   (GlowcapDriverEvent-secondary-count ev)
-   (driver-failure-text (GlowcapDriverEvent-secondary-name ev)
-                        (GlowcapDriverEvent-secondary-name-len ev)
-                        "secondary failure name")
-   (decode-carrier-failure
-    (GlowcapDriverEvent-carrier-phase ev)
-    (GlowcapDriverEvent-carrier-detail-flags ev)
-    (GlowcapDriverEvent-carrier-verification-flags ev)
-    (GlowcapDriverEvent-carrier-peer-alert ev)
-    (GlowcapDriverEvent-carrier-engine-code ev))))
+  (define primary (GlowcapDriverEvent-primary-result ev))
+  (define failure
+    (decode-driver-failure
+     'driver-event primary primary
+     (GlowcapDriverEvent-primary-name ev) (GlowcapDriverEvent-primary-name-len ev)
+     (GlowcapDriverEvent-secondary-result ev)
+     (GlowcapDriverEvent-secondary-name ev) (GlowcapDriverEvent-secondary-name-len ev)
+     (GlowcapDriverEvent-secondary-count ev)
+     (decode-carrier-failure
+      (GlowcapDriverEvent-carrier-phase ev)
+      (GlowcapDriverEvent-carrier-detail-flags ev)
+      (GlowcapDriverEvent-carrier-verification-flags ev)
+      (GlowcapDriverEvent-carrier-peer-alert ev)
+      (GlowcapDriverEvent-carrier-engine-code ev))))
+  (when (and (not failure) (not (= (GlowcapDriverEvent-kind ev) DRIVER-EVENT-SESSION-CLOSED)))
+    (raise-glowcap 'driver-event ERR-INTERNAL "failure event without a failure"))
+  failure)
 
 (define (driver-failure-exn who failure abort)
   (make-glowcap-error (driver-failure-primary-result failure) (string-append
@@ -108,53 +121,55 @@
   (define code (result-code result))
   (with-handlers ([exn:fail:glowcap? (lambda (error) (values result error))])
     (define failure
-      (driver-failure
-       (GlowcapDriverFailure-primary-result raw)
-       (driver-failure-text (GlowcapDriverFailure-primary-name raw)
-                            (GlowcapDriverFailure-primary-name-len raw)
-                            "primary failure name")
+      (decode-driver-failure
+       who code (GlowcapDriverFailure-primary-result raw)
+       (GlowcapDriverFailure-primary-name raw) (GlowcapDriverFailure-primary-name-len raw)
        (GlowcapDriverFailure-secondary-result raw)
+       (GlowcapDriverFailure-secondary-name raw) (GlowcapDriverFailure-secondary-name-len raw)
        (GlowcapDriverFailure-secondary-count raw)
-       (driver-failure-text (GlowcapDriverFailure-secondary-name raw)
-                            (GlowcapDriverFailure-secondary-name-len raw)
-                            "secondary failure name")
        (decode-carrier-failure
         (GlowcapDriverFailure-carrier-phase raw)
         (GlowcapDriverFailure-carrier-detail-flags raw)
         (GlowcapDriverFailure-carrier-verification-flags raw)
         (GlowcapDriverFailure-carrier-peer-alert raw)
         (GlowcapDriverFailure-carrier-engine-code raw))))
-    (cond
-      [(= code OK)
-       (if (equal? failure (driver-failure OK "" OK 0 "" #f))
-           (values result #f)
-           (values result
-                   (make-glowcap-error ERR-INTERNAL (format "~a returned success with failure data" who))))]
-      [(or (not (= code (driver-failure-primary-result failure)))
-           (string=? "" (driver-failure-primary-name failure)))
-       (values result
-               (make-glowcap-error ERR-INTERNAL (format "~a returned an inconsistent failure record" who)))]
-      [(or (and (zero? (driver-failure-secondary-count failure))
-                (or (not (= OK (driver-failure-secondary-result failure)))
-                    (not (string=? "" (driver-failure-secondary-name failure)))))
-           (and (positive? (driver-failure-secondary-count failure))
-                (or (= OK (driver-failure-secondary-result failure))
-                    (string=? "" (driver-failure-secondary-name failure)))))
-       (values result
-               (make-glowcap-error ERR-INTERNAL (format "~a returned an inconsistent secondary failure" who)))]
-      [else (values result (driver-failure-exn who failure #f))])))
+    (values result (and failure (driver-failure-exn who failure #f)))))
 
 (define (close-driver-listener! handle listener)
   (define-values (code failure)
     (call/driver-failure
      'driver-listener-close
-     (lambda (out) (glowcap_driver_listener_close handle listener out))))
-  (when (= code WOULD-BLOCK) (set! failure #f))
+     (lambda (out) (glowcap_driver_listener_close handle listener out))
+     #:result-code (lambda (rc) (if (= rc WOULD-BLOCK) OK rc))))
   (when failure (raise failure))
   (not (= code WOULD-BLOCK)))
 
 (module+ test
   (require rackunit)
+  (define event (ptr-ref (make-bytes (ctype-sizeof _GlowcapDriverEvent)) _GlowcapDriverEvent))
+  (set-GlowcapDriverEvent-kind! event DRIVER-EVENT-OPEN-FAILED)
+  (check-exn exn:fail:glowcap? (lambda () (driver-failure<-event event)))
+  (set-GlowcapDriverEvent-kind! event DRIVER-EVENT-SESSION-CLOSED)
+  (check-false (driver-failure<-event event))
+  (set-GlowcapDriverEvent-secondary-count! event 1)
+  (check-exn exn:fail:glowcap? (lambda () (driver-failure<-event event)))
+  (for ([result (in-list (list OK ERR-IO (- ERR-IO)))])
+    (define-values (observed problem)
+      (call/driver-failure
+       'release
+       (lambda (out)
+         (set-GlowcapDriverFailure-secondary-count! out 1)
+         result)
+       #:result-code release-result-code))
+    (check-equal? observed result)
+    (check-equal? (exn:fail:glowcap-code problem) ERR-INTERNAL))
+  ;; Presence comes from the ABI flag even when the value is zero.
+  (define alert-only
+    (decode-carrier-failure CARRIER-PHASE-CONNECT CARRIER-DETAIL-PEER-ALERT 0 0 0))
+  (check-equal? (carrier-failure-peer-alert alert-only) 0)
+  (check-false (carrier-failure-engine-code alert-only))
+  (check-exn exn:fail:glowcap?
+             (lambda () (decode-carrier-failure CARRIER-PHASE-CONNECT 0 0 1 0)))
   (define primary-bytes #"ProviderConfigurationConflict")
   (define secondary-bytes #"PackageReleaseFailed")
   (define primary (pin-immobile primary-bytes))

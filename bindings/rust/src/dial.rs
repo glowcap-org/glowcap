@@ -243,7 +243,7 @@ pub(crate) async fn report_dial_failure(
 pub(crate) async fn submit_dial_report(host: &Rc<HostShared>, mut submit: impl FnMut() -> Result<i32>) -> Result<bool> {
 	while !host.raw().is_null() {
 		let result = submit()?;
-		if result != sys::ERR_INTERNAL {
+		if result != sys::DIAL_REPORT_MEMORY_RETRY {
 			crate::host::check_host(result)?;
 			return Ok(true);
 		}

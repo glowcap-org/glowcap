@@ -316,6 +316,7 @@ pub const groups = [_]Group{
             kd("DISCOVERY_DIAL_RETRY_MS", "GLOWCAP_DISCOVERY_DIAL_RETRY_MS"),
             kd("DISCOVERY_DIAL_MAX_ATTEMPTS", "GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS"),
             kd("HOST_TRANSPORT_CLOSE_MS", "GLOWCAP_HOST_TRANSPORT_CLOSE_MS"),
+            .{ .ts = "DIAL_REPORT_MEMORY_RETRY", .value = @import("route_failure.zig").dial_report_memory_retry, .tail = "Retry the unchanged dial report on the next Host memory tick.", .decl = "" },
             kd("HOST_MEMORY_RETRY_MS", "GLOWCAP_HOST_MEMORY_RETRY_MS"),
         },
     },

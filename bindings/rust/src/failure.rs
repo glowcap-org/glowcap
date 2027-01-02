@@ -441,12 +441,22 @@ pub(crate) fn require_archive_fingerprint(archive: &str, actual: u64, expected: 
 	))
 }
 
+/// A spent grace still supplies a lifecycle. Any other refusal owns the
+/// calling archive's error slot and leaves the output unreadable.
+#[cfg(feature = "async")]
+pub(crate) fn close_progress(rc: i32, state: u32, check: impl FnOnce(i32) -> Result<()>) -> Result<bool> {
+	if rc != sys::OK && rc != sys::ERR_TIMEOUT {
+		check(rc)?;
+	}
+	lifecycle_is_closed(state)
+}
+
 /// Decode the shared close lifecycle without allowing an unknown FFI value
 /// to masquerade as a still-running owner and park a binding task forever.
 #[cfg(feature = "async")]
 pub(crate) fn lifecycle_is_closed(raw: u32) -> Result<bool> {
 	match raw {
-		sys::LIFECYCLE_ACTIVE | sys::LIFECYCLE_FINISHING | sys::LIFECYCLE_TERMINATING => Ok(false),
+		state if sys::lifecycle_pending(state) => Ok(false),
 		sys::LIFECYCLE_CLOSED => Ok(true),
 		other => Err(Error::with_detail(
 			sys::ERR_INTERNAL,

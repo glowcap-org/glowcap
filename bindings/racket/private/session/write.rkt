@@ -15,7 +15,7 @@
          "../host/state.rkt"
          "outbound.rkt"
          "state.rkt"
-         (only-in "verdict.rkt" misused-call? read-last-abort))
+         (only-in "verdict.rkt" read-last-abort))
 
 ;; `late-require` breaks the pump ↔ write cycle: session builds each writer
 ;; with this pass, and the writer ends its session through pump.
@@ -54,7 +54,7 @@
 ;; returns canonical outer framing for clear sessions and an empty prefix for wire-ready
 ;; sealed payloads. Only the session's writer calls this, holding the host lock
 ;; (`take_outbound` is a host verb), and it writes the frame after the lock releases.
-(define (take-frame! c)
+(define (take-frame! c [rechecked? #f])
   (define mf (session-outbound-frame c))
   (define prefix (session-outbound-prefix c))
   (define-values (rc prefix-len)
@@ -66,10 +66,13 @@
      (with-handlers ([raised-failure? failed-take])
        (cond
          [(read-last-abort c) (failed-take #f)]
-         [(= rc ERR-INTERNAL)
-          (call-as-atomic
-           (lambda () (outbound-retry-evt (session-outbound c) (retry-take-later! (session-host c)))))]
-         [else (failed-take (and (misused-call? rc) error))]))]
+         [else
+          (case (pump-refusal rc #t)
+            [(memory) (call-as-atomic
+                       (lambda () (outbound-retry-evt (session-outbound c) (retry-take-later! (session-host c)))))]
+            [(recheck) (if rechecked? (failed-take error) (take-frame! c #t))]
+            [(misuse) (failed-take error)]
+            [else (failed-take #f)])]))]
     [else
      (set-box! (session-frame-in-hand? c) #t)
      (define payload

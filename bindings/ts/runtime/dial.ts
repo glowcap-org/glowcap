@@ -17,7 +17,7 @@ import type { Connector, ConnectorRequest } from "./transport.ts";
 import {
 	BUFFER_TOO_SMALL,
 	CLOSED,
-	INTERNAL,
+	DIAL_REPORT_MEMORY_RETRY,
 	INVALID_ARGUMENT,
 	RouteFailure,
 	routeFailureFromCause,
@@ -30,15 +30,27 @@ const fallbackReason = utf8Encoder.encode("connector failed without a diagnostic
  * it is made again at the Host's next retry tick, until the dial is cancelled
  * or the Host is released. Returns whether the Host accepted it. */
 async function submitDialReport(host: Host, signal: AbortSignal | undefined, submit: () => number): Promise<boolean> {
-	const cancelled = Promise.withResolvers<void>();
-	signal?.addEventListener("abort", () => cancelled.resolve(), { once: true });
 	while (!host.released && !signal?.aborted) {
 		const result = submit();
-		if (result !== INTERNAL) {
+		if (result !== DIAL_REPORT_MEMORY_RETRY) {
 			checkHost(result);
 			return true;
 		}
-		await Promise.race([host.retryTick(), cancelled.promise]);
+		// Only a refused report needs a listener. Bound its lifetime to one
+		// tick so a long shortage cannot retain every earlier race.
+		if (signal == null) {
+			await host.retryTick();
+			continue;
+		}
+		if (signal.aborted) return false;
+		const cancelled = Promise.withResolvers<void>();
+		const cancel = () => cancelled.resolve();
+		signal.addEventListener("abort", cancel, { once: true });
+		try {
+			await Promise.race([host.retryTick(), cancelled.promise]);
+		} finally {
+			signal.removeEventListener("abort", cancel);
+		}
 	}
 	return false;
 }
@@ -112,8 +124,8 @@ export async function runDialTicket(
 	let session: Session | null = null;
 	try {
 		if (host.released || signal?.aborted) return;
-		let view = new Uint8Array(L.LOCATOR_VIEW_SIZE);
-		let count = new Uint8Array(L.ptrSize);
+		const view = new Uint8Array(L.LOCATOR_VIEW_SIZE);
+		const count = new Uint8Array(L.ptrSize);
 		let hints: Uint8Array | null = null;
 		let rc = hostS.glowcap_host_pending_dial(
 			host.raw,
@@ -127,8 +139,6 @@ export async function runDialTicket(
 		if (rc === BUFFER_TOO_SMALL) {
 			const capacity = Number(L.getUsize(new DataView(count.buffer), 0));
 			hints = new Uint8Array(L.LOCATOR_HINT_VIEW_SIZE * capacity);
-			view = new Uint8Array(L.LOCATOR_VIEW_SIZE);
-			count = new Uint8Array(L.ptrSize);
 			rc = hostS.glowcap_host_pending_dial(
 				host.raw,
 				ticket,

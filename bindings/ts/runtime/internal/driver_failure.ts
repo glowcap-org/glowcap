@@ -5,6 +5,7 @@
 
 import {
 	DRIVER_FAILURE_ABI_VERSION,
+	driverFailureProblem,
 	INTERNAL,
 	OK,
 	releaseResultCode,
@@ -21,19 +22,18 @@ import { readBytes, readErrorSlot } from "./seam.ts";
 
 const utf8 = new TextDecoder("utf-8", { fatal: true });
 
-export function driverLastError(): string | null {
-	return readErrorSlot(loopS.glowcap_driver_last_error);
+export function checkDriver(rc: number): void {
+	if (rc !== OK) throw driverError(rc);
 }
 
 /** A failed `glowcap_driver_*` call as a typed error: the message and the typed cause both come from the driver
  * archive's own per-thread slots, read before any later driver call clears them. */
-export function checkDriver(rc: number): void {
-	if (rc === OK) return;
+export function driverError(rc: number): GlowcapError {
 	const raw = new Uint8Array(L.BREAK_CAUSE_SIZE);
 	loopS.glowcap_driver_last_error_cause(raw);
-	throw vowFailure(
+	return vowFailure(
 		rc,
-		driverLastError() ?? `driver call failed (code ${rc})`,
+		readErrorSlot(loopS.glowcap_driver_last_error) ?? `driver call failed (code ${rc})`,
 		readBreakCause(new DataView(raw.buffer)),
 	);
 }
@@ -58,11 +58,15 @@ function text(ptr: Ptr, len: bigint, field: string): string {
 		return "";
 	}
 	if (ptr === NULL) throw new GlowcapError(INTERNAL, `driver returned null ${field} with nonzero length`);
+	let name: string;
 	try {
-		return utf8.decode(readBytes(ptr, len));
+		name = utf8.decode(readBytes(ptr, len));
 	} catch {
 		throw new GlowcapError(INTERNAL, `driver returned non-UTF-8 ${field}`);
 	}
+	// A UTF-8 BOM by itself decodes to an empty name.
+	if (name === "") throw new GlowcapError(INTERNAL, `driver returned empty ${field}`);
+	return name;
 }
 
 export function driverFailureError(failure: DriverFailure, operation: string): GlowcapError {
@@ -81,52 +85,82 @@ export function driverFailureError(failure: DriverFailure, operation: string): G
 	return error;
 }
 
-function decodeRecord(code: number, bytes: Uint8Array, operation: string): DriverCallOutcome {
-	const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-	const failure: DriverFailure = {
-		primaryResult: view.getInt32(L.DRIVER_FAILURE_PRIMARY_RESULT_OFF, true),
-		primaryName: text(
-			L.getPtr(view, L.DRIVER_FAILURE_PRIMARY_NAME_OFF),
-			L.getUsize(view, L.DRIVER_FAILURE_PRIMARY_NAME_LEN_OFF),
-			"primary failure name",
-		),
-		secondaryResult: view.getInt32(L.DRIVER_FAILURE_SECONDARY_RESULT_OFF, true),
-		secondaryCount: view.getUint32(L.DRIVER_FAILURE_SECONDARY_COUNT_OFF, true),
+// Resolve both layouts once after the FFI adapter selects the pointer width.
+function failureOffsets(source: "EVENT" | "FAILURE") {
+	return {
+		primaryResult: L[`DRIVER_${source}_PRIMARY_RESULT_OFF`],
+		primaryNameLen: L[`DRIVER_${source}_PRIMARY_NAME_LEN_OFF`],
+		secondaryResult: L[`DRIVER_${source}_SECONDARY_RESULT_OFF`],
+		secondaryNameLen: L[`DRIVER_${source}_SECONDARY_NAME_LEN_OFF`],
+		secondaryCount: L[`DRIVER_${source}_SECONDARY_COUNT_OFF`],
+		carrierPhase: L[`DRIVER_${source}_CARRIER_PHASE_OFF`],
+		carrierDetailFlags: L[`DRIVER_${source}_CARRIER_DETAIL_FLAGS_OFF`],
+		carrierVerificationFlags: L[`DRIVER_${source}_CARRIER_VERIFICATION_FLAGS_OFF`],
+		carrierPeerAlert: L[`DRIVER_${source}_CARRIER_PEER_ALERT_OFF`],
+		carrierEngineCode: L[`DRIVER_${source}_CARRIER_ENGINE_CODE_OFF`],
+		primaryName: L[`DRIVER_${source}_PRIMARY_NAME_OFF`],
+		secondaryName: L[`DRIVER_${source}_SECONDARY_NAME_OFF`],
+	};
+}
+
+const offsets = { EVENT: failureOffsets("EVENT"), FAILURE: failureOffsets("FAILURE") };
+
+// The active layout supplies different offsets for the two C records.
+export function decodeFailure(
+	view: DataView,
+	source: "EVENT" | "FAILURE",
+	operation: string,
+	expected?: number,
+): DriverFailure | null {
+	const offset = offsets[source];
+	const primaryResult = view.getInt32(offset.primaryResult, true);
+	const primaryLen = L.getUsize(view, offset.primaryNameLen);
+	const secondaryResult = view.getInt32(offset.secondaryResult, true);
+	const secondaryLen = L.getUsize(view, offset.secondaryNameLen);
+	const secondaryCount = view.getUint32(offset.secondaryCount, true);
+	const carrierFailure = decodeCarrierFailure(
+		view.getUint32(offset.carrierPhase, true),
+		view.getUint32(offset.carrierDetailFlags, true),
+		view.getUint32(offset.carrierVerificationFlags, true),
+		view.getUint32(offset.carrierPeerAlert, true),
+		view.getInt32(offset.carrierEngineCode, true),
+	);
+	const problem = driverFailureProblem(
+		expected ?? primaryResult,
+		primaryResult,
+		primaryLen !== 0n,
+		secondaryResult,
+		secondaryCount,
+		secondaryLen !== 0n,
+		carrierFailure !== null,
+	);
+	if (problem !== null) throw new GlowcapError(INTERNAL, `${operation} ${problem}`);
+	if (primaryResult === OK) return null;
+	return {
+		primaryResult,
+		primaryName: text(L.getPtr(view, offset.primaryName), primaryLen, "primary failure name"),
+		secondaryResult,
+		secondaryCount,
 		secondaryName: text(
-			L.getPtr(view, L.DRIVER_FAILURE_SECONDARY_NAME_OFF),
-			L.getUsize(view, L.DRIVER_FAILURE_SECONDARY_NAME_LEN_OFF),
+			L.getPtr(view, offset.secondaryName),
+			secondaryLen,
 			"secondary failure name",
 		),
-		carrierFailure: decodeCarrierFailure(
-			view.getUint32(L.DRIVER_FAILURE_CARRIER_PHASE_OFF, true),
-			view.getUint32(L.DRIVER_FAILURE_CARRIER_DETAIL_FLAGS_OFF, true),
-			view.getUint32(L.DRIVER_FAILURE_CARRIER_VERIFICATION_FLAGS_OFF, true),
-			view.getUint32(L.DRIVER_FAILURE_CARRIER_PEER_ALERT_OFF, true),
-			view.getInt32(L.DRIVER_FAILURE_CARRIER_ENGINE_CODE_OFF, true),
-		),
+		carrierFailure,
 	};
-	if (code === OK) {
-		if (
-			failure.primaryResult === OK && failure.secondaryResult === OK &&
-			failure.secondaryCount === 0 && failure.primaryName === "" && failure.secondaryName === "" &&
-			failure.carrierFailure === null
-		) return { code, failure: null, error: null };
-		throw new GlowcapError(INTERNAL, `${operation} returned success with failure data`);
-	}
-	if (failure.primaryResult !== code || failure.primaryName === "") {
-		throw new GlowcapError(INTERNAL, `${operation} returned an inconsistent failure record`);
-	}
-	if (
-		(failure.secondaryCount === 0 && (failure.secondaryResult !== OK || failure.secondaryName !== "")) ||
-		(failure.secondaryCount > 0 && (failure.secondaryResult === OK || failure.secondaryName === ""))
-	) throw new GlowcapError(INTERNAL, `${operation} returned an inconsistent secondary failure`);
-	return { code, failure, error: driverFailureError(failure, operation) };
+}
+
+function decodeRecord(code: number, view: DataView, operation: string, listenerStop: boolean): DriverCallOutcome {
+	const expected = listenerStop && code === WOULD_BLOCK ? OK : code;
+	const failure = decodeFailure(view, "FAILURE", operation, expected);
+	return { code, failure, error: failure && driverFailureError(failure, operation) };
 }
 
 /** Invoke one driver barrier with a fresh versioned caller-owned record. */
 function driverCall(
 	operation: string,
 	call: (out: Uint8Array<ArrayBuffer>) => number,
+	listenerStop = false,
 ): DriverCallOutcome {
 	const bytes = new Uint8Array(L.DRIVER_FAILURE_SIZE);
 	const view = new DataView(bytes.buffer);
@@ -134,7 +168,7 @@ function driverCall(
 	L.setUsize(view, L.DRIVER_FAILURE_STRUCT_SIZE_OFF, L.DRIVER_FAILURE_SIZE);
 	const code = call(bytes);
 	try {
-		return decodeRecord(code, bytes, operation);
+		return decodeRecord(code, view, operation, listenerStop);
 	} catch (error) {
 		return {
 			code,
@@ -159,10 +193,10 @@ export function closeDriverListener(handle: Ptr, listener: bigint): boolean {
 	const outcome = driverCall(
 		"driver listener_close",
 		(out) => loopS.glowcap_driver_listener_close(handle, listener, out),
+		true,
 	);
-	if (outcome.code === WOULD_BLOCK) return false;
 	if (outcome.error !== null) throw outcome.error;
-	return true;
+	return outcome.code !== WOULD_BLOCK;
 }
 
 /** A release preserves both the ownership decision and the actual failure. */

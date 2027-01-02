@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import ctypes
+import weakref
 from typing import TYPE_CHECKING, Any, Protocol
 
 from .._errors import GlowcapError, TerminalFailures
@@ -11,7 +12,7 @@ from .._listener import ListenerLike, ListenerOwner
 from .._locator import Locator
 
 if TYPE_CHECKING:
-    from .._driver.release import _DriverReleaseOwner
+    from .._driver.finalizer import _DriverFinalizerState
     from .._driver_event import LoopEvent
     from .._ffi_host import _CloseOptions
     from .._host import Host
@@ -19,13 +20,13 @@ if TYPE_CHECKING:
 
 
 class DriverLoopState(Protocol):
-    _handle: ctypes.c_void_p
     _host: ctypes.c_void_p
     _aio: asyncio.AbstractEventLoop | None
     _fd: int | None
     _stepping: bool
     _step_scheduled: bool
     _pending_dials: dict[int, asyncio.Future[int]]
+    _step_wait_out: ctypes.c_int32
     _progress_timer: asyncio.TimerHandle | None
     _completions: dict[int, asyncio.Future[bool]]
     _accepts: dict[int, asyncio.Queue[int | object]]
@@ -47,8 +48,8 @@ class DriverLoopState(Protocol):
     _close_error: BaseException | None
     _closed_event: asyncio.Event
     _loop_activity: asyncio.Event
-    _session_close_tasks: set[asyncio.Task[None]]
-    _release_owner: _DriverReleaseOwner
+    _release_owner: _DriverFinalizerState
+    _finalizer: weakref.finalize
 
     @property
     def host(self) -> ctypes.c_void_p: ...
@@ -76,7 +77,7 @@ class DriverLoopState(Protocol):
     def _release_unclaimed(self, listener: int) -> None: ...
     def _listener_id(self, listener: ListenerLike) -> int: ...
     def _finish_session_close(self, session: int) -> None: ...
-    async def _drive_session_close(self, session: int, future: asyncio.Future[None]) -> None: ...
+    def _start_close_driver(self) -> None: ...
     def _retire_ffi_release(self, release_error: BaseException | None) -> None: ...
     def _record_terminal_failure(self, error: BaseException) -> None: ...
     async def connect_session(self, locator: Locator | str) -> Session: ...

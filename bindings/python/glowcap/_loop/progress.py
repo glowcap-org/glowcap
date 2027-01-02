@@ -6,10 +6,9 @@ import asyncio
 import ctypes
 
 from .. import _constants as _c
-from .._carrier_failure import _decode as _decode_carrier
 from .._driver.transport import _LoopTransport
 from .._driver_event import LoopEvent
-from .._driver_failure import _driver_event_failure
+from .._driver_failure import _driver_failure_error, _failure_record
 from .._errors import GlowcapError, _vow_failure
 from .._ffi_driver import _driver, _DriverEvent
 from .._host_action_gen import HOST_ACTION_SETTLE, Fail, Settle, decode
@@ -147,20 +146,13 @@ class _ProgressMixin(DriverLoopMixinBase):
             _c.DRIVER_EVENT_LISTENER_FAILED,
         ):
             raise GlowcapError(_c.ERR_INTERNAL, f"glowcap ABI returned unknown loop event kind {event.kind}")
-        primary_name = ""
-        secondary_name = ""
+        failed = event.kind == _c.DRIVER_EVENT_OPEN_FAILED or event.kind == _c.DRIVER_EVENT_LISTENER_FAILED
+        expected = event.primary_result if failed or event.kind == _c.DRIVER_EVENT_SESSION_CLOSED else _c.OK
+        failure = _failure_record(event, expected, "driver event")
+        if failed and failure is None:
+            raise GlowcapError(_c.ERR_INTERNAL, "driver returned a failure event without a failure")
+        primary_name = failure.primary_name if failure else ""
         settled_ok = False
-        operation_id = event.operation_id
-        listener_id = event.listener_id
-        if (
-            event.kind in (_c.DRIVER_EVENT_OPEN_FAILED, _c.DRIVER_EVENT_LISTENER_FAILED, _c.DRIVER_EVENT_SESSION_CLOSED)
-            and event.primary_name
-        ):
-            primary_name = ctypes.string_at(event.primary_name, event.primary_name_len).decode("utf-8", "replace")
-            if event.secondary_name:
-                secondary_name = ctypes.string_at(event.secondary_name, event.secondary_name_len).decode(
-                    "utf-8", "replace"
-                )
         decoded: object = None
         if event.kind == _c.DRIVER_EVENT_COMPLETION:
             settled_ok = event.action.kind == HOST_ACTION_SETTLE
@@ -183,20 +175,14 @@ class _ProgressMixin(DriverLoopMixinBase):
             event.primary_result,
             event.secondary_result,
             event.secondary_count,
-            operation_id,
-            listener_id,
+            event.operation_id,
+            event.listener_id,
             event.session,
             primary_name,
-            secondary_name,
+            failure.secondary_name if failure else "",
             settled_ok,
             decoded,
-            carrier_failure=_decode_carrier(
-                event.carrier_phase,
-                event.carrier_detail_flags,
-                event.carrier_verification_flags,
-                event.carrier_peer_alert,
-                event.carrier_engine_code,
-            ),
+            carrier_failure=failure.carrier_failure if failure else None,
         )
 
     def _dispatch(self, event: LoopEvent) -> None:
@@ -212,7 +198,7 @@ class _ProgressMixin(DriverLoopMixinBase):
         elif event.kind == _c.DRIVER_EVENT_OPEN_FAILED:
             future = self._pending_dials.pop(event.operation_id, None)
             if future is not None and not future.done():
-                future.set_exception(_driver_event_failure(event, "dial"))
+                future.set_exception(_driver_failure_error(event, "dial"))
         elif event.kind == _c.DRIVER_EVENT_LISTENER_READY:
             listener = self._listeners.get(event.listener_id)
             if listener is None or listener._closed:
@@ -225,7 +211,7 @@ class _ProgressMixin(DriverLoopMixinBase):
             listener = self._listeners.get(event.listener_id)
             if listener is None:
                 return
-            failure = _driver_event_failure(event, "listener")
+            failure = _driver_failure_error(event, "listener")
             self._finish_listener_close(event.listener_id, failure)
         elif event.kind == _c.DRIVER_EVENT_ACCEPTED:
             if event.session is not None:
@@ -239,7 +225,7 @@ class _ProgressMixin(DriverLoopMixinBase):
                     raise GlowcapError(_c.ERR_INTERNAL, f"accepted session names unknown listener {event.listener_id}")
         elif event.kind == _c.DRIVER_EVENT_SESSION_CLOSED:
             if event.session is not None:
-                session_failure = _driver_event_failure(event, "session") if event.primary_result != _c.OK else None
+                session_failure = _driver_failure_error(event, "session") if event.primary_result != _c.OK else None
                 # Observe the FFI barrier before Session.close_transport()
                 # releases the opaque handle below.
                 self._finish_session_close(event.session)

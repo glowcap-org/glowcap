@@ -28,14 +28,8 @@
              [(= phase CARRIER-PHASE-TRANSMIT) 'transmit]
              [(= phase CARRIER-PHASE-SHUTDOWN) 'shutdown]
              [else (raise-glowcap 'driver ERR-INTERNAL "returned unknown carrier phase ~a" phase)]))
-     (define has-alert? (bitwise-bit-set? detail-flags 0))
-     (define has-engine? (bitwise-bit-set? detail-flags 1))
-     (define known (bitwise-ior CARRIER-DETAIL-PEER-ALERT CARRIER-DETAIL-ENGINE-CODE))
-     (when (or (not (zero? (bitwise-and detail-flags (bitwise-not known))))
-               (and (not has-alert?) (not (zero? peer-alert)))
-               (and has-alert? (> peer-alert #xff))
-               (and (not has-engine?) (not (zero? engine-code))))
+     (when (invalid-carrier-detail? detail-flags peer-alert engine-code)
        (raise-glowcap 'driver ERR-INTERNAL "returned inconsistent carrier failure detail"))
      (carrier-failure phase-name verification-flags
-                      (and has-alert? peer-alert)
-                      (and has-engine? engine-code))]))
+                      (and (positive? (bitwise-and detail-flags CARRIER-DETAIL-PEER-ALERT)) peer-alert)
+                      (and (positive? (bitwise-and detail-flags CARRIER-DETAIL-ENGINE-CODE)) engine-code))]))

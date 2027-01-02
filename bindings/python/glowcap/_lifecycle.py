@@ -24,7 +24,7 @@ _UNSET: Final = object()
 
 def _lifecycle_closed(raw: int) -> bool:
     """Decode FFI progress without letting an unknown state become a hang."""
-    if raw in (_abi.LIFECYCLE_ACTIVE, _abi.LIFECYCLE_FINISHING, _abi.LIFECYCLE_TERMINATING):
+    if raw in _abi.PENDING_LIFECYCLES:
         return False
     if raw == _abi.LIFECYCLE_CLOSED:
         return True

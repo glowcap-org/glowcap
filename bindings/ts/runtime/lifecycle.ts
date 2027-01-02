@@ -6,10 +6,8 @@ import {
 	CLOSE_OPTIONS_ABI_VERSION,
 	INTERNAL,
 	INVALID_ARGUMENT,
-	LIFECYCLE_ACTIVE,
 	LIFECYCLE_CLOSED,
-	LIFECYCLE_FINISHING,
-	LIFECYCLE_TERMINATING,
+	lifecyclePending,
 	OK,
 	PENDING_CANCEL,
 	PENDING_FINISH,
@@ -39,16 +37,9 @@ export function finishGraceSpent(): GlowcapError {
 /** Decode the closed/not-closed fact without allowing a future or corrupted
  * FFI discriminant to masquerade as ordinary progress forever. */
 export function lifecycleClosed(raw: number): boolean {
-	switch (raw) {
-		case LIFECYCLE_ACTIVE:
-		case LIFECYCLE_FINISHING:
-		case LIFECYCLE_TERMINATING:
-			return false;
-		case LIFECYCLE_CLOSED:
-			return true;
-		default:
-			throw new GlowcapError(INTERNAL, `glowcap ABI returned unknown lifecycle state ${raw}`);
-	}
+	if (lifecyclePending(raw)) return false;
+	if (raw === LIFECYCLE_CLOSED) return true;
+	throw new GlowcapError(INTERNAL, `glowcap ABI returned unknown lifecycle state ${raw}`);
 }
 
 function pendingId(pending: CloseOptions["pending"]): number {

@@ -167,8 +167,8 @@ async fn drive_session_close(shared: Rc<SessionShared>) {
 		// which also sets `released`; no await separates this call from the `while !shared.released.get()` check at the
 		// loop head, so the handle is live, and `lifecycle` is a local out-parameter the callee fills.
 		let rc = unsafe { ffi::glowcap_host_session_close_progress(shared.ptr.get(), monotonic_ms(), &mut lifecycle) };
-		if rc != sys::OK && rc != sys::ERR_TIMEOUT {
-			shared.record_close_result(rc);
+		if let Err(error) = crate::failure::close_progress(rc, lifecycle, check_host) {
+			shared.record_close_result(error.code());
 			shared.close_transport();
 			return;
 		}

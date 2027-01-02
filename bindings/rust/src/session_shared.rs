@@ -444,10 +444,7 @@ impl SessionShared {
 		// SAFETY: the callers checked that `released` is false with no await since, so `self.ptr` is this session's
 		// live handle, and `lifecycle` is a local out-parameter the callee writes.
 		let rc = unsafe { ffi::glowcap_host_session_lifecycle_state(self.ptr.get(), &mut lifecycle) };
-		if rc != sys::OK && rc != sys::ERR_TIMEOUT {
-			check_host(rc)?;
-		}
-		Ok(crate::failure::lifecycle_is_closed(lifecycle)? || lifecycle == sys::LIFECYCLE_TERMINATING)
+		Ok(crate::failure::close_progress(rc, lifecycle, check_host)? || lifecycle == sys::LIFECYCLE_TERMINATING)
 	}
 
 	/// Called after a failed drain. A session that ended waits for the drain

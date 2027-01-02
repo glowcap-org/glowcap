@@ -106,7 +106,7 @@ fn release_each(host: &HostShared, parked: &RefCell<VecDeque<u64>>, release: imp
 			break;
 		};
 		let rc = release(id);
-		if matches!(rc, sys::ERR_INTERNAL | sys::WOULD_BLOCK) {
+		if sys::retry_parked_release(rc) {
 			// Reuse queue space without copying an error nobody will read.
 			parked.borrow_mut().push_back(id);
 			continue;

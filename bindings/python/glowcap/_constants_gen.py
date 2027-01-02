@@ -130,6 +130,7 @@ MAX_HANDSHAKE_CONCURRENCY = 32
 DISCOVERY_DIAL_RETRY_MS = 3000
 DISCOVERY_DIAL_MAX_ATTEMPTS = 24
 HOST_TRANSPORT_CLOSE_MS = 5000
+DIAL_REPORT_MEMORY_RETRY = -5
 HOST_MEMORY_RETRY_MS = 250
 CLOSE_OPTIONS_ABI_VERSION = 1
 CLOSE_MAX_GRACE_MS = 4294967295
@@ -368,3 +369,38 @@ def release_result_code(result: int) -> int:
 
 def release_result_consumed(result: int) -> bool:
     return result >= 0
+
+
+PARKED_RELEASE_REFUSALS = (-5, -6)
+
+PENDING_LIFECYCLES = (0, 1, 2)
+
+
+def pump_refusal(code: int, *, taking: bool) -> str:
+    if code == -2:
+        return "misuse"
+    if code == -1:
+        return "misuse"
+    if taking and code == -14:
+        return "misuse"
+    if code == -5:
+        return "memory"
+    if taking and code == -7:
+        return "recheck"
+    return "ended"
+
+
+def driver_failure_problem(
+    code: int, primary: int, named: bool, secondary: int, count: int, described: bool, carrier: bool
+) -> str | None:
+    if (code == OK) and ((primary != OK) or named or (secondary != OK) or (count != 0) or described or carrier):
+        return "returned success with failure data"
+    if (primary != code) or (code != OK) and not named:
+        return "returned an inconsistent failure record"
+    if ((count != 0) != (secondary != OK)) or ((count != 0) != described):
+        return "returned an inconsistent secondary failure"
+    return None
+
+
+def invalid_carrier_detail(flags: int, alert: int, engine: int) -> bool:
+    return ((flags & 3) != flags) or (alert > 255) or ((flags & 1) == 0) and (alert != 0) or ((flags & 2) == 0) and (engine != 0)

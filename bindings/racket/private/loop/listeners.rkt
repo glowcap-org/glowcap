@@ -16,6 +16,7 @@
          (combine-in "../host.rkt" "../host/state.rkt")
          "../pump.rkt"
          (combine-in "../session.rkt" "../session/state.rkt")
+         (only-in "lifecycle.rkt" drive-loop-close!)
          "stepper.rkt"
          "dial.rkt"
          "accept-queue.rkt")
@@ -356,37 +357,12 @@
 
 (define (loop-server-host s) (driver-loop-host (loop-server-lp s)))
 
-;; Drive a retirement already committed by the FFI driver. Racket supplies
-;; stepping and projects effects; the driver decides when the last claimed
-;; session permits ordinary cancel close. The wait is event-driven: snapshot
-;; the host progress event before stepping (so a rival path's step landing
-;; between this step and the park still wakes this driver), then park on that
-;; snapshot or on the nearest pending-work deadline.
-(define (drive-loop-retirement! lp)
-  (define m (driver-loop-host lp))
-  (let loop ()
-    (define gen (host-progress-evt m))
-    (define state #f)
-    (define wait-ms -1)
-    (with-host-drain m #:idle-silent? #t
-      (lambda ()
-        (define effects (loop-drain! m lp))
-        (define-values (rc lifecycle)
-          (glowcap_driver_lifecycle_state (driver-loop-handle lp)))
-        (check/driver rc)
-        (set! state lifecycle)
-        (unless (lifecycle-closed? lifecycle)
-          (set! wait-ms (loop-step-wait-ms lp)))
-        effects))
-    (unless (lifecycle-closed? state)
-      (park 'server-close! #:ms wait-ms gen)
-      (loop)))
-  (host-release-after-ffi-close! m))
-
 (define (run-loop-retirement! lp)
   (with-handlers ([converts-to-broken?
                    (lambda (error) (loop-background-failed! lp error))])
-    (drive-loop-retirement! lp)))
+    ;; The driver decides when the last claimed session allows cancellation.
+    (drive-loop-close! lp #:retiring? #t)
+    (host-release-after-ffi-close! (driver-loop-host lp))))
 
 ;; A bare server owns the Host it created. Commit FFI retirement once and
 ;; let the driver preserve every session handle already returned. The commit and

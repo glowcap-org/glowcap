@@ -9,8 +9,9 @@ from dataclasses import dataclass
 from . import _constants as _c
 from ._carrier_failure import CarrierFailure
 from ._carrier_failure import _decode as _decode_carrier
+from ._driver_event import LoopEvent
 from ._errors import GlowcapError
-from ._ffi_driver import _driver, _DriverFailure
+from ._ffi_driver import _driver, _DriverEvent, _DriverFailure
 
 
 @dataclass(frozen=True)
@@ -41,7 +42,7 @@ def _text(pointer: int | None, length: int, field: str) -> str:
         raise GlowcapError(_c.ERR_INTERNAL, f"driver returned non-UTF-8 {field}") from cause
 
 
-def _error(failure: _Failure, operation: str) -> GlowcapError:
+def _driver_failure_error(failure: _Failure | LoopEvent, operation: str) -> GlowcapError:
     detail = f"{operation} failed: {failure.primary_name}" if failure.primary_name else f"{operation} failed"
     error = GlowcapError(failure.primary_result, detail)
     error.carrier_failure = failure.carrier_failure
@@ -51,41 +52,50 @@ def _error(failure: _Failure, operation: str) -> GlowcapError:
     return error
 
 
-def _decode(code: int, raw: _DriverFailure, operation: str) -> _Outcome:
-    failure = _Failure(
-        raw.primary_result,
-        _text(raw.primary_name, raw.primary_name_len, "primary failure name"),
-        raw.secondary_result,
-        raw.secondary_count,
-        _text(raw.secondary_name, raw.secondary_name_len, "secondary failure name"),
-        _decode_carrier(
-            raw.carrier_phase,
-            raw.carrier_detail_flags,
-            raw.carrier_verification_flags,
-            raw.carrier_peer_alert,
-            raw.carrier_engine_code,
-        ),
+def _decode(code: int, raw: _DriverFailure, operation: str, *, listener_stop: bool = False) -> _Outcome:
+    # A committed pending stop has an empty record. Preserve the actual status.
+    expected = _c.OK if listener_stop and code == _c.WOULD_BLOCK else code
+    failure = _failure_record(raw, expected, operation)
+    return _Outcome(code, failure, _driver_failure_error(failure, operation) if failure else None)
+
+
+def _failure_record(raw: _DriverFailure | _DriverEvent, expected: int, operation: str) -> _Failure | None:
+    carrier = _decode_carrier(
+        raw.carrier_phase,
+        raw.carrier_detail_flags,
+        raw.carrier_verification_flags,
+        raw.carrier_peer_alert,
+        raw.carrier_engine_code,
     )
-    if code == _c.OK:
-        if failure == _Failure(_c.OK, "", _c.OK, 0, "", None):
-            return _Outcome(code, None, None)
-        raise GlowcapError(_c.ERR_INTERNAL, f"{operation} returned success with failure data")
-    if failure.primary_result != code or not failure.primary_name:
-        raise GlowcapError(_c.ERR_INTERNAL, f"{operation} returned an inconsistent failure record")
-    if (failure.secondary_count == 0 and (failure.secondary_result != _c.OK or failure.secondary_name)) or (
-        failure.secondary_count > 0 and (failure.secondary_result == _c.OK or not failure.secondary_name)
-    ):
-        raise GlowcapError(_c.ERR_INTERNAL, f"{operation} returned an inconsistent secondary failure")
-    return _Outcome(code, failure, _error(failure, operation))
+    primary = raw.primary_result
+    secondary = raw.secondary_result
+    count = raw.secondary_count
+    primary_len = raw.primary_name_len
+    secondary_len = raw.secondary_name_len
+    problem = _c.driver_failure_problem(
+        expected, primary, primary_len != 0, secondary, count, secondary_len != 0, carrier is not None
+    )
+    if problem:
+        raise GlowcapError(_c.ERR_INTERNAL, f"{operation} {problem}")
+    if expected == _c.OK:
+        return None
+    return _Failure(
+        primary,
+        _text(raw.primary_name, primary_len, "primary failure name"),
+        secondary,
+        count,
+        _text(raw.secondary_name, secondary_len, "secondary failure name"),
+        carrier,
+    )
 
 
-def _call_driver(operation: str, call: Callable[[object], int]) -> _Outcome:
+def _call_driver(operation: str, call: Callable[[object], int], *, listener_stop: bool = False) -> _Outcome:
     raw = _DriverFailure()
     raw.abi_version = _c.DRIVER_FAILURE_ABI_VERSION
     raw.struct_size = ctypes.sizeof(_DriverFailure)
     code = call(ctypes.byref(raw))
     try:
-        return _decode(code, raw, operation)
+        return _decode(code, raw, operation, listener_stop=listener_stop)
     except GlowcapError as error:
         return _Outcome(code, None, error)
 
@@ -117,28 +127,13 @@ def _add_provider(driver, handle, package) -> None:
 
 def _close_listener(handle, listener: int) -> bool:
     outcome = _call_driver(
-        "driver listener_close", lambda out: _driver.glowcap_driver_listener_close(handle, listener, out)
+        "driver listener_close",
+        lambda out: _driver.glowcap_driver_listener_close(handle, listener, out),
+        listener_stop=True,
     )
-    if outcome.code == _c.WOULD_BLOCK:
-        return False
     if outcome.error is not None:
         raise outcome.error
-    return True
-
-
-def _driver_event_failure(event, operation: str) -> GlowcapError:
-    """Project an authoritative driver-event result through the same shape."""
-    return _error(
-        _Failure(
-            event.primary_result,
-            event.primary_name,
-            event.secondary_result,
-            event.secondary_count,
-            event.secondary_name,
-            event.carrier_failure,
-        ),
-        operation,
-    )
+    return outcome.code != _c.WOULD_BLOCK
 
 
 def _report_fields(outcome: _Outcome, operation: str) -> dict[str, object]:

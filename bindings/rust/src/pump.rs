@@ -240,16 +240,23 @@ async fn give_input(shared: &Rc<SessionShared>, call: impl Fn(*mut ffi::GlowcapH
 			return Ok(());
 		}
 		let rc = call(shared.ptr.get());
-		let answer = check_host(rc);
+		// Capture refusals before the drain can overwrite their diagnostic.
+		// Backpressure needs only a writer wake, with no error-slot reads.
+		let refusal = match rc {
+			sys::OK | sys::WOULD_BLOCK => None,
+			_ => Some(crate::host::host_refusal(rc, "feeding input")),
+		};
 		crate::finalizer::drain();
 		// Fed bytes can advance close-relevant state (a partner's finish
 		// acknowledgment, a settle) even when the drain below finds nothing
 		// queued, so every feed wakes the parked close drivers itself.
 		shared.host.note_close_activity();
-		match answer {
-			Ok(()) => break,
-			Err(_) if rc == sys::WOULD_BLOCK => await_outbound_room(shared).await?,
-			Err(refused) => feed_refused(shared, refused).await?,
+		if let Some(refused) = refusal {
+			feed_refused(shared, refused).await?;
+		} else if rc == sys::WOULD_BLOCK {
+			await_outbound_room(shared).await?;
+		} else {
+			break;
 		}
 	}
 	shared.host.drive().await;
@@ -273,7 +280,8 @@ async fn await_outbound_room(shared: &Rc<SessionShared>) -> Result<()> {
 /// so the projected op:abort (and any CLOSE/FAIL queued with it) leave through
 /// the same spine as a steady FLUSH: not a private output-drain path.
 pub(crate) async fn feed_refused(shared: &Rc<SessionShared>, refused: Error) -> Result<()> {
-	if refusal(shared, refused).await?.is_none() {
+	let action = sys::pump_refusal(refused.code(), false);
+	if refusal(shared, refused, action).await?.is_none() {
 		return Ok(());
 	}
 	let time_left = shared.pump()?.outbound.close_time_left();
@@ -301,17 +309,13 @@ pub(crate) async fn feed_refused(shared: &Rc<SessionShared>, refused: Error) -> 
 	shared.terminal_result()
 }
 
-/// Decide what a refused feed or take means. `None` says that the core had no
-/// memory for the call and changed nothing, and the Host's next tick has come.
-/// Any other refusal ends the session, and the caller lets go of the transport.
-/// The Host's answer to that report names the failure, never this refusal's
-/// code. The refusal is recorded only for a call the Host could not accept.
-async fn refusal(shared: &Rc<SessionShared>, refused: Error) -> Result<Option<Error>> {
-	match (refused.code(), last_abort(shared)) {
-		(sys::ERR_INTERNAL, Ok(None)) => return await_memory(shared).await.map(|()| None),
-		(sys::ERR_NULL_POINTER | sys::ERR_INVALID_ARGUMENT | sys::ERR_BUFFER_TOO_SMALL, Ok(None)) => {
-			shared.record_wire_failure(refused.clone());
-		}
+/// A recorded abort owns the outcome. Otherwise apply the shared refusal
+/// rule. None permits another attempt without consuming the input or frame.
+async fn refusal(shared: &Rc<SessionShared>, refused: Error, action: sys::PumpRefusal) -> Result<Option<Error>> {
+	match (action, last_abort(shared)) {
+		(sys::PumpRefusal::Memory, Ok(None)) => return await_memory(shared).await.map(|()| None),
+		(sys::PumpRefusal::Recheck, Ok(None)) => return Ok(None),
+		(sys::PumpRefusal::Misuse, Ok(None)) => shared.record_wire_failure(refused.clone()),
 		(_, Ok(_)) => {}
 		(_, Err(unread)) => shared.record_wire_failure(unread),
 	}
@@ -389,10 +393,17 @@ pub(crate) fn last_abort(shared: &SessionShared) -> Result<Option<AbortInfo>> {
 /// Host has the report that the channel is gone.
 pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 	let channel = shared.pump()?;
-	let guard = channel.writer.lock().await;
+	// The sole writer normally owns this pass immediately. Keep the
+	// cooperative yield point even when the lock needs no waiter.
+	tokio::task::consume_budget().await;
+	let guard = match channel.writer.try_lock() {
+		Ok(guard) => guard,
+		Err(_) => channel.writer.lock().await,
+	};
 	if channel.unwritten.get() != 0 {
 		return Err(Error::from_code(sys::ERR_CLOSED));
 	}
+	let mut rechecked = false;
 	let mut guard = WriterLease {
 		inner: guard,
 		channel,
@@ -427,7 +438,22 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 			break;
 		}
 		if let Err(refused) = check_host(rc) {
-			failed_take(shared, refused).await?;
+			let mut action = sys::pump_refusal(rc, true);
+			if action == sys::PumpRefusal::Recheck {
+				if rechecked {
+					action = sys::PumpRefusal::Misuse;
+				}
+				rechecked = true;
+			}
+			let failure = tokio::select! {
+				biased;
+				result = refusal(shared, refused, action) => result?,
+				() = channel.outbound.wanted.notified() => None,
+			};
+			if let Some(failure) = failure {
+				shared.close_transport();
+				return Err(failure);
+			}
 			continue;
 		}
 		let frame = FrameGuard(raw);
@@ -451,26 +477,6 @@ pub(crate) async fn flush_outbound(shared: &Rc<SessionShared>) -> Result<()> {
 		channel.unwritten.set(0);
 	}
 	Ok(())
-}
-
-/// Act on a failed take, by the rule stated at
-/// `glowcap_host_session_take_packet`. Returns `Ok` when the frame is still
-/// queued and the pass should ask again. Any other failure ends the session.
-/// Nothing was written, so this side lets go of a transport that did not fail.
-async fn failed_take(shared: &Rc<SessionShared>, refused: Error) -> Result<()> {
-	let outbound = &shared.pump()?.outbound;
-	let failure = tokio::select! {
-		biased;
-		result = refusal(shared, refused) => result?,
-		() = outbound.wanted.notified() => None,
-	};
-	match failure {
-		Some(failure) => {
-			shared.close_transport();
-			Err(failure)
-		}
-		None => Ok(()),
-	}
 }
 
 async fn write_or_closed(
