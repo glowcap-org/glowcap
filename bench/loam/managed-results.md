@@ -9,6 +9,29 @@ These entries state the OS, architecture and software configuration, but
 omit the hardware model, storage device and CPU placement. Use their timings
 within each stated study, without assuming they describe another host.
 
+## Permission checks, January 1, 2027
+
+At grant and resource depth 64, a check against a subtree took about
+5 µs of CPU time. Checking a list of 256 objects took 264 µs. Each grant
+can carry its own list, so the evaluator checks the selected resources
+at every level. A matching subtree root can reuse the ancestry check
+within one decision.
+
+| Scope | Grant reads | Resource reads | p50 (ns) | p95 (ns) | p99 (ns) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Exact object | 130 | 1 | 4,208 | 4,256 | 4,272 |
+| Subtree | 130 | 67 | 5,248 | 5,312 | 5,456 |
+| 256 objects | 130 | 16,641 | 263,888 | 265,888 | 266,816 |
+
+Run `zig build bench-loam -Doptimize=fast -- --access-only --cpu=16`
+with the evaluator at `b215da58c`. Choose an available CPU on your host.
+
+This Linux aarch64 run took 128 samples per case. The warm checks made
+no allocations. A separate pass counted reads from the in-memory views.
+Intersecting two policies with one permission and no constraints took
+23 ns at the median of batch averages (128 intersections per batch).
+These times exclude disk access, scheduling and delivery to a caller.
+
 ## Recorded managed workload, October 1, 2026
 
 The initial managed workload ran over the core of September 27, 2026, on

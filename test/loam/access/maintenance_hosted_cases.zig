@@ -27,9 +27,25 @@ pub fn finish(server: *h.Hosted, backend: anytype, owner: h.driver.Capability, v
     return error.NoProgress;
 }
 
-/// Two independent owners share one store and one Host. Only the storage
-/// completion is withheld. The Vat must still deliver an ordinary turn.
-pub fn retirementIsolation(store: *h.loam.core.Store, backend: anytype) !void {
+fn commitElsewhere(host: *h.driver.Host, comptime rows: type) !void {
+    var other = try rows.Fixture.init(h.a);
+    defer other.deinit();
+    const attached = try h.loam.hosting.Attachment.create(h.a, host, &other.store, &.{}, .{});
+    defer attached.destroy() catch unreachable;
+
+    const revision = other.store.metadata.revision;
+    try other.store.begin();
+    const id = try other.store.allocateId();
+    try other.store.putCopying(rows.record(id, &@as([8]u8, @splat(0))), null);
+    _ = try attached.submit();
+    const write = (try attached.nextWrite()).?;
+    try attached.completeWrite(write.ticket, other.backend.commit(write));
+    try std.testing.expectEqual(revision + 1, other.store.metadata.revision);
+}
+
+pub const Completion = enum { refused, lost_before_commit, lost_after_commit };
+
+pub fn retirementIsolation(store: *h.loam.core.Store, backend: anytype, completion: Completion, comptime rows: type) !void {
     const retiring = try h.seed(store, backend);
     const survivor = try h.seedAuthority(store, backend, @fromBackingInt(82));
     var server: h.Hosted = undefined;
@@ -52,29 +68,54 @@ pub fn retirementIsolation(store: *h.loam.core.Store, backend: anytype) !void {
     defer vat.releaseActor(other.local);
 
     const revision = store.metadata.revision;
-    var failed: d.Capture = .{ .arena = arena };
-    try request(&server, admin, "retire-owner", 0, &failed);
+    var first: d.Capture = .{ .arena = arena };
+    try request(&server, admin, "retire-owner", 0, &first);
     const batch = try server.untilWrite(backend);
+    const ticket = batch.ticket;
+    const committed = completion == .lost_after_commit;
+    // Lose the completion, not the worker's custody of the batch. The
+    // backend has stopped using it before the attachment hears "unknown".
+    if (committed) try std.testing.expect(backend.commit(batch) == .committed);
+    if (completion != .refused) {
+        try server.attached.completeWrite(batch.ticket, .unknown);
+        try std.testing.expectError(error.RecoveryRequired, store.begin());
+    }
     var progress: h.Answer = .{};
     _ = try vat.sendObservedFromIngress(.local, other, .{ .verb = "get", .args = &.{} }, .{ .ctx = &progress, .func = h.Answer.record });
     _ = try vat.driveIngressBudgeted(.local, 64);
     try std.testing.expectEqual(@as(?i64, 77), progress.number);
-    try std.testing.expect(!failed.failed and failed.value == null);
-    try server.attached.completeWrite(batch.ticket, .{ .unchanged = error.InjectedWriteFailure });
-    try server.drain(backend);
-    try std.testing.expect(failed.failed and failed.value == null);
+    try commitElsewhere(&server.host, rows);
+    try std.testing.expect(!first.failed and first.value == null);
     try std.testing.expectEqual(revision, store.metadata.revision);
-    var retained: h.Answer = .{};
-    try server.send(server.use, "get", &.{}, &retained);
+    if (completion == .refused) {
+        try server.attached.completeWrite(batch.ticket, .{ .unchanged = error.InjectedWriteFailure });
+    } else {
+        const pending = try server.attached.recoveryBatch();
+        try server.attached.resolve(pending.ticket, try backend.recover(pending));
+    }
     try server.drain(backend);
-    try std.testing.expectEqual(@as(?i64, 0), retained.number);
+    if (committed) {
+        _ = try first.require();
+        try std.testing.expectEqual(revision + 1, store.metadata.revision);
+    } else {
+        try std.testing.expect(first.failed and first.value == null);
+        try std.testing.expectEqual(revision, store.metadata.revision);
+        var retained: h.Answer = .{};
+        try server.send(server.use, "get", &.{}, &retained);
+        try server.drain(backend);
+        try std.testing.expectEqual(@as(?i64, 0), retained.number);
+    }
 
-    // Retry the exact request. Make a durable change under the other owner
-    // between closing admission and reclaiming the retired owner's records.
+    // An exact retry must leave one committed retirement in every case.
     const started = try step(&server, backend, admin, "retire-owner", 0, arena);
-    try std.testing.expect(!started.replay and started.phase != .idle);
+    try std.testing.expectEqual(committed, started.replay);
+    try std.testing.expect(started.phase != .idle);
+    try std.testing.expectEqual(revision + 1, store.metadata.revision);
     var added: h.Answer = .{};
     try server.mutate(sibling, 1, "add", &.{.{ .integer = 9 }}, &added);
+    const next = try server.untilWrite(backend);
+    try std.testing.expectError(error.StaleCompletion, server.attached.completeWrite(ticket, .unknown));
+    try server.attached.completeWrite(next.ticket, backend.commit(next));
     try server.drain(backend);
     try std.testing.expectEqual(@as(?i64, 9), added.number);
     const retired = try finish(&server, backend, admin, "maintenance-step", started.sequence, arena);

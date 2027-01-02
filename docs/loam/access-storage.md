@@ -488,7 +488,8 @@ The workload sizes below are test inputs.
 `zig build bench-loam -Doptimize=fast -- --access-only` times in-memory
 checks on one thread. It crosses the three grant depths with all three
 resource depths for an exact object, a full selection and a subtree.
-Each row counts reads separately from the timed checks. The policy
+The [depth 64 results](../../bench/loam/managed-results.md#permission-checks-january-1-2027)
+show the cost of each scope. A separate pass counts reads. The policy
 measurement reports average CPU time per intersection in each batch,
 with one permission and no additional constraints.
 

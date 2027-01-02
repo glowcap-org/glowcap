@@ -395,10 +395,11 @@ write is confirmed durable, the managed access and content revisions advance
 together in one synchronous step on the owning executor, with no reentry.
 That step allocates nothing and does no I/O.
 
-If the outcome is unknown, the
-owner must resolve it from storage before showing a result. The
-[retirement tests](../stability.md) cover a refused write. Recovery
-after a worker panics during commit remains untested.
+If the worker finishes without a known result, keep the batch and
+[resolve the write](store.md#when-a-writes-outcome-is-unknown) on the
+same open Store before publishing a result. Every owner on that Store
+waits to write. Owners on [independent Stores](../stability.md#storage-failure-coverage)
+can still commit on the same Host.
 
 A storage result is tied to the owner generation, the transaction, the
 revision it started from, and the prepared payload. Rust passes the store's

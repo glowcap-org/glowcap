@@ -34,7 +34,7 @@ upgrades.
 | TypeScript on Bun | `bun-test` covers Host identity and lifetime, locator and sturdyref ABI calls, and that Bun refuses driver listeners before allocating a loop. | Bun's synchronous FFI cannot host the C driver or blocking transport lifecycles. No Goblins check runs on Bun. |
 | Zig package | `consumer-check` builds core-only and every public module from a Zig-fetched source archive on Linux. The core build blocks Cargo, Bash, and curl. | Zig still resolves LMDB and SQLite sources for core-only use. Optional-module cross-compilation is unchecked. |
 | Zig driver and actor layer | Session, Host, handoff, turn-loop, hosting, and snapshot tests run under `check`. | These are glowcap's own APIs with no outside implementation to compare. |
-| Loam storage | Shared storage scenarios run on SQLite and LMDB. Crash and I/O-fault probes check recovery, and C, Rust, and browser tests exercise the foreign interfaces. [Storage failure coverage](#storage-failure-coverage) details their scope. | Power loss and arbitrary corruption are untested. Some managed-access failure cases lack evidence, as detailed below. |
+| Loam storage | Shared storage scenarios run on SQLite and LMDB. Crash and I/O-fault probes check recovery, and C, Rust, and browser tests exercise the foreign interfaces. [Storage failure coverage](#storage-failure-coverage) details their scope. | Power loss and arbitrary corruption are untested. A process abort stops every owner in that process. |
 | Distributed GC | Zig and all four bindings check explicit release against live Goblins. The bindings also check automatic cleanup with the session open. | The collector controls timing. Use explicit release for deterministic cleanup. |
 | Relay | Deno, Python, Rust, and Racket run TCP, backpressure, idle-reclaim, and iroh checks. Each relay also forwards a Wasm peer's session to a live Goblins TCP vat. | The Goblins proof uses local WebSocket connections and Deno to run Wasm. |
 | Rooms | `goblins-rooms` and `goblins-rooms-irc` put a real Goblins vat in a room, as community review details. The recurring `demo-rooms` tour puts every one-shot client in one room. `rooms-web-proofs` runs every shipped-page journey in Chromium. In-tree checks cover room authority, operator revocation, the bounded browser state bundle, archives, and a durable session peer with two attached OCapN clients. | Installed iPhone Home Screen relaunch needs a [device check](roadmap.md#waiting-on-hardware-or-a-hostname). Bot process proofs use scripted model responses. Provider throughput depends on the chosen service and workload. |
@@ -67,10 +67,18 @@ Loam's record cache, not the OS file cache. See the
 [disk requirements](loam/store.md#what-must-survive-a-restart) for the flush
 and device assumptions each engine makes.
 
-During managed owner retirement, an ordinary actor answers while a write
-is pending. A refused write leaves the owner usable. On retry, a second
-owner on the same Host commits a change that survives cleanup. This covers
-a known failed write. A panic during commit remains untested.
+The [owner retirement test](../test/loam/access/maintenance_hosted_cases.zig)
+runs on Volatile, SQLite and LMDB. It withholds the result of a write
+before or after commit and also tests an explicit refusal. An ordinary
+actor answers and a second Store commits on the same Host while the
+first caller waits. After [recovery](loam/store.md#when-a-writes-outcome-is-unknown),
+retrying the same request leaves exactly one retirement. A late completion
+cannot settle the next owner's write.
+
+The application runs the [worker](../src/loam/hosting/worker.zig). These
+tests simulate a missing result once the backend has stopped using the
+batch. A timeout alone cannot establish that. A process abort stops all
+actors, including those using other Stores.
 
 The [C/Rust guide](loam/c-and-rust.md#tests) owns foreign-interface test
 coverage, including the browser. Rooms additionally checks cold session
