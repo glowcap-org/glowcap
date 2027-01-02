@@ -347,9 +347,16 @@ pub(super) async fn run() {
 				away.shows(|read| at(read) == Some(written)).await;
 				away.leave().await;
 				desk.unshare(other).await.unwrap();
-				let mut reopened = show(wanted).await;
-				assert_eq!(reopened.shows(|_| true).await, gone);
-				reopened.leave().await;
+				// Read every answer directly. A watch channel can coalesce the
+				// initial empty view and the result of resolving the link.
+				let reopened = page.live_following(&wanted).await.unwrap();
+				let terminal = reads(&reopened, |view| {
+					assert!(view.copy.is_none() && view.current.is_none() && view.children.is_none());
+					view.stopped.is_some()
+				})
+				.await;
+				assert_eq!(terminal, gone);
+				reopened.release().await.unwrap();
 				let mut unnamed = show(command(&hosting.link("nothing"))).await;
 				assert_eq!(unnamed.stops(Stopped::Gone).await, gone);
 
