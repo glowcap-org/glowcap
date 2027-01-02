@@ -315,3 +315,29 @@
 	clip-path: inset(50%);
 	white-space: nowrap;
 }
+
+/* Give words that can be pressed a brief glint, including the ones with
+   no box. Leave destructive actions quiet. The spinner takes ::before
+   while working, and ::after remains the full touch target throughout. */
+@media (prefers-reduced-motion: no-preference) {
+	.button:not([data-variant="danger"], [data-busy])::before {
+		content: "";
+		position: absolute;
+		inset: 0;
+		pointer-events: none;
+		border-radius: inherit;
+		background: linear-gradient(110deg, transparent, color-mix(in srgb, currentColor 14%, transparent) 42%, transparent 90%);
+		opacity: 0;
+		/* Start clear, catch the light after arrival, then fade to rest. */
+		transition: opacity .85s linear(1, 1 12%, 0 38%, .1 52%, 1);
+		@starting-style {
+			opacity: 1;
+		}
+	}
+	/* Rearm only once a wait is long enough to dim the other actions. */
+	.button:is(:disabled, [aria-disabled="true"]):not([data-variant="danger"], [data-busy])::before {
+		visibility: hidden;
+		opacity: 1;
+		transition: opacity 0s var(--wait-shown);
+	}
+}
