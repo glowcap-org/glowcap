@@ -100,7 +100,10 @@ class EventsTest(unittest.TestCase):
             events, ["opened", "reopened", "synchronize", "ready_for_review", "converted_to_draft", "edited", "closed"]
         )
         found = jobs(CHECK)
-        self.assertCountEqual(found["macos-runtime"]["needs"], ["plan", "sources"])
+        for job in ("macos-runtime", "swift"):
+            self.assertCountEqual(found[job]["needs"], ["plan", "sources"])
+            self.assertIn(job, found["gates"]["needs"])
+        self.assertEqual(found["swift"]["runs-on"], "macos-26")
         for scope, macos, check in (
             ("full", True, "gates"),
             ("development", True, "dev-gates"),
@@ -112,7 +115,8 @@ class EventsTest(unittest.TestCase):
         ):
             with self.subTest(scope=scope):
                 planned = {"needs": {"plan": {"outputs": {"scope": scope}}}}
-                self.assertEqual(selected(found["macos-runtime"]["if"], context=planned), macos)
+                for job in ("macos-runtime", "swift"):
+                    self.assertEqual(selected(found[job]["if"], context=planned), macos)
                 self.assertEqual(value(found["gates"]["name"], context=planned), check)
                 self.assertEqual(value(found["macos-runtime"]["name"]), "macos-runtime")
 

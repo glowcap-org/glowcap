@@ -143,8 +143,8 @@ explains how to handle late answers and set a time limit on a view.
   `libglowcap_loam` and Rust's `loam` feature: create a resource, share it
   with separate controls, edit it and the references it holds, restart, and
   fetch the same durable name again. Compiled for the browser, the same Rust
-  feature stores to IndexedDB. TypeScript, Python, and Racket have no direct
-  Loam storage API. They can call objects hosted through Loam over CapTP.
+  feature stores to IndexedDB. Other bindings can call objects hosted through
+  Loam over CapTP without opening a store.
 
 [What ships](https://github.com/glowcap-org/glowcap/blob/main/docs/shipped.md#resource-models)
 tracks what is built.

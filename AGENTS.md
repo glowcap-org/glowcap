@@ -2,8 +2,7 @@
 
 `glowcap` is a Zig implementation of OCapN / CapTP. OCapN behavior,
 Spritely Goblins fixtures, and Zig protocol scenarios are the authority for
-semantic claims. The Rust, Deno, Python, and Racket bindings consume the C
-ABI and are never the oracle.
+semantic claims. Language bindings consume the C ABI and are never the oracle.
 
 [`docs/vision.md`](docs/vision.md) is the goal every change serves. Read it
 before scoping new work, and keep `docs/shipped.md` matching how far the code
@@ -29,7 +28,7 @@ For [local checks](.agents/rules/cli.md#gates), use
 | Performance claim or slow path | [profiling skill](.agents/skills/profiling/SKILL.md) | the bench's `profile-*` step, then its ReleaseFast run |
 | Wire-path allocation or copy | [memory](.agents/rules/memory.md) + [memory-ledger skill](.agents/skills/memory-ledger/SKILL.md) | `zig build test` + `source-check` |
 | Deterministic coverage and law migration | [bend-laws](.agents/skills/bend-laws/SKILL.md) | `bend-proofs` plus focused implementation checks |
-| C ABI surface or a binding | [architecture](.agents/rules/architecture.md) + [`bindings/README.md`](bindings/README.md) | the `gen-*-check` steps ([cli rule](.agents/rules/cli.md)) + `zig build rust-test` |
+| C ABI surface or a binding | [architecture](.agents/rules/architecture.md) + [`bindings/README.md`](bindings/README.md) | the `gen-*-check` steps ([cli rule](.agents/rules/cli.md)) + the affected binding’s [tests](bindings/DEVELOPING.md#checks) and `zig build rust-test` |
 | Example or example app | [`examples/README.md`](examples/README.md) | `zig build examples` |
 | Live CapTP (shell, MCP, rooms) | [glowcap-cli](.agents/skills/glowcap-cli/SKILL.md), [glowcap-mcp](.agents/skills/glowcap-mcp/SKILL.md), [rooms-peer](.agents/skills/rooms-peer/SKILL.md) | `zig build cli-test` when `cli/` changed |
 | Runtime process or language workspace | [tests](.agents/rules/tests.md) | `zig build runtime-check` |

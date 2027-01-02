@@ -42,6 +42,16 @@ adapter keep the byte-fed path. Racket parks through
 `unsafe-file-descriptor->semaphore`, and its reentrant Host lock serializes
 verbs against the park thread.
 
+Swift imports the headers through a Clang module and links static
+archives plus a shared library when iroh is enabled. Each driver has a Swift
+actor with a serial executor. Each client operation finishes its C calls
+and detaches the driver before the actor can take another job.
+A server keeps its behavior and reply buffer alive through driver release.
+
+The [Swift test](swift/README.md#build-and-test)
+checks dialing and listening against Zig on all three TCP profiles. Swift peers
+also exercise direct iroh and use the Zig test daemon for onion.
+
 ## The host loop
 
 After a top-level `glowcap_host_*` call succeeds, drain the work it created.
@@ -236,7 +246,9 @@ with the generated rule before reading either borrowed name. A pending
 listener stop returns `WOULD_BLOCK` with an empty record. For driver
 release, retain the raw result for ownership even if decoding fails.
 
-For a carrier failure, validate the detail flags before converting the alert to a byte.
+Swift imports the C layouts directly. The same `gen-binding-constants`
+step generates Swift's carrier phases, failure checks and archive fingerprints. For a carrier
+failure, validate the detail flags before converting the alert to a byte.
 An explicitly present zero differs from an absent field.
 
 A C layout change must update every hand-written mirror in the same change.
@@ -275,6 +287,9 @@ the browser package uses `RTCPeerConnection` directly and never loads it.
 
 ## Checks
 
+The `bindings` checks run with the devcontainer toolchains. Swift runs
+separately on macOS with Swift 6.4.4 or newer.
+
 ```sh
 zig build bindings
 zig build bindings-goblins-interop
@@ -287,6 +302,7 @@ Each binding also has its own steps:
 
 | Binding | Against a glowcap peer | Against a Goblins peer | Also |
 | --- | --- | --- | --- |
+| Swift | `zig build swift-test -p zig-out/swift` | Goblins interop unverified | `zig build swift-archives -p zig-out/swift` builds the static libraries. |
 | Rust | `zig build rust-test` | `zig build rust-goblins-interop` | `cargo build --no-default-features`, `--features tcp`, `--features async`, `zig build rust-webrtc-driver-provider`, `zig build loam-rust-test`, `zig build rooms-rust-browser-host-test` |
 | Python | `zig build python-test` | `zig build python-goblins-interop` | `uv run --project bindings/python --locked` installs the reference relay's WebSocket server from the lock |
 | Racket | `zig build racket-test` | `zig build racket-goblins-interop` | `test/fake-tor.rkt` answers the suite's Tor requests as a child process |

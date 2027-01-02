@@ -7,6 +7,7 @@ operations and transports that language supports.
 
 | Language | Start here | Runtime |
 | --- | --- | --- |
+| Swift | [Swift package](swift/README.md) | Async calls and hosting with `Publication` and `Server`. Noise TCP by default. |
 | Rust | [Rust guide](rust/README.md) | Tokio for the async session API. |
 | TypeScript | [TypeScript guide](ts/README.md) | Deno, Bun, and browser WebAssembly. |
 | Python | [Python guide](python/README.md) | Python 3.11+ with `asyncio`. |
@@ -15,6 +16,12 @@ operations and transports that language supports.
 The [interoperability goal](../docs/vision.md#interoperability) for every
 binding is to dial and listen over multiple transports, host objects and
 pass capabilities between peers.
+
+Build Swift with `zig build swift-test -p zig-out/swift` using Swift 6.4.4 or newer.
+Swift and Zig take turns hosting a named counter over `noise-tcp`,
+`clear-tcp` and `tcp`. Swift peers also dial and listen over direct iroh and
+onion with a loopback Tor fixture. Swift handlers accept strings and return a string.
+Handoff and passing capabilities as arguments remain open.
 
 ## The Runtime and Host APIs
 

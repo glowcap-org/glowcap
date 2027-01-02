@@ -106,6 +106,13 @@ service id to reach.
 >   (open-runtime #:providers
 >                 (list (onion-provider #:socks "/run/tor/socks"))))
 > ```
+> **Swift**
+> ```swift
+> import Glowcap
+>
+> // Enable the Onion trait and use your Tor daemon's SOCKS endpoint.
+> let transport = Transport.onion(socks: "127.0.0.1:9050")
+> ```
 ```=html
 <!-- /site-examples:dial:onion -->
 ```
@@ -197,6 +204,15 @@ Netlayer the bindings expose.
 > (define service-key (onion-server-service-key server)) ; persist securely
 > (define host (onion-server-host server))
 > (define (accept-session) (onion-server-accept server))
+> ```
+> **Swift**
+> ```swift
+> import Glowcap
+>
+> // Enable the Onion trait. Read the cookie from your Tor daemon's cookie file.
+> func onionListener(cookie: [UInt8]) throws -> Transport {
+>     try .onion(socks: "127.0.0.1:9050", control: "127.0.0.1:9051", cookie: cookie)
+> }
 > ```
 ```=html
 <!-- /site-examples:listen:onion -->

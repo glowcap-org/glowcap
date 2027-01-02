@@ -50,8 +50,8 @@ specification and Goblins release.
 
 Actor APIs read a leading positional symbol as the method selector. A first
 positional symbol is therefore indistinguishable from a selector on the wire.
-Absent and empty selectors remain distinct through forwarding and every
-binding ([invocation contract](../bindings/README.md#invocation-shape)).
+Absent and empty selectors remain distinct through forwarding and the Rust, Python, TypeScript and Racket
+bindings ([invocation contract](../bindings/README.md#invocation-shape)).
 
 ## Runtime and scale
 
@@ -91,6 +91,9 @@ binding ([invocation contract](../bindings/README.md#invocation-shape)).
 - **A plain Host needs saved publication entropy.** Republish the same
   <!-- value ../src/ocapn/session/references/bootstrap.zig durable_swiss_entropy_len -->16<!-- /value --> bytes after restart to preserve a durable name.
   [Loam publications](loam/publications.md) store names for you.
+- **Swift hosts one named object per server.** The [Swift package](../bindings/swift/README.md)
+  accepts string arguments and copies integer, string and list replies.
+  Hosted methods return strings. Passing capabilities and handoff remain open.
 - **Bindings have different frame costs.** TypeScript, Python, and Racket copy
   outbound bytes before asynchronous writes. Rust retains the frame.
 - **Custom codec registration is Zig-only.** C and bindings select built-in codecs.

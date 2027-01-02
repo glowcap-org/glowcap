@@ -9,13 +9,20 @@ sources:
 
 # Finding and packaging the C archives
 
+The [Swift package](swift/README.md) links static libraries from the same
+checkout. Run `zig build swift-archives -p zig-out/swift` for the target
+you link. SwiftPM uses the local headers and the library search path you
+supply. It does not download release archives. The `Onion` trait adds a
+static archive via `swift-onion-archives`. The `Iroh` trait requires the
+shared library from `iroh-abi` at link time and at runtime.
+
 A published package downloads the C archives of its own version from the
 GitHub release on first use. In a checkout, run `zig build`, and the bindings
 find the resulting libraries under `zig-out/lib` instead.
 [Releasing a version](../docs/maintaining.md#releasing-a-version) owns the
 publication procedure.
 
-The machine-readable contract is
+For published packages the machine-readable contract is
 [`c-abi-resolve.json`](c-abi-resolve.json), as decided in
 [ADR-0023](../docs/decisions/adr/ADR-0023-binding-archive-resolution.md).
 
@@ -41,7 +48,7 @@ holds the one-time registry setup each row needs.
 
 ## Finding the archives
 
-Every binding uses the same order:
+Bindings that resolve published archives use this order:
 
 1. `GLOWCAP_LIB_DIR`, when set
 2. the versioned download cache

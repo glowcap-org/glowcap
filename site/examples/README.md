@@ -31,10 +31,16 @@ site/examples/
   browser/<transport>.ts      # wasm dial shapes that differ by locator
 ```
 
-Languages: `zig`, `ts`, `python`, `rust`, `racket`.
+Languages: `zig`, `ts`, `python`, `rust`, `racket`, `swift`.
 Fence languages match those names (`scheme` for racket).
 
-Every complete example includes the sentence "From here, the CapTP workflow is
+Swift shares setup between roles in `dial/*.swift`. The onion listener
+uses `listen/onion.swift` because publishing also needs Tor control access. SwiftPM compiles the shared continuations
+[Counter.swift](../../bindings/swift/Tests/GlowcapTests/Counter.swift)
+and [HostCounter.swift](../../bindings/swift/Tests/GlowcapTests/HostCounter.swift)
+and runs both against Zig on each profile.
+
+For the other languages, each example includes the sentence "From here, the CapTP workflow is
 transport-independent." in its language's comment syntax. The generator uses
 that line as the split and rejects different continuations within one language
 and direction.
@@ -59,15 +65,17 @@ raw frame-transport seam.
 ## Editing
 
 1. Change or add a snippet file under the folders above.
-2. If you add a transport or page slot, update `matrix` / `slots` in
+2. For a transport or binding, update `matrix` in
    [`tools/gen/site_examples.zig`](../../tools/gen/site_examples.zig).
+   Each supported direction needs a marker in its binding guide. Link the
+   guide from Start, the binding overview and the sidebar.
 3. Run `zig build gen-site-examples`, or keep `zig build site-serve` running.
-   The preview regenerates tabs on start and whenever `site/examples/` (or the
-   assembler) changes.
+   The preview regenerates the examples when the snippets, Swift examples
+   or assembler change.
 4. `zig build gen-site-examples-check` (on `check`) fails when a page marker is
    stale.
-5. The `site-*-examples-check` steps compile or type-check every snippet
-   through the same public packages readers use.
+5. Run `swift-test` for the Swift counter. The `site-*-examples-check` steps
+   check the other snippets through the public packages readers use.
 
 Do not hand-edit between the begin/end markers in `site/content/**/*.smd`.
 The gen step overwrites that span. Each marker is an HTML comment inside a

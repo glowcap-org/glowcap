@@ -72,6 +72,7 @@ pub fn checkSiteTransportTabs(
         .{ .path = "site/content/bindings/python.smd", .groups = 2 },
         .{ .path = "site/content/bindings/racket.smd", .groups = 2 },
         .{ .path = "site/content/bindings/rust.smd", .groups = 2 },
+        .{ .path = "site/content/bindings/swift.smd", .groups = 2 },
         .{ .path = "site/content/bindings/ts.smd", .groups = 2 },
     };
     const tab_marker = "> []($block.attrs('code-tabs'))";

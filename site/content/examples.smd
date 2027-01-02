@@ -6,6 +6,12 @@
 .draft = false,
 ---
 
+# Call and host a counter in Swift
+
+In the [Swift example]($link.page('bindings/swift')), Swift and Zig take
+turns hosting an object. Each caller checks that the counter remembers
+its first call.
+
 # Learn the Zig API
 
 Run this from a [checkout with Zig installed]($link.page('start').ref('run-a-complete-example')).

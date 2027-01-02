@@ -37,7 +37,7 @@ glowcap checks its protocol behavior three ways:
 
 The live checks cover calls, promises, sturdyrefs, garbage collection in both
 directions, answer release, and all three roles in a three-party handoff.
-Each language binding also acts as a Goblins client, recipient, and gifter,
+Each binding that hosts actors also acts as a Goblins client, recipient, and gifter,
 and proves remote object reclamation before its session closes.
 
 The milestone is met when every implemented behavior has outside-peer
@@ -82,13 +82,18 @@ passing, and handoff as an application uses them.
 
 The C headers are generated from Zig and checked for drift. Rust, TypeScript,
 Python, and Racket consume the same ABI and archives through generated function
-tables and checked layout mirrors. Each binding runs an ordinary glowcap
+tables and checked layout mirrors. Each of these bindings runs an ordinary glowcap
 conversation and a live Goblins conversation through that ABI.
 
 Those checks cover the shared session API, both application-facing handoff
 roles, and both session directions. In the reciprocal listener matrix, a real
-Goblins vat dials each binding, enlivens its Host-wide actor, and reads the
+Goblins vat dials each of those four bindings, enlivens its Host-wide actor, and reads the
 actor's exact reply.
+
+The [Swift binding](../bindings/swift/README.md) dials and listens on
+`noise-tcp`, `clear-tcp`, `tcp`, `iroh` and `onion`. On TCP, Swift and Zig each publish a counter
+and call the other peer’s object. Swift still needs capability arguments,
+both handoff roles and live Goblins checks.
 
 ## 5. Transport reachability
 

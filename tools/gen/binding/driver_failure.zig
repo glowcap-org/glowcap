@@ -3,10 +3,19 @@
 //! listener stop). Release ownership always comes from the original result.
 const std = @import("std");
 const Buffer = std.ArrayList(u8);
-const Language = enum { rust, typescript, python, racket };
+const Language = enum { rust, typescript, python, racket, swift };
 
 pub fn emit(out: *Buffer, a: std.mem.Allocator, comptime lang: Language) !void {
     try out.appendSlice(a, switch (lang) {
+        .swift =>
+        \\
+        \\func driverFailureProblem(
+        \\    _ code: Int32, _ primary: Int32, _ named: Bool, _ secondary: Int32,
+        \\    _ count: UInt32, _ described: Bool, _ carrier: Bool
+        \\) -> String? {
+        \\    let OK = GLOWCAP_OK
+        \\
+        ,
         .rust => "\npub const fn driver_failure_problem(\n\tcode: i32,\n\tprimary: i32,\n\tnamed: bool,\n\tsecondary: i32,\n\tcount: u32,\n\tdescribed: bool,\n\tcarrier: bool,\n) -> Option<&'static str> {\n",
         .typescript => "\nexport function driverFailureProblem(\n    code: number, primary: number, named: boolean, secondary: number, count: number, described: boolean, carrier: boolean,\n): string | null {\n",
         .python => "\n\ndef driver_failure_problem(\n    code: int, primary: int, named: bool, secondary: int, count: int, described: bool, carrier: bool\n) -> str | None:\n",
@@ -27,6 +36,7 @@ pub fn emit(out: *Buffer, a: std.mem.Allocator, comptime lang: Language) !void {
         op.different(counted, "described"),
     });
     const guard = switch (lang) {
+        .swift => "    if {s} {{ return \"{s}\" }}\n",
         .rust => "\tif {s} {{\n\t\treturn Some(\"{s}\");\n\t}}\n",
         .typescript => "    if ({s}) return \"{s}\";\n",
         .python => "    if {s}:\n        return \"{s}\"\n",
@@ -36,6 +46,7 @@ pub fn emit(out: *Buffer, a: std.mem.Allocator, comptime lang: Language) !void {
     try out.print(a, guard, .{ primary, "returned an inconsistent failure record" });
     try out.print(a, guard, .{ secondary, "returned an inconsistent secondary failure" });
     try out.appendSlice(a, switch (lang) {
+        .swift => "    return nil\n}\n",
         .rust => "\tNone\n}\n",
         .typescript => "    return null;\n}\n",
         .python => "    return None\n",
@@ -59,6 +70,7 @@ fn emitCarrierDetail(out: *Buffer, a: std.mem.Allocator, comptime lang: Language
     });
     try out.print(a, switch (lang) {
         .rust => "\npub const fn invalid_carrier_detail(flags: u32, alert: u32, engine: i32) -> bool {{\n\t{s}\n}}\n",
+        .swift => "\nfunc invalidCarrierDetail(_ flags: UInt32, _ alert: UInt32, _ engine: Int32) -> Bool {{\n    {s}\n}}\n",
         .typescript => "\nexport function invalidCarrierDetail(flags: number, alert: number, engine: number): boolean {{\n    return {s};\n}}\n",
         .python => "\n\ndef invalid_carrier_detail(flags: int, alert: int, engine: int) -> bool:\n    return {s}\n",
         .racket => "\n(provide invalid-carrier-detail?)\n(define (invalid-carrier-detail? flags alert engine)\n  {s})\n",

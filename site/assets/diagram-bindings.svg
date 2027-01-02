@@ -1,125 +1,21 @@
-<svg
-  xmlns="http://www.w3.org/2000/svg"
-  viewBox="0 0 720 240"
-  width="720"
-  height="240"
-  role="img"
-  aria-label="One C ABI surface sits at the center, and the Rust, TypeScript, Python, and Racket bindings each wrap it in their own language's idioms."
->
-  <style>text { font-family: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif); }
-    .name { font-size: 15px; font-weight: 700; }
-    .sub { font-size: 12.5px; fill: var(--ink-soft, #6b5d4d); }
-    .core { font-size: 16px; font-weight: 700; }</style>
-
-  <g stroke="var(--dia-warm-stroke, #c0a875)" stroke-width="2.5" fill="none">
-    <path d="M215 84 L282 100"></path>
-    <path d="M505 84 L438 100"></path>
-    <path d="M215 156 L282 140"></path>
-    <path d="M505 156 L438 140"></path>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 250" width="600" height="250" role="img"
+  aria-label="A client calls a published object. A host can also publish and answer calls. Both use the Host and driver through the C ABI. Zig owns protocol state.">
+  <style>
+    text { font: 600 18px var(--font-sans, system-ui, sans-serif); text-anchor: middle; fill: var(--ink, #312a21); }
+    .detail { font-size: 15px; font-weight: 400; }
+    .api { fill: var(--teal-deep, #1b5f66); }
+  </style>
+  <path d="M150 76 V110 M450 76 V110 M300 174 V206" stroke="var(--dia-warm-stroke, #c0a875)" stroke-width="3"/>
+  <g fill="var(--paper-raised, #fff9ee)" stroke="var(--dia-warm-stroke, #c0a875)" stroke-width="1.5">
+    <rect x="12" y="6" width="276" height="70" rx="12"/>
+    <rect x="312" y="6" width="276" height="70" rx="12"/>
   </g>
-
-  <rect
-    x="280"
-    y="94"
-    width="160"
-    height="52"
-    rx="13"
-    fill="var(--dia-cool-fill, #eef6f1)"
-    stroke="var(--teal, #257f88)"
-    stroke-width="1.4"
-  >
-  </rect>
-  <text
-    x="360"
-    y="116"
-    text-anchor="middle"
-    class="core"
-    fill="var(--teal-deep, #1b5f66)"
-  >C ABI</text>
-  <text
-    x="360"
-    y="135"
-    text-anchor="middle"
-    class="sub"
-  >composable archives</text>
-
-  <rect
-    x="40"
-    y="28"
-    width="170"
-    height="52"
-    rx="12"
-    fill="var(--paper-raised, #fff9ee)"
-    stroke="var(--accent, #c76f18)"
-    stroke-width="1.4"
-  >
-  </rect>
-  <text
-    x="125"
-    y="51"
-    text-anchor="middle"
-    class="name"
-    fill="var(--accent-deep, #a4560c)"
-  >Rust</text>
-  <text x="125" y="69" text-anchor="middle" class="sub">typed enums</text>
-
-  <rect
-    x="510"
-    y="28"
-    width="170"
-    height="52"
-    rx="12"
-    fill="var(--paper-raised, #fff9ee)"
-    stroke="var(--accent, #c76f18)"
-    stroke-width="1.4"
-  >
-  </rect>
-  <text
-    x="595"
-    y="51"
-    text-anchor="middle"
-    class="name"
-    fill="var(--accent-deep, #a4560c)"
-  >TypeScript</text>
-  <text x="595" y="69" text-anchor="middle" class="sub">JS promises</text>
-
-  <rect
-    x="40"
-    y="160"
-    width="170"
-    height="52"
-    rx="12"
-    fill="var(--paper-raised, #fff9ee)"
-    stroke="var(--accent, #c76f18)"
-    stroke-width="1.4"
-  >
-  </rect>
-  <text
-    x="125"
-    y="183"
-    text-anchor="middle"
-    class="name"
-    fill="var(--accent-deep, #a4560c)"
-  >Python</text>
-  <text x="125" y="201" text-anchor="middle" class="sub">asyncio-first</text>
-
-  <rect
-    x="510"
-    y="160"
-    width="170"
-    height="52"
-    rx="12"
-    fill="var(--paper-raised, #fff9ee)"
-    stroke="var(--accent, #c76f18)"
-    stroke-width="1.4"
-  >
-  </rect>
-  <text
-    x="595"
-    y="183"
-    text-anchor="middle"
-    class="name"
-    fill="var(--accent-deep, #a4560c)"
-  >Racket</text>
-  <text x="595" y="201" text-anchor="middle" class="sub">actor vocabulary</text>
+  <text x="150" y="34">Client</text>
+  <text x="150" y="57" class="detail">Call a published object</text>
+  <text x="450" y="34">Host</text>
+  <text x="450" y="57" class="detail">Also publish and answer calls</text>
+  <rect x="12" y="110" width="576" height="64" rx="12" fill="var(--dia-cool-fill, #eef6f1)" stroke="var(--teal, #257f88)" stroke-width="1.5"/>
+  <text x="300" y="136" class="api">C ABI</text>
+  <text x="300" y="158" class="detail api">Host and driver</text>
+  <text x="300" y="230">Zig protocol core</text>
 </svg>

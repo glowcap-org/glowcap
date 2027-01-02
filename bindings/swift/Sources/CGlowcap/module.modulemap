@@ -1,0 +1,8 @@
+module CGlowcap [system] {
+    header "bridge.h"
+    link "glowcap_net_transport_tcp"
+    link "glowcap_driver"
+    link "glowcap_host"
+    link "glowcap_ocapn"
+    export *
+}
