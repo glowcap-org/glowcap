@@ -393,8 +393,12 @@ Preparation checks facts and requirements and reserves what the in-memory
 commit needs. The application writes content without publishing it. Once the
 write is confirmed durable, the managed access and content revisions advance
 together in one synchronous step on the owning executor, with no reentry.
-That step allocates nothing and does no I/O. A panic or unexpected failure
-stops the owner and reloads the stored record before any result is shown.
+That step allocates nothing and does no I/O.
+
+If the outcome is unknown, the
+owner must resolve it from storage before showing a result. The
+[retirement tests](../stability.md) cover a refused write. Recovery
+after a worker panics during commit remains untested.
 
 A storage result is tied to the owner generation, the transaction, the
 revision it started from, and the prepared payload. Rust passes the store's
