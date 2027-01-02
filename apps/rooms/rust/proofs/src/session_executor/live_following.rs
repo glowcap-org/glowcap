@@ -233,16 +233,33 @@ pub(super) async fn run() {
 				environment::yield_turn().await;
 				let lapsed = hold.read().await.err().unwrap();
 				assert!(lapsed.to_string().contains(&Refusal::Follow.to_string()), "{lapsed}");
-				reading.platform.clock_ms.borrow_mut().take();
-				drop((clock, hold));
+				drop(hold);
 
-				// Each read is admitted under the view's access again, so a
-				// paused access reads nothing and follows nothing more.
+				let back = page.live_following(&turn(&turn_link)).await.unwrap();
+				let same = reads(&back, |read| read.copy.is_some()).await;
+				assert_eq!(same.copy, read.copy);
+				assert_ne!(same.current, read.current);
+				assert_ne!(same.children, read.children);
+				back.release().await.unwrap();
+
+				// The reader went away before the producer changed the title.
+				// Inspect the first copy rather than skipping stale revisions.
+				let rename = async |title: &str| {
+					desk.change::<Transcript>(opened, &Change::Title(title.into()))
+						.await
+						.unwrap();
+				};
+				rename("while away").await;
 				let hold = page.live_following(&turn(&turn_link)).await.unwrap();
-				let fresh = reads(&hold, |read| at(read) == Some(1)).await;
-				assert_eq!(fresh.copy, read.copy);
-				assert_ne!(fresh.current, read.current);
-				assert_ne!(fresh.children, read.children);
+				let fresh = reads(&hold, |read| read.copy.is_some()).await;
+				assert_eq!((at(&fresh), title(&fresh).as_str()), (Some(2), "while away"));
+				rename("back at work").await;
+				let next = reads(&hold, |_| true).await;
+				assert_eq!((at(&next), title(&next).as_str()), (Some(3), "back at work"));
+				assert_eq!(quiet(&hold, &clock, async {}).await, None);
+				reading.platform.clock_ms.borrow_mut().take();
+
+				// A paused access reads nothing and follows nothing more.
 				publication_results::lifecycle(&reading.host, &access, "pause").await;
 				let unread = hold.read().await.err().unwrap();
 				let unasked = page.live_following(&turn(&turn_link)).await.err().unwrap();
@@ -255,8 +272,8 @@ pub(super) async fn run() {
 				// the one copy at once.
 				let show = |wanted| Showing::of(&page, wanted);
 				let mut first = show(turn(&turn_link)).await;
-				let shared = first.shows(|read| at(read) == Some(1)).await;
-				assert_eq!(shared.copy, read.copy);
+				let shared = first.shows(|read| at(read) == Some(3)).await;
+				assert_eq!(shared.copy, next.copy);
 				let mut second = show(turn(&turn_link)).await;
 				assert_eq!(second.shows(|_| true).await, shared);
 				// A session follows nothing of a kind it has no code for, and
@@ -301,7 +318,7 @@ pub(super) async fn run() {
 				let done = Change::Progress(Progress::Closed(Ending::Done));
 				desk.change::<Transcript>(opened, &done).await.unwrap();
 				let closed = first.stops(Stopped::Closed).await;
-				assert_eq!((at(&closed), title(&closed).as_str()), (Some(2), "fix it twice"));
+				assert_eq!((at(&closed), title(&closed).as_str()), (Some(4), "back at work"));
 				assert_eq!(second.stops(Stopped::Closed).await, closed);
 				first.leave().await;
 				second.leave().await;
@@ -321,6 +338,18 @@ pub(super) async fn run() {
 					children: None,
 				};
 				assert_eq!(shared.stops(Stopped::Gone).await, gone);
+				shared.leave().await;
+				// No view is listening when a second share is withdrawn. The
+				// first answer on reopening must not expose the old copy.
+				let (other, name) = desk.share(ran, shown(), None).await.unwrap();
+				let wanted = command(&hosting.link(&name));
+				let mut away = show(wanted.clone()).await;
+				away.shows(|read| at(read) == Some(written)).await;
+				away.leave().await;
+				desk.unshare(other).await.unwrap();
+				let mut reopened = show(wanted).await;
+				assert_eq!(reopened.shows(|_| true).await, gone);
+				reopened.leave().await;
 				let mut unnamed = show(command(&hosting.link("nothing"))).await;
 				assert_eq!(unnamed.stops(Stopped::Gone).await, gone);
 
@@ -422,7 +451,7 @@ pub(super) async fn run() {
 				}
 				assert!(page.live_following(&command(&command_link)).await.is_err());
 
-				drop((running, resumed, kept, shared, unnamed, mistaken));
+				drop((running, resumed, kept, unnamed, mistaken));
 				drop((page, seen, access));
 				drop((desk, process, source, control, slow_link, to));
 				came.close(PendingWork::Cancel).await.unwrap();
