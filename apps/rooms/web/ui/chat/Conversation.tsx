@@ -10,7 +10,9 @@ import { Composer } from "./composer/Composer.tsx";
 import { useColumnTakesFiles } from "./writing.tsx";
 import { ConvIntro } from "./ConvIntro.tsx";
 import { ConversationSessions } from "../live/ConversationSessions.tsx";
-import { JoinCard } from "../cards/JoinCard.tsx";
+import { arriving, kept } from "../behavior/lazy.ts";
+import { LatePart } from "../controls/Loading.tsx";
+import { joinTitleJoinOrOpen } from "../../../lib/text/join.ts";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
 import { RichText } from "../message/RichText.tsx";
 import { useSessionActs } from "../session/acts.ts";
@@ -38,6 +40,10 @@ import {
 } from "../message/log_travel.tsx";
 import { ConversationPartsContext } from "../message/conversation_parts.ts";
 import { PublishedSessionsProvider } from "../live/published_sessions.tsx";
+
+// A return to an open conversation needs no join form.
+const loadJoin = kept(() => import("../cards/JoinCard.tsx"));
+const JoinCard = arriving(loadJoin, (module) => module.JoinCard);
 
 const parts = { Log, Composer };
 
@@ -262,7 +268,11 @@ export const Conversation = memo(function Conversation({ conv }: { conv: Conv | 
 							</LogRowContext.Provider>
 						</ErrorBoundary>
 						{conv === null && accessBlocked && <SessionPausedNotice card />}
-						{conv === null && !accessBlocked && <JoinCard />}
+						{conv === null && !accessBlocked && (
+							<LatePart what={joinTitleJoinOrOpen} layout="page">
+								<JoinCard />
+							</LatePart>
+						)}
 					</div>
 					<div className="scroll-foot">
 						<JumpToLatest

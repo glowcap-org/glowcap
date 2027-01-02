@@ -18,7 +18,7 @@
 // here rather than at each caller, so no site can half-handle them and leave a
 // press unanswered.
 
-import { type MouseEvent, type ReactNode, useEffect, useState } from "react";
+import { type MouseEvent, type ReactNode, useEffect, useMemo, useState } from "react";
 import { useAsyncAction } from "../behavior/async_action.ts";
 import { busyPress, useProgress } from "../behavior/presentation.ts";
 import { Icon } from "./icons.tsx";
@@ -53,23 +53,26 @@ export async function copyText(app: AppActs, text: string, from: Element | null)
  * than on the inert document underneath it. */
 function useCopy(text: string | null) {
 	const app = useAppActs();
-	const [reply, setReply] = useState<{ text: string } | null>(null);
+	// A reply needs an identity, never a retained copy of a capability.
+	// oxlint-disable-next-line react/exhaustive-deps -- a different text starts a new reply lifetime
+	const subject = useMemo(() => Symbol(), [text]);
+	const [reply, setReply] = useState<symbol | null>(null);
 	const write = useAsyncAction(async (signal, from: Element) => {
 		setReply(null);
-		if (text != null && await copyText(app, text, from) && !signal.aborted) setReply({ text });
+		if (text != null && await copyText(app, text, from) && !signal.aborted) setReply(subject);
 	});
 	// The control can stay in place while its address or subject changes.
 	useEffect(() => {
 		if (reply == null) return;
-		if (reply.text !== text) {
+		if (reply !== subject) {
 			setReply(null);
 			return;
 		}
 		const back = setTimeout(() => setReply(null), replyMs);
 		return () => clearTimeout(back);
-	}, [reply, text]);
+	}, [reply, subject]);
 	const copy = ({ currentTarget }: MouseEvent<HTMLButtonElement>) => void write.run(currentTarget);
-	return { copied: reply != null && reply.text === text, copy, writing: write.busy };
+	return { copied: reply === subject, copy, writing: write.busy };
 }
 
 const SAID = "Copied";

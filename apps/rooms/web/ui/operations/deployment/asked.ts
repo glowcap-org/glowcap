@@ -21,14 +21,15 @@ export function useInteraction(selection: string | null): {
 	const store = useRoomsStore();
 	const interaction = useRoomsState(({ deploymentAsked: held }) => held?.selection === selection ? held.at : null);
 	const set = useCallback((next: Next) => {
-		if (selection === null) return;
+		if (selection === null || store.get().opsSelections.operator !== selection) return;
 		const { deploymentAsked: held } = store.get();
 		const current = held?.selection === selection ? held.at : null;
 		const at = typeof next === "function" ? next(current) : next;
 		if (at !== current) store.set({ deploymentAsked: at === null ? null : { selection, at } });
 	}, [store, selection]);
 	const sayAway = useCallback((why: string) => {
-		if (store.get().deploymentShown !== selection) toast(store, "failure", why);
+		const { opsSelections, deploymentShown } = store.get();
+		if (opsSelections.operator === selection && deploymentShown !== selection) toast(store, "failure", why);
 	}, [store, selection]);
 	useEffect(() => set(resumed), [set]);
 	const surface = useContext(SurfaceShown);

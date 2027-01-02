@@ -57,9 +57,16 @@ export function useRoomsState<T>(selector: (state: Readonly<State>) => T): T {
 }
 
 /** The tab title and the rail count unread lines only when their map changes. */
+const totals = new WeakMap<State["unreads"], number>();
+function total(state: Readonly<State>): number {
+	const held = totals.get(state.unreads);
+	if (held !== undefined) return held;
+	const count = unreadTotal(state);
+	totals.set(state.unreads, count);
+	return count;
+}
 export function useUnreadTotal(): number {
-	const unreads = useRoomsState((state) => state.unreads);
-	return useMemo(() => unreadTotal({ unreads }), [unreads]);
+	return useRoomsState(total);
 }
 
 /** Whether this browser's access to a shared session is paused.

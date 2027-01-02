@@ -58,9 +58,9 @@ export function useDirectRoute(conv: DmConv | null): SessionFact {
 	const load = useCallback(() => directRoute(session, id), [session, id]);
 	const select = () => {
 		const row = conversationById(session.current, id);
-		return row?.kind === "direct" ? row.access : null;
+		return row?.kind === "direct" && !row.closed ? row.access : null;
 	};
-	return useSessionFact(load, select, sessionNotices.directRoute);
+	return useSessionFact(load, select, sessionNotices.directRoute, "observeWorkspace");
 }
 
 /** One fact behind a custody key, read when the key or the view's access
@@ -70,6 +70,7 @@ export function useSessionFact(
 	load: () => Promise<string | null>,
 	select: () => string | null | undefined,
 	title: string,
+	permission: "shareCustody" | "observeWorkspace" = "shareCustody",
 ): SessionFact {
 	const session = useSession();
 	const store = useRoomsStore();
@@ -78,11 +79,16 @@ export function useSessionFact(
 	// clear the view immediately and require a fresh authorized read.
 	const revision = useSyncExternalStore(
 		session.subscribe,
-		() => JSON.stringify([select(), session.access]),
+		() => {
+			if (!session.permits(permission)) return null;
+			const key = select();
+			return key == null ? null : JSON.stringify([key, session.access]);
+		},
+		// Before the session is observed, the field is still waiting.
 		() => "",
 	);
 	// oxlint-disable-next-line react/exhaustive-deps -- `revision` makes another question of the same read
 	const ask = useCallback(() => load(), [load, revision]);
-	const { value, ...answer } = useAnswer(ask, "", (why) => noteTrouble(store, title, why));
-	return { ...answer, value: value ?? null, none: value === null };
+	const { value, ...answer } = useAnswer(revision == null ? null : ask, "", (why) => noteTrouble(store, title, why));
+	return { ...answer, value: value ?? null, none: revision == null || value === null };
 }

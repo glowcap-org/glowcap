@@ -198,12 +198,17 @@ const HOST_REFUSED = "The deployment changed before this was sent. Check the lat
 
 /** The deployment page over one bot the host offers to restore. A press on its
  * way back to the operator page leaves the request running, and another returns. */
-function DeploymentPane({ ask }: { ask: () => Promise<void> }) {
+function DeploymentPane({ ask, store }: { store: RoomsStore; ask: () => Promise<void> }) {
 	const [open, setOpen] = useState(true);
 	const [covered, setCovered] = useState(false);
 	// Each pane is another Operator link, so it starts with no request of its own.
 	const [selection] = useState(() => crypto.randomUUID());
 	const [looks, setLooks] = useState(false);
+	useLayoutEffect(() => {
+		const previous = store.get().opsSelections;
+		store.set({ opsSelections: { ...previous, operator: looks ? null : selection }, deploymentAsked: null });
+		return () => store.set({ opsSelections: previous, deploymentAsked: null });
+	}, [store, looks, selection]);
 	const verified = useRef(false);
 	const failing = useRef(false);
 	const approved = useRef(false);
@@ -478,7 +483,7 @@ export function LateControls({ shown, store, direct, ask }: {
 				<OperatorRow request={() => ask().then(() => "")} />
 			</OperatorActivityProvider>
 		),
-		deployment: () => <DeploymentPane ask={ask} />,
+		deployment: () => <DeploymentPane ask={ask} store={store} />,
 		recovery: () => <Recovery ask={ask} changes={["change"]} />,
 		recoverySeveral: () => <Recovery ask={ask} changes={["first", "stuck", "third"]} />,
 		search: () => <Search ask={ask} />,

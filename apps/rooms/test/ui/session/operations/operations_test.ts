@@ -1,5 +1,6 @@
 // Loaded inventories must follow exact custody and the latest requested query.
 import "../../../support/match_media.ts";
+import { dirId } from "../../../../web/ui/rust/directory_id.ts";
 import { SessionReads } from "../../../../web/ui/session/link/reads.ts";
 import { assert, assertEquals } from "../../../support/assert.ts";
 import { deferred, heldRoom, snapshot, viewer } from "../../../support/viewer.ts";
@@ -149,7 +150,21 @@ Deno.test("operations possession follows custody and replacement clears the old 
 		current.intent.operations[0].handle.key = "replacement";
 		const read = tab.store.get().opsSelections.listeners;
 		state.setOpsRefused(tab.store, "listeners", "the old link was refused");
+		state.setOpsDirectory(tab.store, "listeners", dirId("old-directory"));
+		tab.store.set({ opsReading: { listeners: true } });
+		let changes = 0;
+		const stop = tab.store.subscribe(() => {
+			const now = tab.store.get();
+			if (now.opsSelections.listeners === read) return;
+			changes++;
+			assertEquals(now.listeners, null);
+			assertEquals(now.opsDirs.listeners, undefined);
+			assertEquals(now.opsRefused.listeners, undefined);
+			assertEquals(now.opsReading.listeners, false);
+		});
 		apply();
+		stop();
+		assertEquals(changes, 1, "replace the link and retire its presentation together");
 		assertEquals(tab.store.get().listeners, null);
 		assertEquals(tab.store.get().opsHeld.listeners, true);
 		assertEquals(tab.store.get().opsRefused.listeners, undefined, "the old link's refusal goes with it");

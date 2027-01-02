@@ -1,4 +1,5 @@
 // Live registration and entrance lifetimes do not replace a conversation.
+import { displayAccess, type UseView } from "../../../../web/ui/state/access.ts";
 import { dirId } from "../../../../web/ui/rust/directory_id.ts";
 import { RoomsError } from "../../../../lib/error_codes.ts";
 import { assert, assertEquals } from "../../../support/assert.ts";
@@ -569,6 +570,78 @@ Deno.test("a reader is out of a room, watches it, reads it, is off its network, 
 			place({ membership: { state: "joining" } }),
 			place({ membership: { state: "unavailable", issue: "" }, membershipKind: "observer" }),
 		], ["posts", "unlinked", "reads", "watching", "joining", "join"]);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("replaying an unchanged session does not notify the page", () => {
+	const f = fixture();
+	try {
+		const { store } = f.tab;
+		let updates = 0;
+		const stop = store.subscribe(() => updates++);
+		f.projection.apply();
+		f.projection.apply();
+		stop();
+		assertEquals(updates, 0);
+	} finally {
+		f.close();
+	}
+});
+
+Deno.test("the page borrows no session confirmation or permission array", () => {
+	const source = {
+		status: "active" as const,
+		effective: { permissions: ["observeWorkspace" as const], extra: "private" },
+		extra: "private",
+	};
+	const access = displayAccess({ status: "outOfScope" }, source);
+	assertEquals(access, { status: "active", effective: { permissions: ["observeWorkspace"] } });
+	assert(access === displayAccess(access, source), "equivalent access woke the page");
+	source.effective.permissions.length = 0;
+	assertEquals(access.effective?.permissions, ["observeWorkspace"]);
+	assertEquals(displayAccess(access, source).effective?.permissions, []);
+	for (const status of ["paused", "revoked", "outOfScope"] as const) {
+		const inactive: UseView = { ...access, status };
+		assertEquals(displayAccess(access, inactive), { status });
+	}
+});
+
+Deno.test("a withdrawn session clears invitations, archive offers and personal standing", () => {
+	const f = fixture();
+	try {
+		const { store } = f.tab;
+		f.current.intent.invitations.push({
+			id: "invite",
+			directory: "directory",
+			label: "plans",
+			from: "bo",
+			authority: { role: "offer", key: "offer" },
+		});
+		f.current.intent.archiveShares = [{
+			id: "history",
+			channel: "conversation",
+			directory: "directory",
+			source: "source",
+			from: "bo",
+			kind: "room",
+			conversation: "garden",
+			access: "history",
+			durable: false,
+		}];
+		f.current.intent.ignored = ["bo"];
+		f.current.intent.standing = "away";
+		f.apply();
+		const details = () => [
+			store.get().invites.length,
+			store.get().archiveShares.length,
+			store.get().ignored.size,
+			store.get().standing,
+		];
+		assertEquals(details(), [1, 1, 1, "away"]);
+		f.withdraw("unavailable", true);
+		assertEquals(details(), [0, 0, 0, ""]);
 	} finally {
 		f.close();
 	}
