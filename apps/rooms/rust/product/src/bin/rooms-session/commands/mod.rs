@@ -146,6 +146,7 @@ async fn execute(options: &Options) -> Result<Value, Failure> {
 			Ok(result)
 		}
 		"status" => request(&options.state, json!({"verb":"status"})).await,
+		"memory" => request(&options.state, json!({"verb":"memory","limit":options.get("limit")})).await,
 		_ => Err(Failure::invalid("unknown Rooms command")),
 	}
 }

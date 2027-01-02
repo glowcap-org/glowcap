@@ -54,6 +54,7 @@ test "Rooms grammar retains ordered rooms, members, acknowledgements, and positi
     defer ctx.deinit();
     const cases = [_]struct { args: []const []const u8, key: []const u8, expected: []const []const u8 }{
         .{ .args = &.{ "start", "--dir", "/tmp/peer", "--room", "garden", "--room=workshop" }, .key = "room", .expected = &.{ "garden", "workshop" } },
+        .{ .args = &.{ "memory", "--dir", "/tmp/peer", "--limit", "startup" }, .key = "limit", .expected = &.{"startup"} },
         .{ .args = &.{ "team-start", "--dir", "/tmp/team", "--member", "Bob", "--member=Carol" }, .key = "member", .expected = &.{ "Bob", "Carol" } },
         .{ .args = &.{ "dismiss", "--dir", "/tmp/peer", "--id", "2", "--id=4" }, .key = "id", .expected = &.{ "2", "4" } },
     };
@@ -96,6 +97,7 @@ test "Rooms grammar rejects repeated single values and unknown flags before hand
         &.{ "start", "--dir", "/tmp/one", "--dir", "/tmp/two" },
         &.{ "start", "--dir", "/tmp/one", "--unknown" },
         &.{ "status", "--dir", "/tmp/one", "--room", "garden" },
+        &.{ "memory", "--dir", "/tmp/one", "--limit", "67108864", "--limit", "startup" },
     }) |args| {
         last = null;
         cli.log.test_capture.reset();

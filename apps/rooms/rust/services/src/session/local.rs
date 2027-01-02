@@ -21,5 +21,7 @@ pub struct Local {
 	/// Where the session is reached, which an issued access's link names.
 	pub locator: Locator,
 	pub host: Host,
+	/// Effective limit at startup, including the default share when measured.
+	pub(super) startup_limit: Option<std::num::NonZeroU64>,
 	pub activity: Rc<managed::Activity<HostPlatform>>,
 }

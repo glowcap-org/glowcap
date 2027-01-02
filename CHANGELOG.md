@@ -50,6 +50,10 @@ coordinated upgrade because handoffs now carry the exact bytes the giver signed.
 
 ### Running a service
 
+Use `glowcap apps rooms session memory --dir DIR` to check a session’s
+memory use. Set `--limit` in bytes or use `--limit startup` to recover
+through the local socket even when the Host refuses new calls.
+
 You can [limit a Host’s memory](docs/limits.md) in Zig, C, Rust, TypeScript,
 Python and Racket. Under pressure the Host returns unused buffers and gives
 stalled reads and writes time to finish. After five seconds by default it can

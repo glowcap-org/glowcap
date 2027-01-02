@@ -438,6 +438,7 @@ async fn assemble(
 		management: opened.management()?,
 		custody: opened.session().custody(),
 		locator: locator.clone(),
+		startup_limit: host.memory_limit()?,
 		host,
 		activity: opened.session().activity(),
 	});

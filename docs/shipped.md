@@ -152,7 +152,9 @@ listening, and events through one transport-independent ABI.
   stalled output and the work a close would interrupt. The TCP transport drains input after sending
   a pressure abort, within the existing close deadline.
 - **Rooms memory.** Services accept a byte limit at startup
-  with [`--memory-ceiling`](limits.md#the-memory-number).
+  with [`--memory-ceiling`](limits.md#the-memory-number). A local workspace
+  owner can inspect, lower and restore the running session’s limit with
+  `glowcap apps rooms session memory`.
 - **Memory shortage in a drain.** When a stepped or blocking `HostRuntime` runs out of memory while draining work the
   core queued (a completion, a held release, a closing session), it keeps that work and retries after a short interval
   instead of failing the loop. The Host reports no runnable work until that retry runs, so a progress loop parks. A

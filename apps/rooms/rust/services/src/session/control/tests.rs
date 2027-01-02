@@ -240,3 +240,57 @@ fn member_status_projects_membership_and_gap_advice() {
         "inbox":{"remaining":2,"gap":{"class":"uncertain","retry":"after-state-change"}}})
 	);
 }
+
+#[tokio::test(flavor = "current_thread")]
+async fn the_private_socket_restores_the_startup_limit_while_the_host_refuses_work() {
+	rooms_testing::local_set::run(async {
+		let path = path();
+		let config = crate::session::Config::parse(
+			[
+				format!("--state={}", path.display()),
+				"--transport=tcp".into(),
+				"--memory-ceiling=67108864".into(),
+			],
+			|_| None,
+		)
+		.unwrap()
+		.unwrap();
+		let mut peer = crate::session::Peer::open(config, Rc::new(|_| {})).await.unwrap();
+		let mut control = Control::open(&peer, Rc::new(|error| panic!("{error}"))).await.unwrap();
+		let memory = async |limit: Option<&str>| -> Value {
+			let mut stream = UnixStream::connect(path.join("control.sock")).await.unwrap();
+			let request = json!({"verb":"memory","limit":limit});
+			stream.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+			let mut line = String::new();
+			BufReader::new(stream).read_line(&mut line).await.unwrap();
+			serde_json::from_str(&line).unwrap()
+		};
+		let check = async {
+			let initial = memory(None).await;
+			assert_eq!(initial["startup_bytes"], "67108864");
+			let least = initial["least_bytes"].as_str().unwrap();
+			let tight = memory(Some(least)).await;
+			assert_eq!(tight["limit_bytes"], least, "{tight}");
+			assert_eq!(tight["refusing"], true);
+			for invalid in ["1", "0", "+1", "67108865", "18446744073709551616"] {
+				assert_eq!(memory(Some(invalid)).await["ok"], false);
+				assert_eq!(memory(None).await["limit_bytes"], least);
+			}
+			for _ in 0..2 {
+				let restored = memory(Some("startup")).await;
+				assert_eq!(restored["limit_bytes"], initial["startup_bytes"]);
+				assert_eq!(restored["refusing"], false);
+			}
+			assert_eq!(control.execute(RequestBody::Status {}).await.unwrap()["ok"], true);
+		};
+		tokio::select! {
+			() = control.serve(std::future::pending()) => panic!("control stopped"),
+			() = check => (),
+			() = tokio::time::sleep(Duration::from_secs(5)) => panic!("memory control stalled"),
+		}
+		control.detach().await;
+		peer.close().await.unwrap();
+		control.close().await.unwrap();
+	})
+	.await;
+}
