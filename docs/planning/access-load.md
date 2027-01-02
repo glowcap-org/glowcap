@@ -15,8 +15,8 @@ The [in-memory results](../../bench/loam/managed-results.md#permission-checks-ja
 measure one check. The [parent grant workload](../../bench/loam/README.md#parent-grants-on-disk)
 separates commit cost from reading the changes. [Retirement tests](../stability.md#storage-failure-coverage)
 show that a second Store can commit on the same Host. None measures
-reader latency during a write. The [browser tests](../loam/browser.md)
-already count boundary calls and exercise quota rollback and reload.
+reader latency during a write. The [browser measurements](../loam/browser.md#measuring-indexeddb)
+cover transaction latency and frame gaps separately.
 
 ## The decision
 
@@ -36,19 +36,9 @@ on the same host. Only correctness and work counts belong in CI.
    fixed live population. After each cleanup record live and peak bytes,
    deletion markers, cleanup turns and engine file sizes. Count reusable
    space separately from file size. Reopen and verify the surviving grants.
-3. In the Chromium proof, pair the existing copy and call counts with
-   transaction latency and frame gaps against an idle page. Cancel a
-   receiver and check that it releases its hold. Keep the existing quota
-   and reload checks in the same run.
-
-## Parallel work
-
-One owner runs steps 1–2 in the Zig benchmark and maintains the results,
-shared docs and plan. A second can start step 3 in the browser tests now.
-Keep measured runs on separate idle hosts or take turns.
 
 ## Where the code is
 
-- `bench/loam/managed_run.zig`, `bench/loam/managed_observation.zig` and
-  `bench/loam/scale.zig` own the Zig workloads.
-- `zig build loam-browser-test` runs the browser checks.
+- `bench/loam/managed_run.zig` measures sequential edits and reads.
+- `bench/loam/sustained_calls.zig` holds a worker during collection.
+- `test/loam/access/maintenance_cases.zig` checks churn on both engines.

@@ -507,7 +507,7 @@ cancellation, sharing, and restoring after a page reload. The
 | [Parent grant changes](../../bench/loam/managed-results.md#parent-grants-january-1-2027) with 0, 1 and 64 children | Record count, staged bytes and commit latency. Revocation changes a fixed number of records. Encoded lengths can vary. Measure receiver reads separately. |
 | Frequent reads during slow writes, loads from disk, and checkpoint pressure | Host turn time, latency of unrelated actors, busy responses, queue bytes, and blocking during recovery. |
 | Repeated sharing, release, eviction, deletion, and revoke churn | Memory at rest, the allocator's highest use, growth of removed-record markers, WAL growth, and cleanup work. |
-| The browser's JavaScript and Wasm boundary and IndexedDB | Copies and crossings per read or write batch, how responsive the UI stays, transaction latency, quota refusals, and cleanup after a watcher goes away. |
+| [JavaScript, Wasm and IndexedDB](browser.md#measuring-indexeddb) | Copies and crossings per read or write batch, how responsive the UI stays, transaction latency, quota refusals, and cleanup after a watcher goes away. |
 
 Never wrap each grant ancestor in its own FFI call or database transaction.
 Batch engine reads and foreign completions, and let the Zig code walk the

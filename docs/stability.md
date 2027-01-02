@@ -110,7 +110,8 @@ for the exact comparisons and limits.
 
 
 Storage benchmarks do not measure open-loop arrival rates, maximum throughput,
-real transport latency, a cold OS page cache, or browser transaction latency.
+real transport latency or a cold OS page cache. The [Chromium proof](loam/browser.md#measuring-indexeddb)
+can time IndexedDB transactions and frame callbacks.
 The [access measurement contract](loam/access-storage.md#performance-contract-and-measurements)
 owns the workloads. The [roadmap](roadmap.md#what-starts-next) schedules the
 missing measurements. No managed-owner 500,000-session result is established.

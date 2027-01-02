@@ -22,8 +22,7 @@ We’ve measured [permission checks in memory](../bench/loam/managed-results.md#
 and [parent grant changes on disk](../bench/loam/managed-results.md#parent-grants-january-1-2027).
 Next, measure how long unrelated readers wait during grant changes and
 how much storage a cycle of sharing and revoking leaves behind. The
-[access load plan](planning/access-load.md) covers both disk engines and
-IndexedDB. Revisit [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
+[access load plan](planning/access-load.md) covers both disk engines. Revisit [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
 if the results warrant it.
 
 ### Check what survives a failure

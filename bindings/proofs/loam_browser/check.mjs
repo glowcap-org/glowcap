@@ -1,10 +1,15 @@
 // Real Chromium executes the linked consumer; each page wait has a deadline.
 import assert from "node:assert/strict";
+import process from "node:process";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { chromium } from "playwright";
 
+// Opt in after building the proof. Keep clocks and instrumentation out of CI.
+const args = process.argv.slice(2);
+const measure = args.length === 1 && args[0] === "--measure";
+if (args.length && !measure) throw new Error("expected no arguments or --measure");
 const root = new URL("../../../zig-out/wasm/loam-browser/", import.meta.url);
 const server = createServer(async (request, response) => {
 	try {
@@ -145,7 +150,10 @@ try {
 	await bounded(() => page.evaluate((saved) => binding.retired_executor(saved), saved));
 	await bounded(() => page.evaluate((saved) => binding.partial_restore(saved), saved));
 	await initialize();
-	const operations = JSON.parse(await bounded(() => page.evaluate((saved) => binding.operations(saved), saved)));
+	const { result, samples } = await bounded(() =>
+		page.evaluate(measure ? measureStorage : async (saved) => ({ result: await binding.operations(saved) }), saved)
+	);
+	const operations = JSON.parse(result);
 	const byName = Object.fromEntries(operations.map((operation) => [operation.operation, operation]));
 	for (const operation of operations) {
 		console.log(
@@ -178,7 +186,8 @@ try {
 			assert.equal(resident[field], 0, `${resident.operation} leaves ${field} at zero`);
 		}
 	}
-	for (const write of [byName.edit, byName.share]) {
+	assert.equal(byName["closed receiver"].emitted_writes, 0, "closed receivers stay closed on retry");
+	for (const write of [byName.edit, byName.share, byName["observe and poll"], byName.cancel]) {
 		assert.ok(write.transactions >= 1, `${write.operation} commits through IndexedDB`);
 		assert.ok(write.emitted_writes > 0, `${write.operation} emits writes`);
 	}
@@ -252,8 +261,61 @@ try {
 	console.log(
 		"Loam browser lifecycle, page reload, cold discovery, exclusive ownership, callback retirement, abandoned observer and quota rollback passed.",
 	);
+	if (samples) {
+		for (const [name, values] of Object.entries(samples)) {
+			assert.ok(values.length > 0, `missing ${name} samples`);
+			values.sort((a, b) => a - b);
+			const percentile = (fraction) => values[Math.ceil(values.length * fraction) - 1].toFixed(2);
+			const median = percentile(0.5);
+			console.log(
+				`${name} samples=${values.length} p50_ms=${median} p95_ms=${percentile(0.95)} max_ms=${percentile(1)}`,
+			);
+		}
+	}
 } finally {
 	await browser.close();
 	server.close();
 	await once(server, "close");
+}
+
+// This runs inside the proof page. Measure dispatch to completion, including
+// time queued behind another transaction, and the gaps between frame callbacks.
+async function measureStorage(saved) {
+	const name = "glowcap-loam-browser-proof";
+	const samples = { readonly: [], readwrite: [], idle: [], busy: [] };
+	const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve(performance.now())));
+	let last = await frame();
+	for (let i = 0; i < 32; i++) {
+		const now = await frame();
+		samples.idle.push(now - last);
+		last = now;
+	}
+
+	const original = IDBDatabase.prototype.transaction;
+	IDBDatabase.prototype.transaction = function (...args) {
+		const start = performance.now();
+		const transaction = original.apply(this, args);
+		if (this.name === name) {
+			transaction.addEventListener("complete", () => samples[transaction.mode].push(performance.now() - start), {
+				once: true,
+			});
+		}
+		return transaction;
+	};
+	let active = true;
+	const frames = async () => {
+		while (active) {
+			const now = await frame();
+			samples.busy.push(now - last);
+			last = now;
+		}
+	};
+	const reading = frames();
+	try {
+		return { result: await binding.operations(saved), samples };
+	} finally {
+		active = false;
+		IDBDatabase.prototype.transaction = original;
+		await reading;
+	}
 }
