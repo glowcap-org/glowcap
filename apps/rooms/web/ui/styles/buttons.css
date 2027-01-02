@@ -326,10 +326,13 @@
 		inset: 0;
 		pointer-events: none;
 		border-radius: inherit;
-		background: linear-gradient(110deg, transparent, color-mix(in srgb, currentColor 14%, transparent) 42%, transparent 90%);
+		background: linear-gradient(110deg, transparent, color-mix(in srgb, currentColor 10%, transparent) 42%, transparent 90%);
 		opacity: 0;
-		/* Start clear, catch the light after arrival, then fade to rest. */
-		transition: opacity .85s linear(1, 1 12%, 0 38%, .1 52%, 1);
+		/* Keep the first 840ms clear, then ease the light in and out. A
+		   transition delay would hold the starting opacity at full strength. */
+		transition: opacity 2.4s linear(
+			1 0% 35%, .95 39%, .5 48%, .08 57%, 0 62%, .06 68%, .5 81%, .94 94%, 1
+		);
 		@starting-style {
 			opacity: 1;
 		}
