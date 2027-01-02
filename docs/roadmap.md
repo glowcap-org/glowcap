@@ -52,11 +52,6 @@ what actually happened before changing what the system promises.
 
 ### Finish the Rooms operator and reader experience
 
-- **Resume a followed agent line.** Reload a browser while it follows a
-  transcript. Require a fresh snapshot, the next update exactly once and
-  no extra hold after leaving. The process restart proof already exists.
-  See the [agent lines plan](planning/rooms-agent-lines.md).
-
 - **Finish agent command handling.** Prove terminal resize and notification
   when a background command ends. Check each harness against a live run, including
   a signed-in Codex session. Keep model wording out of assertions.

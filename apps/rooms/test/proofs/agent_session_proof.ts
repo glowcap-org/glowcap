@@ -481,9 +481,6 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			await reader.getByRole("dialog").last().getByRole("textbox").waitFor();
 			await reader.reload();
 			await pending.click();
-			await reader.getByRole("dialog").last().getByRole("button", { name: /^Stop:/ }).click();
-			await reader.getByRole("dialog").last().getByText("Stopped", { exact: true }).waitFor();
-
 			const context = await browser.newContext({ hasTouch: true });
 			const cold = await joinAs(browser, port, "late-reader", { room, context });
 			cold.setDefaultTimeout(15_000);
@@ -500,6 +497,24 @@ async function prove(scenario: "conversations" | "reseat" | "bot-exit" | "local-
 			const coldDialog = cold.getByRole("dialog", { name: /^scout in /i });
 			await coldDialog.getByRole("combobox").waitFor();
 			await proveAgentHeader(cold, coldDialog);
+
+			// Leave the transcript open as the document goes away. The asker
+			// stops the turn before the next document can attach to its session.
+			const question = coldDialog.getByRole("button", { name: /turn.*ask-name:/i });
+			await question.press("Enter");
+			const record = cold.getByRole("dialog").last();
+			await record.getByText("Name the release", { exact: true }).waitFor();
+			const address = cold.url();
+			await cold.goto("about:blank");
+			await reader.getByRole("dialog").last().getByRole("button", { name: /^Stop:/ }).click();
+			await reader.getByRole("dialog").last().getByText("Stopped", { exact: true }).waitFor();
+
+			await cold.goto(address);
+			await namedRoomRow(cold, room, true).waitFor({ state: "attached" });
+			await coldChip.press("Enter");
+			await question.press("Enter");
+			await record.getByText("Stopped", { exact: true }).waitFor();
+			await cold.keyboard.press("Escape");
 			const prior = coldDialog.getByRole("button", { name: /turn.*ask-color:/i });
 			await prior.press("Enter");
 			await cold.getByRole("dialog").last().getByText("accept blue", { exact: true }).waitFor();
