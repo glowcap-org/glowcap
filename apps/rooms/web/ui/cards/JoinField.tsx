@@ -37,7 +37,7 @@ export function JoinPrefix({
 	fixed?: boolean;
 	children: ReactNode;
 } & Omit<ComponentPropsWithRef<"button">, "aria-label" | "children" | "title" | "type">) {
-	const classes = classNames("icon-button", "join-prefix", className);
+	const classes = classNames("icon-button", "join-prefix", onClick && "join-prefix-action", className);
 	return (
 		<button
 			{...button}

@@ -316,31 +316,38 @@
 	white-space: nowrap;
 }
 
-/* Give words that can be pressed a brief glint, including the ones with
-   no box. Leave destructive actions quiet. The spinner takes ::before
-   while working, and ::after remains the full touch target throughout. */
+/* Word buttons keep ::after for the touch target. Join prefixes use
+   ::before for that, so their shine goes on the other side. Leave fixed
+   marks, destructive actions and the busy spinner alone. */
 @media (prefers-reduced-motion: no-preference) {
-	.button:not([data-variant="danger"], [data-busy])::before {
+	.button:not([data-variant="danger"], [data-busy])::before,
+	.join-prefix-action::after {
 		content: "";
 		position: absolute;
 		inset: 0;
-		pointer-events: none;
 		border-radius: inherit;
-		background: linear-gradient(110deg, transparent, color-mix(in srgb, currentColor 10%, transparent) 42%, transparent 90%);
-		opacity: 0;
-		/* Keep the first 840ms clear, then ease the light in and out. A
-		   transition delay would hold the starting opacity at full strength. */
-		transition: opacity 2.4s linear(
-			1 0% 35%, .95 39%, .5 48%, .08 57%, 0 62%, .06 68%, .5 81%, .94 94%, 1
-		);
+		pointer-events: none;
+		opacity: .15;
+		/* At either end the light sits 24px clear of the edge. */
+		background: linear-gradient(110deg, transparent calc(50% - 14px), currentColor, transparent calc(50% + 8px))
+			0% 50% / calc(200% + 48px) 100% no-repeat;
+		transition: background-position .42s ease-in-out .84s;
 		@starting-style {
-			opacity: 1;
+			background-position: 100% 50%;
 		}
 	}
-	/* Rearm only once a wait is long enough to dim the other actions. */
-	.button:is(:disabled, [aria-disabled="true"]):not([data-variant="danger"], [data-busy])::before {
+	.join-prefix-action::after {
+		opacity: .32;
+	}
+	[inert] .join-prefix-action::after,
+	[inert] .button:not([data-busy])::before {
 		visibility: hidden;
-		opacity: 1;
-		transition: opacity 0s var(--wait-shown);
+	}
+	/* Rearm only once a wait is long enough to dim the other actions. */
+	.button:not([data-variant="danger"], [data-busy]):is(:disabled, [aria-disabled="true"])::before,
+	.join-prefix-action:is(:disabled, [aria-disabled="true"])::after {
+		visibility: hidden;
+		background-position: 100% 50%;
+		transition: background-position 0s var(--wait-shown);
 	}
 }
