@@ -15,6 +15,8 @@
          "dial.rkt"
          "accept-queue.rkt")
 
+(provide drive-loop-close!)
+
 ;; ── Release (the host.rkt hooks) ─────────────────────────────────────────────
 
 ;; Drive the FFI owner barrier while ordinary loop stepping and event
@@ -30,27 +32,27 @@
 ;; is pending: only loop progress (a readiness-driven step, a verb's kicked
 ;; drain, an escalation) can advance the barrier, so the driver parks on the
 ;; progress event alone.
-(define (drive-loop-close! lp)
+(define (drive-loop-close! lp #:retiring? [retiring? #f])
   (define m (driver-loop-host lp))
   (let loop ()
     (define gen (host-progress-evt m))
-    (define state #f)
-    (define close-code OK)
+    (define close-code #f)
     (define wait-ms -1)
     (with-host-drain m #:idle-silent? #t
       (lambda ()
         (define effects (loop-drain! m lp))
         (define-values (rc lifecycle)
           (glowcap_driver_lifecycle_state (driver-loop-handle lp)))
-        (unless (or (= rc OK) (= rc ERR-TIMEOUT)) (check/driver rc))
-        (set! close-code rc)
-        (set! state lifecycle)
-        (unless (lifecycle-closed? lifecycle)
-          (set! wait-ms (loop-step-wait-ms lp)))
+        ;; Only an explicit FINISH close can report a spent grace.
+        (unless (and (not retiring?) (= rc ERR-TIMEOUT)) (check/driver rc))
+        (if (lifecycle-closed? lifecycle)
+            (set! close-code rc)
+            (set! wait-ms (loop-step-wait-ms lp)))
         effects))
-    (cond
-      [(lifecycle-closed? state) close-code]
-      [else (park 'host-close! #:ms wait-ms gen) (loop)])))
+    (or close-code
+        (begin
+          (park (if retiring? 'server-close! 'host-close!) #:ms wait-ms gen)
+          (loop)))))
 
 ;; Drive one loop-owned session through the same core policy while the loop
 ;; remains live. SESSION_CLOSED projection keeps the failure the session ended with and

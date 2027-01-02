@@ -52,10 +52,12 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 		rejectAccepts?: boolean,
 	): void;
 	protected _h: Ptr;
-	protected _finalizerState: DriverLoopFinalizerState | null = null;
+	private _finalizerState: DriverLoopFinalizerState | null = null;
 	protected readonly _wrapper: Host;
-	protected _released = false;
-	readonly #teardownReleases: Array<() => void> = [];
+	protected get _released(): boolean {
+		return this._h === NULL;
+	}
+	#teardownReleases: Array<() => void> | undefined;
 	protected _terminalFailure: GlowcapError | null = null;
 	protected _terminalRelease: TerminalDriverRelease | null = null;
 	protected _stepping = false;
@@ -169,10 +171,7 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 			failure,
 			() => driverRelease("driver-loop.background.release", handle),
 			() => {
-				retireDriverLoopFinalizer(this, this._finalizerState);
-				this._h = NULL;
-				this._released = true;
-				this._runTeardownReleases();
+				this._retireDriver();
 				return wrapper.finishLoopTeardown(failure);
 			},
 			initialOutcome,
@@ -187,11 +186,18 @@ export abstract class DriverLoopState implements DriverLoopHandle {
 	 * its driver through the finalizer and never runs these releases, so the
 	 * callbacks of such a loop stay open. */
 	retainUntilTeardown(release: () => void): void {
-		this.#teardownReleases.push(release);
+		(this.#teardownReleases ??= []).push(release);
 	}
 
-	protected _runTeardownReleases(): void {
-		for (const release of this.#teardownReleases.splice(0)) {
+	/** Both close paths retire the handle before running any provider callback. */
+	protected _retireDriver(): void {
+		retireDriverLoopFinalizer(this, this._finalizerState);
+		this._finalizerState = null;
+		this._h = NULL;
+		const releases = this.#teardownReleases;
+		if (releases == null) return;
+		this.#teardownReleases = undefined;
+		for (const release of releases) {
 			try {
 				release();
 			} catch (error) {

@@ -1,4 +1,4 @@
-"""Surviving authority for implicit FFI driver retirement."""
+"""One driver release owner for explicit close, finalization and deferred retries."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 
 from .. import _constants as _c
 from .._deferred_releases import _DeferredReleases
-from .._driver_failure import _release, _report_fields
+from .._driver_failure import _release, _ReleaseOutcome, _report_fields
 from .._failure import FailureLayer, _record_runtime_failure
 from .._ffi_driver import _driver
 
@@ -29,6 +29,32 @@ class _DriverFinalizerState:
         self.release_failure_reported = False
         self.operation = "driver-loop.finalize.release"
         self.completion: Callable[[BaseException | None], None] | None = None
+
+    def adopt_host_state(self, state: _HostFinalizerState) -> None:
+        if self.host_state is not None and self.host_state is not state:
+            raise RuntimeError("driver release already owns a Host wrapper")
+        self.host_state = state
+        self.context = None
+
+    def release(self, operation: str, completion: Callable[[BaseException | None], None]) -> _ReleaseOutcome:
+        """The caller receives this outcome. Only a refusal retains its wrapper."""
+        if not self.handle or self.completion is not None:
+            raise RuntimeError("driver release authority was already consumed or transferred")
+        outcome = _release(_driver, self.handle, operation)
+        if outcome.consumed:
+            self.finish(completion, outcome.error)
+        else:
+            _defer_live_driver_release(self, operation, completion)
+        return outcome
+
+    def finish(self, completion: Callable[[BaseException | None], None], error: BaseException | None) -> None:
+        self.handle = None
+        self.completion = None
+        try:
+            completion(error)
+        finally:
+            self.host_state = None
+            self.context = None
 
     def reporting_context(self):
         """The Context a failure with no caller is reported to.
@@ -68,12 +94,10 @@ def _release_driver_finalizer_state(state: _DriverFinalizerState) -> None:
         if not outcome.consumed:
             _deferred_driver_finalizers.add(state)
             return
-    state.handle = None
-    completion = state.completion
-    state.completion = None
-    if completion is not None:
-        completion(outcome.error)
+    if state.completion is not None:
+        state.finish(state.completion, outcome.error)
         return
+    state.handle = None
     if state.host_state is not None:
         from .._host.finalizer import _retire_finalizer_state
 

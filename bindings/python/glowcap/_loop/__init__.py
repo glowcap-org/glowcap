@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import ctypes
 import secrets
+import weakref
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 
 from .. import _constants as _c
 from .._abi_value import _DEFAULT_CODEC, _c_uint, _codec_id
-from .._driver.release import _DriverReleaseOwner
+from .._driver.finalizer import _DriverFinalizerState, _release_driver_finalizer_state
 from .._driver_event import LoopEvent as LoopEvent
 from .._driver_failure import _add_provider
 from .._errors import GlowcapError, TerminalFailures, _check_host, _retain_cleanup_failure
@@ -45,13 +46,13 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
     """
 
     def __init__(self, handle: int, host: int, context=None) -> None:
-        self._handle = ctypes.c_void_p(handle)
         self._host = ctypes.c_void_p(host)
         self._aio: asyncio.AbstractEventLoop | None = None
         self._fd: int | None = None
         self._stepping = False
         self._step_scheduled = False
         self._pending_dials: dict[int, asyncio.Future[int]] = {}
+        self._step_wait_out = ctypes.c_int32()
         self._progress_timer: asyncio.TimerHandle | None = None
         self._completions: dict[int, asyncio.Future[bool]] = {}
         self._accepts: dict[int, asyncio.Queue[int | object]] = {}
@@ -83,10 +84,8 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         # events sets it after running work. Mirrors the byte-fed Host tier's
         # close-activity event one tier down.
         self._loop_activity = asyncio.Event()
-        # Session close drivers, retained strongly for their lifetime because
-        # asyncio holds tasks weakly.
-        self._session_close_tasks: set[asyncio.Task[None]] = set()
-        self._release_owner = _DriverReleaseOwner(self, handle, context)
+        self._release_owner = _DriverFinalizerState(handle, context)
+        self._finalizer = weakref.finalize(self, _release_driver_finalizer_state, self._release_owner)
 
     def wrapper_host(self) -> Host:
         """The public :class:`glowcap.Host` wrapper adopted over this loop's
@@ -118,11 +117,11 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
 
     @property
     def _h(self) -> ctypes.c_void_p:
-        """The live FFI loop handle. A released loop refuses every verb with
-        ``ERR_CLOSED`` instead of handing freed memory to the driver."""
-        if self._released:
-            raise GlowcapError(_c.ERR_CLOSED, "the driver loop has been released")
-        return self._handle
+        """Only the release owner may touch a handle awaiting terminal retry."""
+        handle = self._release_owner.handle
+        if self._release_attempted or handle is None:
+            raise GlowcapError(_c.ERR_CLOSED, "driver loop release has started")
+        return handle
 
     @classmethod
     def open(
@@ -229,6 +228,8 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         """The wrapped ``GlowcapHost`` handle for ``glowcap_host_*`` verbs.
         Never release it separately. ``close`` releases the loop and the
         host together."""
+        if self._release_attempted:
+            raise GlowcapError(_c.ERR_CLOSED, "driver loop release has started")
         return self._host
 
     def schedule_step(self) -> None:
@@ -266,38 +267,8 @@ class DriverLoop(_LifecycleMixin, _SessionsMixin, _ProgressMixin, _DialingMixin,
         self._terminal_failure = failure
         self._close_error = failure
         self._record_terminal_failure(failure)
-        if self._aio is not None and self._fd is not None:
-            self._aio.remove_reader(self._fd)
-        if self._progress_timer is not None:
-            self._progress_timer.cancel()
-            self._progress_timer = None
-        for dial_future in self._pending_dials.values():
-            if not dial_future.done():
-                dial_future.set_exception(failure)
-        self._pending_dials.clear()
-        for listener_future in self._listener_waiters.values():
-            if not listener_future.done():
-                listener_future.set_exception(failure)
-        self._listener_waiters.clear()
-        for close_future in self._listener_close_waiters.values():
-            if not close_future.done():
-                close_future.set_exception(failure)
-        self._listener_close_waiters.clear()
-        self._closing_listeners.clear()
-        for completion_future in self._completions.values():
-            if not completion_future.done():
-                completion_future.set_exception(failure)
-        self._completions.clear()
-        for close_future in self._session_closes.values():
-            if not close_future.done():
-                close_future.set_exception(failure)
-        self._session_closes.clear()
-        for owner in self._listeners.values():
-            owner._mark_failed(failure)
-        for accepts in self._accepts.values():
-            accepts.put_nowait(failure)
-        self._listeners.clear()
-        self._unclaimed_sessions.clear()
+        self._stop_progress()
+        self._finish_waiters(failure)
         if self._wrapper is not None:
             self._wrapper._driver_failed(failure)
         if self._release_attempted:

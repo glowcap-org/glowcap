@@ -474,7 +474,7 @@ class SessionWriterTest(unittest.TestCase):
                 await asyncio.sleep(0)
                 self.assertTrue(session.is_closing)
                 if resume:
-                    await _pump._resume_feed(session)
+                    await _pump._feed(session, None)
                 else:
                     await _pump._feed(session, b"late bytes")
                 await asyncio.wait_for(closing, 3)

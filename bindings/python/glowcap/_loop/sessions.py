@@ -104,36 +104,13 @@ class _SessionsMixin(DriverLoopMixinBase):
                 self._session_closes.pop(key, None)
                 future.cancel()
             raise
-        # The close call escalates pending-work policy and may install a new
-        # finite deadline while a close driver (this session's or the loop's)
-        # is already parked; wake it so it re-reads the wait budget.
+        # A new deadline wakes the same driver that is already stepping
+        # sibling closes. Cancelling a caller never cancels the shared work.
         self._signal_loop_activity()
         self._finish_session_close(key)
         if created and self._session_closes.get(key) is future:
-            task = aio.create_task(self._drive_session_close(key, future))
-            self._session_close_tasks.add(task)
-            task.add_done_callback(self._session_close_tasks.discard)
+            self._start_close_driver()
         await asyncio.shield(future)
-
-    async def _drive_session_close(self, session: int, future: asyncio.Future[None]) -> None:
-        """The deadline-stepper behind one session's FFI close barrier: a
-        grace expiry takes effect only inside a step, so this driver steps on
-        every loop-activity or deadline wake until the session's lifecycle
-        turns terminal. Escalating repeats of :meth:`close_session` share
-        it."""
-        try:
-            while not self._released and self._session_closes.get(session) is future:
-                # Arm before stepping (the lost-wakeup discipline); loop-wide
-                # activity or another owner's deadline waking this driver
-                # early is harmless because it re-checks.
-                self._arm_loop_activity()
-                self.step_now()
-                self._finish_session_close(session)
-                if self._session_closes.get(session) is not future:
-                    break
-                await self._wait_step_wake()
-        except BaseException as error:
-            self._fail_background(error)
 
     def _finish_session_close(self, session: int) -> None:
         future = self._session_closes.get(session)
@@ -141,11 +118,14 @@ class _SessionsMixin(DriverLoopMixinBase):
             return
         state = ctypes.c_uint32()
         rc = _driver.glowcap_driver_session_lifecycle_state(self._h, ctypes.c_void_p(session), ctypes.byref(state))
-        if rc not in (_c.OK, _c.ERR_TIMEOUT):
+        try:
+            if rc not in (_c.OK, _c.ERR_TIMEOUT):
+                _check(rc)
+            if not _lifecycle_closed(state.value):
+                return
+        except GlowcapError as failure:
             self._session_closes.pop(session, None)
-            future.set_exception(GlowcapError(rc, "FFI session close failed"))
-            return
-        if not _lifecycle_closed(state.value):
+            future.set_exception(failure)
             return
         self._session_closes.pop(session, None)
         if rc == _c.ERR_TIMEOUT:

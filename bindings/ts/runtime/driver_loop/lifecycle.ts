@@ -1,6 +1,6 @@
-import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, TIMEOUT } from "@glowcap/abi";
+import { CLOSED, INTERNAL, OK, releaseResultCode, releaseResultConsumed, TIMEOUT } from "@glowcap/abi";
 import { asGlowcapError, FirstFailure, GlowcapError } from "../errors.ts";
-import { checkDriver, driverLastError, driverRelease } from "../internal/driver_failure.ts";
+import { checkDriver, driverError, driverRelease } from "../internal/driver_failure.ts";
 import { loopS } from "../internal/ffi/driver.ts";
 import { NULL, type Ptr } from "../internal/ffi/runtime.ts";
 import { outPointer } from "../internal/seam.ts";
@@ -8,12 +8,14 @@ import { type CloseOptions, encodeCloseOptions, finishGraceSpent, lifecycleClose
 import { traceDrainHost } from "../trace.ts";
 import { insideTurn } from "../trampoline.ts";
 import { settled } from "../settled.ts";
-import { retireDriverLoopFinalizer } from "./finalizer.ts";
-import { armProgressClock, clearProgressClock, driverStepWaitMs, waitForProgressClock } from "./progress_clock.ts";
+import { armProgressClock, clearProgressClock, DriverDeadline, waitForProgressClock } from "./progress_clock.ts";
 
 import { DriverLoopState, loopClosedError } from "./state.ts";
 
 export abstract class DriverLoopLifecycle extends DriverLoopState {
+	readonly #deadline = new DriverDeadline();
+	#drivingSessionCloses = false;
+
 	/** Stop stepping and release the loop, sessions and host. A close begun
 	 * inside a behavior waits for the enclosing step to return. */
 	close(options: CloseOptions = {}): Promise<void> {
@@ -86,7 +88,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	protected _rearmProgressClock(): void {
 		this._progressTimer = clearProgressClock(this._progressTimer);
 		if (this._released || this._terminalFailure != null) return;
-		this._progressTimer = armProgressClock(driverStepWaitMs(this._h), () => {
+		this._progressTimer = armProgressClock(this.#deadline.read(this._h), () => {
 			this._progressTimer = null;
 			try {
 				this.stepNow();
@@ -102,7 +104,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 	 * grace expiry takes effect only inside a step, so the deadline half of
 	 * this wait is what turns an expired grace into the escalating step. */
 	protected async _waitStepWake(activity: Promise<void>): Promise<void> {
-		await waitForProgressClock(activity, this._released ? 0 : driverStepWaitMs(this._h));
+		await waitForProgressClock(activity, this._released ? 0 : this.#deadline.read(this._h));
 	}
 
 	protected async _doClose(): Promise<void> {
@@ -148,10 +150,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 				);
 				throw this._terminalFailure;
 			}
-			retireDriverLoopFinalizer(this, this._finalizerState);
-			this._h = NULL;
-			this._released = true;
-			this._runTeardownReleases();
+			this._retireDriver();
 			for (const listener of [...this._listeners]) {
 				this._closingListeners.set(listener, loopClosedError());
 				this._finishListenerClose(listener, loopClosedError());
@@ -205,6 +204,11 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			this._wrapper.recordCallerlessBindingFailure("driver-loop.session.release", failure, code);
 		}
 		this._unclaimedSessions.delete(ptr);
+		const pending = this._sessionCloses.get(ptr);
+		if (pending != null) {
+			this._sessionCloses.delete(ptr);
+			pending.reject(new GlowcapError(CLOSED, "session released during close"));
+		}
 		// The release just recorded the session's terminal trace facts, and an
 		// idle loop runs no next step to flush them; drain here so a close is
 		// heard when it happens.
@@ -242,47 +246,42 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 			waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
 			return waiter.promise;
 		}
-		// The close call escalates pending-work policy and may install a new
-		// finite deadline while a close driver (this session's or the loop's)
-		// is already parked; wake it so it re-reads the wait budget.
+		// A new session or a shorter grace can move the loop's next deadline.
 		this._wrapper.signalCloseActivity();
-		this._finishSessionCloseIfClosed(ptr);
-		if (created && this._sessionCloses.get(ptr) === waiter) {
-			void this._driveSessionClose(ptr, waiter);
-		}
+		this.#pollSessionClose(ptr);
+		if (!this.#drivingSessionCloses && this._sessionCloses.size) void this.#driveSessionCloses();
 		return waiter.promise;
 	}
 
-	/** The deadline-stepper behind one session's FFI close barrier: a grace
-	 * expiry takes effect only inside a step, so this driver steps on every
-	 * loop-activity or deadline wake until the session's lifecycle turns
-	 * terminal. Escalating repeats of `closeSession` share it. */
-	protected async _driveSessionClose(
-		ptr: Ptr,
-		waiter: {
-			readonly promise: Promise<void>;
-			readonly resolve: () => void;
-			readonly reject: (error: GlowcapError) => void;
-		},
-	): Promise<void> {
+	#pollSessionClose(ptr: Ptr): void {
 		try {
-			while (!this._released && this._sessionCloses.get(ptr) === waiter) {
-				// Arm before stepping (the lost-wakeup discipline); loop-wide
-				// activity or another owner's deadline waking this driver early
-				// is harmless because it re-checks.
+			this._finishSessionCloseIfClosed(ptr);
+		} catch (error) {
+			// A malformed lifecycle answer belongs only to the session queried.
+			const waiter = this._sessionCloses.get(ptr);
+			this._sessionCloses.delete(ptr);
+			waiter?.reject(asGlowcapError(error, INTERNAL, "session close"));
+		}
+	}
+
+	/** One step advances every session. Arm before stepping, then poll only
+	 * handles that survived SESSION_CLOSED dispatch. */
+	async #driveSessionCloses(): Promise<void> {
+		this.#drivingSessionCloses = true;
+		try {
+			while (!this._released && this._sessionCloses.size) {
 				const activity = this._wrapper.armCloseActivity();
 				this.stepNow();
-				// SESSION_CLOSED can settle this waiter and free ptr inside the step.
-				if (this._sessionCloses.get(ptr) !== waiter) break;
-				this._finishSessionCloseIfClosed(ptr);
-				if (this._sessionCloses.get(ptr) !== waiter) break;
+				for (const ptr of this._sessionCloses.keys()) this.#pollSessionClose(ptr);
+				if (!this._sessionCloses.size) break;
 				await this._waitStepWake(activity);
 			}
 		} catch (error) {
-			if (this._sessionCloses.get(ptr) === waiter) {
-				this._sessionCloses.delete(ptr);
-				waiter.reject(asGlowcapError(error, INTERNAL, "session close"));
-			}
+			const failure = asGlowcapError(error, INTERNAL, "session close");
+			for (const waiter of this._sessionCloses.values()) waiter.reject(failure);
+			this._sessionCloses.clear();
+		} finally {
+			this.#drivingSessionCloses = false;
 		}
 	}
 
@@ -293,7 +292,7 @@ export abstract class DriverLoopLifecycle extends DriverLoopState {
 		const out = new Uint8Array(4);
 		const rc = loopS.glowcap_driver_session_lifecycle_state(this._h, ptr, out);
 		if (rc !== OK && rc !== TIMEOUT) {
-			const refusal = new GlowcapError(rc, driverLastError() ?? undefined);
+			const refusal = driverError(rc);
 			this._sessionCloses.delete(ptr);
 			waiter?.reject(refusal);
 			return refusal;

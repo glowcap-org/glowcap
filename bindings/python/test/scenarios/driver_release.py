@@ -20,10 +20,14 @@ from glowcap._constants import (
     ERR_INTERNAL,
     ERR_INVALID_ARGUMENT,
     ERR_IO,
+    LIFECYCLE_CLOSED,
+    LIFECYCLE_TERMINATING,
     WOULD_BLOCK,
     release_result_consumed,
 )
+from glowcap._driver_failure import _close_listener, _release
 from glowcap._ffi_driver import _DriverEvent, _DriverFailure
+from glowcap._lifecycle import PendingWork, _close_options
 from glowcap._loop import DriverLoop
 
 
@@ -33,6 +37,16 @@ def _write_failure(out, code: int, name) -> int:
     failure.primary_name = ctypes.addressof(name)
     failure.primary_name_len = len(name.value)
     return code
+
+
+def _assert_driver_inaccessible(loop: DriverLoop) -> None:
+    for attribute in ("_h", "host"):
+        try:
+            getattr(loop, attribute)
+        except GlowcapError as error:
+            assert error.code == ERR_CLOSED, error
+        else:
+            raise AssertionError(f"{attribute} escaped after terminal release started")
 
 
 async def _refused_live_release_retries_at_public_boundary() -> None:
@@ -59,6 +73,7 @@ async def _refused_live_release_retries_at_public_boundary() -> None:
             raise AssertionError("driver release refusal disappeared from Host.close")
         assert not loop._released, "refusal retired a still-live driver"
         assert not host.released, "refusal retired the adopted Host wrapper"
+        _assert_driver_inaccessible(loop)
         assert attempts == 1
 
         # Host construction is a public outside-turn boundary. It claims one
@@ -68,6 +83,7 @@ async def _refused_live_release_retries_at_public_boundary() -> None:
         await boundary.close()
         assert attempts == 2
         assert loop._released
+        _assert_driver_inaccessible(loop)
         assert host.released
         assert [failure.code for failure in loop.terminal_failures] == [ERR_INVALID_ARGUMENT]
 
@@ -300,16 +316,32 @@ async def _events_ahead_of_an_unreadable_one_are_dispatched() -> None:
         event.kind = DRIVER_EVENT_COMPLETION
         event.action.kind = 99
 
-    for unreadable in (unknown, undecodable):
+    invalid_name = ctypes.create_string_buffer(b"\xff")
+
+    def malformed_failure(event) -> None:
+        event.kind = DRIVER_EVENT_OPEN_FAILED
+        event.primary_result = ERR_IO
+        event.primary_name = ctypes.addressof(invalid_name)
+        event.primary_name_len = 1
+
+    def inconsistent_close(event) -> None:
+        event.kind = DRIVER_EVENT_SESSION_CLOSED
+        event.secondary_count = 1
+
+    for unreadable in (unknown, undecodable, malformed_failure, inconsistent_close):
         host = Host()
         loop = DriverLoop.take_host(host)
         dialing = asyncio.get_running_loop().create_future()
         loop._pending_dials[77] = dialing
 
+        name = ctypes.create_string_buffer(b"DialFailed")
+
         def failed_dial(event) -> None:
             event.kind = DRIVER_EVENT_OPEN_FAILED
             event.operation_id = 77
             event.primary_result = ERR_IO
+            event.primary_name = ctypes.addressof(name)
+            event.primary_name_len = len(name.value)
 
         with _scripted_events([failed_dial, unreadable]):
             loop._step_background()
@@ -393,7 +425,118 @@ async def _released_loop_refuses_listener_verbs() -> None:
     loop.close_listener(server._listener)
 
 
+def _check_barrier_records() -> None:
+    driver = _loop_module._driver
+
+    def corrupt(out) -> None:
+        ctypes.cast(out, ctypes.POINTER(_DriverFailure)).contents.secondary_count = 1
+
+    def pending(handle, listener, out):
+        corrupt(out)
+        return WOULD_BLOCK
+
+    with patch.object(driver, "glowcap_driver_listener_close", return_value=WOULD_BLOCK):
+        assert not _close_listener(None, 1)
+    with patch.object(driver, "glowcap_driver_listener_close", pending):
+        try:
+            _close_listener(None, 1)
+        except GlowcapError as error:
+            assert error.code == ERR_INTERNAL, error
+        else:
+            raise AssertionError("pending listener stop discarded a malformed failure record")
+
+    for result in (0, ERR_IO, -ERR_IO):
+
+        def release(handle, out, result=result):
+            corrupt(out)
+            return result
+
+        with patch.object(driver, "glowcap_driver_release", release):
+            outcome = _release(driver, None, "driver release")
+            assert outcome.consumed == (result >= 0)
+            assert isinstance(outcome.error, GlowcapError) and outcome.error.code == ERR_INTERNAL
+
+
+async def _session_closes_share_progress() -> None:
+    loop = DriverLoop.open()
+    loop.start()
+    driver = _loop_module._driver
+    options = _close_options(PendingWork.CANCEL)
+    steps = 0
+    finished = False
+    stale = []
+
+    def step():
+        nonlocal steps
+        steps += 1
+
+    def progress(handle, session, out):
+        if finished and session.value == 2:
+            stale.append(session.value)
+        ctypes.cast(out, ctypes.POINTER(ctypes.c_uint32))[0] = LIFECYCLE_CLOSED if finished else LIFECYCLE_TERMINATING
+        return 0
+
+    try:
+        with (
+            patch.object(driver, "glowcap_driver_session_close", return_value=0),
+            patch.object(driver, "glowcap_driver_session_lifecycle_state", progress),
+            patch.object(driver, "glowcap_driver_session_release", return_value=0),
+            patch.object(loop, "step_now", step),
+        ):
+            tasks = [asyncio.create_task(loop.close_session(ctypes.c_void_p(i), options)) for i in range(1, 9)]
+            await asyncio.sleep(0)
+            await asyncio.sleep(0)
+            tasks[0].cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await tasks[0]
+            loop._discard_session(2)
+            finished = True
+            results = await asyncio.wait_for(asyncio.gather(*tasks[1:], return_exceptions=True), 2)
+            assert not stale
+            assert isinstance(results[0], GlowcapError) and results[0].code == ERR_CLOSED
+            assert results[1:] == [None] * 6
+            assert not loop._session_closes
+            assert steps == 2, steps
+    finally:
+        loop.close()
+        await loop.wait_closed()
+
+
+async def _accept_cannot_return_a_retired_handle() -> None:
+    loop = DriverLoop.open()
+    loop.start()
+    queue = loop._accepts[1] = asyncio.Queue()
+    pending = asyncio.create_task(loop.accept(1))
+    await asyncio.sleep(0)
+    loop.close()
+    # The close task runs before the reader woken by this queued handle.
+    queue.put_nowait(123)
+    await loop.wait_closed()
+    result = (await asyncio.gather(pending, return_exceptions=True))[0]
+    assert isinstance(result, GlowcapError) and result.code == ERR_CLOSED, result
+
+
+async def _close_settles_completions() -> None:
+    loop = DriverLoop.open()
+    loop.start()
+    waiting = loop.completion(42)
+    cancelled = loop.completion(43)
+    cancelled.cancel()
+    loop.close()
+    await loop.wait_closed()
+    assert cancelled.cancelled()
+    assert waiting.done() and not loop._completions
+    for future in (waiting, loop.completion(44)):
+        assert future.done()
+        failure = future.exception()
+        assert isinstance(failure, GlowcapError) and failure.code == ERR_CLOSED
+
+
 def run() -> None:
+    asyncio.run(_close_settles_completions())
+    asyncio.run(_accept_cannot_return_a_retired_handle())
+    asyncio.run(_session_closes_share_progress())
+    _check_barrier_records()
     asyncio.run(_refused_live_release_retries_at_public_boundary())
     asyncio.run(_deferred_consuming_failure_retires_once_and_stays_ordered())
     asyncio.run(_released_session_handle_never_reenters_the_loop())

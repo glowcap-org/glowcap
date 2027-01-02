@@ -345,7 +345,7 @@ class HostGc:
                 rc = release(h, item)
                 if self._h is not h:
                     return
-                if rc == _abi.ERR_INTERNAL or rc == _abi.WOULD_BLOCK:
+                if rc in _abi.PARKED_RELEASE_REFUSALS:
                     queue.rotate(-1)
                     kept = True
                     continue

@@ -1,17 +1,28 @@
 # Language bindings
 
-glowcap has bindings for Rust, TypeScript, Python, and Racket. Each
-published package has an installation guide below.
-Bindings that load C libraries resolve matching versions at build time or
-runtime, as the [packaging guide](PACKAGING.md) explains. Browser bindings use WebAssembly.
-In a checkout, run `zig build` to provide the tree's libraries.
+Each binding uses the same C ABI. Zig owns protocol state and decides when
+an operation commits. The binding converts values, owns C handles and
+connects the driver to the language's scheduler. Each guide names the
+operations and transports that language supports.
 
 | Language | Start here | Runtime |
 | --- | --- | --- |
-| Rust | [`rust/README.md`](rust/README.md) | Tokio for the async session API. |
-| TypeScript | [`ts/README.md`](ts/README.md) | Deno, Bun, and browser WebAssembly. |
-| Python | [`python/README.md`](python/README.md) | Python 3.11+ with `asyncio`. |
-| Racket | [`racket/README.md`](racket/README.md) | Racket threads and ports. |
+| Rust | [Rust guide](rust/README.md) | Tokio for the async session API. |
+| TypeScript | [TypeScript guide](ts/README.md) | Deno, Bun, and browser WebAssembly. |
+| Python | [Python guide](python/README.md) | Python 3.11+ with `asyncio`. |
+| Racket | [Racket guide](racket/README.md) | Racket threads and ports. |
+
+The [interoperability goal](../docs/vision.md#interoperability) for every
+binding is to dial and listen over multiple transports, host objects and
+pass capabilities between peers.
+
+## The Runtime and Host APIs
+
+The rest of this page covers Rust, TypeScript, Python, and Racket.
+
+Bindings that load C libraries resolve matching versions at build time or
+runtime, as the [packaging guide](PACKAGING.md) explains. Browser bindings use WebAssembly.
+In a checkout, run `zig build` to provide the tree's libraries.
 
 All four wrap the same C ABI and present the same application model:
 
@@ -22,8 +33,8 @@ All four wrap the same C ABI and present the same application model:
   C calls it `GlowcapReference`, and the owning Zig APIs call it
   `driver.Capability`.
 
-A Host spawns, sends to, and tells actors without a Session in every binding.
-Inside a behavior those calls join its turn. All four bindings can retain a
+A Host can spawn, send to and tell actors without a Session.
+Inside a behavior those calls join its turn. The runtime bindings can retain a
 far call's answer as a reference before the call settles. Use
 `promise.retain()` in Rust, `host.retain(promise)` in TypeScript and Python,
 or `(host-retain-reference host vow)` in Racket. Awaiting the original call
@@ -192,7 +203,7 @@ pending answers before this deadline starts.
 
 At the C boundary, a release result says whether ownership was consumed and
 with which failure, read by `glowcap_release_result_consumed` and
-`glowcap_release_result_code`. All four bindings use generated accessors for it.
+`glowcap_release_result_code`. The runtime bindings use generated accessors for it.
 
 Finish close and any required recovery on the owning thread. If that thread
 exits first, Rust keeps unfinished releases allocated for the process lifetime
@@ -219,7 +230,7 @@ because the C code may still borrow the Rust callbacks or allocator.
   task for a behavior, so they have no such cap.
 - Racket keeps its own actor vocabulary: `spawn`, `$`, `<-`, `on`, `bcom`,
   and `methods`.
-- Every binding has a regular check in which Goblins dials it as a server,
+- Each runtime binding has a regular check in which Goblins dials it as a server,
   enlivens a Host-wide actor, and calls it. All four also dial Goblins and
   play both application-facing handoff roles.
 
@@ -263,7 +274,7 @@ through the Host's dial completion:
 
 ### Onion and WebRTC
 
-- Every binding that loads the C library composes onion into the generic driver
+- Each runtime binding that loads the C library composes onion into the generic driver
   for ordinary Session hosting, and the raw frame handles stay available for
   programs that run their own loop. A program that uses only TCP does not load the onion archive.
 - TypeScript's raw onion transport runs on Deno's off-thread FFI. Bun's FFI
@@ -287,7 +298,7 @@ The relay package exposes one Zig provider through the C ABI.
 
 - Its configuration is declarative: `ws` or `wss`, system or copied-PEM trust,
   and how registration works. glowcap's C library does the TLS work.
-- All four bindings offer managed cleartext and Noise relay listeners. A listener
+- The runtime bindings offer managed cleartext and Noise relay listeners. A listener
   registers one durable Host identity, publishes the relay-routed locator, and
   accepts sessions through the binding's ordinary server type.
 - Rust, Python, Racket and Deno dial a relay with the provider, which owns the
@@ -331,7 +342,7 @@ that a call returns or a close reports goes only to that caller.
 zig build bindings
 ```
 
-The complete binding check needs Cargo, Deno, Bun, Python, and Racket, which
+The `bindings` step needs Cargo, Deno, Bun, Python, and Racket, which
 the devcontainer includes. Each language README lists focused build steps.
 
 - Binding maintainers: [Developing a binding](DEVELOPING.md). The proof

@@ -438,17 +438,15 @@ impl DriverLoop {
 		check(unsafe { ffi::glowcap_driver_session_close(handle.as_ptr(), session, &options) })
 	}
 
-	pub(super) fn session_lifecycle_state(&self, session: *mut ffi_host::GlowcapHostSession) -> Result<(bool, i32)> {
+	pub(super) fn session_close_result(&self, session: *mut ffi_host::GlowcapHostSession) -> Result<i32> {
 		let handle = self.live()?;
 		let mut lifecycle = 0;
 		// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call;
 		// `session` is a Host session handle the caller passes for the Host this loop wraps; `lifecycle` is an
 		// out-parameter the callee writes.
 		let rc = unsafe { ffi::glowcap_driver_session_lifecycle_state(handle.as_ptr(), session, &mut lifecycle) };
-		if rc != sys::OK && rc != sys::ERR_TIMEOUT {
-			check(rc)?;
-		}
-		Ok((crate::lifecycle_is_closed(lifecycle)?, rc))
+		crate::failure::close_progress(rc, lifecycle, check)?;
+		Ok(rc)
 	}
 
 	pub fn wake(&self) -> Result<()> {
@@ -477,10 +475,7 @@ impl DriverLoop {
 		// SAFETY: `handle` borrows this `DriverLoop`'s live `LoopHandle`, so the loop is unreleased for this call;
 		// `lifecycle` is an out-parameter the callee writes.
 		let rc = unsafe { ffi::glowcap_driver_lifecycle_state(handle.as_ptr(), &mut lifecycle) };
-		if rc != sys::OK && rc != sys::ERR_TIMEOUT {
-			check(rc)?;
-		}
-		Ok((crate::lifecycle_is_closed(lifecycle)?, rc))
+		Ok((crate::failure::close_progress(rc, lifecycle, check)?, rc))
 	}
 
 	pub(super) fn step_wait(&self) -> Result<Option<std::time::Duration>> {

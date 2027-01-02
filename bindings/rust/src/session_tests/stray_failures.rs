@@ -209,3 +209,20 @@ async fn a_session_the_host_refuses_to_retire_stops_no_host_close() {
 		})
 		.await;
 }
+
+#[test]
+fn a_refused_take_has_two_answers_that_do_not_apply_to_a_feed() {
+	use sys::PumpRefusal::{Ended, Memory, Misuse, Recheck};
+	for (code, feed, take) in [
+		(sys::ERR_INTERNAL, Memory, Memory),
+		(sys::ERR_NULL_POINTER, Misuse, Misuse),
+		(sys::ERR_INVALID_ARGUMENT, Misuse, Misuse),
+		(sys::ERR_BUFFER_TOO_SMALL, Ended, Misuse),
+		(sys::ERR_CLOSED, Ended, Recheck),
+		(sys::ERR_SESSION, Ended, Ended),
+		(i32::MIN, Ended, Ended),
+	] {
+		assert_eq!(sys::pump_refusal(code, false), feed);
+		assert_eq!(sys::pump_refusal(code, true), take);
+	}
+}

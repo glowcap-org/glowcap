@@ -8,16 +8,22 @@ import {
 	DRIVER_EVENT_OPENED,
 	DRIVER_EVENT_SESSION_CLOSED,
 	INTERNAL,
+	OK,
 } from "@glowcap/abi";
-import { decodeCarrierFailure } from "../carrier_failure.ts";
 import { GlowcapError } from "../errors.ts";
 import { decodeHostAction, type HostAction } from "./host_action.ts";
-import type { DriverFailure } from "./driver_failure.ts";
+import { decodeFailure, type DriverFailure } from "./driver_failure.ts";
 import type { Ptr } from "./ffi/runtime.ts";
 import { L } from "./layout.ts";
-import { readBytes } from "./seam.ts";
 
-const utf8 = new TextDecoder("utf-8", { fatal: true });
+const clean: DriverFailure = {
+	primaryResult: OK,
+	primaryName: "",
+	secondaryResult: OK,
+	secondaryCount: 0,
+	secondaryName: "",
+	carrierFailure: null,
+};
 
 export type LoopEvent =
 	| { kind: "opened"; operationId: bigint; session: Ptr }
@@ -29,22 +35,15 @@ export type LoopEvent =
 	| { kind: "completion"; action: HostAction };
 
 export function decodeDriverEvent(buf: Uint8Array<ArrayBuffer>): LoopEvent {
+	if (buf.byteLength < L.DRIVER_EVENT_SIZE) throw new GlowcapError(INTERNAL, "truncated driver event");
 	const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 	const kind = dv.getUint32(L.DRIVER_EVENT_KIND_OFF, true);
-	const failure: DriverFailure = {
-		primaryResult: dv.getInt32(L.DRIVER_EVENT_PRIMARY_RESULT_OFF, true),
-		primaryName: text(dv, L.DRIVER_EVENT_PRIMARY_NAME_OFF, L.DRIVER_EVENT_PRIMARY_NAME_LEN_OFF),
-		secondaryResult: dv.getInt32(L.DRIVER_EVENT_SECONDARY_RESULT_OFF, true),
-		secondaryCount: dv.getUint32(L.DRIVER_EVENT_SECONDARY_COUNT_OFF, true),
-		secondaryName: text(dv, L.DRIVER_EVENT_SECONDARY_NAME_OFF, L.DRIVER_EVENT_SECONDARY_NAME_LEN_OFF),
-		carrierFailure: decodeCarrierFailure(
-			dv.getUint32(L.DRIVER_EVENT_CARRIER_PHASE_OFF, true),
-			dv.getUint32(L.DRIVER_EVENT_CARRIER_DETAIL_FLAGS_OFF, true),
-			dv.getUint32(L.DRIVER_EVENT_CARRIER_VERIFICATION_FLAGS_OFF, true),
-			dv.getUint32(L.DRIVER_EVENT_CARRIER_PEER_ALERT_OFF, true),
-			dv.getInt32(L.DRIVER_EVENT_CARRIER_ENGINE_CODE_OFF, true),
-		),
-	};
+	const failed = kind === DRIVER_EVENT_OPEN_FAILED || kind === DRIVER_EVENT_LISTENER_FAILED;
+	const expected = failed || kind === DRIVER_EVENT_SESSION_CLOSED ? undefined : OK;
+	const failure = decodeFailure(dv, "EVENT", "driver event", expected) ?? clean;
+	if (failed && failure === clean) {
+		throw new GlowcapError(INTERNAL, "driver returned a failure event without a failure");
+	}
 	const operationId = dv.getBigUint64(L.DRIVER_EVENT_OPERATION_ID_OFF, true);
 	const listenerId = dv.getBigUint64(L.DRIVER_EVENT_LISTENER_ID_OFF, true);
 	const session = L.getPtr(dv, L.DRIVER_EVENT_SESSION_OFF);
@@ -65,7 +64,9 @@ export function decodeDriverEvent(buf: Uint8Array<ArrayBuffer>): LoopEvent {
 			try {
 				return {
 					kind: "completion",
-					action: decodeHostAction(new DataView(buf.buffer, L.DRIVER_EVENT_ACTION_OFF)),
+					action: decodeHostAction(
+						new DataView(buf.buffer, buf.byteOffset + L.DRIVER_EVENT_ACTION_OFF, L.HOST_ACTION_SIZE),
+					),
 				};
 			} catch (error) {
 				throw new GlowcapError(
@@ -75,17 +76,5 @@ export function decodeDriverEvent(buf: Uint8Array<ArrayBuffer>): LoopEvent {
 			}
 		default:
 			throw new GlowcapError(INTERNAL, `glowcap ABI returned unknown loop event kind ${kind}`);
-	}
-}
-
-function text(dv: DataView, pointerOffset: number, lengthOffset: number): string {
-	const len = L.getUsize(dv, lengthOffset);
-	const pointer = L.getPtr(dv, pointerOffset);
-	if (len === 0n) return "";
-	if (pointer === 0n) throw new GlowcapError(INTERNAL, "driver returned null failure name with nonzero length");
-	try {
-		return utf8.decode(readBytes(pointer, len));
-	} catch {
-		throw new GlowcapError(INTERNAL, "driver returned non-UTF-8 failure name");
 	}
 }

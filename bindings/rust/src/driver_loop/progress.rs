@@ -160,8 +160,7 @@ impl LoopShared {
 				if let Some(shell) = shell {
 					let close_result = self
 						.driver
-						.session_lifecycle_state(session)
-						.map(|(_, code)| code)
+						.session_close_result(session)
 						.unwrap_or_else(|error| error.code());
 					if let Some(failure) = failure {
 						shell.record_wire_failure(driver_event_failure(failure, "session"));

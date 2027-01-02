@@ -51,8 +51,7 @@
     [(= kind DRIVER-EVENT-SESSION-CLOSED)
      (driver-event-session-closed
       (GlowcapDriverEvent-session ev)
-      (and (not (= (GlowcapDriverEvent-primary-result ev) OK))
-           (driver-failure<-event ev)))]
+      (driver-failure<-event ev))]
     [(= kind DRIVER-EVENT-COMPLETION)
      (driver-event-completion (host-decode-action!
                                (GlowcapDriverEvent-action ev) arg<-c))]

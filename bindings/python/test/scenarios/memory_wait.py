@@ -50,7 +50,10 @@ async def _a_flush_can_arrive_while_measuring_a_refused_take() -> None:
             patch.object(_abi, "HOST_MEMORY_RETRY_MS", 60_000),
         ):
             async with asyncio.timeout(1):
-                refusal = await _pump._refused(session, _abi.ERR_INTERNAL, take=True)
+                code = _abi.ERR_INTERNAL
+                refusal = await _pump._refused(
+                    session, _pump._host_error(code), _abi.pump_refusal(code, taking=True), take=True
+                )
             assert refusal is None
             assert not session.host._waiting_writers
 

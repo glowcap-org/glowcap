@@ -31,9 +31,7 @@
 ;; interpretation would park forever waiting for a state this ABI cannot name.
 (define (lifecycle-closed? raw)
   (cond
-    [(or (= raw LIFECYCLE-ACTIVE)
-         (= raw LIFECYCLE-FINISHING)
-         (= raw LIFECYCLE-TERMINATING)) #f]
+    [(lifecycle-pending? raw) #f]
     [(= raw LIFECYCLE-CLOSED) #t]
     [else (error 'glowcap "ABI returned unknown lifecycle state: ~a" raw)]))
 

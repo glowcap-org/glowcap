@@ -258,10 +258,12 @@ pub(crate) use runtime_failure::RUNTIME_FAILURE_TEST_LOCK;
 pub type Behavior = Box<dyn FnMut(Option<&str>, &[Argument]) -> std::result::Result<Argument, String>>;
 
 mod failure;
+#[cfg(all(feature = "async", test))]
+pub(crate) use failure::lifecycle_is_closed;
 pub(crate) use failure::require_archive_fingerprint;
-pub use failure::{AbortDomain, AbortInfo, Error, ErrorKind, Result, take_runtime_failures};
 #[cfg(feature = "async")]
-pub(crate) use failure::{lifecycle_is_closed, retain_cleanup_failure};
+pub(crate) use failure::retain_cleanup_failure;
+pub use failure::{AbortDomain, AbortInfo, Error, ErrorKind, Result, take_runtime_failures};
 pub(crate) use failure::{panic_message, record_runtime_failure};
 mod diagnostic;
 pub use diagnostic::{FailureEvent, FailureLayer, FailureScope};
@@ -304,7 +306,13 @@ mod tests {
 	fn unknown_ffi_classifications_are_returned_failures() {
 		assert!(!lifecycle_is_closed(sys::LIFECYCLE_ACTIVE).unwrap());
 		assert!(lifecycle_is_closed(sys::LIFECYCLE_CLOSED).unwrap());
-		assert_eq!(lifecycle_is_closed(u32::MAX).unwrap_err().kind(), ErrorKind::Internal);
+		assert!(failure::close_progress(sys::ERR_TIMEOUT, sys::LIFECYCLE_CLOSED, |_| panic!()).unwrap());
+		assert_eq!(
+			failure::close_progress(sys::OK, u32::MAX, |_| panic!())
+				.unwrap_err()
+				.kind(),
+			ErrorKind::Internal
+		);
 		assert_eq!(AbortDomain::from_abi(u32::MAX).unwrap_err().kind(), ErrorKind::Internal);
 		assert_eq!(
 			FailureLayer::from_abi(u32::MAX).unwrap_err().kind(),

@@ -227,6 +227,7 @@ const constants = [_]Const{
     con("DISCOVERY_DIAL_RETRY_MS", cd, "GLOWCAP_DISCOVERY_DIAL_RETRY_MS", .usize, null),
     con("DISCOVERY_DIAL_MAX_ATTEMPTS", cd, "GLOWCAP_DISCOVERY_DIAL_MAX_ATTEMPTS", .usize, null),
     con("HOST_TRANSPORT_CLOSE_MS", cd, "GLOWCAP_HOST_TRANSPORT_CLOSE_MS", .uint, null),
+    policy("DIAL_REPORT_MEMORY_RETRY", @import("route_failure.zig").dial_report_memory_retry, .int),
     con("HOST_MEMORY_RETRY_MS", cd, "GLOWCAP_HOST_MEMORY_RETRY_MS", .uint, null),
     // Iroh reachability postures and the redeem knob's starting value (c_uint,
     // libglowcap_net_transport_iroh, reflected through the sidecar stub so this
@@ -415,6 +416,8 @@ fn generateRust(gpa: std.mem.Allocator) ![]u8 {
     }
     try @import("break_causes.zig").rust(&out, gpa);
     try @import("release_result.zig").rust(&out, gpa);
+    try @import("pump_policy.zig").rust(&out, gpa);
+    try @import("driver_failure.zig").emit(&out, gpa, .rust);
     return out.toOwnedSlice(gpa);
 }
 
@@ -457,6 +460,8 @@ fn generatePython(gpa: std.mem.Allocator) ![]u8 {
     }
     try @import("break_causes.zig").python(&out, gpa);
     try @import("release_result.zig").python(&out, gpa);
+    try @import("pump_policy.zig").python(&out, gpa);
+    try @import("driver_failure.zig").emit(&out, gpa, .python);
     return out.toOwnedSlice(gpa);
 }
 
@@ -520,5 +525,7 @@ fn generateRacket(gpa: std.mem.Allocator) ![]u8 {
     }
     try @import("break_causes.zig").racket(&out, gpa);
     try @import("release_result.zig").racket(&out, gpa);
+    try @import("pump_policy.zig").racket(&out, gpa);
+    try @import("driver_failure.zig").emit(&out, gpa, .racket);
     return out.toOwnedSlice(gpa);
 }

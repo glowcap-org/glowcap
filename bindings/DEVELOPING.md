@@ -1,6 +1,6 @@
 ---
 type: static
-description: How the Rust, TypeScript, Python and Racket bindings load the Host and driver archives, for binding maintainers.
+description: How the language bindings use the Host and driver archives.
 sources:
   - resource: /bindings/
   - resource: /src/c_abi/
@@ -10,6 +10,18 @@ sources:
 # Developing a binding
 
 Application authors should start with the [binding overview](README.md).
+
+Aim for both dialing and listening over multiple transports in every
+binding. A caller should be able to change transports without rewriting
+a call or an actor. Test both directions against an outside peer. Track
+missing roles and transports in the language guide and
+[milestones](../docs/milestones.md). Add the guide to the
+[binding overview](README.md) and the [site](../site/content/bindings/index.smd),
+and put runnable examples in the [example matrix](../site/examples/README.md).
+
+Keep protocol decisions in Zig. Generate shared interpretations of ABI
+results when the runtime needs them locally. Keep scheduling, cancellation,
+value conversion and handle lifetimes in the binding.
 
 The Host and driver are separate, symbol-disjoint archives. Every binding that
 loads the C libraries loads `libglowcap_host` for the `glowcap_host_*` family
@@ -71,6 +83,8 @@ progress task:
   for the two refusals the header comment on that call says to retry. Any
   other refusal can never succeed: record it once as `host.release` and drop
   the token. One refused token never holds back the ones behind it.
+  Apply the generated retry rule to the raw release result. Converting it
+  to an error code first would allow a consumed token to be retried.
 - A drain that fails is the Host's failure and no session's. Record it once on
   the Host's failure list and retry as the comment on `glowcap_host_next_action`
   says, one try per `GLOWCAP_HOST_MEMORY_RETRY_MS`. Every path that drains
@@ -151,7 +165,7 @@ Finish the whole teardown, then fail the serve loop with that error.
 
 ## Shared module structure
 
-Each binding separates the synchronous C callback path from work that may
+Each runtime binding separates the synchronous C callback path from work that may
 await:
 
 - the **pump module** owns the handshake, feed, flush, serve loop, and
@@ -216,6 +230,14 @@ and width, reflected off the real Zig types by
 `zig build gen-binding-ffi-layouts`. Rust checks at compile time, and Python
 and Racket at import. A mirror that declares no such check fails
 `zig build source-check`.
+
+For `GlowcapDriverFailure`, validate the results, counts and name lengths
+with the generated rule before reading either borrowed name. A pending
+listener stop returns `WOULD_BLOCK` with an empty record. For driver
+release, retain the raw result for ownership even if decoding fails.
+
+For a carrier failure, validate the detail flags before converting the alert to a byte.
+An explicitly present zero differs from an absent field.
 
 A C layout change must update every hand-written mirror in the same change.
 

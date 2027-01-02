@@ -50,12 +50,7 @@ pub(crate) fn decode(
 		c::CARRIER_PHASE_SHUTDOWN => CarrierPhase::Shutdown,
 		other => return Err(invalid(&format!("unknown carrier phase {other}"))),
 	};
-	let known = c::CARRIER_DETAIL_PEER_ALERT | c::CARRIER_DETAIL_ENGINE_CODE;
-	if detail_flags & !known != 0
-		|| (detail_flags & c::CARRIER_DETAIL_PEER_ALERT == 0 && peer_alert != 0)
-		|| (detail_flags & c::CARRIER_DETAIL_PEER_ALERT != 0 && peer_alert > u8::MAX.into())
-		|| (detail_flags & c::CARRIER_DETAIL_ENGINE_CODE == 0 && engine_code != 0)
-	{
+	if c::invalid_carrier_detail(detail_flags, peer_alert, engine_code) {
 		return Err(invalid("inconsistent carrier failure detail"));
 	}
 	Ok(Some(CarrierFailure {

@@ -208,11 +208,9 @@ impl HostShared {
 			let mut lifecycle = 0;
 			// SAFETY: as `close_wait` above for the handle; `lifecycle` is a local out-parameter the callee writes.
 			let rc = unsafe { ffi::glowcap_host_close_progress(self.raw(), monotonic_ms(), &mut lifecycle) };
-			if rc != sys::OK && rc != sys::ERR_TIMEOUT {
-				self.fail_close(host_refusal(rc, "advancing host close"));
-				return;
-			}
-			let closed = match crate::lifecycle_is_closed(lifecycle) {
+			let progress =
+				crate::failure::close_progress(rc, lifecycle, |code| Err(host_refusal(code, "advancing host close")));
+			let closed = match progress {
 				Ok(closed) => closed,
 				Err(error) => {
 					self.fail_close(error);

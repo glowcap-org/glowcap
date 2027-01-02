@@ -3,6 +3,10 @@ const std = @import("std");
 const s = @import("break_cause_schema.zig");
 const Buffer = s.Buffer;
 
+// Both dial reports can retry the same input on the Host memory tick.
+// WOULD_BLOCK on dialed needs handshake progress, never a timer retry.
+pub const dial_report_memory_retry = @import("c_abi").GLOWCAP_ERR_INTERNAL;
+
 pub fn rust(out: *Buffer, a: std.mem.Allocator) !void {
     try out.appendSlice(a, "impl RouteFailure {\n\tpub fn cause(self) -> BreakCause {\n\t\tmatch self {\n");
     inline for (std.enums.values(s.RouteFailure)) |value| {

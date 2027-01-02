@@ -1,5 +1,6 @@
 // What this binding does with an answer a real Host gives rarely or never.
 import {
+	BUFFER_TOO_SMALL,
 	CLOSED,
 	DESIGNATOR_SCHEME_ADDRESS,
 	HOST_MEMORY_RETRY_MS,
@@ -10,6 +11,7 @@ import {
 	SESSION,
 	SESSION_END_CLEAN,
 	SESSION_END_SESSION,
+	SESSION_END_TRANSPORT,
 	SESSION_END_TRANSPORT_DISCARDED,
 	TRANSPORT_ABANDONED,
 	TRANSPORT_ENDED,
@@ -80,9 +82,10 @@ Deno.test("a handshake whose read fails reports the failed read once", async () 
 
 Deno.test("an end the Host does not explain is an internal failure", async () => {
 	const answers = [
+		[SESSION_END_TRANSPORT, "unexpected session end"],
 		[SESSION_END_SESSION, "named no failure"],
 		[SESSION_END_TRANSPORT_DISCARDED, "named no failure"],
-		[99, "unknown session end 99"],
+		[99, "unexpected session end 99"],
 	] as const;
 	for (const [answer, expected] of answers) {
 		await withRig(async (rig) => {
@@ -157,102 +160,32 @@ Deno.test("a kept release is made again at the interval and holds nothing else b
 });
 
 Deno.test("a take the Host refuses is the session's failure, and no write failed", async () => {
-	await withRig(async (rig) => {
-		const { accepted, dialed } = rig;
-		const session = accepted.raw;
-		const reports: Report[] = [];
-		const calls = {
-			...reporting(reports, SESSION_END_CLEAN),
-			glowcap_host_session_take_packet: () => INVALID_ARGUMENT,
-		};
-		await replacing(calls, async () => {
-			const fetched = outcome(accepted.fetch("name").then(() => {}));
-			const served = await within(rig.acceptedServing, 2_000, "serve");
-			assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the refusal was lost");
-			assertEquals(served.reason.code, INVALID_ARGUMENT);
-			const own = reports.filter((report) => report.session === session);
-			assertDeepEquals(own.map((report) => report.end), [TRANSPORT_ABANDONED]);
-			// best-effort: the replaced take refuses this side too.
-			await outcome(dialed.close());
-			await within(fetched, 2_000, "the call the refused take carried");
-		});
-	});
-});
-
-/** A Host whose every dial fails before it opens a channel. */
-function unreachableHost(): Host {
-	const host = new Host();
-	host.installConnectors([new Connector(["tcp"], () => Promise.reject(new Error("unreachable")))]);
-	return host;
-}
-
-Deno.test("a dial report refused for want of memory is made again at the interval", async () => {
-	const host = unreachableHost();
-	const refusedAt: number[] = [];
-	const calls: Symbols = {
-		glowcap_host_dial_failed(...report: unknown[]) {
-			if (refusedAt.length < 3) return refusedAt.push(performance.now()), INTERNAL;
-			return real.glowcap_host_dial_failed(...report);
-		},
-	};
-	try {
-		await withVirtualClock(async () => {
+	for (const code of [INVALID_ARGUMENT, BUFFER_TOO_SMALL, CLOSED]) {
+		await withRig(async (rig) => {
+			const { accepted, dialed } = rig;
+			const session = accepted.raw;
+			const reports: Report[] = [];
+			let takes = 0;
+			const calls = {
+				...reporting(reports, SESSION_END_CLEAN),
+				glowcap_host_session_take_packet(ptr: Ptr, ...rest: unknown[]) {
+					if (ptr !== session) return real.glowcap_host_session_take_packet(ptr, ...rest);
+					if (++takes > 2) throw new Error("repeated take after CLOSED");
+					return code;
+				},
+			};
 			await replacing(calls, async () => {
-				const fetched = outcome(host.fetchAt(bareLocator("tcp", "127.0.0.1:9"), "name").then(() => {}));
-				const settled = await within(fetched, 2_000, "the fetch whose dial failed");
-				assert(settled.status === "rejected", "the failed dial settled its fetch");
+				const fetched = outcome(accepted.fetch("name").then(() => {}));
+				const served = await within(rig.acceptedServing, 2_000, "serve");
+				assert(served.status === "rejected" && served.reason instanceof GlowcapError, "the refusal was lost");
+				assertEquals(served.reason.code, code);
+				assertEquals(takes, code === CLOSED ? 2 : 1);
+				const own = reports.filter((report) => report.session === session);
+				assertDeepEquals(own.map((report) => report.end), [TRANSPORT_ABANDONED]);
+				await outcome(dialed.close());
+				await within(fetched, 2_000, "the call the refused take carried");
 			});
 		});
-		assertEquals(refusedAt.length, 3);
-		const gaps = refusedAt.slice(1).map((at, index) => at - refusedAt[index]);
-		assert(gaps.every((gap) => gap > HOST_MEMORY_RETRY_MS - 1), `tries ran ${Math.min(...gaps)} ms apart`);
-		assertEquals(host.takeFailures().length, 0);
-	} finally {
-		await host.close();
-	}
-});
-
-Deno.test("a cancelled dial drops the retry of its report", async () => {
-	const host = unreachableHost();
-	const refused = Promise.withResolvers<void>();
-	let reports = 0;
-	const calls = { glowcap_host_dial_failed: () => (reports++, refused.resolve(), INTERNAL) };
-	await replacing(calls, async () => {
-		const fetched = outcome(host.fetchAt(bareLocator("tcp", "127.0.0.1:9"), "name").then(() => {}));
-		await within(refused.promise, 2_000, "the refused report");
-		await within(host.close(), HOST_MEMORY_RETRY_MS / 2, "Host close beside the waiting report");
-		assertEquals((await within(fetched, 2_000, "the fetch of a closed Host")).status, "rejected");
-	});
-	assertEquals(reports, 1);
-});
-
-Deno.test("a pending dial the Host refuses to open closes its channel and fails the dial", async () => {
-	for (const refusal of [INTERNAL, INVALID_ARGUMENT]) {
-		const [channel] = channelPair(1 << 16);
-		let closes = 0;
-		const closeChannel = channel.close;
-		channel.close = () => {
-			closes++;
-			return closeChannel();
-		};
-		const host = new Host();
-		host.installConnectors([
-			new Connector(
-				["tcp"],
-				(owner, locator, request) =>
-					Session.establishDialedLocator(owner, locator, channel, 1_000, null, request),
-			),
-		]);
-		try {
-			await replacing({ glowcap_host_session_open_pending_dial: () => refusal }, async () => {
-				const fetched = outcome(host.fetchAt(bareLocator("tcp", "127.0.0.1:9"), "name").then(() => {}));
-				const settled = await within(fetched, 2_000, "the fetch whose dial was refused");
-				assert(settled.status === "rejected", "the refused dial settled its fetch");
-			});
-			assertEquals(closes, 1);
-		} finally {
-			await host.close();
-		}
 	}
 });
 

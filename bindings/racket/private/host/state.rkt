@@ -329,7 +329,7 @@
 ;; occurrence for a later drain. Any other failure is final, and the Host keeps it here.
 (define (host-release-done? m rc)
   (cond
-    [(or (= rc ERR-INTERNAL) (= rc WOULD-BLOCK)) #f]
+    [(retry-parked-release? rc) #f]
     [else
      (host-record-release! m rc)
      #t]))

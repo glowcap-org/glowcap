@@ -434,27 +434,21 @@
   (check-exn exn:fail:glowcap?
              (lambda () (host-profile-values 'test 'glowcap 'syrup #f))))
 
-;; Report a DIAL action's outcome. Caller holds the host lock.
-(define (host-dialed! m ticket route-index session-ptr)
-  (define adopted (malloc _uint8 'atomic-interior))
-  (ptr-set! adopted _uint8 0)
-  (define rc (glowcap_host_dialed (host-ptr m) ticket route-index session-ptr adopted))
-  (if (= rc ERR-INTERNAL)
-      (values #f #f)
-      (begin
-        (check/host rc)
-        (values #t (not (zero? (ptr-ref adopted _uint8)))))))
+;; Both dial reports commit under the Host lock. Only the memory refusal
+;; leaves the same report eligible for the next retry tick.
+(define (dial-report-committed? rc)
+  (and (not (= rc DIAL-REPORT-MEMORY-RETRY)) (begin (check/host rc) #t)))
+
+(define (host-dialed! m ticket route-index session-ptr adopted)
+  (dial-report-committed?
+   (glowcap_host_dialed (host-ptr m) ticket route-index session-ptr adopted)))
 
 ;; The library's report of a failed dial. A test replaces it with one that is refused.
 (define library-dial-failed (box glowcap_host_dial_failed))
 
-(define (host-dial-failed! m ticket route-index failure reason)
-  (define bs (string->bytes/utf-8 reason))
-  (define rc
-    ((unbox library-dial-failed) (host-ptr m) ticket route-index (break-route-failure-code failure)
-                                 (pin-immobile bs) (bytes-length bs)))
-  ;; An allocation refusal leaves the report uncommitted.
-  (and (not (= rc ERR-INTERNAL)) (begin (check/host rc) #t)))
+(define (host-dial-failed! m ticket route-index code pinned len)
+  (dial-report-committed?
+   ((unbox library-dial-failed) (host-ptr m) ticket route-index code pinned len)))
 
 ;; Retain and select this Host's complete acceptable location.
 (define (host-set-advertised-locator! m loc)

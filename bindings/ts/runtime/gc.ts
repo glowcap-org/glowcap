@@ -8,7 +8,7 @@
 import { StagingAllocationError } from "./adapter.ts";
 import { hostS } from "./internal/ffi/host.ts";
 import type { Ptr } from "./internal/ffi/runtime.ts";
-import { INTERNAL, OK, releaseResultCode, releaseResultConsumed, WOULD_BLOCK } from "@glowcap/abi";
+import { OK, releaseResultCode, releaseResultConsumed, retryParkedRelease } from "@glowcap/abi";
 import { hostError, retainSecondaryFailure } from "./errors.ts";
 import { parkedReferenceSlot, readArgArray, refStruct } from "./abi_value.ts";
 import { type Argument, isReference, PSet, PStruct, Ref, refFromId, setRefReleased, Tagged } from "./value.ts";
@@ -220,7 +220,7 @@ export class HostGc {
 					const rc = release(entry);
 					if (this.#h !== h) return;
 					read++;
-					if (isKept(rc)) {
+					if (retryParkedRelease(rc)) {
 						queue[write++] = entry;
 						kept = true;
 						continue;
@@ -316,9 +316,4 @@ export class HostGc {
 			this.#h?.recordRelease(failure);
 		}
 	}
-}
-
-/** Whether a refused release made nothing and can still succeed. */
-function isKept(rc: number): boolean {
-	return rc === INTERNAL || rc === WOULD_BLOCK;
 }

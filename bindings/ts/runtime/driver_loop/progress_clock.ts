@@ -12,10 +12,15 @@ export type DriverProgressTimer = Timer | null;
 
 /** Milliseconds to the nearest close/session/dial/listener deadline, clamped
  * at zero, or -1 while readiness alone can advance terminal progress. */
-export function driverStepWaitMs(handle: Ptr): number {
-	const out = new Uint8Array(4);
-	checkDriver(loopS.glowcap_driver_step_wait_ms(handle, out));
-	return new DataView(out.buffer).getInt32(0, true);
+export class DriverDeadline {
+	// The synchronous query borrows this loop's slot only until it returns.
+	readonly #ms = new Int32Array(1);
+	readonly #bytes = new Uint8Array(this.#ms.buffer);
+
+	read(handle: Ptr): number {
+		checkDriver(loopS.glowcap_driver_step_wait_ms(handle, this.#bytes));
+		return this.#ms[0]!;
+	}
 }
 
 export function clearProgressClock(timer: DriverProgressTimer): null {
