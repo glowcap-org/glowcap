@@ -10,12 +10,12 @@ const actors = glowcap.actors;
 const executor = @import("executor.zig");
 pub const cache_slots = 16;
 pub const messages_per_conversation = 4;
-const schemas = [_]core.Schema{
+pub const schemas = [_]core.Schema{
     .{ .id = 1, .version = 1, .max_payload = 128, .max_edges = 1 },
     .{ .id = 2, .version = 1, .max_payload = 4096, .max_edges = 2 },
     hosting.publication.schema,
 };
-const behaviors = [_]hosting.Behavior{.{ .schema = 1, .invoke = conversation }};
+pub const behaviors = [_]hosting.Behavior{.{ .schema = 1, .invoke = conversation }};
 
 fn conversation(call: *hosting.Call, view: core.RecordView, verb: []const u8, args: []const driver.Value) !driver.Value {
     if (view.payload.len != 128 or args.len != 0) return error.InvalidArguments;

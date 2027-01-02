@@ -232,7 +232,7 @@ pub const Managed = struct {
             grant = try setup.issue(self, .{ .derive = .{ .parent = grant, .request = .{ .ceiling = terms, .configured = terms, .delegation_depth = depth - @as(u16, @intCast(i)) } } });
         }
         self.parent_grant = grant;
-        const parent_descriptor = try setup.descriptor(self, grant, null);
+        const parent_descriptor = try setup.useDescriptor(self, &self.capabilities, grant, .rooted);
         const lease = try self.load(parent_descriptor);
         defer self.store.release(lease) catch unreachable;
         self.parent_use = try self.capabilities.restoreUse(lease);

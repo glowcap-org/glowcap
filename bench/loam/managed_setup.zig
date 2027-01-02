@@ -61,6 +61,13 @@ pub fn stageResource(self: anytype, read: *storage.Read, parent: ?core.ResourceI
 }
 
 pub fn issue(self: anytype, command: core.GrantPlan.Command) !core.GrantId {
+    const grant = try stageGrant(self, command);
+    try self.finish(try self.store.prepare());
+    return grant;
+}
+
+/// Leave the transaction staged so a hosted writer can submit it itself.
+pub fn stageGrant(self: anytype, command: core.GrantPlan.Command) !core.GrantId {
     var read: storage.Read = undefined;
     try read.init(self.allocator, &self.store, self.owner, 32, null);
     defer read.deinit() catch unreachable;
@@ -80,7 +87,7 @@ pub fn issue(self: anytype, command: core.GrantPlan.Command) !core.GrantId {
     if (plan == null) return error.NoProgress;
     defer plan.?.deinit(self.allocator);
     for (0..128) |_| {
-        read.prepareHistory() catch |err| {
+        storage.stage.prepareGrant(&read, &plan.?) catch |err| {
             if (err != error.RecordUnloaded) return err;
             try pump(self, &read);
             continue;
@@ -96,11 +103,10 @@ pub fn issue(self: anytype, command: core.GrantPlan.Command) !core.GrantId {
     try self.store.begin();
     errdefer if (self.store.phase == .staging) self.store.abort() catch unreachable;
     const result = try storage.stage.grant(&read, &plan.?, if (append) |*path| path else null);
-    try self.finish(try self.store.prepare());
     return result.change.grant;
 }
 
-pub fn descriptor(self: anytype, grant: core.GrantId, powers: ?core.Control.Powers) !g.loam.core.ObjectId {
+pub fn useDescriptor(self: anytype, caps: *storage.Capabilities, grant: core.GrantId, rooting: storage.Rooting) !g.loam.core.ObjectId {
     var read: storage.Read = undefined;
     try read.init(self.allocator, &self.store, self.owner, 32, null);
     defer read.deinit() catch unreachable;
@@ -108,7 +114,7 @@ pub fn descriptor(self: anytype, grant: core.GrantId, powers: ?core.Control.Powe
     try self.store.begin();
     errdefer if (self.store.phase == .staging) self.store.abort() catch unreachable;
     for (0..128) |_| {
-        const id = (if (powers) |value| self.capabilities.stageControl(&read, grant, value, .reachable) else self.capabilities.stageUse(&read, grant, .rooted)) catch |err| {
+        const id = caps.stageUse(&read, grant, rooting) catch |err| {
             if (err != error.RecordUnloaded) return err;
             try pump(self, &read);
             continue;

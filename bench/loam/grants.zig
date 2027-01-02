@@ -10,6 +10,15 @@ const managed = @import("managed.zig");
 const Engine = @import("tasks.zig").Engine;
 const r = @import("report.zig");
 
+pub const limits: loam.core.Store.Limits = .{
+    .records = .{ .max_record_bytes = 64 * 1024, .max_edges = managed.max_record_edges },
+    .cache_slots = managed.cache_slots,
+    .max_leases = managed.record_capacity + 2,
+    .resident_bytes = managed.cache_slots * 64 * 1024,
+    .max_retentions = 64,
+    .max_changes = 32,
+    .staging_bytes = 256 * 1024,
+};
 const read: core.Policy.Key = @fromBackingInt(1);
 const edit: core.Policy.Key = @fromBackingInt(2);
 const population = 64;
@@ -104,7 +113,7 @@ fn Work(comptime engine: Engine) type {
         fn receivers(self: *@This(), report: *std.ArrayList(u8), rounds: usize) !void {
             self.capabilities = try .init(self.allocator, &self.store, .{});
             defer self.capabilities.deinit() catch unreachable;
-            const lease = try self.load(try setup.descriptor(self, self.parent_grant, null));
+            const lease = try self.load(try setup.useDescriptor(self, &self.capabilities, self.parent_grant, .rooted));
             self.parent_use = self.capabilities.restoreUse(lease) catch |err| {
                 try self.store.release(lease);
                 return err;
@@ -146,15 +155,7 @@ fn sample(comptime engine: Engine, init: std.process.Init, report: *std.ArrayLis
         .allocator = init.gpa,
         .io = init.io,
         .db = &db,
-        .store = try loam.core.Store.init(init.gpa, db.metadata, &access.records.profile.schemas, .{
-            .records = .{ .max_record_bytes = 64 * 1024, .max_edges = managed.max_record_edges },
-            .cache_slots = managed.cache_slots,
-            .max_leases = managed.record_capacity + 2,
-            .resident_bytes = managed.cache_slots * 64 * 1024,
-            .max_retentions = 64,
-            .max_changes = 32,
-            .staging_bytes = 256 * 1024,
-        }),
+        .store = try loam.core.Store.init(init.gpa, db.metadata, &access.records.profile.schemas, limits),
     };
     defer work.store.deinit() catch unreachable;
     try work.round(children, results);

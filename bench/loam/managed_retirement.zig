@@ -30,7 +30,7 @@ fn call(self: *m.Managed, admin: g.driver.core.Capability, verb: []const u8, seq
     if (answer.sequence != sequence + 1) return error.InvalidMaintenanceReply;
     return answer;
 }
-fn collect(self: *m.Managed) !void {
+pub fn collect(self: anytype) !void {
     for (0..20000) |_| {
         try self.finish(try self.store.prepareCollection(64));
         if (self.store.metadata.collection.phase == .idle) return;

@@ -87,49 +87,57 @@ pub const CountingAllocator = struct {
 /// every allocator operation. The live count after a set of peers is built and
 /// warmed, with every transient frame already freed, is the steady heap those
 /// peers hold.
-pub const LiveBytesAllocator = struct {
-    backing: std.mem.Allocator,
-    live: i128 = 0,
+pub const LiveBytesAllocator = TrackingAllocator(false);
+pub const PeakBytesAllocator = TrackingAllocator(true);
 
-    pub fn allocator(self: *LiveBytesAllocator) std.mem.Allocator {
-        return .{
-            .ptr = self,
-            .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free },
-        };
-    }
+fn TrackingAllocator(comptime track_peak: bool) type {
+    return struct {
+        const Self = @This();
+        peak: if (track_peak) u64 else void = if (track_peak) 0 else {},
+        backing: std.mem.Allocator,
+        live: i128 = 0,
 
-    fn note(self: *LiveBytesAllocator, delta: i128) void {
-        self.live += delta;
-    }
+        pub fn allocator(self: *Self) std.mem.Allocator {
+            return .{
+                .ptr = self,
+                .vtable = &.{ .alloc = alloc, .resize = resize, .remap = remap, .free = free },
+            };
+        }
 
-    fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
-        const self: *LiveBytesAllocator = @ptrCast(@alignCast(ctx));
-        const result = self.backing.rawAlloc(len, alignment, ret_addr);
-        if (result != null) self.note(@intCast(len));
-        return result;
-    }
+        fn note(self: *Self, delta: i128) void {
+            self.live += delta;
+            if (track_peak) self.peak = @max(self.peak, self.liveBytes());
+        }
 
-    fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
-        const self: *LiveBytesAllocator = @ptrCast(@alignCast(ctx));
-        const ok = self.backing.rawResize(memory, alignment, new_len, ret_addr);
-        if (ok) self.note(@as(i128, @intCast(new_len)) - @as(i128, @intCast(memory.len)));
-        return ok;
-    }
+        fn alloc(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            const result = self.backing.rawAlloc(len, alignment, ret_addr);
+            if (result != null) self.note(@intCast(len));
+            return result;
+        }
 
-    fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
-        const self: *LiveBytesAllocator = @ptrCast(@alignCast(ctx));
-        const result = self.backing.rawRemap(memory, alignment, new_len, ret_addr);
-        if (result != null) self.note(@as(i128, @intCast(new_len)) - @as(i128, @intCast(memory.len)));
-        return result;
-    }
+        fn resize(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            const ok = self.backing.rawResize(memory, alignment, new_len, ret_addr);
+            if (ok) self.note(@as(i128, @intCast(new_len)) - @as(i128, @intCast(memory.len)));
+            return ok;
+        }
 
-    fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
-        const self: *LiveBytesAllocator = @ptrCast(@alignCast(ctx));
-        self.backing.rawFree(memory, alignment, ret_addr);
-        self.note(-@as(i128, @intCast(memory.len)));
-    }
+        fn remap(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            const result = self.backing.rawRemap(memory, alignment, new_len, ret_addr);
+            if (result != null) self.note(@as(i128, @intCast(new_len)) - @as(i128, @intCast(memory.len)));
+            return result;
+        }
 
-    pub fn liveBytes(self: *const LiveBytesAllocator) u64 {
-        return if (self.live < 0) 0 else @intCast(self.live);
-    }
-};
+        fn free(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+            const self: *Self = @ptrCast(@alignCast(ctx));
+            self.backing.rawFree(memory, alignment, ret_addr);
+            self.note(-@as(i128, @intCast(memory.len)));
+        }
+
+        pub fn liveBytes(self: *const Self) u64 {
+            return if (self.live < 0) 0 else @intCast(self.live);
+        }
+    };
+}
