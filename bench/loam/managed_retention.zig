@@ -31,7 +31,8 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
     defer witness.deinit();
     var pair = try Pair.open(&self.host, &witness, "127.0.0.1:9793");
     defer pair.close();
-    const rounds: usize = if (smoke) 4 else 32;
+    const sample_count = 32;
+    const rounds: usize = if (smoke) 4 else sample_count;
     for (sets) |holders| {
         self.store.evict();
         const before = bytes.liveBytes();
@@ -40,7 +41,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         const writes = self.writes;
         const allocs = allocations.allocs;
         const start = r.now(init.io);
-        var timings: r.Samples = .{};
+        var timings: r.Samples(sample_count) = .{};
         var facets: [128]g.driver.core.Capability = undefined;
         var held: usize = 0;
         {

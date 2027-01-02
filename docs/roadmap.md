@@ -8,27 +8,11 @@ sources: []
 
 ## What starts next
 
-We’ve [measured session opening and capacity](https://glowcap.org/performance/#live-sessions)
-on both TCP transports. The next question is how a change to one grant
-affects other readers while the store is busy.
-
 A regression in recovery, access checks or protocol behavior takes
 precedence over this list. Follow the [release procedure](maintaining.md)
 for changes that reach users.
 
-### Measure what a grant costs
-
-We know [how much work a permission check does in memory](../bench/loam/managed-results.md#permission-checks-january-1-2027).
-Next, measure how long unrelated readers wait during grant changes and
-how much storage a cycle of sharing and revoking leaves behind. The
-[access load plan](planning/access-load.md) covers both disk engines and
-IndexedDB. Revisit [SQLite as default](decisions/adr/ADR-0062-sqlite-default-storage.md)
-if the results warrant it.
-
 ### Check what survives a failure
-
-These checks can run alongside the measurements. In each case, establish
-what actually happened before changing what the system promises.
 
 - **Compare held calls after disconnect.** A byte-fed session that loses
   its transport discards received calls it had not run and reports

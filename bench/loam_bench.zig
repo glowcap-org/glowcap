@@ -19,9 +19,9 @@ const row = reporting.row;
 
 pub fn main(init: std.process.Init) !void {
     var smoke = false;
-    const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access };
+    const Suite = enum { all, references, managed, foreign, collection, ordinary, tasks, scale, access, grants, load };
     var suite: Suite = .all;
-    const Engine = @import("loam/tasks.zig").Engine;
+    const Engine = @import("loam/disk.zig").Engine;
     var engine: ?Engine = null;
     var cpu: ?u32 = null;
     var disk_fill: ?[:0]const u8 = null;
@@ -51,8 +51,9 @@ pub fn main(init: std.process.Init) !void {
     if (disk_fill) |dir| return switch (engine orelse .lmdb) {
         inline else => |known| @import("loam/disk_fill.zig").run(known, init, &report, dir, 2 << 30),
     };
-    if (engine != null and suite != .tasks) return error.InvalidArguments;
+    if (engine != null and suite != .tasks and suite != .grants and suite != .load) return error.InvalidArguments;
     if (cpu != null and suite != .tasks and suite != .access) return error.InvalidArguments;
+    try std.Io.Dir.cwd().createDirPath(init.io, "zig-out");
     if (suite == .access) {
         if (cpu) |selected| try memory.pinCpu(selected);
         try @import("loam/access.zig").run(init, &report, smoke);
@@ -73,6 +74,14 @@ pub fn main(init: std.process.Init) !void {
         try @import("loam/tasks.zig").run(init, &report, smoke, engines);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-tasks.txt");
     }
+    if (suite == .load) {
+        try @import("loam/load.zig").run(init, &report, engines, smoke);
+        return write(init, &report, smoke, "zig-out/bench-reports/loam-load.txt");
+    }
+    if (suite == .grants) {
+        try @import("loam/grants.zig").run(init, &report, smoke, engines);
+        return write(init, &report, smoke, "zig-out/bench-reports/loam-grants.txt");
+    }
     if (suite == .scale) {
         try @import("loam/scale.zig").run(init, &report, smoke);
         return write(init, &report, smoke, "zig-out/bench-reports/loam-scale.txt");
@@ -81,11 +90,15 @@ pub fn main(init: std.process.Init) !void {
     try emit(init.gpa, &report, "workload_limits cache_slots={d} cache_slot_bytes={d} max_record_bytes=8192\n", .{
         w.cache_slots, @sizeOf(std.meta.Child(@TypeOf(@as(w.Workload, undefined).store.cache.slots))),
     });
-    const counts: []const usize = if (smoke) &.{16} else &.{ 64, 512, 2048 };
+    const counts: []const usize = if (smoke) &.{16} else &w.populations;
     const sizes: []const usize = if (smoke) &.{256} else &.{ 256, 4096 };
     if (suite == .all or suite == .ordinary) for (counts) |count| for (sizes) |size| try run(init, &report, count, size, smoke);
     if (suite == .ordinary) return write(init, &report, smoke, "zig-out/bench-reports/loam-ordinary.txt");
-    if (smoke and suite == .all) try @import("loam/access.zig").run(init, &report, true);
+    if (smoke and suite == .all) {
+        try @import("loam/access.zig").run(init, &report, true);
+        try @import("loam/grants.zig").run(init, &report, true, engines);
+        try @import("loam/load.zig").run(init, &report, engines, true);
+    }
     if (suite != .foreign) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try managed.run(init, &report, count, depth, smoke, suite == .references);
     if (suite == .all or suite == .managed) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/managed_sustained.zig").run(init, &report, count, depth, smoke);
     if (suite != .references) for (counts) |count| for ([_]u16{ 0, 4 }) |depth| try @import("loam/foreign_references.zig").run(init, &report, count, depth, smoke);
@@ -105,15 +118,14 @@ fn write(init: std.process.Init, report: *std.ArrayList(u8), smoke: bool, sub_pa
 fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: usize, smoke: bool) !void {
     const gpa = init.gpa;
     const io = init.io;
-    const path = try gpa.printSentinel("zig-out/loam-bench-{d}-{d}-{d}", .{ now(io), count, size }, 0);
-    defer gpa.free(path);
-    try std.Io.Dir.cwd().createDirPath(io, "zig-out");
-    try std.Io.Dir.cwd().createDir(io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(io, path) catch unreachable;
+    const dir = try @import("loam/disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    const path = &dir.path;
     const store_id: w.core.StoreId = @fromBackingInt(72);
     var bytes: metrics.LiveBytesAllocator = .{ .backing = gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
-    const samples: usize = if (smoke) 8 else 128;
+    const sample_count = 128;
+    const samples: usize = if (smoke) 8 else sample_count;
     var first: w.core.ObjectId = undefined;
     {
         var db = try w.Lmdb.open(path, .{ .opening = .{ .id = store_id, .mode = .create } });
@@ -135,7 +147,7 @@ fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: u
             const reads = workload.reads;
             const writes = workload.writes;
             const allocs = allocations.allocs;
-            var timings: Samples = .{};
+            var timings: Samples(sample_count) = .{};
             profile.begin();
             const start = now(io);
             for (0..samples) |i| {
@@ -160,11 +172,12 @@ fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, size: u
             }
         }
         for ([_]bool{ false, true }) |fanout| {
-            var timings: Samples = .{};
+            const rounds = 16;
+            var timings: Samples(rounds) = .{};
             const reads = workload.reads;
             const burst = @min(count, 64);
             const start = now(io);
-            for (0..if (smoke) @as(usize, 2) else 16) |_| {
+            for (0..if (smoke) @as(usize, 2) else rounds) |_| {
                 workload.store.evict();
                 var answers: [64]w.Answer = @splat(.{});
                 const sample = now(io);

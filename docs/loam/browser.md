@@ -176,3 +176,30 @@ The browser supports single-resource content, the use and control methods,
 and bounded collection steps. Owner-only operations and general operations on
 resource trees stay in Zig, as the
 [managed access API](access-api.md#c-and-rust-bindings) describes.
+
+## Measuring IndexedDB
+
+Run `zig build loam-browser-test -- --measure` to time the operations
+after reload. The proof first records 32 idle frame intervals. It then
+times each transaction from the call to IndexedDB until the completion
+event, including queueing. Frame intervals measure how often Chromium
+runs a callback while the page works. A real UI has rendering work too.
+
+On January 1, 2027, a headless Chromium run on Linux aarch64 recorded
+these times for one pass through the operations.
+
+| Sample | Count | Median (ms) | Longest (ms) |
+| --- | ---: | ---: | ---: |
+| Read transaction | 32 | 1.40 | 3.60 |
+| Write transaction | 6 | 3.80 | 7.30 |
+| Idle frame interval | 32 | 16.60 | 17.70 |
+| Frame interval during operations | 6 | 16.50 | 17.60 |
+
+Six frames give a quick check for a stall. Repeat on the target device
+before setting a latency budget. The default proof checks results and
+boundary calls without timing them.
+
+Registering and polling a receiver took one transaction in this run.
+Canceling it took one more. A second cancel returned false, the receiver
+refused a poll and retrying the registration failed. Those three calls
+emitted no writes.

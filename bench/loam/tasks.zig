@@ -27,19 +27,7 @@ const full_shape: Shape = .{ .lists = board.max_lists, .tasks = board.max_tasks,
 /// descriptors that authorize each.
 const cold_read_ceiling = 24;
 
-/// The disk engines the workload runs on, each with the app's own
-/// `Storage` over it and the engine's default options.
-pub const Engine = enum {
-    lmdb,
-    sqlite,
-
-    pub fn Type(comptime engine: Engine) type {
-        return switch (engine) {
-            .lmdb => @import("loam_lmdb").Lmdb,
-            .sqlite => @import("loam_sqlite").Sqlite,
-        };
-    }
-};
+const Engine = @import("disk.zig").Engine;
 
 /// One phase's counters, from `begin` to `finish`.
 const Meter = struct {
@@ -54,7 +42,7 @@ const Meter = struct {
     before: tasks.Tally,
     allocs: usize,
     start: i128,
-    timings: r.Samples = .{},
+    timings: r.Samples(@max(full_shape.lists * full_shape.tasks - full_shape.headroom, full_shape.samples, 2 * full_shape.headroom)) = .{},
     max_reads: u64 = 0,
     min_reads: u64 = std.math.maxInt(u64),
 
@@ -106,11 +94,9 @@ fn runOn(comptime engine: Engine, init: std.process.Init, report: *std.ArrayList
     const io = init.io;
     const shape = if (smoke) smoke_shape else full_shape;
     std.debug.assert(shape.lists <= board.max_lists and shape.tasks <= board.max_tasks and shape.headroom < shape.tasks);
-    const path = try gpa.printSentinel("zig-out/loam-tasks-bench-{d}", .{r.now(io)}, 0);
-    defer gpa.free(path);
-    try std.Io.Dir.cwd().createDirPath(io, "zig-out");
-    try std.Io.Dir.cwd().createDir(io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(io, path) catch unreachable;
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    const path = &dir.path;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
     const allocator = allocations.allocator();

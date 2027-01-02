@@ -21,19 +21,20 @@ with any filter. Pass at most one of these filters:
 | `--tasks-only` | only the Tasks board phases below, on each disk engine | `loam-tasks.txt` |
 | `--scale-only` | only the cold-read scale populations below, with 10 thousand and 1 million stored resources | `loam-scale.txt` |
 | `--disk-fill=<directory>` | a 2 GB store in the directory, filled until an add is refused, then read, deleted from and added to again. It is for a directory on a small disk, runs on LMDB or with `--engine=sqlite`, and takes no `--smoke` | stdout |
-| `--access-only` | in-memory grant checks and policy intersection, optionally pinned with `--cpu=N` | `zig-out/bench-reports/loam-access.txt` |
+| `--load-only` | reads during a held grant write and cleanup on both engines | `loam-load.txt` |
+| `--grants-only` | parent grant writes and receiver reads on each disk engine | `loam-grants.txt` |
+| `--access-only` | in-memory grant checks and policy intersection, optionally pinned with `--cpu=N` | `loam-access.txt` |
 | `--collection-only` | only the collection counts below | stdout |
 
-Filtered reports land in `zig-out/bench-reports/`. With `--tasks-only`,
-`--engine=lmdb` or `--engine=sqlite` runs the board on that engine alone.
-The bench refuses `--engine` with any other filter.
+Filtered reports land in `zig-out/bench-reports/`. Use `--engine=lmdb` or
+`--engine=sqlite` to choose one engine for Tasks, grants, load or disk fill.
 
 For a Linux Tasks engine comparison, pin both runs to the same allowed logical
 CPU with `--cpu`, for example `--tasks-only --cpu=5`. The report names the CPU.
 Choose an available CPU on your machine with `lscpu -e=CPU,MAXMHZ`. This matters
 on machines with different CPU types: a migration can change even a hot read
 that never reaches either engine. An unavailable CPU is refused, and `--cpu`
-requires `--tasks-only`. Pinning does not fix clock frequency, competing load,
+requires `--tasks-only` or `--access-only`. Pinning does not fix clock frequency, competing load,
 or disk variation, so repeat both engines on the same CPU.
 
 Record the backing filesystem and transaction count with a comparison. When
@@ -143,6 +144,84 @@ and the block on new work while a batch is outstanding. Volatile commits provide
 cursors cost differently from LMDB's, so the profile measures no timing, fsync
 throughput or power-loss behavior. The collection tests cover restart
 clearing, late holds and recovery.
+
+## Parent grants on disk
+
+Run `zig build bench-loam -Doptimize=fast -- --grants-only`. Each sample
+creates a new store with two root grants over one resource. The first
+parent gets 0, 1 or 64 children. The other gets the rest of the 64.
+This keeps the grant population and number of history entries constant.
+The workload rotates the order of the three cases across 32 samples each.
+
+The first root issue gives a baseline before any children exist. After
+issuing the children, the workload removes edit permission and then
+revokes the first parent. It checks the last child after each change
+(or the parent itself with no children) and verifies the second parent
+still works. No receiver needs to poll for the change to take effect.
+
+The timer surrounds the engine commit. Row counts include deletions.
+Staged bytes count encoded replacement and new records, excluding
+engine pages and log traffic. Both engines use their default durability,
+64 Loam cache slots and a 4 MiB record cache budget.
+
+A separate pass pauses and resumes the other parent. It times reading
+all receivers after evicting Loam's cache, first with one receiver and
+then with 32. This excludes the write and leaves the OS page cache alone.
+Smoke checks the outcomes and row counts without a latency threshold.
+
+## Readers and cleanup
+
+The [recorded results](access-results.md) compare reads on the writer's
+Store with reads on an independent Store in the same Host.
+
+Run `zig build bench-loam -Doptimize=fast -- --load-only`. The benchmark
+opens two fresh stores on one Host. Each has a 256 MiB engine limit,
+64 Loam cache slots and a 4 MiB record cache. The order is fixed and
+uses no random inputs.
+
+### When does a read have to wait?
+
+A reader asks for the version of a 128-byte conversation record. It has
+no dependency on the grant being changed. Run 64 reads alone, 64 sharing
+a Store with the writer and 64 on the other Store. Repeat after evicting
+Loam's cache before each read. The OS page cache stays in play.
+
+The writer alternates pause and resume. It submits the batch and waits
+eight turns before committing synchronously. Each turn drives up to 128
+local deliveries and services the reader's storage work. This isolates
+the wait for a commit result without depending on thread scheduling.
+The Host does no work during the synchronous engine call.
+
+- Request time runs from sending the read until the driver sees the
+  answer. The longest turn excludes the writer's commit. Queue bytes
+  are reserved call capacity. A busy reply fails this single-reader run.
+- `early` counts replies before turn nine. Drain turns count the turns
+  from release through the answer, or all turns for an idle read.
+- SQLite reports the duration of the commit that first takes the fresh
+  write-ahead log past its automatic checkpoint threshold. It includes
+  the write itself. File length cannot identify later checkpoints once
+  SQLite reuses the log.
+
+### What stays after cleanup?
+
+Each of 32 cycles creates a leaf, derives a grant, restores and releases
+its use, evicts the cache, deletes the leaf and revokes the grant. The
+writer sweeps and collects before the next cycle. Reusing one child slot
+requires the previous grant to have left the parent's inventory.
+
+The meter tracks the writer's Zig allocations, excluding the Host,
+engine and independent Store. Each cycle starts its peak at the current
+live count and reports the heap after eviction. The owner remembers
+retired slots through increasing resource and grant counters. The run
+checks those counters after each cycle and subtracts the retained history
+batches from the record count. The remainder must match the first cycle,
+even while the history is filling up. The [disk tests](../../docs/stability.md#storage-failure-coverage)
+also close and reopen the engines.
+
+SQLite reports logical database size, free pages in bytes and log length.
+LMDB reports the file high-water mark and bytes in the live tree. Their
+difference includes metadata and cannot be treated as reusable space.
+Smoke runs two samples per case and two cleanup cycles.
 
 ## LMDB populations
 

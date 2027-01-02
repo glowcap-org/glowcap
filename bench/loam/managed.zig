@@ -21,6 +21,17 @@ const max_record_edges = blk: {
     for (schemas) |schema| maximum = @max(maximum, schema.max_edges);
     break :blk maximum;
 };
+
+pub const grant_limits: loam.core.Store.Limits = .{
+    .records = .{ .max_record_bytes = 64 * 1024, .max_edges = max_record_edges },
+    .cache_slots = cache_slots,
+    .max_leases = record_capacity + 2,
+    .resident_bytes = cache_slots * 64 * 1024,
+    .max_retentions = 64,
+    .max_changes = 32,
+    .staging_bytes = 256 * 1024,
+};
+
 // Read traverses the DirectoryPage levels before each pinned model row. Outside
 // that model budget, a hosted read acquires its endpoint, restored descriptor,
 // operation descriptor, owner header and content record.
@@ -232,7 +243,7 @@ pub const Managed = struct {
             grant = try setup.issue(self, .{ .derive = .{ .parent = grant, .request = .{ .ceiling = terms, .configured = terms, .delegation_depth = depth - @as(u16, @intCast(i)) } } });
         }
         self.parent_grant = grant;
-        const parent_descriptor = try setup.descriptor(self, grant, null);
+        const parent_descriptor = try setup.useDescriptor(self, &self.capabilities, grant, .rooted);
         const lease = try self.load(parent_descriptor);
         defer self.store.release(lease) catch unreachable;
         self.parent_use = try self.capabilities.restoreUse(lease);

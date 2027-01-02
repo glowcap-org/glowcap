@@ -488,7 +488,7 @@ The workload sizes below are test inputs.
 `zig build bench-loam -Doptimize=fast -- --access-only` times in-memory
 checks on one thread. It crosses the three grant depths with all three
 resource depths for an exact object, a full selection and a subtree.
-The [depth 64 results](../../bench/loam/managed-results.md#permission-checks-january-1-2027)
+The [depth 64 results](../../bench/loam/access-results.md#permission-checks-january-1-2027)
 show the cost of each scope. A separate pass counts reads. The policy
 measurement reports average CPU time per intersection in each batch,
 with one permission and no additional constraints.
@@ -496,18 +496,19 @@ with one permission and no additional constraints.
 `zig build bench-loam -Doptimize=fast -- --scale-only` measures
 indexed reads from disk.
 `zig build loam-browser-test` checks atomic browser storage, ownership,
-cancellation, sharing, and restoring after a page reload. The
-[roadmap](../roadmap.md#what-starts-next) tracks the rest.
+cancellation, sharing, and restoring after a page reload.
+The [load benchmark](../../bench/loam/README.md#readers-and-cleanup) holds
+a grant write open, then measures what stays in the store after cleanup.
 
 | Workload | What it must show |
 | --- | --- |
 | Reads from memory at grant and resource depths of 1, 8, and the maximum | p50, p95, and p99 CPU time, steps walked, allocations, and the cost of intersecting policies. |
 | Indexed reads from disk with 10 thousand and 1 million stored resources under a fixed 32 MiB Loam record cache | Records and bytes read, batches of loads, a bounded working set, latency, and no full-store scan or actors started early. The database cache has its own cap and is reported separately. |
 | Exact, largest-selection, and subtree scopes | Work against depth and selection size. No scan of the whole owner for a single check. |
-| Issue, edit, and revoke with more and more descendants | Stored bytes and rows changed and commit latency. Revoking a parent changes a fixed amount of stored state. Notifying watchers is measured separately and bounded. |
-| Frequent reads during slow writes, loads from disk, and checkpoint pressure | Host turn time, latency of unrelated actors, busy responses, queue bytes, and blocking during recovery. |
-| Repeated sharing, release, eviction, deletion, and revoke churn | Memory at rest, the allocator's highest use, growth of removed-record markers, WAL growth, and cleanup work. |
-| The browser's JavaScript and Wasm boundary and IndexedDB | Copies and crossings per read or write batch, how responsive the UI stays, transaction latency, quota refusals, and cleanup after a watcher goes away. |
+| [Parent grant changes](../../bench/loam/access-results.md#parent-grants-january-1-2027) with 0, 1 and 64 children | Record count, staged bytes and commit latency. Revocation changes a fixed number of records. Encoded lengths can vary. Measure receiver reads separately. |
+| [Reads during grant writes](../../bench/loam/access-results.md#readers-and-cleanup-january-1-2027) | Host turn time, latency of unrelated actors, busy responses, queue bytes and turns to drain. [Recovery tests](../stability.md#storage-failure-coverage) check which work can proceed while a commit remains uncertain. |
+| [Sharing and cleanup](../../bench/loam/access-results.md#readers-and-cleanup-january-1-2027) | Heap at rest and peak, record counts, identity floors, WAL growth and cleanup work. |
+| [JavaScript, Wasm and IndexedDB](browser.md#measuring-indexeddb) | Copies and crossings per read or write batch, how responsive the UI stays, transaction latency, quota refusals, and cleanup after a watcher goes away. |
 
 Never wrap each grant ancestor in its own FFI call or database transaction.
 Batch engine reads and foreign completions, and let the Zig code walk the

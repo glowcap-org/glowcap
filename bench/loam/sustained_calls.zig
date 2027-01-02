@@ -9,7 +9,9 @@ const memory = @import("process_memory.zig");
 const metrics = @import("alloc_metrics");
 const window = 8;
 
-pub fn run(init: std.process.Init, report: *std.ArrayList(u8), workload: anytype, pool: *workers.Pool, total: usize, kind: []const u8, count: usize, depth: u16, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator) !void {
+pub fn run(init: std.process.Init, report: *std.ArrayList(u8), workload: anytype, pool: *workers.Pool, smoke: bool, kind: []const u8, count: usize, depth: u16, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator) !void {
+    const max_calls = 1024;
+    const total: usize = if (smoke) 64 else max_calls;
     const expected = try init.gpa.alloc(i64, count);
     defer init.gpa.free(expected);
     @memset(expected, 0);
@@ -30,7 +32,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), workload: anytype
         var admitted: usize = 0;
         var settled: usize = 0;
         var peak_pending: usize = 0;
-        var timings: r.Samples = .{};
+        var timings: r.Samples(max_calls) = .{};
         const reads = workload.reads;
         const writes = workload.writes;
         const allocs = allocations.allocs;

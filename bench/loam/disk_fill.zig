@@ -31,7 +31,7 @@ const Told = union(enum) {
 /// A record the fill wrote and the revision a delete must name.
 const Written = struct { id: core.ObjectId, revision: u64 };
 
-const Engine = @import("tasks.zig").Engine;
+const Engine = @import("disk.zig").Engine;
 
 /// Open `engine` at `dir` with `store_bytes` as its size.
 fn open(comptime engine: Engine, dir: [:0]const u8, store_bytes: usize) !engine.Type() {

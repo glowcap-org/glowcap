@@ -9,10 +9,9 @@ const memory = @import("process_memory.zig");
 const metrics = @import("alloc_metrics");
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, depth: u16, smoke: bool) !void {
-    const path = try init.gpa.printSentinel("zig-out/loam-managed-workers-{d}", .{r.now(init.io)}, 0);
-    defer init.gpa.free(path);
-    try std.Io.Dir.cwd().createDir(init.io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(init.io, path) catch unreachable;
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    const path = &dir.path;
     var db = try w.Lmdb.open(path, .{ .opening = .{ .id = @fromBackingInt(75), .mode = .create } });
     var opened = true;
     defer if (opened) db.close() catch unreachable;
@@ -39,7 +38,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
             pool.stop();
         }
         try calls.calibrateManaged(&workload, &pool);
-        try calls.run(init, report, &workload, &pool, if (smoke) 64 else 1024, "managed", count, depth, &allocations, &bytes);
+        try calls.run(init, report, &workload, &pool, smoke, "managed", count, depth, &allocations, &bytes);
         metadata = workload.store.metadata;
     }
     if (bytes.live != 0) return error.LeakedManagedWorkerMemory;

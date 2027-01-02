@@ -80,6 +80,12 @@ tests simulate a missing result once the backend has stopped using the
 batch. A timeout alone cannot establish that. A process abort stops all
 actors, including those using other Stores.
 
+The [churn test](../test/loam/access/maintenance_cases.zig) repeats 32
+cycles of creating, sharing, deleting and revoking. After cleanup, the
+parent stays active with no children, the removed grant reports `Gone`
+and the next identifiers keep advancing. SQLite and LMDB repeat those
+checks after closing and reopening the store.
+
 The [C/Rust guide](loam/c-and-rust.md#tests) owns foreign-interface test
 coverage, including the browser. Rooms additionally checks cold session
 graph reopening on both disk engines and page reload under Chromium.
@@ -110,10 +116,11 @@ for the exact comparisons and limits.
 
 
 Storage benchmarks do not measure open-loop arrival rates, maximum throughput,
-real transport latency, a cold OS page cache, or browser transaction latency.
-The [access measurement contract](loam/access-storage.md#performance-contract-and-measurements)
-owns the workloads. The [roadmap](roadmap.md#what-starts-next) schedules the
-missing measurements. No managed-owner 500,000-session result is established.
+real transport latency or a cold OS page cache. The [Chromium proof](loam/browser.md#measuring-indexeddb)
+can time IndexedDB transactions and frame callbacks.
+The [access measurements](loam/access-storage.md#performance-contract-and-measurements)
+cover grant changes, reader delays and cleanup on both disk engines.
+No managed-owner 500,000-session result is established.
 
 ## Which checks recur
 

@@ -18,19 +18,13 @@ fn callAllowance() !usize {
 }
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, depth: u16, smoke: bool) !void {
-    const path = try init.gpa.print("zig-out/loam-foreign-{d}", .{r.now(init.io)});
-    defer init.gpa.free(path);
-    try std.Io.Dir.cwd().createDir(init.io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(init.io, path) catch unreachable;
-    const source_path = try init.gpa.printSentinel("{s}/source", .{path}, 0);
-    defer init.gpa.free(source_path);
-    const target_path = try init.gpa.printSentinel("{s}/target", .{path}, 0);
-    defer init.gpa.free(target_path);
-    try std.Io.Dir.cwd().createDir(init.io, source_path, .default_dir);
-    try std.Io.Dir.cwd().createDir(init.io, target_path, .default_dir);
-    var source_db = try w.Lmdb.open(source_path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
+    const source_dir = try @import("disk.zig").Temp.create(init.io);
+    defer source_dir.deinit();
+    const target_dir = try @import("disk.zig").Temp.create(init.io);
+    defer target_dir.deinit();
+    var source_db = try w.Lmdb.open(&source_dir.path, .{ .opening = .{ .id = @fromBackingInt(76), .mode = .create } });
     defer source_db.close() catch unreachable;
-    var target_db = try w.Lmdb.open(target_path, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
+    var target_db = try w.Lmdb.open(&target_dir.path, .{ .opening = .{ .id = @fromBackingInt(77), .mode = .create } });
     defer target_db.close() catch unreachable;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = init.gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
@@ -66,7 +60,8 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
         target.store.evict();
         try memory.emit(init.gpa, report, "foreign-startup", count, depth);
         try r.emit(init.gpa, report, "foreign_limits resources={d} ancestry={d} targets={d} source_cache_slots={d} source_max_leases={d} target_cache_slots={d} max_calls=8 call_bytes={d} pending_limit_bytes={d} reply_bytes_each=512 startup_zig_heap_bytes={d} publication_names={d} source_record_bytes={d} target_record_bytes={d}\n", .{ count, depth, targets, m.cache_slots, source.store.limits.max_leases, w.cache_slots, source.attachment.options.call_bytes, source.attachment.options.pending_bytes, bytes.liveBytes(), targets, source.store.metadata.record_bytes, target.store.metadata.record_bytes });
-        const samples: usize = if (smoke) 8 else 128;
+        const sample_count = 128;
+        const samples: usize = if (smoke) 8 else sample_count;
         for ([_]bool{ false, true }) |fresh| for ([_][]const u8{ "exact", "dependent" }) |phase| {
             const reads = source.reads;
             const target_reads = target.reads;
@@ -77,7 +72,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, dep
             var frame_bytes: u64 = 0;
             var max_source_reads: u64 = 0;
             var max_target_reads: u64 = 0;
-            var timings: r.Samples = .{};
+            var timings: r.Samples(sample_count) = .{};
             const start = r.now(init.io);
             for (0..samples) |index| {
                 const which = index % targets;

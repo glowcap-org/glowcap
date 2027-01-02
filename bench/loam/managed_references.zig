@@ -24,12 +24,13 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
     var lane = try Pair.open(&self.host, &witness, "127.0.0.1:9792");
     defer lane.close();
     const session = lane.session;
-    const samples: usize = if (smoke) 8 else 128;
+    const sample_count = 128;
+    const samples: usize = if (smoke) 8 else sample_count;
     for ([_][]const u8{ "exact", "dependent" }) |phase| {
         const reads = self.reads;
         const writes = self.writes;
         const allocs = allocations.allocs;
-        var timings: r.Samples = .{};
+        var timings: r.Samples(sample_count) = .{};
         const start = r.now(init.io);
         for (0..samples) |_| {
             const sample = r.now(init.io);

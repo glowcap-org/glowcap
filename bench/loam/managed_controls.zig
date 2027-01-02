@@ -20,8 +20,9 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
     const writes = self.writes;
     const allocs = allocations.allocs;
     const objects = self.store.metadata.objects;
-    var timings: r.Samples = .{};
-    const count: usize = if (smoke) 4 else 32;
+    const sample_count = 32;
+    var timings: r.Samples(sample_count) = .{};
+    const count: usize = if (smoke) 4 else sample_count;
     const start = r.now(init.io);
     for (0..count) |_| {
         self.store.evict();

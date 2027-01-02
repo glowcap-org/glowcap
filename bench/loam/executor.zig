@@ -25,7 +25,10 @@ pub fn load(self: anytype, id: core.ObjectId) !core.Lease {
 }
 
 pub fn finish(self: anytype, ticket: core.Ticket) !void {
-    const outcome = self.db.commit(try self.store.beginWrite(ticket));
+    try complete(self, ticket, self.db.commit(try self.store.beginWrite(ticket)));
+}
+
+pub fn complete(self: anytype, ticket: core.Ticket, outcome: core.Outcome) !void {
     try self.store.completeWrite(ticket, outcome);
     switch (outcome) {
         .committed => self.writes += 1,

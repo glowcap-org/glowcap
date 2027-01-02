@@ -25,7 +25,12 @@ pub const page_bytes: usize = 4096;
 /// log back to this size, so a larger write grows it only until then.
 pub const log_bytes: usize = 4 * 1024 * 1024;
 /// One log frame holds a page behind a 24-byte header.
-const log_checkpoint_pages = log_bytes / (page_bytes + 24);
+const frame_bytes = page_bytes + 24;
+const log_header_bytes = 32;
+const log_checkpoint_pages = log_bytes / frame_bytes;
+/// The first checkpoint threshold in a fresh WAL. A reused file's length
+/// alone cannot identify later checkpoints.
+pub const first_checkpoint_bytes = log_header_bytes + log_checkpoint_pages * frame_bytes;
 /// The largest page count SQLite accepts. A larger capacity is refused
 /// rather than silently held to this.
 const max_pages: usize = 4294967294;
@@ -351,8 +356,7 @@ pub const Sqlite = struct {
     pub fn writeRoom(free: usize, log: usize, restarted: bool) usize {
         // One 32-byte WAL header precedes the frames. A restart reuses
         // the existing file from byte zero. An append keeps its header.
-        const header = 32;
-        const room = if (restarted) (free +| log) -| header else (free -| log) -| (header -| log);
+        const room = if (restarted) (free +| log) -| log_header_bytes else (free -| log) -| (log_header_bytes -| log);
         return room / 2;
     }
 
@@ -577,7 +581,7 @@ const row_header_most = 3 * 9;
 pub fn writeCost(bytes: usize) usize {
     const row = bytes +| row_header_most;
     const continued = if (row <= row_inline_most) 0 else row / (page_bytes - 4) + 1;
-    return (continued +| 2) *| (page_bytes + 24);
+    return (continued +| 2) *| frame_bytes;
 }
 
 /// Hold the file to `capacity_bytes`, rounded down to whole pages. SQLite

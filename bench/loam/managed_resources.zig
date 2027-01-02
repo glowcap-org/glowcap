@@ -9,12 +9,13 @@ const r = @import("report.zig");
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed, depth: u16, smoke: bool, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator) !void {
     const destination = try setup.resource(self, self.parent_resource);
-    const samples = if (smoke) @as(usize, 8) else 128;
+    const sample_count = 128;
+    const samples = if (smoke) @as(usize, 8) else sample_count;
     for ([_][]const u8{ "move-resource", "children" }) |phase| {
         const reads = self.reads;
         const writes = self.writes;
         const allocs = allocations.allocs;
-        var timings: r.Samples = .{};
+        var timings: r.Samples(sample_count) = .{};
         const start = r.now(init.io);
         var items: usize = 0;
         for (0..if (std.mem.eql(u8, phase, "children")) @as(usize, 1) else samples) |i| {

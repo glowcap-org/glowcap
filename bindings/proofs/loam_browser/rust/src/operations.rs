@@ -106,6 +106,24 @@ pub async fn operations(saved: &str) -> Result<String, JsValue> {
 			session.send(&root, "derive", &grant).await.unwrap();
 			meter.record("share", &store);
 
+			let next = sequence("mutation-sequence", shared.clone()).await;
+			let observe = [Argument::Integer(i64::from(next)), Argument::String("observe".into())];
+			meter.restart(&store);
+			let registration = session.send(&shared, "mutate", &observe).await.unwrap();
+			let pair = registration.as_list().unwrap();
+			let receiver = Ref::try_from(&pair[0]).unwrap();
+			let canceler = Ref::try_from(&pair[1]).unwrap();
+			session.send(&receiver, "poll", &[]).await.unwrap();
+			meter.record("observe and poll", &store);
+
+			let cancel = || session.send(&canceler, "cancel", &[]);
+			assert_eq!(cancel().await.unwrap().as_bool(), Some(true));
+			meter.record("cancel", &store);
+			assert_eq!(cancel().await.unwrap().as_bool(), Some(false));
+			assert!(session.send(&receiver, "poll", &[]).await.is_err());
+			assert!(session.send(&shared, "mutate", &observe).await.is_err());
+			meter.record("closed receiver", &store);
+
 			session.close(PendingWork::Cancel).await.unwrap();
 			accepted.close(PendingWork::Cancel).await.unwrap();
 			caller.close(PendingWork::Cancel).await.unwrap();

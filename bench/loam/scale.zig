@@ -49,13 +49,10 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), smoke: bool) !voi
 fn population(init: std.process.Init, report: *std.ArrayList(u8), profile: Profile, count: usize) !Outcome {
     const gpa = init.gpa;
     const io = init.io;
-    const path = try gpa.printSentinel("zig-out/loam-scale-bench-{d}-{d}", .{ r.now(io), count }, 0);
-    defer gpa.free(path);
-    try std.Io.Dir.cwd().createDirPath(io, "zig-out");
-    try std.Io.Dir.cwd().createDir(io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(io, path) catch unreachable;
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
     const map_bytes = 512 * 1024 * 1024 + count * 4096;
-    var db = try w.Lmdb.open(path, .{ .map_bytes = map_bytes, .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
+    var db = try w.Lmdb.open(&dir.path, .{ .map_bytes = map_bytes, .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
     defer db.close() catch unreachable;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
@@ -105,7 +102,7 @@ fn population(init: std.process.Init, report: *std.ArrayList(u8), profile: Profi
         const before = try memory.snapshot();
         try memory.emitSnapshot(gpa, report, "scale-cold-before", count, picks.len, before);
         const commits = workload.writes;
-        var latency: r.Samples = .{};
+        var latency: r.Samples(full.samples) = .{};
         var read_counts: Counts = .{};
         var byte_counts: Counts = .{};
         var max_resident: usize = 0;

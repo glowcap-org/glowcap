@@ -9,6 +9,7 @@ const read: core.Policy.Key = @fromBackingInt(1);
 const kind: core.KindId = @fromBackingInt(1);
 const descriptor: core.Policy.Descriptor = .{ .id = @fromBackingInt(1), .permissions = &.{read} };
 const requirement: core.Policy.Requirement = .{ .permissions = &.{read} };
+const sample_count = 128;
 const depths = [_]u16{ 1, 8, core.max_depth };
 
 const Walk = struct {
@@ -60,8 +61,8 @@ fn measure(init: std.process.Init, out: *std.ArrayList(u8), graph: *core.Graph, 
         };
         if (counts.resources > budget or counts.grants > 2 * (depth + 1)) return error.RepeatedAccessWalk;
         const before = allocator.allocs;
-        var samples: report.Samples = .{};
-        const iterations: usize = if (smoke) 1 else 128;
+        var samples: report.Samples(sample_count) = .{};
+        const iterations: usize = if (smoke) 1 else sample_count;
         for (0..iterations) |_| {
             const start = std.Io.Clock.now(.cpu_thread, init.io);
             try ledger.require(id, target, requirement);
@@ -81,9 +82,9 @@ fn measure(init: std.process.Init, out: *std.ArrayList(u8), graph: *core.Graph, 
 fn intersection(init: std.process.Init, out: *std.ArrayList(u8), policy: *const core.Policy) !void {
     const allowed = try policy.value(&.{read}, &.{});
     const denied = try policy.value(&.{}, &.{});
-    var samples: report.Samples = .{};
+    var samples: report.Samples(sample_count) = .{};
     const batch = 128;
-    for (0..128) |_| {
+    for (0..sample_count) |_| {
         var value = allowed;
         const start = std.Io.Clock.now(.cpu_thread, init.io);
         for (0..batch) |i| {

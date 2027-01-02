@@ -18,11 +18,9 @@ fn foreground(workload: *w.Workload, actor: anytype, answer: *w.Answer) !void {
 }
 
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, smoke: bool) !void {
-    const path = try init.gpa.printSentinel("zig-out/loam-workers-{d}-{d}", .{ r.now(init.io), count }, 0);
-    defer init.gpa.free(path);
-    try std.Io.Dir.cwd().createDir(init.io, path, .default_dir);
-    defer std.Io.Dir.cwd().deleteTree(init.io, path) catch unreachable;
-    var db = try w.Lmdb.open(path, .{ .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
+    const dir = try @import("disk.zig").Temp.create(init.io);
+    defer dir.deinit();
+    var db = try w.Lmdb.open(&dir.path, .{ .opening = .{ .id = @fromBackingInt(74), .mode = .create } });
     defer db.close() catch unreachable;
     var bytes: metrics.LiveBytesAllocator = .{ .backing = init.gpa };
     var allocations: metrics.CountingAllocator = .{ .backing = bytes.allocator() };
@@ -41,14 +39,14 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, smo
         const actor = try workload.host.vat.spawn(Foreground, .{});
         defer workload.host.vat.releaseActor(actor.local);
         try calibrate(init.gpa, &workload, &pool, actor);
-        const total: usize = if (smoke) 64 else 1024;
-        try @import("sustained_calls.zig").run(init, report, &workload, &pool, total, "ordinary", count, 0, &allocations, &bytes);
+        try @import("sustained_calls.zig").run(init, report, &workload, &pool, smoke, "ordinary", count, 0, &allocations, &bytes);
         for ([_]usize{ 64, 256 }) |limit| {
             try workload.garbage(if (smoke) 4 else count / 4);
             const expected = count * (1 + w.messages_per_conversation);
             var batches: usize = 0;
-            var independent: r.Samples = .{};
-            var durable: r.Samples = .{};
+            const max_batches = 2048;
+            var independent: r.Samples(max_batches) = .{};
+            var durable: r.Samples(max_batches) = .{};
             const start = r.now(init.io);
             while (true) {
                 const sample = r.now(init.io);
@@ -77,7 +75,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), count: usize, smo
                 try quiesce(&pool, &workload);
                 batches += 1;
                 if (workload.store.metadata.collection.phase == .idle) break;
-                if (batches >= 2048) return error.MaintenanceDidNotFinish;
+                if (batches >= max_batches) return error.MaintenanceDidNotFinish;
             }
             if (workload.store.metadata.objects != expected) return error.InvalidCollection;
             const local = independent.summarize();

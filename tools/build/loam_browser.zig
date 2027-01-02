@@ -17,6 +17,7 @@ pub fn register(b: *std.Build, gates: Gates) void {
     glue.step.dependOn(&lint.step);
     b.step("loam-browser-build", "Build the Loam Rust browser consumer and check its compiled Wasm contract (needs cargo + wasm-bindgen)").dependOn(&glue.step);
     const proof = commands.addRootedSystemCommand(b, .{ .browser_proof = 45 }, &.{ "deno", "run", "--allow-all", "bindings/proofs/loam_browser/check.mjs" });
+    proof.addPassthruArgs();
     proof.step.dependOn(&glue.step);
     b.step("loam-browser-test", "Prove Loam atomic browser storage, ownership, cancellation, sharing and cold restoration after page reload (needs deno + Playwright)").dependOn(&proof.step);
 }

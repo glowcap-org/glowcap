@@ -9,7 +9,7 @@ const memory = @import("process_memory.zig");
 const r = @import("report.zig");
 const capacity = access.records.ObservationIndexRecord.capacity;
 
-fn register(self: *m.Managed, key: [32]u8) !g.loam.core.ObjectId {
+pub fn register(self: anytype, key: [32]u8) !g.loam.core.ObjectId {
     const source = try self.parent_use.begin(m.record_capacity);
     defer source.deinit() catch unreachable;
     try setup.pump(self, source);
@@ -29,7 +29,7 @@ fn register(self: *m.Managed, key: [32]u8) !g.loam.core.ObjectId {
     try self.finish(try self.store.prepare());
     return id;
 }
-fn poll(self: *m.Managed, id: g.loam.core.ObjectId, cursor: ?access.storage.Observation.Cursor) !access.storage.Observation.Result {
+pub fn poll(self: anytype, id: g.loam.core.ObjectId, cursor: ?access.storage.Observation.Cursor) !access.storage.Observation.Result {
     const lease = try self.load(id);
     const observation = access.storage.Observation.init(&self.capabilities, lease, cursor, m.record_capacity) catch |err| {
         try self.store.release(lease);
@@ -40,7 +40,7 @@ fn poll(self: *m.Managed, id: g.loam.core.ObjectId, cursor: ?access.storage.Obse
     try setup.pump(self, observation);
     return observation.result();
 }
-fn cancel(self: *m.Managed, id: g.loam.core.ObjectId) !void {
+pub fn cancel(self: anytype, id: g.loam.core.ObjectId) !void {
     const lease = try self.load(id);
     const closing = access.storage.ObservationCancellation.init(&self.store, lease) catch |err| {
         try self.store.release(lease);
@@ -55,6 +55,27 @@ fn cancel(self: *m.Managed, id: g.loam.core.ObjectId) !void {
     try self.finish(try self.store.prepare());
 }
 
+const fanout_rounds = 16;
+const PollTimes = r.Samples(capacity * fanout_rounds);
+pub const round_count = 32;
+pub const RoundTimes = r.Samples(round_count);
+const Timing = enum { each, all };
+pub fn fanout(self: anytype, io: std.Io, contexts: []const g.loam.core.ObjectId, cursors: []access.storage.Observation.Cursor, pause: bool, comptime timing: Timing, timings: *(if (timing == .each) PollTimes else RoundTimes)) !void {
+    _ = try setup.issue(self, if (pause) .{ .pause = self.parent_grant } else .{ .resume_access = self.parent_grant });
+    self.store.evict();
+    const start = if (timing == .all) r.now(io) else 0;
+    for (contexts, cursors) |context, *cursor| {
+        const sample = if (timing == .each) r.now(io) else 0;
+        const result = try poll(self, context, cursor.*);
+        if (!result.changed or result.resync or !result.notices.access) return error.MissedObservation;
+        const expected: std.meta.Tag(access.core.GrantView.Access) = if (pause) .paused else .active;
+        if (std.meta.activeTag(result.snapshot.use.access) != expected) return error.StaleObservation;
+        cursor.* = result.cursor;
+        if (timing == .each) timings.add(r.elapsed(io, sample));
+    }
+    if (timing == .all) timings.add(r.elapsed(io, start));
+}
+
 pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed, depth: u16, smoke: bool, allocations: *metrics.CountingAllocator, bytes: *metrics.LiveBytesAllocator) !void {
     var contexts: [capacity]g.loam.core.ObjectId = undefined;
     var cursors: [capacity]access.storage.Observation.Cursor = undefined;
@@ -64,7 +85,7 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
         const reads = self.reads;
         const writes = self.writes;
         const allocs = allocations.allocs;
-        var timings: r.Samples = .{};
+        var timings: PollTimes = .{};
         var operations: usize = 0;
         const start = r.now(init.io);
         if (std.mem.eql(u8, phase, "observe-register")) {
@@ -91,19 +112,9 @@ pub fn run(init: std.process.Init, report: *std.ArrayList(u8), self: *m.Managed,
             }
             if (self.writes != writes) return error.ObservationReadWrite;
         } else if (std.mem.eql(u8, phase, "observe-fanout")) {
-            for (0..if (smoke) @as(usize, 2) else 16) |round| {
-                _ = try setup.issue(self, if (round % 2 == 0) .{ .pause = self.parent_grant } else .{ .resume_access = self.parent_grant });
-                self.store.evict();
-                for (contexts, &cursors) |context, *cursor| {
-                    const sample = r.now(init.io);
-                    const result = try poll(self, context, cursor.*);
-                    if (!result.changed or result.resync or !result.notices.access) return error.MissedObservation;
-                    const expected: std.meta.Tag(access.core.GrantView.Access) = if (round % 2 == 0) .paused else .active;
-                    if (std.meta.activeTag(result.snapshot.use.access) != expected) return error.StaleObservation;
-                    cursor.* = result.cursor;
-                    operations += 1;
-                    timings.add(r.elapsed(init.io, sample));
-                }
+            for (0..if (smoke) @as(usize, 2) else fanout_rounds) |round| {
+                try fanout(self, init.io, &contexts, &cursors, round % 2 == 0, .each, &timings);
+                operations += contexts.len;
             }
             if (self.reads - reads > operations * (40 + 2 * @as(usize, depth))) return error.ObservationReadBudget;
         } else {
