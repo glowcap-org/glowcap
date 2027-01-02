@@ -16,7 +16,14 @@ export async function busyToggleKeepsKeyboard(tab: Page): Promise<void> {
 		const permission = Object.getOwnPropertyDescriptor(Notification, "permission");
 		const request = Object.getOwnPropertyDescriptor(Notification, "requestPermission");
 		Object.defineProperty(Notification, "permission", { configurable: true, get: () => "default" });
-		Object.defineProperty(Notification, "requestPermission", { configurable: true, value: () => asked.promise });
+		let requests = 0;
+		Object.defineProperty(Notification, "requestPermission", {
+			configurable: true,
+			value: () => {
+				Reflect.set(window, "__roomsNotifyRequests", ++requests);
+				return asked.promise;
+			},
+		});
 		Reflect.set(window, "__roomsNotifyAnswer", () => {
 			if (permission != null) Object.defineProperty(Notification, "permission", permission);
 			if (request != null) Object.defineProperty(Notification, "requestPermission", request);
@@ -32,12 +39,25 @@ export async function busyToggleKeepsKeyboard(tab: Page): Promise<void> {
 		return active == null ? "nothing" : active.id === "" ? active.tagName : active.id;
 	});
 	if (keyboard !== "notifyToggle") fail(`a busy notification toggle dropped the keyboard to ${keyboard}`);
+	await tab.click("#helpBtn");
+	await tab.waitForSelector("#helpClose");
+	await tab.waitForSelector(`#notifyToggle[aria-label="${notifyChanging}"]`, { timeout: 5000 })
+		.catch(() => fail("Help offered another notification prompt while Settings was waiting"));
+	await tab.focus("#notifyToggle");
+	await tab.keyboard.press("Enter");
+	if (await tab.evaluate(() => Reflect.get(window, "__roomsNotifyRequests")) !== 1) {
+		fail("Help asked twice for notification permission");
+	}
 	await tab.evaluate(() => {
 		const answer: unknown = Reflect.get(window, "__roomsNotifyAnswer");
 		if (typeof answer === "function") answer();
 	});
 	await tab.waitForSelector(`#notifyToggle[aria-label="${notifyToggle}"]`, { timeout: 5_000 })
 		.catch(() => fail("the notification toggle stayed busy after its permission was answered"));
+	await tab.waitForSelector("#notifyHint");
+	await tab.click("#helpClose");
+	await tab.waitForSelector("#helpTitle", { state: "hidden" });
+	await tab.waitForSelector("#notifyHint");
 }
 
 /** Press Enter twice in the field `field` while the request its form sends is

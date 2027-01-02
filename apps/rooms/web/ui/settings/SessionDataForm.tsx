@@ -39,6 +39,7 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 		includeCapabilities,
 		setIncludeCapabilities,
 		file,
+		reading,
 		exported,
 		setExported,
 		importError,
@@ -121,7 +122,8 @@ export function SessionDataForm({ work, sharedSession, canAdminister }: {
 									describedBy={wiring.describedBy}
 									invalid={wiring.invalid}
 									disabled={busy}
-									name={file?.name ?? null}
+									name={file?.name ?? reading}
+									reading={reading !== null}
 									onChoose={choose}
 								/>
 							)}

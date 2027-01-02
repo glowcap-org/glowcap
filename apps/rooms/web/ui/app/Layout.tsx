@@ -26,6 +26,7 @@ import { WritingProvider } from "../chat/writing.tsx";
 import { Members } from "../chat/Members.tsx";
 import { GoesWithPage } from "../behavior/commitment.tsx";
 import { ErrorBoundary } from "../controls/ErrorBoundary.tsx";
+import { NotificationProvider } from "../controls/SettingsHead.tsx";
 import { Settings } from "../settings/Settings.tsx";
 import { Help } from "../help/Help.tsx";
 import { opsAddressOf } from "../state/operations/address.ts";
@@ -262,8 +263,10 @@ export function Layout() {
 					else if (view.listScreen) state.showRail(store, false);
 				}}
 			/>
-			<Settings />
-			<Help />
+			<NotificationProvider>
+				<Settings />
+				<Help />
+			</NotificationProvider>
 			<DirectoryCard />
 			<MemberCard />
 			<ErrorDetail />

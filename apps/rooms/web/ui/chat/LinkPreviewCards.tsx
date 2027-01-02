@@ -4,19 +4,15 @@
 import { useProgress } from "../behavior/presentation.ts";
 import { useEffect, useState } from "react";
 import { linkPreviewRemove, linkPreviewRetry } from "../../../lib/text/link_preview.ts";
+import { watchPreview } from "./message_preview.ts";
+import { useRoomsStore } from "../state/use_state.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import type { DraftKey } from "../state/chat/convs.ts";
 import { Button } from "../controls/Button.tsx";
 import { IconButton } from "../controls/IconButton.tsx";
 import { Said } from "../controls/Said.tsx";
 import { fillIn } from "../behavior/motion.ts";
-import {
-	type DraftPreview,
-	fetchPreview,
-	type OpenGraphMetadata,
-	previewHost,
-	previewImageUrl,
-} from "../state/chat/link_preview.ts";
+import { type DraftPreview, type OpenGraphMetadata, previewHost, previewImageUrl } from "../state/chat/link_preview.ts";
 import { RowChange } from "../message/log_row.ts";
 import { WaitingCard } from "./LinkPreviews.tsx";
 
@@ -137,18 +133,8 @@ export function PreviewCard(
 export function MessagePreview({ service, url }: { service: string; url: string }) {
 	const [metadata, setMetadata] = useState<OpenGraphMetadata | null>(null);
 	const here = metadata != null;
-	useEffect(() => {
-		if (here) return;
-		const abort = new AbortController();
-		fetchPreview(service, url, abort.signal).then(
-			(read) => {
-				if (!abort.signal.aborted) setMetadata(read);
-			},
-			// tolerant: the authored link stands on its own, so a refused preview takes no place.
-			() => {},
-		);
-		return () => abort.abort();
-	}, [here, service, url]);
+	const store = useRoomsStore();
+	useEffect(() => watchPreview(store, service, url, setMetadata), [store, service, url]);
 	// It makes the message taller, and the lines around it travel to make room.
 	return (
 		<>

@@ -11,6 +11,7 @@ import { readerGrant, readerGrants } from "../state/rooms/reader_name.ts";
 import type { DirId } from "../rust/directory_id.ts";
 import { useState } from "react";
 import { pressRefused } from "../../../lib/text/controls.ts";
+import { actionRefusal } from "../behavior/async_action.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { dirMarkIn, type DirView, saidSession } from "../state/rooms/directory.ts";
@@ -93,7 +94,7 @@ export function Foot(
 				onPick: () => {
 					if (releasing.has(grant.id)) return;
 					setReleasing((prior) => new Set(prior).add(grant.id));
-					void rooms.releaseNick(grant.id).then((why) => {
+					void actionRefusal(() => rooms.releaseNick(grant.id)).then((why) => {
 						if (why !== "") {
 							app.toast("failure", pressRefused(footReleaseName(grant.saidNick, where), why));
 						} else app.toast("success", footReleasedName(grant.saidNick, where));

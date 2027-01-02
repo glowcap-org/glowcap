@@ -40,7 +40,9 @@ export function MessageLinkPreviews({ text, urls }: { text: string; urls: readon
 		<div className="link-preview-list message-link-previews" aria-label={linkPreviewsLabel}>
 			{/* The authored link stands on its own, so a preview that cannot load takes no place. */}
 			<LatePart what={linkPreviewsLabel} wait={null} broke={() => null}>
-				{selected.map((url) => <MessagePreview key={url} service={service} url={url} />)}
+				{selected.map((url) => (
+					<MessagePreview key={JSON.stringify([service, url])} service={service} url={url} />
+				))}
 			</LatePart>
 		</div>
 	);

@@ -6,8 +6,8 @@
 // separately, under Message history on the tab this card opens from, and the
 // lead says so once so nobody exports a file expecting their history in it.
 
-import { useEffect, useRef, useState } from "react";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useAnswer } from "../behavior/answer.ts";
 import { saveAs } from "../content/download.ts";
 import { pressRefused } from "../../../lib/text/controls.ts";
 import {
@@ -48,13 +48,17 @@ function useSessionData({ open, onClose, sharedSession }: { open: boolean; onClo
 	const commitments = useCommitments();
 	const confirmed = useConfirmedAct();
 	const [includeCapabilities, setIncludeCapabilities] = useState(false);
-	const [file, setFile] = useState<{ name: string; text: string } | null>(null);
+	const [chosen, setChosen] = useState<File | null>(null);
+	const readFile = useCallback(async () => {
+		if (chosen === null) return null;
+		return { name: chosen.name, text: await chosen.text() };
+	}, [chosen]);
+	const read = useAnswer(open && chosen != null ? readFile : null);
+	const file = read.value ?? null;
 	const [exported, setExported] = useState("");
-	const [importError, setImportError] = useState("");
 	const [imported, setImported] = useState("");
 	const [cleared, setCleared] = useState("");
 	const [confirming, setConfirming] = useState(false);
-	const selection = useRef(0);
 	// One data operation at a time: an export taken during an import or a
 	// clear would save a state that is in the middle of changing.
 	const running = useRef(false);
@@ -87,12 +91,10 @@ function useSessionData({ open, onClose, sharedSession }: { open: boolean; onClo
 	const { save: importing, settling } = useFormSave(
 		(chosen: { name: string; text: string }) =>
 			alone(async () => {
-				setImportError("");
 				setImported("");
 				const why = await acts.importRoomsState(chosen.text);
 				if (why === "") {
-					selection.current += 1;
-					setFile(null);
+					setChosen(null);
 					setImported(sessionDataImported(chosen.name));
 				}
 				return why;
@@ -126,46 +128,29 @@ function useSessionData({ open, onClose, sharedSession }: { open: boolean; onClo
 	useChangeGroup("settings-session-data", {
 		dirty: file !== null,
 		discard: () => {
-			selection.current += 1;
-			setFile(null);
-			setImportError("");
+			setChosen(null);
 			importing.clear();
 			setConfirming(false);
 		},
 		settling,
 	});
 	const close = () => {
-		selection.current += 1;
+		setChosen(null);
 		onClose();
 	};
-
-	const choose = (chosen: File | null) => {
-		const generation = ++selection.current;
-		setImportError("");
+	const choose = (next: File | null) => {
 		importing.clear();
 		setImported("");
-		setFile(null);
-		if (chosen === null) {
-			return;
-		}
-		void chosen.text().then(
-			(text) => {
-				if (selection.current === generation) setFile({ name: chosen.name, text });
-			},
-			(cause) => {
-				if (selection.current === generation) {
-					setImportError(refusalText(cause));
-				}
-			},
-		);
+		setChosen(next);
 	};
 	return {
 		includeCapabilities,
 		setIncludeCapabilities,
 		file,
+		reading: read.reading ? chosen?.name ?? null : null,
 		exported,
 		setExported,
-		importError,
+		importError: read.refused ?? "",
 		imported,
 		cleared,
 		setCleared,

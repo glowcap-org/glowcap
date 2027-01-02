@@ -2,7 +2,7 @@
 // the glossary. Help is an icon here rather than a tab, so it can sit pressed
 // the same way the Settings control sits pressed while its layer is up.
 
-import { type ReactNode, type Ref, useState } from "react";
+import { createContext, type ReactNode, type Ref, useContext, useEffect, useMemo } from "react";
 import { themeToggle } from "../../../lib/text/controls.ts";
 import { IconButton } from "./IconButton.tsx";
 import { ModalHead } from "./ModalHead.tsx";
@@ -10,7 +10,10 @@ import { useOpenModal } from "../behavior/modal.ts";
 import { useAppActs } from "../state/app_acts.ts";
 import { useRoomsState } from "../state/use_state.ts";
 import { Said } from "./Said.tsx";
-import { refusalText } from "../../../lib/text/failure.ts";
+import { invariant } from "../../../lib/invariant.ts";
+import { useAsyncAction } from "../behavior/async_action.ts";
+import { useLateRefusal } from "../behavior/late_refusal.ts";
+import { layerOf } from "../state/view/layers.ts";
 import { helpTitle } from "../../../lib/text/help.ts";
 import {
 	notifyBlocked,
@@ -21,6 +24,25 @@ import {
 	themeToDark,
 	themeToLight,
 } from "../../../lib/text/settings.ts";
+
+const Notifications = createContext<{ busy: boolean; why: string; run: () => Promise<void> } | null>(null);
+
+// Settings and Help can trade places while the browser still has one
+// permission prompt open. Keep its lifetime independent of either header.
+export function NotificationProvider({ children }: { children: ReactNode }) {
+	const app = useAppActs();
+	const shown = useRoomsState(({ layers }) => layerOf(layers, "settings") != null || layerOf(layers, "help") != null);
+	const { busy, why, run, clear } = useAsyncAction(
+		async () => (await app.toggleNotify()) ?? "",
+		useLateRefusal((why) => why),
+		shown,
+	);
+	useEffect(() => {
+		if (!shown && why) clear();
+	}, [shown, why, clear]);
+	const value = useMemo(() => ({ busy, why, run }), [busy, why, run]);
+	return <Notifications.Provider value={value}>{children}</Notifications.Provider>;
+}
 
 export function SettingsHead(
 	{
@@ -57,8 +79,9 @@ export function SettingsHead(
 	const app = useAppActs();
 	const theme = useRoomsState((state) => state.theme);
 	const notifyOn = useRoomsState((state) => state.notifyOn);
-	const [notifyErr, setNotifyErr] = useState<string | null>(null);
-	const [notifyBusy, setNotifyBusy] = useState(false);
+	const notifications = useContext(Notifications);
+	if (notifications == null) invariant(false, "rooms: the notification toggle needs its provider");
+	const { busy: notifyBusy, why: notifyErr, run } = notifications;
 	const id = (value: string) => named ? value : undefined;
 	return (
 		<div className="settings-head">
@@ -95,15 +118,7 @@ export function SettingsHead(
 					aria-pressed={notifyOn}
 					aria-describedby={named && notifyErr ? "notifyHint" : undefined}
 					busy={notifyBusy}
-					onClick={() => {
-						setNotifyErr(null);
-						setNotifyBusy(true);
-						void app.toggleNotify()
-							.then(setNotifyErr, (error) => {
-								setNotifyErr(refusalText(error));
-							})
-							.finally(() => setNotifyBusy(false));
-					}}
+					onClick={() => void run()}
 				/>
 				<IconButton
 					id={id("helpBtn")}

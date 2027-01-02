@@ -5,7 +5,7 @@
 
 import { PRESENTATION, useProgress } from "../behavior/presentation.ts";
 import { useCommitments } from "../behavior/commitment.tsx";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Refusal } from "../controls/Refusal.tsx";
 import { Said } from "../controls/Said.tsx";
 import { Button } from "../controls/Button.tsx";
@@ -13,8 +13,8 @@ import { CopyField } from "../controls/Copy.tsx";
 import { useAppActs, useOpenSession } from "../state/app_acts.ts";
 import { useSessionActs } from "../session/acts.ts";
 import { useAsyncAction } from "../behavior/async_action.ts";
-import { useRoomsState } from "../state/use_state.ts";
-import { useLayerOpen } from "../behavior/use_layer.ts";
+import { useRoomsState, useRoomsStore } from "../state/use_state.ts";
+import { inFront, layerOf } from "../state/view/layers.ts";
 import type { RoomConv } from "../state/chat/conversation.ts";
 import { onOperations } from "../state/operations/address.ts";
 import { CapabilitySetForm } from "./CapabilitySet.tsx";
@@ -86,45 +86,30 @@ export function Holdings() {
 	const shared = openSession.kind === "attached" ? openSession : null;
 	// Opening a saved room may have to reach it first, so its button says it is
 	// waiting.
-	const openingRef = useRef<string | null>(null);
-	const mounted = useRef(true);
-	useEffect(() => {
-		mounted.current = true;
-		return () => {
-			mounted.current = false;
+	const store = useRoomsStore();
+	const [target, setTarget] = useState<string | null>(null);
+	const reach = useAsyncAction(async (signal, key: string) => {
+		const settings = layerOf(store.get().layers, "settings");
+		if (settings == null) return;
+		setTarget(key);
+		await acts.openConv(key);
+		// Both reaching the room and confirming a change can outlive this visit.
+		const current = () => {
+			const view = store.get();
+			return !signal.aborted && view.activeKey === key && view.settingsTab === "holdings" &&
+				layerOf(view.layers, "settings") === settings && inFront(view.layers, "settings");
 		};
-	}, []);
-	const active = useRoomsState((state) => state.activeKey);
-	const settingsOpen = useLayerOpen("settings");
-	const settingsRef = useRef(settingsOpen);
-	settingsRef.current = settingsOpen;
-	const activeRef = useRef(active);
-	activeRef.current = active;
-	const [opening, setOpening] = useState<string | null>(null);
-	const [refused, setRefused] = useState<{ key: string; why: string } | null>(null);
+		if (!current()) return;
+		commitments.request(() => {
+			if (!current()) return;
+			app.closeLayer("settings");
+			app.aboutConversation("capabilities");
+		});
+	});
+	const opening = reach.busy ? target : null;
 	const openRoomControls = (room: RoomConv) => {
-		// The open room stays under its own card.
-		const stays = room.key === activeRef.current || onOperations();
-		commitments.request(() => reachRoomControls(room), stays ? {} : { leaving: "everything" });
-	};
-	const reachRoomControls = (room: RoomConv) => {
-		if (openingRef.current !== null) return;
-		openingRef.current = room.key;
-		setOpening(room.key);
-		setRefused(null);
-		void acts.openConv(room.key).then(() => {
-			if (!mounted.current || !settingsRef.current || activeRef.current !== room.key) return;
-			commitments.request(() => {
-				app.closeLayer("settings");
-				app.aboutConversation("capabilities");
-			});
-		}, (cause) => {
-			if (mounted.current && settingsRef.current) setRefused({ key: room.key, why: refusalText(cause) });
-		})
-			.finally(() => {
-				openingRef.current = null;
-				if (mounted.current) setOpening(null);
-			});
+		const stays = room.key === store.get().activeKey || onOperations();
+		commitments.request(() => void reach.run(room.key), stays ? {} : { leaving: "everything" });
 	};
 
 	return (
@@ -167,7 +152,7 @@ export function Holdings() {
 										</Button>
 									</div>
 								</div>
-								{refused?.key === room.key && <Said kind="failure">{refused.why}</Said>}
+								{target === room.key && reach.why !== "" && <Said kind="failure">{reach.why}</Said>}
 							</li>
 						))}
 					</ul>

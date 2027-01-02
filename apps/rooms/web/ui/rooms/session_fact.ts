@@ -83,7 +83,6 @@ export function useSessionFact(
 	);
 	// oxlint-disable-next-line react/exhaustive-deps -- `revision` makes another question of the same read
 	const ask = useCallback(() => load(), [load, revision]);
-	const note = useCallback((why: string) => noteTrouble(store, title, why), [store, title]);
-	const { value, ...answer } = useAnswer(ask, "", note);
+	const { value, ...answer } = useAnswer(ask, "", (why) => noteTrouble(store, title, why));
 	return { ...answer, value: value ?? null, none: value === null };
 }
