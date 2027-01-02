@@ -222,10 +222,18 @@
       (check-equal? (length (parse-live output)) 5)
       (define opens (hash "tcp:session-open" (hash 'p50 1000 'p99 3000 'mean 2000)
                           "noise-tcp:session-open" (hash 'p50 2000 'p99 4000 'mean 3000)))
-      (define rendered (sessions-region (parse-live output) opens html-table))
+      (define details
+        (apply string-append
+               (for*/list ([transport '("tcp" "noise-tcp")] [stage '(ready connect fetch close total)])
+                 (format "session-stage transport=~a stage=~a samples=3000 warmup=300 p50_ns=1234 p99_ns=3000 mean_ns=2500\n" transport stage))))
+      (define stages (parse-stages details))
+      (define rendered (sessions-region (parse-live output) opens stages html-table))
+      (check-true (regexp-match? #px"ready</td><td>1[.]23" rendered))
+      (check-exn exn:fail? (lambda () (parse-stages (string-append details details))))
+      (check-exn exn:fail? (lambda () (sessions-region (parse-live output) opens (hash) html-table)))
       (check-true (regexp-match? #px"500,000" rendered))
       (check-true (regexp-match? #px"noise-tcp" rendered))
-      (check-exn exn:fail? (lambda () (sessions-region (parse-live output) (hash) html-table)))
+      (check-exn exn:fail? (lambda () (sessions-region (parse-live output) (hash) stages html-table)))
       (check-exn exn:fail? (lambda () (parse-live "")))
       (check-exn exn:fail? (lambda () (parse-live (regexp-replace "live=500000" output "live=499999")))))
     (test-case "a bench waits for a quiet machine, and only so long"

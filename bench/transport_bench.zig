@@ -4,19 +4,13 @@
 //! iroh transport, and the in-process `inproc` exchange, which pays no socket
 //! and no kernel: the protocol and the runtime alone.
 //!
-//! Each sample is one synchronous `greet` round-trip: an `op:deliver` out and a
-//! resolve back over a live connection between two runtimes in this process:
-//! a `driver.Server` thread that publishes a greeter and serves, and a
-//! `driver.Session` client that fetches once and then calls in a loop. No pipelining. One call is in
-//! flight at a time, so the per-call number is the wire's serial latency and the
-//! throughput is its reciprocal.
+//! The call rows fetch once and time one call at a time on the open
+//! connection. The session rows pay for a fresh client on every sample.
 //!
 //! The iroh path carries the bytes over real keyed QUIC endpoints. Only the
 //! address is resolved in-process (the `local_discovery` posture), so the data
-//! path is the encrypted channel, not a stub. The gap between iroh and TCP is
-//! what the QUIC stack, the encryption, and the Rust sidecar's FFI boundary
-//! cost over loopback, and the gap between Noise TCP and TCP is the Noise
-//! session alone. It is not a real-network measurement: loopback removes the
+//! path is the encrypted channel. Opening costs include the transport's
+//! identity and handshake work. Loopback removes the
 //! propagation delay and packet loss a relayed or hole-punched path would add, so
 //! read this as the floor of the transport's own overhead, not field latency.
 //!
@@ -32,7 +26,7 @@
 
 const std = @import("std");
 const nowNs = @import("support/clock.zig").nowNs;
-const percentile = @import("support/percentile.zig");
+const timing = @import("transport/timing.zig");
 const builtin = @import("builtin");
 const glowcap = @import("glowcap");
 const iroh = @import("iroh");
@@ -65,7 +59,7 @@ var pin: ?affinity.Pair = null;
 
 /// `--row=<row>` runs one row of a transport alone, so a profiler sees only
 /// that row's syscalls and samples. The default runs every row.
-const Row = enum { all, greet, report, blob, @"session-open" };
+const Row = enum { all, greet, report, blob, @"session-open", @"session-stages" };
 var row: Row = .all;
 
 /// `--idle=<n>` opens `n` more sessions to the server before a call row and
@@ -246,31 +240,38 @@ fn holdAtWaterline(session: *driver.Session) !void {
     _ = try session.stepReadable(0);
 }
 
-/// Session-open client: `samples.len` times, connect to the listening server,
-/// fetch the greeter once, and close the session. Each sample spans connect
-/// through teardown, in nanoseconds.
 fn openMeasure(
+    comptime detailed: bool,
     io: std.Io,
     allocator: std.mem.Allocator,
     transports: driver.Transports,
     locator: model.PeerLocator,
-    name: []const u8,
     warmup: usize,
     samples: []u64,
+    stages: []timing.Stages,
 ) !void {
     var phase_buf: [32]u8 = undefined;
-    const phase = try std.mem.printSentinel(&phase_buf, "{s}-session-open", .{name}, 0);
+    const phase = try std.mem.printSentinel(&phase_buf, "{s}-{s}", .{ locator.transport, if (detailed) "session-stages" else "session-open" }, 0);
     for (0..warmup + samples.len) |i| {
         if (i == warmup) profile.begin();
         const t0 = nowNs(io);
         const session = try driver.connect(allocator, io, transports, locator, .ephemeral, opts);
+        const connected = if (detailed) nowNs(io) else {};
         _ = session.fetch("greeter") catch |err| {
             session.deinit();
             return err;
         };
+        const fetched = if (detailed) nowNs(io) else {};
         session.deinit();
         const t1 = nowNs(io);
-        if (i >= warmup) samples[i - warmup] = @intCast(t1 - t0);
+        if (i < warmup) continue;
+        samples[i - warmup] = @intCast(t1 - t0);
+        if (detailed) stages[i - warmup] = .{
+            .connect = @intCast(connected - t0),
+            .fetch = @intCast(fetched - connected),
+            .close = @intCast(t1 - fetched),
+            .ready = @intCast(fetched - t0),
+        };
     }
     profile.end(phase);
 }
@@ -278,13 +279,8 @@ fn openMeasure(
 /// Sort `samples` in place and print one structured `roundtrip` line: the median
 /// and 99th-percentile latency, the mean, and the reciprocal-of-mean throughput.
 fn report(transport: []const u8, call: []const u8, warmup: usize, samples: []u64) void {
-    std.mem.sort(u64, samples, {}, std.sort.asc(u64));
     const n = samples.len;
-    var sum: u128 = 0;
-    for (samples) |s| sum += s;
-    const mean_ns: f64 = @as(f64, @floatFromInt(sum)) / @as(f64, @floatFromInt(n));
-    const p50 = percentile.of(u64, samples, 0.50);
-    const p99 = percentile.of(u64, samples, 0.99);
+    const p50, const p99, const mean_ns = timing.statistics(samples);
     const rps: f64 = if (mean_ns > 0) 1_000_000_000.0 / mean_ns else 0;
     std.debug.print(
         "roundtrip transport={s} codec={s} call={s} calls={d} warmup={d} p50_ns={d} p99_ns={d} mean_ns={d:.0} rps={d:.0} mode={s} busy_poll_us={d} pin={s} readings={d} frame_cap={d} idle={d} idle_held={s}\n",
@@ -317,15 +313,26 @@ fn withServer(io: std.Io, server: *driver.Server, measure: anytype, measure_args
     try measured;
 }
 
-/// Like `withServer`, with the churn loop that retires old sessions.
-fn withChurnServer(io: std.Io, server: *driver.Server, measure: anytype, measure_args: anytype) !void {
+fn openRow(io: std.Io, allocator: std.mem.Allocator, server: *driver.Server, transports: driver.Transports, locator: model.PeerLocator, warmup: usize, samples: []u64) !void {
+    // Keep the control free of the two intermediate clock reads.
+    const stages: []timing.Stages = switch (row) {
+        .all, .@"session-open" => &.{},
+        .@"session-stages" => try allocator.alloc(timing.Stages, samples.len),
+        else => return,
+    };
+    defer allocator.free(stages);
     var done = std.atomic.Value(bool).init(false);
     var serving = try io.concurrent(serveChurn, .{ server, &done });
-    const measured = @call(.auto, measure, measure_args);
+    const measured = switch (stages.len != 0) {
+        inline else => |detailed| openMeasure(detailed, io, allocator, transports, locator, warmup, samples, stages),
+    };
     done.store(true, .release);
     const served = serving.await(io);
     try measured;
     try served;
+
+    if (stages.len == 0) return report(locator.transport, "session-open", warmup, samples);
+    try timing.reportOpening(locator.transport, warmup, samples, stages);
 }
 
 /// Run the TCP baseline: a loopback listener on an ephemeral port, dialed by the
@@ -338,10 +345,7 @@ fn benchTcp(io: std.Io, allocator: std.mem.Allocator, warmup: usize, samples: []
     const locator = try model.clonePeerLocator(allocator, try server.advertisedLocator());
     defer model.freePeerLocator(allocator, locator);
     try callRows(io, allocator, server, transports, locator, "tcp", warmup, samples);
-    if (row == .all or row == .@"session-open") {
-        try withChurnServer(io, server, openMeasure, .{ io, allocator, transports, locator, "tcp", warmup, samples });
-        report("tcp", "session-open", warmup, samples);
-    }
+    try openRow(io, allocator, server, transports, locator, warmup, samples);
 }
 
 /// Run the sealed row: `noise-tcp` over loopback, dialed by the listener's key
@@ -363,10 +367,7 @@ fn benchNoiseTcp(io: std.Io, allocator: std.mem.Allocator, warmup: usize, sample
         .hints = model.Hints.forDirectAddresses(hint, &entries),
     };
     try callRows(io, allocator, server, transports, locator, "noise-tcp", warmup, samples);
-    if (row == .all or row == .@"session-open") {
-        try withChurnServer(io, server, openMeasure, .{ io, allocator, transports, locator, "noise-tcp", warmup, samples });
-        report("noise-tcp", "session-open", warmup, samples);
-    }
+    try openRow(io, allocator, server, transports, locator, warmup, samples);
 }
 
 /// Run the in-process row: both runtimes share one `inproc` exchange, so a
@@ -615,8 +616,11 @@ pub fn main(init: std.process.Init) !void {
     const samples = try allocator.alloc(u64, calls);
     defer allocator.free(samples);
 
+    const opening = row == .@"session-open" or row == .@"session-stages";
+    if (opening and transport != .all and transport != .tcp and transport != .@"noise-tcp") return error.UnsupportedSessionTransport;
     if (transport == .all or transport == .tcp) try benchTcp(io, allocator, warmup, samples);
     if (transport == .all or transport == .@"noise-tcp") try benchNoiseTcp(io, allocator, warmup, samples);
+    if (opening) return;
     if (transport == .all or transport == .inproc) try benchInproc(io, allocator, warmup, samples);
     if (transport == .all or transport == .iroh) try benchIroh(io, allocator, warmup, samples);
 
